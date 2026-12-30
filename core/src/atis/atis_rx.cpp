@@ -6,6 +6,7 @@
 #include "dect2/atis/atis_proto.h"
 #include "dect2/atis/atis_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/marine/marine_dsc.h"
 #include "dect2/marine/marine_dsp.h"
 #include "dect2/marine/marine_mmsi.h"
@@ -28,10 +29,6 @@ namespace {
 constexpr double kBranchHz[] = {0.0, -500.0, 500.0, -1000.0, 1000.0, -1600.0, 1600.0};
 constexpr int kBranches = (int)(sizeof kBranchHz / sizeof kBranchHz[0]);
 constexpr double kDupSec = 0.25;   // the same burst found by more than one branch / polarity (they finish within one input block; two bursts are never this close)
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 struct Branch {
     double hz = 0;
@@ -108,7 +105,7 @@ struct AtisReceiver::Impl {
         if (!id.valid) return;
         if (c.eccOk && !id.partial) {} else if (id.digits.find_first_not_of('~') == std::string::npos) return;   // nothing readable at all
         AtisMessage m;
-        m.utc = wallNow(); m.timeSec = t;
+        m.utc = unixNow(); m.timeSec = t;
         m.digits = id.digits; m.mmsi = id.mmsi; m.country = id.country; m.callsign = id.callsign;
         m.standardZ = id.standardZ;
         m.checkOk = c.eccOk; m.repaired = c.repaired; m.erasures = c.erasures; m.inverted = inverted;

@@ -3,6 +3,8 @@
 
 // Smart CubeSat decoder: see cubesat_smart.h.
 #include "dect2/cubesat/cubesat_smart.h"
+#include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 #include "cubesat_blind.h"
 #include "dect2/dsp/carrierfind.h"
 #include <algorithm>
@@ -21,8 +23,6 @@ namespace {
 constexpr double kProbeSec = 1.5;
 constexpr size_t kPacketsMax = 2000;
 
-double wallUnix() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-
 uint64_t hashBytes(const std::vector<uint8_t>& d) {
     uint64_t h = 1469598103934665603ULL;
     for (uint8_t b : d) { h ^= b; h *= 1099511628211ULL; }
@@ -40,13 +40,6 @@ std::string isoTime(int64_t t) {
     char b[40];
     snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02dZ", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec);
     return b;
-}
-
-std::string hexOf(const std::vector<uint8_t>& d) {
-    static const char* h = "0123456789abcdef";
-    std::string s;
-    for (uint8_t b : d) { s += h[b >> 4]; s += h[b & 15]; }
-    return s;
 }
 
 std::string jsonEsc(const std::string& s) {
@@ -126,7 +119,7 @@ struct SmartCubesat::Impl {
 
     double nowUnix() const {
         if (simStart > 0) return simStart + sampleT;
-        return wall ? wallUnix() : 0.0;
+        return wall ? systemNowSec() : 0.0;
     }
     bool timeKnown() const { return simStart > 0 || wall; }
 
@@ -256,7 +249,7 @@ struct SmartCubesat::Impl {
         recent.push_back({h, nowT});
         SmartPacket p;
         p.timeSec = nowT;
-        p.wallTime = wall && simStart <= 0 ? (int64_t)wallUnix() : simStart > 0 ? (int64_t)(simStart + nowT) : 0;
+        p.wallTime = wall && simStart <= 0 ? (int64_t)systemNowSec() : simStart > 0 ? (int64_t)(simStart + nowT) : 0;
         p.freqHz = t.freqHz;
         p.mod = f.mod; p.baud = f.baud;
         p.framing = f.framingName; p.how = f.how; p.rsErrors = f.rsErrors; p.framingId = f.framing;
@@ -468,7 +461,6 @@ void SmartCubesat::setSettings(const SmartSettings& s) {
     p_->scan.minSnrDb = s.minSnrDb;
 }
 SmartSettings SmartCubesat::settings() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->cfg; }
-void SmartCubesat::setSimTime(double startUnix) { p_->simStart = startUnix; }
 void SmartCubesat::setWallClock(bool on) { p_->wall = on; }
 size_t SmartCubesat::addTleText(const std::string& text) {
     std::lock_guard<std::mutex> lk(p_->mu);
@@ -495,7 +487,6 @@ std::vector<TxEntry> SmartCubesat::transmitters() const {
     return pl->transmitters();
 }
 size_t SmartCubesat::satelliteCount() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->plan->satelliteCount(); }
-double SmartCubesat::tleNewestEpochUnix() const { std::lock_guard<std::mutex> lk(p_->mu); return jdToUnix(p_->plan->newestEpochJd()); }
 bool SmartCubesat::look(int norad, double t, Look& l) const {
     std::shared_ptr<PassPlanner> pl;
     { std::lock_guard<std::mutex> lk(p_->mu); pl = p_->plan; }
@@ -598,7 +589,7 @@ std::string exportSatnogsJson(const std::vector<SmartPacket>& v, const std::stri
     for (auto it = v.rbegin(); it != v.rend(); ++it) {
         const SmartPacket& p = *it;
         if (p.data.empty() || p.norad <= 0) continue;
-        o += "{\"noradID\":" + std::to_string(p.norad) + ",\"source\":\"" + jsonEsc(call.empty() ? "OnAir" : call) + "\",\"timestamp\":\"" + isoTime(p.wallTime) + "\",\"frame\":\"" + hexOf(p.data) + "\",\"locator\":\"longLat\",";
+        o += "{\"noradID\":" + std::to_string(p.norad) + ",\"source\":\"" + jsonEsc(call.empty() ? "OnAir" : call) + "\",\"timestamp\":\"" + isoTime(p.wallTime) + "\",\"frame\":\"" + str::toHex(p.data, false) + "\",\"locator\":\"longLat\",";
         snprintf(b, sizeof b, "\"latitude\":%.4f,\"longitude\":%.4f,", lat, lon);
         o += b;
         o += "\"version\":\"OnAir SDR Smart CubeSat\",\"framing\":\"" + jsonEsc(p.framing) + "\"}\n";
@@ -619,7 +610,7 @@ std::string sidsForm(const SmartPacket& p, const std::string& call, double lat, 
 #endif
     char ts[40];
     snprintf(ts, sizeof ts, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", g.tm_year + 1900, g.tm_mon + 1, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec, (int)(ms % 1000));
-    std::string hexUp = hexOf(p.data);
+    std::string hexUp = str::toHex(p.data, false);
     for (char& c : hexUp) c = (char)toupper((unsigned char)c);   // upper case, as gr-satellites sends it
     char la[32], lo[32];
     snprintf(la, sizeof la, "%.4f%c", std::fabs(lat), lat >= 0 ? 'N' : 'S');
@@ -638,7 +629,7 @@ std::string exportCsv(const std::vector<SmartPacket>& v) {
         o += "\"" + modulationText(p.mod, p.baud) + "\"," + std::to_string(p.baud) + ",\"" + jsonEsc(p.framing) + "\",\"" + jsonEsc(p.how) + "\"," + std::to_string(p.rsErrors) + ",";
         snprintf(b, sizeof b, "%.1f,", p.snrDb);
         o += b;
-        o += std::to_string(p.data.size()) + "," + hexOf(p.data) + ",\"" + jsonEsc(p.text) + "\"\n";
+        o += std::to_string(p.data.size()) + "," + str::toHex(p.data, false) + ",\"" + jsonEsc(p.text) + "\"\n";
     }
     return o;
 }

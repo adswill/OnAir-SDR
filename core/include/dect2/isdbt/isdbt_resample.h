@@ -32,7 +32,7 @@ public:
         L_ /= g; M_ /= g;
         if (ratio > 4 || ratio < 0.95) { L_ = 0; return false; }   // other ratios: the caller uses the general resampler
         // windowed sinc (Kaiser, about 80 dB), cut-off in the middle of the gap between the signal edge (2.9 MHz) and the first image (8.13 - 2.9 MHz)
-        const double beta = 7.86, i0b = besselI0(beta);
+        const double beta = 7.86, i0b = window::besselI0(beta);
         const double fc = 0.5 * std::min(1.0, ratio) * 0.97;
         bank_.assign((size_t)L_ * kTaps, 0.f);
         for (int p = 0; p < L_; p++) {
@@ -41,7 +41,7 @@ public:
             double t[kTaps];
             for (int k = 0; k < kTaps; k++) {
                 const double x = (k - (kHalf - 1)) - tau;
-                const double w = std::fabs(x) < kHalf ? besselI0(beta * std::sqrt(1.0 - (x / kHalf) * (x / kHalf))) / i0b : 0.0;
+                const double w = std::fabs(x) < kHalf ? window::besselI0(beta * std::sqrt(1.0 - (x / kHalf) * (x / kHalf))) / i0b : 0.0;
                 const double sc = x == 0 ? 1.0 : std::sin(2 * M_PI * fc * x) / (2 * M_PI * fc * x);
                 t[k] = 2 * fc * sc * w;
                 sum += t[k];
@@ -83,7 +83,6 @@ public:
     }
 private:
     static constexpr int kHalf = 12, kTaps = 2 * kHalf;
-    static double besselI0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
     int L_ = 0, M_ = 1;
     long i0_ = 0;
     int phase_ = 0;
@@ -109,14 +108,14 @@ public:
         taps_ = 2 * half_;
         stride_ = (taps_ + 7) & ~7;   // a multiple of the vector width of the shared loop
         bank_.assign((size_t)(phases_ + 1) * (size_t)stride_, 0.f);
-        const double beta = 8.0, i0b = besselI0(beta);
+        const double beta = 8.0, i0b = window::besselI0(beta);
         std::vector<double> t((size_t)taps_);
         for (int p = 0; p <= phases_; p++) {
             const double tau = (double)p / phases_;
             double sum = 0;
             for (int k = 0; k < taps_; k++) {
                 const double x = (k - (half_ - 1)) - tau;
-                const double w = std::fabs(x) < half_ ? besselI0(beta * std::sqrt(1.0 - (x / half_) * (x / half_))) / i0b : 0.0;
+                const double w = std::fabs(x) < half_ ? window::besselI0(beta * std::sqrt(1.0 - (x / half_) * (x / half_))) / i0b : 0.0;
                 const double sc = x == 0 ? 1.0 : std::sin(2 * M_PI * fc * x) / (2 * M_PI * fc * x);
                 t[(size_t)k] = 2 * fc * sc * w;
                 sum += t[(size_t)k];
@@ -155,7 +154,6 @@ public:
         }
     }
 private:
-    static double besselI0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
     bool pass_ = true;
     double step_ = 1.0;
     int half_ = 16, taps_ = 32, stride_ = 32, phases_ = 2048;

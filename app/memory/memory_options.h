@@ -43,4 +43,3 @@ void memoryChanged();
 // #837: the name of the saved memory nearest to hz within tolHz ("" when none): for the Name column of the live lists
 std::string memoryNameAt(double hz, double tolHz = 3000);
 const std::string& memoryFilePath();
-void memoryTestSetPath(const std::string& path);                // tests and --shot runs: another file, bank reloaded

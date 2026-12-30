@@ -198,8 +198,6 @@ public:
     void tsPacket(int64_t k, uint8_t out[188]);             // packet k of the transport stream before the outer code
     int packetsPerLoop() const;
     bool hasAudio() const;
-    const std::vector<std::vector<uint8_t>>& videoAccessUnits() const;
-    const std::vector<std::vector<uint8_t>>& audioAccessUnits() const;   // raw AAC
     const std::vector<uint8_t>& audioSpecificConfig() const;
     struct Impl;
 private:

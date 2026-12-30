@@ -42,7 +42,6 @@ struct FmCensus::Impl {
     std::vector<std::unique_ptr<Station>> st;
     mutable std::mutex mu;
     std::vector<FmCensusRow> table;
-    std::atomic<int> nDecoding{0};
 
     bool configure(double fs, double c, const FmCensusConfig& conf) {
         rate = fs; centre = c; cfg = conf;
@@ -204,7 +203,6 @@ struct FmCensus::Impl {
             if (!t.rds.afMhz.empty()) r.afMhz = t.rds.afMhz;
         }
         std::sort(table.begin(), table.end(), [](const FmCensusRow& a, const FmCensusRow& b) { return a.mhz < b.mhz; });
-        nDecoding = (int)st.size();
     }
 };
 
@@ -215,6 +213,5 @@ bool FmCensus::ready() const { return p_->fft != nullptr; }
 void FmCensus::reset() { p_->reset(); }
 void FmCensus::feed(const cf32* x, size_t n) { p_->feed(x, n); }
 std::vector<FmCensusRow> FmCensus::rows() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->table; }
-int FmCensus::stationsDecoding() const { return p_->nDecoding.load(); }
 
 } // namespace dect2

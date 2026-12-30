@@ -103,7 +103,7 @@ Background (bulk: the LDPC pool, the second mode, housekeeping).
 (`cpu::Scope`); the pool runs each job under the account of the thread that queued it. Read with `cpu::percent(id)` (percent of one core,
 over about the last second), `cpu::processPercent()`, `cpu::usage()`. The thread CPU clock is read at the scope edges only (no sampler).
 
-Engine: `cpuPercent()` (this receiver: its sample path, spectrum, decoder with its pool jobs, second mode) and `cpuUsage()` (the parts:
+Engine: `cpuUsage()` (the parts of this receiver, the decoder with its pool jobs:
 "rx<N> front", "rx<N> spectrum", "rx<N> decoder", "rx<N> second"). On the DVB-T file: front 0.10 s, spectrum 0.15 s, decoder 7.7 s of
 11.6 s for the process; the rest is the file reader / radio thread, the TS demux and player, and start-up.
 

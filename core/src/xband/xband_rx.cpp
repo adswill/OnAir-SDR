@@ -5,6 +5,8 @@
 #include "dect2/xband/xband_proto.h"
 #include "dect2/xband/xband_products.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/fir_dot.h"
 #include "dect2/dsp/fast_sincos.h"
@@ -31,8 +33,6 @@ namespace dect2 {
 namespace {
 using math::kPi;
 using cfp = std::complex<float>;
-double nowSec() { using namespace std::chrono; return duration<double>(steady_clock::now().time_since_epoch()).count(); }
-inline int8_t sat8(float v) { return (int8_t)std::clamp((int)std::lround(v), -127, 127); }
 
 void loopGains(double bl, double zeta, double& a, double& b) {
     const double w = bl / (zeta + 1.0 / (4 * zeta));
@@ -343,8 +343,6 @@ struct XbandReceiver::Impl {
     int prevI = 0, prevQ = 0, nrzPrev = 0;
     hrpt::Viterbi vit;
     wxsat::Deframer def;
-    dect2::SaveStream caduOut;
-    std::mutex caduMu;
     std::vector<uint8_t> frameTmp;
 
     double tStart = 0, lastPub = 0;
@@ -377,7 +375,7 @@ struct XbandReceiver::Impl {
         if (haveRate) dem.resetAll();
         locked = false; symI.clear(); symQ.clear(); sinceSearch = 0;
         def.reset(); vit.reset(); havePending = false; prevI = prevQ = nrzPrev = 0; lastHits = 0;
-        lastFrameT = nowSec();
+        lastFrameT = steadyNowSec();
         tel.state = 0; tel.frameLock = false;
     }
 
@@ -387,7 +385,7 @@ struct XbandReceiver::Impl {
         def.push(b);
     }
     void vitPush(float a, float b) {
-        vit.push(sat8(a * 40), sat8(-b * 40));   // G2 is inverted on the link and hrpt::Viterbi expects it not inverted
+        vit.push(dsp::softBit8(a * 40), dsp::softBit8(-b * 40));   // G2 is inverted on the link and hrpt::Viterbi expects it not inverted
         auto& o = vit.out();
         if (o.size() >= 256) { for (uint8_t x : o) outBit(x); o.clear(); }
     }
@@ -540,7 +538,7 @@ struct XbandReceiver::Impl {
         snprintf(b, sizeof b, "sync word found, ambiguity %d, pairing %d", t, al);
         tel.phase = b;
         say(b);
-        lastFrameT = nowSec();
+        lastFrameT = steadyNowSec();
         return true;
     }
 
@@ -560,7 +558,7 @@ struct XbandReceiver::Impl {
         accept();
     }
     void accept() {
-        tel.blocksOk++; tel.state = 3; tel.frameLock = true; lastFrameT = nowSec();
+        tel.blocksOk++; tel.state = 3; tel.frameLock = true; lastFrameT = steadyNowSec();
         xband::Header h;
         xband::parseHeader(L, frameTmp.data(), h);
         tel.scid = h.scid; tel.vcid = h.vcid;
@@ -569,15 +567,13 @@ struct XbandReceiver::Impl {
             std::lock_guard<std::mutex> g(store.mu);
             inst.frame(frameTmp.data());
         }
-        std::lock_guard<std::mutex> g2(caduMu);
-        if (caduOut.is_open()) { caduOut.write((const char*)frameTmp.data(), L.caduBytes); tel.caduWritten++; }
     }
 
     // Oceansat-2: DQPSK, one bit a symbol, tried with the two rail orders
     wxsat::Deframer osDef[2];
     int osPrev[2] = {0, 0};
     void oceansatFrame(const uint8_t* f) {
-        tel.blocksOk++; tel.state = 3; lastFrameT = nowSec(); tel.asmHits++;
+        tel.blocksOk++; tel.state = 3; lastFrameT = steadyNowSec(); tel.asmHits++;
         std::vector<uint8_t> b(f, f + 92220);
         std::lock_guard<std::mutex> g(store.mu);
         inst.oceansatFrame(b.data());
@@ -617,7 +613,7 @@ struct XbandReceiver::Impl {
         if (pmssIn > 0) {
             pmssFrm.push_back(b);
             if (--pmssIn == 0) {
-                tel.blocksOk++; tel.state = 3; lastFrameT = nowSec();
+                tel.blocksOk++; tel.state = 3; lastFrameT = steadyNowSec();
                 std::lock_guard<std::mutex> g(store.mu);
                 inst.kanopusFrame(pmssFrm.data());
             }
@@ -653,7 +649,7 @@ struct XbandReceiver::Impl {
         }
     }
     void dmspFrame(const uint8_t* f) {
-        tel.blocksOk++; tel.state = 3; lastFrameT = nowSec(); tel.asmHits++;
+        tel.blocksOk++; tel.state = 3; lastFrameT = steadyNowSec(); tel.asmHits++;
         std::lock_guard<std::mutex> g(store.mu);
         inst.rawFrame(f);
     }
@@ -670,7 +666,7 @@ struct XbandReceiver::Impl {
         dem.feed(x, n, [this](float I, float Q) { symbol(I, Q); });
         nIn += (int64_t)n;
         if (L.fec == kXbFecConv) { /* the Viterbi output stays in the buffer until 256 bits, see vitPush */ }
-        const double now = nowSec();
+        const double now = steadyNowSec();
         if (dem.acquired) tel.state = std::max(tel.state, dem.carrierLock > 0.5f ? 1 : 0);
         if (L.caduBytes == 0 && !def.locked() && P == kXbDmsp && tel.state == 3 && now - lastFrameT > 1) tel.state = 1;
         if (locked && !def.locked() && now - lastFrameT > std::max(1.0, 0.5 * (double)frameSyms / L.symbolRate * 4)) {
@@ -697,7 +693,7 @@ struct XbandReceiver::Impl {
     // cheaper) kept its first report to the end otherwise
     int64_t lastPubN = 0;
     void maybePublish(size_t) {
-        const double now = nowSec();
+        const double now = steadyNowSec();
         if (now - lastPub < 0.25 && !(rate > 0 && (double)(nIn - lastPubN) >= rate)) return;
         lastPub = now; lastPubN = nIn;
         tel.packets = inst.packets();
@@ -755,13 +751,6 @@ void XbandReceiver::setLogCallback(std::function<void(const std::string&)> cb) {
 int XbandReceiver::profile() const { return p_->P; }
 void XbandReceiver::pushCadu(const uint8_t* cadu) { p_->pushCaduFrame(cadu); }
 void XbandReceiver::finish() { { std::lock_guard<std::mutex> g(p_->store.mu); p_->inst.finish(); } p_->lastPub = 0; p_->maybePublish(0); }
-bool XbandReceiver::setCaduOutput(const std::string& path) {
-    std::lock_guard<std::mutex> g(p_->caduMu);
-    if (p_->caduOut.is_open()) p_->caduOut.close();
-    if (path.empty()) return true;
-    p_->caduOut.open(path, std::ios::binary | std::ios::app);
-    return p_->caduOut.is_open();
-}
 std::vector<uint8_t> XbandReceiver::loopGif(const std::vector<XbProductImage>& frames, int delayCs) const {
     std::vector<xband::XbProduct> v;
     for (const auto& f : frames) { xband::XbProduct p; p.width = f.width; p.height = f.height; p.rgba = f.rgba; v.push_back(std::move(p)); }

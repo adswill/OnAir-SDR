@@ -44,8 +44,6 @@ public:
     uint64_t totalBytes() const { return total_.load(); }
     std::string error() const;
     std::string modelId() const;
-    // For tests: another base address than the official one (https only unless allowInsecure), and no wait for the thread
-    void setBaseUrl(const std::string& u) { base_ = u; }
 private:
     void run(SpeechModel m, std::string dir);
     std::atomic<State> state_{State::Idle};

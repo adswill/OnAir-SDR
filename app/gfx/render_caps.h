@@ -67,7 +67,6 @@ struct FrameStats {
 // render_caps.cpp
 void detect(const char* glRenderer);            // once, by the OpenGL back end after the context exists (never called with Metal)
 bool software();                                // the renderer is a CPU rasterizer
-const char* rendererName();
 void forceLowPower(bool on);                    // --low-power-draw
 void setUnpaced(bool on);                       // --shot: no floor (the shot runs count frames)
 void setNoVsync(bool on);                       // before create(): frames do not wait for the display (the click-through test)
@@ -75,7 +74,6 @@ bool noVsync();
 double frameStart();                            // glfwGetTime() when frameGate() let the current frame start
 bool lowPowerDraw();                            // draw less: lower frame rate cap, simplified ADS-B map (no trails, no labels but the selected)
 void setLowPowerChoice(int c);                  // View > Low-power drawing (saved)
-int lowPowerChoice();
 void frameGate(bool running);                   // in the frame loop before the frame is built: keeps minFrameGap() (events keep queueing)
 void frameDone(double workS);                   // after the frame is presented: the statistics of DECT2_FRAMETIME=1
 void hintWindow(App& app);                      // the one-time "software rendering" hint with its choice

@@ -18,7 +18,6 @@ namespace smart5 {
 double s2QefEsN0(int modcod);
 // DVB-S: code rate as numerator/denominator (1/2, 2/3, 3/4, 5/6, 7/8). Returns NaN if unknown.
 double s1QefEsN0(int num, int den);
-const char* s2ModcodName(int modcod);
 
 struct FadeEvent { double start = 0, length = 0, depthDb = 0, minMarginDb = 0; bool lostLock = false; };
 struct ModcodChange { double t = 0; int from = 0, to = 0; };

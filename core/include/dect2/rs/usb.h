@@ -79,6 +79,23 @@ int32_t onair_usb_rtl_set_bias_tee(onair_usb_rtl_t* h, int32_t on);
 int32_t onair_usb_rtl_set_bias_tee_gpio(onair_usb_rtl_t* h, int32_t gpio, int32_t on);
 // Flush the sample FIFO; call before streaming.
 int32_t onair_usb_rtl_reset_buffer(onair_usb_rtl_t* h);
+// TV mode: the RTL2832U's own DVB-T receiver. The bulk endpoint then carries the 188-byte transport stream instead of samples and the computer has
+// no signal processing to do. 0 on success, -95 for a tuner it does not work with (only R820T / R828D), -22 for a width outside 5..8 MHz. Leave it with
+// onair_usb_rtl_close.
+int32_t onair_usb_rtl_tv_start(onair_usb_rtl_t* h, uint32_t freq, uint32_t bandwidth);
+int32_t onair_usb_rtl_tv_tune(onair_usb_rtl_t* h, uint32_t freq, uint32_t bandwidth);
+typedef struct onair_usb_tv_status {
+    uint8_t stage;           // receiver state 0..15, 11 = decoding
+    uint8_t locked;          // 1 while decoding
+    uint8_t constellation;   // 0 QPSK, 1 16QAM, 2 64QAM
+    uint8_t hierarchy;       // 0 none, 1..3 alpha 1, 2, 4
+    uint8_t code_rate;       // 0..4: 1/2, 2/3, 3/4, 5/6, 7/8
+    uint8_t guard;           // 0..3: 1/32, 1/16, 1/8, 1/4
+    uint8_t fft;             // 0 2K, 1 8K
+    uint8_t reserved;
+    uint32_t error;          // mean square error in the chip's unit, less is better; 0 = not measured
+} onair_usb_tv_status;
+int32_t onair_usb_rtl_tv_status(onair_usb_rtl_t* h, onair_usb_tv_status* out);
 // Reads raw 8 bit I/Q bytes from the bulk endpoint: the byte count or a negative error.
 int32_t onair_usb_rtl_read_sync(onair_usb_rtl_t* h, uint8_t* buf, size_t len);
 // Crystal frequencies in Hz (0 keeps the default 28.8 MHz).

@@ -16,14 +16,6 @@ uint16_t crcX25(const uint8_t* d, size_t n) {
 }
 }
 
-const char* docsisMessageName(int t) {
-    static const struct { int n; const char* s; } k[] = {{1, "SYNC"}, {2, "UCD"}, {3, "MAP"}, {4, "RNG-REQ"}, {5, "RNG-RSP"}, {6, "REG-REQ"}, {7, "REG-RSP"}, {12, "BPKM-REQ"}, {13, "BPKM-RSP"},
-                                                         {14, "REG-ACK"}, {15, "DSA-REQ"}, {16, "DSA-RSP"}, {17, "DSA-ACK"}, {18, "DSC-REQ"}, {19, "DSC-RSP"}, {20, "DSC-ACK"}, {21, "DSD-REQ"}, {22, "DSD-RSP"},
-                                                         {28, "UP-DIS"}, {29, "UCD (type 29)"}, {30, "INIT-RNG-REQ"}, {32, "DCD"}, {33, "MDD"}, {35, "UCD (type 35)"}, {49, "OCD"}, {50, "DPD"}, {51, "UCD (type 51)"}};
-    for (auto& e : k) if (e.n == t) return e.s;
-    return nullptr;
-}
-
 void DocsisDownstream::feed(const uint8_t* p, size_t count) {
     for (size_t i = 0; i < count; i++, p += 188) {
         const int pid = ((p[1] & 0x1F) << 8) | p[2];

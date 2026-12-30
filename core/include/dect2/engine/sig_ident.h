@@ -167,7 +167,6 @@ public:
     void startAll(double rateHz, double rfHz, double seconds = 0.6, size_t maxN = 12);
     struct Found { Region region; Result res; };
     bool resultAll(std::vector<Found>& out, uint64_t& seq) const;
-    double regionCentre() const;   // the centreOffHz of the last start()
     // Signal Lab (Analyse > Signal Lab): with keepSamples(true) the samples of the last single-signal capture are kept after it was
     // identified (at most 4 M samples, 32 MB), so the lab can analyse the very signal the user selected. Off by default.
     void keepSamples(bool on);

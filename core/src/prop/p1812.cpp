@@ -86,15 +86,6 @@ double invQ(double x) {
     return T - xi;
 }
 
-double sigmaLocationDb(double fGHz, double wa) { return (0.024 * fGHz + 0.52) * std::pow(std::max(wa, 1.0), 0.28); }
-
-double heightVariation(double h, double R) {
-    if (R <= 0) return h >= 10 ? 0.0 : 1.0 - h / 10;
-    if (h < R) return 1.0;
-    if (h < R + 10) return 1.0 - (h - R) / 10;
-    return 0.0;
-}
-
 Result compute(const Input& in) {
     Result o;
     const size_t n = std::min(in.dKm.size(), in.hM.size());

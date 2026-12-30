@@ -7,6 +7,7 @@
 // a sync pattern: the POCSAG sync word at the three baud rates (the symbol sampling instants follow from the baud rate) and the FLEX sync 1 marker.
 // The first that finds its pattern locks on (in either polarity) and reads the transmission; the symbol timing follows the data. The protocol layers
 // are in pager_proto.cpp.
+#include "../dsp/decimation.h"
 #include "dect2/session/mode_adapters.h"
 #include "dect2/pager/pager_rx.h"
 #include "dect2/dsp/baseband_filter.h"
@@ -69,40 +70,6 @@ constexpr double kProvenTone = 0.60;
 constexpr float kDoubtText = 1.5f;             // message words (FLEX vectors too): any of the least reliable bits (a wrong one only damages a text)
 constexpr float kDoubt = 0.6f;                // soft repair: only bits nearer the decision threshold than 0.6 of the outer amplitude may be overruled
 
-int pickDecimation(double fs) {
-    const int hi = std::max(1, (int)std::floor(fs / kMidRate));
-    const int lo = std::max(1, (int)std::floor(fs / 130000.0));
-    auto largestPrime = [](int v) {
-        int lp = 1;
-        for (int p = 2; p <= v; p++) while (v % p == 0) { lp = p; v /= p; }
-        return lp;
-    };
-    int best = hi, bestPrime = largestPrime(hi);
-    for (int d = hi; d >= lo; d--) {
-        const int lp = largestPrime(d);
-        if (lp <= 7) { best = d; bestPrime = lp; break; }
-        if (lp < bestPrime) { best = d; bestPrime = lp; }
-    }
-    return best;
-}
-
-std::vector<int> splitFactors(int d) {
-    std::vector<int> primes;
-    for (int p = 2; d > 1;) {
-        if (d % p == 0) { primes.push_back(p); d /= p; }
-        else p++;
-    }
-    std::sort(primes.rbegin(), primes.rend());
-    std::vector<int> stages;
-    for (int p : primes) {
-        if (!stages.empty() && stages.back() * p <= 8) stages.back() *= p;
-        else stages.push_back(p);
-    }
-    return stages;
-}
-
-inline int popcount32(uint32_t v) { return dect2::bits::popcount(v); }
-
 // Soft-decision repair of a code word (Chase): when the BCH code cannot repair the hard decisions (more than two wrong bits), flip each
 // combination of up to three of the six least reliable bits and repair again. Of the code words found, the one whose changed bits are the
 // least reliable wins; it must differ from the hard decisions in at most four bits, all of them below `doubt` (the hard decoder alone
@@ -121,13 +88,13 @@ uint32_t chaseWord(uint32_t w, const float* rel, float doubt, int maxErr = 4) {
     uint32_t bestW = w;
     float bestM = 1e30f;
     for (unsigned mask = 1; mask < 64; mask++) {
-        if (popcount32(mask) > 3) continue;
+        if (bits::popcount32(mask) > 3) continue;
         uint32_t flip = 0;
         for (int i = 0; i < 6; i++) if (mask & (1u << i)) flip |= 1u << (31 - idx[i]);
         const pager::Fixed f = pager::correctWord(w ^ flip);
         if (!f.ok) continue;
         const uint32_t e = w ^ pager::encodeWord(f.data);   // every bit the candidate changes
-        if (popcount32(e) > maxErr) continue;
+        if (bits::popcount32(e) > maxErr) continue;
         float m = 0;
         bool sure = false;
         for (int k = 0; k < 32; k++) if (e & (1u << (31 - k))) { m += rel[k]; if (rel[k] >= doubt) sure = true; }
@@ -323,7 +290,7 @@ struct PagerReceiver::Impl {
         afcHz = afcEst = afcPhase = afcLast = 0; afcPrev = cf32(0, 0); afcPow = afcPow2 = afcDisc = 0; afcN = 0; afcBlocks.clear();
         std::fill(std::begin(afcRun), std::end(afcRun), 0.0); afcSum = 0; afcAt = 0; afcHi = afcHiLast = -1e9; afcLo = afcLoLast = 1e9;
         if (r >= pagerTuning().minSampleRate - 1 || (r >= kMinWideRate - 1 && wideIn)) {
-            const int d = pickDecimation(r);
+            const int d = pickDecimation(r, kMidRate, 130000.0);
             double rr = r;
             for (int f : splitFactors(d)) {
                 stages.emplace_back();
@@ -395,7 +362,6 @@ struct PagerReceiver::Impl {
             if (!tel.signal && t2.signal) pub.snrDb = t2.snrDb;
         }
     }
-
 
     // ---- results
     void applySmartRequests() {
@@ -572,7 +538,7 @@ struct PagerReceiver::Impl {
         mean /= 32;
         uint32_t word = 0;
         for (int k = 0; k < 32; k++) word = (word << 1) | (x[k] < mean ? 1u : 0u);
-        const int mism = popcount32(word ^ pager::kPocsagSync);
+        const int mism = bits::popcount32(word ^ pager::kPocsagSync);
         int pl;
         const int lim = toneChips ? kSyncMism : 2;
         if (mism <= lim) pl = 1; else if (mism >= 32 - lim) pl = -1; else return r;
@@ -607,7 +573,7 @@ struct PagerReceiver::Impl {
         mean /= 32;
         uint32_t word = 0;
         for (int k = 0; k < 32; k++) word = (word << 1) | (x[k] < mean ? 1u : 0u);
-        const int mism = popcount32(word ^ pager::kFlexMarker);
+        const int mism = bits::popcount32(word ^ pager::kFlexMarker);
         int pl;
         if (mism <= 3) pl = 1; else if (mism >= 29) pl = -1; else return r;
         double score = 0;
@@ -870,7 +836,7 @@ struct PagerReceiver::Impl {
             if (good) { addCounts(speed, parser.ok, parser.fixed, parser.failed); heard(speed); }
             parser.ok = parser.fixed = parser.failed = 0;
             // a sync word in its place after a batch that proved itself may have more wrong bits than one that stands alone
-            if (popcount32(curWord ^ pager::kPocsagSync) <= (provenBatch() ? 7 : 4) && good) { inSync = false; wi = 0; heldValid = heldSoft = 0; heldRel = 0; }
+            if (bits::popcount32(curWord ^ pager::kPocsagSync) <= (provenBatch() ? 7 : 4) && good) { inSync = false; wi = 0; heldValid = heldSoft = 0; heldRel = 0; }
             else { parser.flush(tmp); emit(tmp, speed, false); locked = false; lockH = -1; lastLockEnd = cur; }
         } else {
             if (pager::correctWord(curWord).ok) heldValid++;
@@ -904,7 +870,7 @@ struct PagerReceiver::Impl {
         case 0:   // the complement of the sync code
             acc = (acc << 1) | (uint32_t)bitOf(x);
             if (++cnt == 16) {
-                if (popcount32((acc & 0xFFFF) ^ (uint32_t)(uint16_t)~fmode->code) > 4) { endLock(); return; }
+                if (bits::popcount32((acc & 0xFFFF) ^ (uint32_t)(uint16_t)~fmode->code) > 4) { endLock(); return; }
                 stage = 1; cnt = 0; acc = 0;
             }
             break;
@@ -1235,12 +1201,8 @@ bool PagerReceiver::combineCopies() const { return p_->combineOn; }
 void PagerReceiver::setSelcall(bool on) { p_->selOn = on; }
 bool PagerReceiver::selcall() const { return p_->selOn; }
 void PagerReceiver::setSelcallStandards(uint32_t mask) { p_->selStdMask = mask; }
-uint32_t PagerReceiver::selcallStandards() const { return p_->selStdMask; }
 void PagerReceiver::setPocsagBauds(int mask) { p_->pocsagBaudMask = mask & 7; }
-void PagerReceiver::setPocsagSecondPath(bool on) { p_->pocsagSecond = on; }
-bool PagerReceiver::pocsagSecondPath() const { return p_->pocsagSecond.load(); }
 void PagerReceiver::setToneDetection(bool on) { p_->toneChipsOn = on; p_->resetReq = true; }
-bool PagerReceiver::toneDetection() const { return p_->toneChipsOn.load(); }
 void PagerReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
 
 ModeTuning pagerTuning() {

@@ -31,7 +31,6 @@ struct ScanSession {
     std::vector<Hit> hits;
 
     void addBand(const ScanBand& b) { bands.push_back(b); }
-    void addList(const ScanList& l) { lists.push_back(l); }
     void addRadio(int id) { if (std::find(radios.begin(), radios.end(), id) == radios.end()) radios.push_back(id); }
     void removeRadio(int id) { radios.erase(std::remove(radios.begin(), radios.end(), id), radios.end()); }
     void openChannel(const OpenChannel& c) { channels.push_back(c); }

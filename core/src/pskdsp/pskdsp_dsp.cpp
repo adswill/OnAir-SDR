@@ -3,6 +3,7 @@
 
 // PSK demodulator building blocks: filters, the streaming channeliser and the demodulator (matched filter, Gardner timing, Costas carrier).
 #include "dect2/pskdsp/pskdsp.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 
@@ -10,7 +11,6 @@ namespace dect2::pskd {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-double wrapPi(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
 void loopGains(double bn, double& kp, double& ki) {   // second order, damping 0.707, detector gain 1, per update
     const double z = 0.7071, th = bn / (z + 0.25 / z), d = 1 + 2 * z * th + th * th;
     kp = 4 * z * th / d;
@@ -266,7 +266,7 @@ void Demod::process(const cf* x, size_t n, std::vector<cf>& sym, std::vector<flo
         for (size_t k = 0; k < L; k++) { re += hp[k].real() * mf_[k]; im += hp[k].imag() * mf_[k]; }
         const cf rot((float)std::cos(phase_), (float)-std::sin(phase_));
         buf_.push_back(cf(re, im) * rot);
-        phase_ = wrapPi(phase_ + freq_);
+        phase_ = dsp::wrapPi(phase_ + freq_);
         nIn_++;
         // symbol strobes whose samples (and the half-symbol lookahead of OQPSK) have arrived
         while (nextT_ + (oq ? half : 0) + 3 < bufBase_ + (double)buf_.size()) {
@@ -297,7 +297,7 @@ void Demod::process(const cf* x, size_t n, std::vector<cf>& sym, std::vector<flo
             if (havePrev_ && c_.fllGain > 0) fe = std::arg(zm * std::conj(prevM_)) / M;
             const double fll = c_.fllGain * (phVar_ < 0.08 ? 0.25 : 1.0);
             freq_ += (cKi_ * pe + fll * fe) / sps;
-            phase_ = wrapPi(phase_ + cKp_ * pe);
+            phase_ = dsp::wrapPi(phase_ + cKp_ * pe);
             phVar_ = 0.99 * phVar_ + 0.01 * pe * pe;
             const double ev = std::norm(z - d);
             evmAcc_ = nSym_ < 20 ? ev : 0.99 * evmAcc_ + 0.01 * ev;

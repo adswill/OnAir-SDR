@@ -47,13 +47,10 @@ public:
     bool decodeFrame(uint8_t* frame, int len, SondeFix& fix);
     double announcedFreqHz() const;                      // frequency the sonde reports in its configuration (0 until subframe 0 arrives)
     int calibrationDone() const;                         // subframes collected, of 51
-    uint64_t framesBadHeaderOk() const;                  // frames whose header matched but that failed the checks
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;
 };
-
-std::unique_ptr<SondeBitDecoder> makeRs41Decoder();
 
 // The measurements of a PTU packet: 24 bit counts m[0..2] air temperature sensor and its two references, m[3..5] humidity sensor, m[6..8] the
 // humidity sensor's own temperature, m[9..11] pressure; pTemp the pressure sensor's temperature in 0.01 C; cal the 816 calibration bytes.

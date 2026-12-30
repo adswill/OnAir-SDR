@@ -8,6 +8,7 @@
 // is asked first, the radio is claimed (device_claims.h) and given back, the map connection is paused, and the HackRF amplifier stays off.
 // The key (password or hex) lives only in memory: it is never saved.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/engine/device_claims.h"
 #include "dect2/esubghz/esubghz_proto.h"
@@ -383,10 +384,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Packets"), !on ? 0 : a.rx.esubghz.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     lamp("TX", S.sending ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
@@ -406,19 +405,22 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 void tuner(App& a, bool&) {
     loadState();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("Chat frequency")); ImGui::SameLine(0, 5 * gUi);
+    ImGui::TextDisabled("%s", tr("Chat frequency"));
+    float gap = 5 * gUi;
     static const double kMhz[] = {433.92, 315.0, 390.0, 868.35, 915.0};
     for (double m : kMhz) {
         char b[24];
         snprintf(b, sizeof b, "%.2f##esgf", m);
         const bool cur = std::fabs(a.freqMhz - m) < 0.001;
         if (cur) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        sameLineIf(ImGui::CalcTextSize(b, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x, gap);
+        gap = 4 * gUi;
         if (ImGui::SmallButton(b)) tuneFreq(a, m);
         if (cur) ImGui::PopStyleColor();
-        ImGui::SameLine(0, 4 * gUi);
     }
-    ImGui::NewLine();
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("433.92 MHz is the app's default; the Flippers must all use the same frequency"));
+    ImGui::PopTextWrapPos();
 }
 
 void tick(App& a) {

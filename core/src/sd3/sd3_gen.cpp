@@ -77,7 +77,6 @@ struct Sd3Generator::Impl {
 
     // ---- symbol queue ----
     void pushSym(float a, float b, float e = 1) { I.push_back(a); Q.push_back(b); env.push_back(e); }
-    void pushBitsBpsk(int bit, float e = 1) { pushSym(bit ? 1.f : -1.f, 0, e); }
 
     std::vector<uint8_t> bitsOf(const std::vector<uint8_t>& f, int nbits) const {
         std::vector<uint8_t> b((size_t)nbits);

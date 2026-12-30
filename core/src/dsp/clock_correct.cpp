@@ -11,13 +11,11 @@
 
 namespace dect2 {
 
-static double bessel0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
-
 ClockCorrector::ClockCorrector() {
     // Kaiser-windowed sinc, cut-off at half the rate: the signals it serves fill at most 0.42 of it on each side (a T2 8 MHz channel at
     // 64/7 Msps), so the images of the fractional delay start at 0.58 and the window only has to reach from 0.42 to 0.58.
     constexpr int half = kTaps / 2;
-    const double beta = 7.0, i0b = bessel0(beta);
+    const double beta = 7.0, i0b = window::besselI0(beta);
     bank_.assign((size_t)(kPhases + 1) * kTaps, 0.f);
     for (int p = 0; p <= kPhases; p++) {
         const double tau = (double)p / kPhases;
@@ -25,7 +23,7 @@ ClockCorrector::ClockCorrector() {
         for (int k = 0; k < kTaps; k++) {
             const double x = (k - (half - 1)) - tau;
             const double r = x / (half + 0.5);
-            const double w = std::fabs(r) < 1 ? bessel0(beta * std::sqrt(1.0 - r * r)) / i0b : 0.0;
+            const double w = std::fabs(r) < 1 ? window::besselI0(beta * std::sqrt(1.0 - r * r)) / i0b : 0.0;
             t[k] = (x == 0 ? 1.0 : std::sin(M_PI * x) / (M_PI * x)) * w;
             sum += t[k];
         }

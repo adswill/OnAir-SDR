@@ -143,12 +143,12 @@ int main() {
             CHECK(worst < 0.08 && dev < 0.02, "monochrome picture: luminance error %.3f cast %.3f", worst, dev);
         }
     });
-    // ---- 8 Msps: the rate the receiver needs at least; the colour subcarrier does not fit, the picture is monochrome
+    // ---- 8 Msps: the PAL subcarrier fits once the input is brought to a higher rate: the picture is in colour
     jobs.add([=] {
         AtvGenConfig c; c.sys = kAtvG; c.colour = kAtvPal; c.cnrDb = 40; c.rate = 8e6;
         const Run r = run(c, 2.0);
         jprintf("%s\n", atvSummary(r.tel).c_str());
-        CHECK(r.tel.state == 2 && !r.tel.colour, "8 Msps: state %d colour %d", r.tel.state, (int)r.tel.colour);
+        CHECK(r.tel.state == 2 && r.tel.colour, "8 Msps: state %d colour %d", r.tel.state, (int)r.tel.colour);
     });
     // ---- noise only: no picture, nothing found
     jobs.add([=] {

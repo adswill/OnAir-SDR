@@ -6,6 +6,7 @@
 // the frames are named after, and the KISS forwarding option. The pass planner (passes_ui.cpp) starts this mode at AOS for its CubeSat rows
 // and keeps the Doppler corrected; it tells the receiver which satellite it follows.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/cubesat/cubesat_proto.h"
 #include "dect2/cubesat/cubesat_rx.h"
 #include "dect2/cubesat/cubesat_tel.h"
@@ -14,7 +15,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -69,13 +69,6 @@ std::string clock(int64_t t, double sigSec) {
 #endif
     snprintf(b, sizeof b, "%02d:%02d:%02d", g.tm_hour, g.tm_min, g.tm_sec);
     return b;
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
@@ -277,6 +270,7 @@ void decoder(App& a, bool&) {
     ImGui::SetNextItemWidth(70 * gUi);
     if (ImGui::InputInt("##cbcl", &S.ccsdsLen, 0, 0)) { S.ccsdsLen = std::max(33, std::min(255, S.ccsdsLen)); saveState(); tick(a); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The length of a CCSDS Reed-Solomon code block in bytes, 32 of them parity (255: the full code; shorter: a shortened code)"));
+    flowEnd();
 }
 
 void synth(App& a, bool& changed) {
@@ -293,17 +287,12 @@ void synth(App& a, bool& changed) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : a.rx.cube.carrier ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : a.rx.cube.state >= 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::cubesatSummary(a.rx.cube).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::cubesatSummary(a.rx.cube); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

@@ -201,10 +201,6 @@ std::string keyOf(const Item& it) {
     if (p != std::string::npos) w = w.substr(p);
     return w + " / " + it.label;
 }
-ImGuiID findShown(const std::string& text) {
-    for (const Item& it : gLast) if (!it.disabled && shown(it.label) == text) return it.id;
-    return 0;
-}
 ImGuiID findLabel(const std::string& label) {
     for (const Item& it : gLast) if (!it.disabled && it.label == label) return it.id;
     return 0;
@@ -246,7 +242,6 @@ bool click(ImGuiID id) {
     gActivated++;
     return true;
 }
-bool clickShown(const std::string& text) { const ImGuiID id = findShown(text); return id && click(id); }
 
 std::vector<std::string> utf8Chars(const std::string& s) {
     std::vector<std::string> out;
@@ -332,7 +327,6 @@ std::set<ImGuiID> windowIds() {
     for (ImGuiWindow* w : openWindows()) s.insert(w->ID);
     return s;
 }
-bool popupOpen() { return GImGui->OpenPopupStack.Size > 0; }
 // a popup or drop-down that was not open in `base`
 bool extraPopup(const std::set<ImGuiID>& base) {
     for (const ImGuiPopupData& p : GImGui->OpenPopupStack) if (p.Window && !base.count(p.Window->ID)) return true;
@@ -394,23 +388,6 @@ enum class Ui { New, Touch };
 Ui gUi_ = Ui::New;
 const char* uiName() { return gUi_ == Ui::New ? "new" : "touch"; }
 
-// What is scrolled out of view is not drawn: every scrolling area goes down a step at a time until the item shows
-ImGuiID findScrolled(const std::string& label) {
-    if (ImGuiID id = findLabel(label)) return id;
-    std::vector<ImGuiWindow*> areas;
-    for (ImGuiWindow* w : GImGui->Windows) if (w->WasActive && !w->Hidden && w->ScrollMax.y > 0) areas.push_back(w);
-    for (ImGuiWindow* w : areas) {
-        const float was = w->Scroll.y, step = std::max(40.f, w->InnerRect.GetHeight() * 0.75f);
-        for (float y = 0;; y += step) {
-            ImGui::SetScrollY(w, std::min(y, w->ScrollMax.y));
-            wait(2);
-            if (ImGuiID id = findLabel(label)) return id;
-            if (y >= w->ScrollMax.y) break;
-        }
-        ImGui::SetScrollY(w, was);
-    }
-    return 0;
-}
 void scrollTops() {
     for (ImGuiWindow* w : GImGui->Windows) if (w->WasActive && !w->Hidden && w->ScrollMax.y > 0) ImGui::SetScrollY(w, 0);
     wait(2);

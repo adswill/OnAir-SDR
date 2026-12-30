@@ -81,10 +81,12 @@ int main() {
                 const AtvCard card(f);
                 int dx = 0, dy = 0;
                 const double luma = lumaDifference(*r.frame, card, 3, &dx, &dy);
-                const double ps = psnrLuma(*r.frame, card, dx, dy), st = streakStd(*r.frame, card);
+                double ps = 0;   // its own best shift: the one of the luma difference can be two lines off, which costs more than the noise measured here
+                for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) ps = std::max(ps, psnrLuma(*r.frame, card, x, y));
+                const double st = streakStd(*r.frame, card);
                 jprintf("BENCH %-8s C/N %2.0f dB: PSNR %.1f dB, luma difference %.1f, streaks %.2f\n", q.name, cnr, ps, luma, st);
                 // what the picture must keep (limits from the measured results, with a margin)
-                const double minPsnr = cnr >= 40 ? 21.5 : cnr >= 25 ? 21.0 : cnr >= 20 ? 20.0 : cnr >= 15 ? 17.0 : 15.0;
+                const double minPsnr = cnr >= 40 ? 22.3 : cnr >= 25 ? 21.8 : cnr >= 20 ? 21.5 : cnr >= 15 ? 20.5 : 18.0;
                 const double maxStreak = cnr >= 40 ? 2.5 : cnr >= 25 ? 3.5 : cnr >= 20 ? 4.5 : cnr >= 15 ? 6.0 : 8.0;
                 CHECK(ps > minPsnr, "%s C/N %.0f: PSNR %.1f dB (least %.0f)", q.name, cnr, ps, minPsnr);
                 CHECK(st < maxStreak, "%s C/N %.0f: streaks %.2f (limit %.1f)", q.name, cnr, st, maxStreak);

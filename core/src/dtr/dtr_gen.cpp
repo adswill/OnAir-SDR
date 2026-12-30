@@ -70,13 +70,6 @@ void DtrGenerator::generate(cf32* out, size_t n) {
     }
 }
 
-std::vector<cf32> dtrScene(double rate, double centreHz, double seconds, const std::vector<DtrTx>& txs, double snrDb, unsigned seed) {
-    DtrGenerator g(rate, centreHz, txs, snrDb, seed);
-    std::vector<cf32> x((size_t)(rate * seconds));
-    g.generate(x.data(), x.size());
-    return x;
-}
-
 namespace {
 class DtrSynth : public ModeSynth {
 public:

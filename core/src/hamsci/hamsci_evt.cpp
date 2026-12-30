@@ -4,6 +4,7 @@
 // Ham science event monitors (hamsci_evt.h): the signal processing of the Schumann, whistler / tweek, Moon-echo, Radio Jove, CALLISTO-style and
 // aurora / sporadic-E / TEP monitors. Written for OnAir from the public descriptions listed in docs/W1B-3.9.md; no third-party code.
 #include "dect2/hamsci/hamsci_evt.h"
+#include "dect2/dsp/scalar_math.h"
 #include "hamsci_int.h"
 #include <algorithm>
 #include <cmath>
@@ -18,8 +19,6 @@ namespace {
 using detail::cd;
 using detail::kPi;
 using cf = std::complex<float>;
-
-double db10(double x) { return 10.0 * std::log10(std::max(x, 1e-30)); }
 
 // Hann-windowed power spectrum of n complex samples (n a power of two); out has n values in FFT order.
 struct Spec {
@@ -41,24 +40,12 @@ struct Spec {
     }
 };
 
-double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    const size_t m = v.size() / 2;
-    std::nth_element(v.begin(), v.begin() + (long)m, v.end());
-    return v[m];
-}
 }  // namespace
-
-const char* evtKindName(int kind) {
-    static const char* nm[kEvtKinds] = {"Schumann resonance monitor", "Whistler and tweek detector", "Moon echo (EME) test", "Radio Jove", "e-CALLISTO solar bursts", "Aurora / sporadic-E / TEP beacon events"};
-    return nm[std::clamp(kind, 0, (int)kEvtKinds - 1)];
-}
 
 // ===================================================================================================================== implementation
 struct EvtMonitor::Impl {
     int kind;
     double rate = 0, offsetHz = 0, startUnix = 0, thrDb = -1;   // thrDb < 0: the kind's default
-    bool autoLine = true;
     double beaconHz = 0;
     // front end: mix by -offset, integrate and dump by `dec`
     int dec = 1;
@@ -256,9 +243,9 @@ struct EvtMonitor::Impl {
             blkE += lp2 * lp2; blkN++;
             if ((size_t)blkN >= blk) {
                 const double e = blkE / blkN; blkE = 0; blkN = 0;
-                const double med = median(blkHist);
+                const double med = dsp::upperMedian(blkHist);
                 const bool ready = blkHist.size() >= 60;
-                const double dbv = ready ? db10(e / std::max(med, 1e-30)) : 0;
+                const double dbv = ready ? dsp::powerDb(e / std::max(med, 1e-30)) : 0;
                 const double t = (double)(outN + i) / fs;
                 if (ready && dbv >= thr(8.0)) {
                     if (!tOn) { tOn = true; tStart = t - 0.5; tPeak = dbv; tRows = 0; }
@@ -268,7 +255,7 @@ struct EvtMonitor::Impl {
                     emit(ev); tOn = false;
                 }
                 if (!tOn) { blkHist.push_back(e); if (blkHist.size() > 600) blkHist.erase(blkHist.begin()); }   // bursts do not enter the reference
-                st.levelDb = (float)db10(e);
+                st.levelDb = (float)dsp::powerDb(e);
             }
         }
         eachFrame([this] { schumannFrame(); });
@@ -287,7 +274,7 @@ struct EvtMonitor::Impl {
         std::vector<double> base(kHi + 1, 1.0), tmp;
         for (size_t k = kLo; k <= kHi; k++) {
             tmp.assign(avg.begin() + (long)(k > wHalf ? k - wHalf : 0), avg.begin() + (long)std::min(H, k + wHalf + 1));
-            base[k] = std::max(median(tmp), 1e-30);
+            base[k] = std::max(dsp::upperMedian(tmp), 1e-30);
         }
         // spectrogram row 3 - 45 Hz grouped by 4 bins, instantaneous power over the baseline
         const size_t kEnd = std::min(kHi, (size_t)(45.0 / bh));
@@ -295,14 +282,14 @@ struct EvtMonitor::Impl {
         for (size_t k = kLo; k + 3 <= kEnd; k += 4) {
             double m = 0;
             for (size_t j = 0; j < 4; j++) m = std::max(m, P[k + j] / base[k + j]);
-            row.push_back((float)db10(m));
+            row.push_back((float)dsp::powerDb(m));
         }
         st.f0Hz = (double)kLo * bh;
         pushRow(row, 120);
         st.binHz = bh;   // the grouped row has binHz * 4 per value: the UI multiplies
         // average spectrum over baseline for display
         st.avgSpec.clear();
-        for (size_t k = kLo; k <= kEnd; k++) st.avgSpec.push_back((float)db10(avg[k] / base[k]));
+        for (size_t k = kLo; k <= kEnd; k++) st.avgSpec.push_back((float)dsp::powerDb(avg[k] / base[k]));
         st.avgF0Hz = (double)kLo * bh; st.avgBinHz = bh;
         if (avgCount * st.rowSec < 60) return;
         st.peakHz.assign(5, 0.f); st.peakDb.assign(5, 0.f); st.peakQ.assign(5, 0.f);
@@ -311,7 +298,7 @@ struct EvtMonitor::Impl {
             const size_t a = (size_t)std::max(1.0, (kMode[m] - 1.6) / bh), b = std::min(kHi, (size_t)((kMode[m] + 1.6) / bh));
             size_t kb = a; double best = 0;
             for (size_t k = a; k <= b; k++) { const double r = avg[k] / base[k]; if (r > best) { best = r; kb = k; } }
-            if (db10(best) < 2.0) continue;
+            if (dsp::powerDb(best) < 2.0) continue;
             double f = (double)kb * bh;
             if (kb > 1 && kb + 1 < H) {   // parabola in the log domain
                 const double l0 = std::log(avg[kb - 1] / base[kb - 1]), l1 = std::log(best), l2 = std::log(avg[kb + 1] / base[kb + 1]);
@@ -324,7 +311,7 @@ struct EvtMonitor::Impl {
             while (lo > a && avg[lo] / base[lo] > half) lo--;
             while (hi < b && avg[hi] / base[hi] > half) hi++;
             const double w = std::max(bh, (double)(hi - lo) * bh);
-            st.peakHz[(size_t)m] = (float)f; st.peakDb[(size_t)m] = (float)db10(best); st.peakQ[(size_t)m] = (float)(f / w);
+            st.peakHz[(size_t)m] = (float)f; st.peakDb[(size_t)m] = (float)dsp::powerDb(best); st.peakQ[(size_t)m] = (float)(f / w);
             found++;
         }
         st.info.clear();
@@ -351,7 +338,7 @@ struct EvtMonitor::Impl {
         for (size_t k = 0; k < H; k++) {
             if (init) floorP[k] += (P[k] - floorP[k]) / ((double)absRow + 1.0);
             else floorP[k] += (std::min(P[k], 3.0 * floorP[k]) - floorP[k]) * (hopSec / 20.0);
-            d[k] = (float)std::clamp(db10(P[k] / std::max(floorP[k], 1e-30)), -10.0, 40.0);
+            d[k] = (float)std::clamp(dsp::powerDb(P[k] / std::max(floorP[k], 1e-30)), -10.0, 40.0);
         }
         // broadband measure over 1 - 10 kHz
         const size_t kA = (size_t)(1000.0 / (fs / N)), kB = std::min(H - 1, (size_t)(10000.0 / (fs / N)));
@@ -371,7 +358,7 @@ struct EvtMonitor::Impl {
             dispAcc.assign(H, -10.f); dispAccN = 0;
             st.f0Hz = (double)k0 * (fs / N);
         }
-        st.levelDb = (float)db10(P[kA]);
+        st.levelDb = (float)dsp::powerDb(P[kA]);
         if (absRow < 400) return;
         // ---- tweeks: examine the impulse 18 rows back
         const uint64_t cur = absRow;
@@ -476,7 +463,7 @@ struct EvtMonitor::Impl {
         // per-row: the strongest bin and the median power
         size_t kmax = 0; double pmax = 0;
         for (size_t k = 0; k < N; k++) if (P[k] > pmax) { pmax = P[k]; kmax = k; }
-        const double med = median(P) / 0.693;
+        const double med = dsp::upperMedian(P) / 0.693;
         if (gNoiseN < 60) { gNoise += (med - gNoise) / (double)(gNoiseN + 1); gNoiseN++; }
         else if (!txOn) gNoise += (med - gNoise) * (hopSec / 30.0);
         std::vector<float> row(N);
@@ -521,13 +508,13 @@ struct EvtMonitor::Impl {
             std::vector<float> r;
             for (int j = -half; j < half; j += 2) {
                 const int k1 = ((kc + j) % (int)N + (int)N) % (int)N, k2 = ((kc + j + 1) % (int)N + (int)N) % (int)N;
-                r.push_back((float)db10(std::max(P[(size_t)k1], P[(size_t)k2]) / std::max(gNoise, 1e-30)));
+                r.push_back((float)dsp::powerDb(std::max(P[(size_t)k1], P[(size_t)k2]) / std::max(gNoise, 1e-30)));
             }
             st.f0Hz = -500.0;
             pushRow(r, 120);
         }
     }
-    void levelUpdateEme(double med) { st.levelDb = (float)db10(med); }
+    void levelUpdateEme(double med) { st.levelDb = (float)dsp::powerDb(med); }
     double scoreAt(uint64_t rStart, int len, int kd) const {   // mean power in three bins over len rows from absolute row rStart
         double s = 0;
         for (int j = 0; j < len; j++) {
@@ -589,10 +576,10 @@ struct EvtMonitor::Impl {
         while (lo > -half && scoreAt(a, len, p.k0 + lo - 1) - mean > 0.5 * (best - mean)) lo--;
         while (hi < half && scoreAt(a, len, p.k0 + hi + 1) - mean > 0.5 * (best - mean)) hi++;
         EvtEvent ev; ev.timeSec = (double)p.r0 * hopSec; ev.durSec = (double)len * hopSec; ev.type = "echo";
-        ev.freqHz = bestKd * (fs / N); ev.peakDb = db10(best / std::max(mean, 1e-30)); ev.aux1 = tau;
+        ev.freqHz = bestKd * (fs / N); ev.peakDb = dsp::powerDb(best / std::max(mean, 1e-30)); ev.aux1 = tau;
         ev.aux2 = (double)(hi - lo + 1) * (fs / N);
         char b[200];
-        std::snprintf(b, sizeof b, "delay %.3f s, Doppler %+.1f Hz, %.1f dB below your carrier, %.1f sigma over the control delays, width at half height %.0f Hz", tau, ev.freqHz, db10(p.txP / std::max(best, 1e-30)), z, ev.aux2);
+        std::snprintf(b, sizeof b, "delay %.3f s, Doppler %+.1f Hz, %.1f dB below your carrier, %.1f sigma over the control delays, width at half height %.0f Hz", tau, ev.freqHz, dsp::powerDb(p.txP / std::max(best, 1e-30)), z, ev.aux2);
         ev.note = b;
         emit(ev);
         trendMax = std::max(trendMax, ev.peakDb); trendSum += tau; trendN++;
@@ -613,9 +600,9 @@ struct EvtMonitor::Impl {
         const double t = rowEnd - st.rowSec;
         std::vector<double> d(N);
         double tot = 0;
-        for (size_t k = 0; k < N; k++) { d[k] = db10(rowPow[k] / fr); tot += rowPow[k] / fr; }
-        st.levelDb = (float)db10(tot / (double)N);
-        minuteLevelSum += db10(tot / (double)N); minuteLevelN++;
+        for (size_t k = 0; k < N; k++) { d[k] = dsp::powerDb(rowPow[k] / fr); tot += rowPow[k] / fr; }
+        st.levelDb = (float)dsp::powerDb(tot / (double)N);
+        minuteLevelSum += dsp::powerDb(tot / (double)N); minuteLevelN++;
         if (bg.empty()) { bg = d; var.assign(N, 0.04); bgRows = 1; }
         const double aBg = std::max(1.0 / (bgRows + 1), st.rowSec / 20.0);
         const double thrBin = thr(1.0);
@@ -682,8 +669,8 @@ struct EvtMonitor::Impl {
         const double bh = fs / N, t = rowEnd - (double)N / fs;
         std::vector<double> q(N);
         for (size_t k = 0; k < N; k++) q[(k + N / 2) % N] = P[k];   // increasing frequency
-        const double nm = std::max(median(q) / 0.693, 1e-30);
-        st.levelDb = (float)db10(nm);
+        const double nm = std::max(dsp::upperMedian(q) / 0.693, 1e-30);
+        st.levelDb = (float)dsp::powerDb(nm);
         std::vector<double> pre(N + 1, 0.0);
         for (size_t k = 0; k < N; k++) pre[k + 1] = pre[k] + q[k];
         static const int W[5] = {5, 13, 31, 77, 155};
@@ -713,7 +700,7 @@ struct EvtMonitor::Impl {
             }
             if (zn > 0) { bestW = wn; bestC = cn; bestEx = en; }
         }
-        const double snr = bestEx > 0 ? db10(bestEx / nm) : -10.0;
+        const double snr = bestEx > 0 ? dsp::powerDb(bestEx / nm) : -10.0;
         {
             st.checkCount++;
             st.checks.push_back(bestZ >= thr(12.0) ? (float)snr : std::nanf(""));
@@ -731,7 +718,7 @@ struct EvtMonitor::Impl {
         const double dopHz = (bestC - (double)N / 2.0) * (fs / N);
         // display row (dB over the noise, 4 bins grouped)
         std::vector<float> row;
-        for (size_t k = 0; k + 3 < N; k += 4) row.push_back((float)std::clamp(db10(std::max({q[k], q[k + 1], q[k + 2], q[k + 3]}) / nm), -5.0, 40.0));
+        for (size_t k = 0; k + 3 < N; k += 4) row.push_back((float)std::clamp(dsp::powerDb(std::max({q[k], q[k + 1], q[k + 2], q[k + 3]}) / nm), -5.0, 40.0));
         pushRow(row, 120);
         trendMax = std::max(trendMax, bestZ >= thr(12.0) ? snr : 0.0);
         if (bestZ >= thr(12.0)) { trendSum += widthHz; trendN++; }
@@ -752,12 +739,12 @@ struct EvtMonitor::Impl {
         }
         st.info.clear();
         char b[120];
-        std::snprintf(b, sizeof b, "noise %.1f dB, now: %s, best width %.0f Hz, z %.1f, S/N %.1f dB", db10(nm), aOn ? "open" : "closed", widthHz, bestZ, snr); st.info.push_back(b);
+        std::snprintf(b, sizeof b, "noise %.1f dB, now: %s, best width %.0f Hz, z %.1f, S/N %.1f dB", dsp::powerDb(nm), aOn ? "open" : "closed", widthHz, bestZ, snr); st.info.push_back(b);
     }
     void finishOpening(double tEnd) {
         if (aSnr.size() < 4) { aSnr.clear(); aWidth.clear(); aDop.clear(); return; }
         std::vector<double> w = aWidth, dp = aDop;
-        const double medW = median(w), medD = median(dp);
+        const double medW = dsp::upperMedian(w), medD = dsp::upperMedian(dp);
         double m = 0, v = 0; const size_t a = 1, b = aSnr.size() - 1;
         for (size_t i = a; i < b; i++) m += aSnr[i];
         m /= (double)(b - a);
@@ -782,8 +769,6 @@ void EvtMonitor::feed(const cf* x, size_t n) { p_->feed(x, n); }
 std::vector<EvtEvent> EvtMonitor::take() { std::vector<EvtEvent> o; o.swap(p_->fresh); return o; }
 const EvtState& EvtMonitor::state() const { return p_->st; }
 void EvtMonitor::setThresholdDb(double db) { p_->thrDb = db; }
-void EvtMonitor::setBeaconOffsetHz(double hz) { p_->beaconHz = hz; p_->autoLine = false; }
-void EvtMonitor::setAutoLine(bool on) { p_->autoLine = on; }
 
 static std::string utcStamp(int64_t u) {
     const std::time_t t = (std::time_t)u;

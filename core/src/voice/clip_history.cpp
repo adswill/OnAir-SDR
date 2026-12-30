@@ -3,6 +3,7 @@
 
 #include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
+#include "dect2/common/endian.h"
 #include "dect2/voice/clip_history.h"
 #include <algorithm>
 #include <cstdio>
@@ -44,8 +45,6 @@ std::vector<size_t> clipsToDelete(const std::vector<Clip>& clips, const ClipPoli
     return del;
 }
 
-static uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
-static uint16_t rd16(const uint8_t* p) { return uint16_t(p[0] | p[1] << 8); }
 
 // finds the fmt and data chunks; dataOff/dataLen relative to the file
 static bool wavParse(FILE* f, int& rate, long& dataOff, uint32_t& dataLen) {
@@ -56,12 +55,12 @@ static bool wavParse(FILE* f, int& rate, long& dataOff, uint32_t& dataLen) {
     for (int guard = 0; guard < 32; guard++) {
         uint8_t ch[8];
         if (fread(ch, 1, 8, f) != 8) return false;
-        const uint32_t len = rd32(ch + 4);
+        const uint32_t len = endian::loadLe32(ch + 4);
         if (memcmp(ch, "fmt ", 4) == 0 && len >= 16) {
             uint8_t b[16];
             if (fread(b, 1, 16, f) != 16) return false;
-            if (rd16(b) != 1 || rd16(b + 2) != 1 || rd16(b + 14) != 16) return false;   // 16 bit mono PCM only
-            rate = int(rd32(b + 4));
+            if (endian::loadLe16(b) != 1 || endian::loadLe16(b + 2) != 1 || endian::loadLe16(b + 14) != 16) return false;   // 16 bit mono PCM only
+            rate = int(endian::loadLe32(b + 4));
             fmt = rate > 0;
             if (len > 16) fseek(f, long(len - 16), SEEK_CUR);
         } else if (memcmp(ch, "data", 4) == 0) {
@@ -96,7 +95,7 @@ bool wavReadMono16(const std::string& path, std::vector<int16_t>& pcm, int& rate
         std::vector<uint8_t> raw(n);
         fseek(f, off, SEEK_SET);
         ok = fread(raw.data(), 1, n, f) == n;
-        if (ok) { pcm.resize(n / 2); for (size_t i = 0; i < pcm.size(); i++) pcm[i] = int16_t(rd16(&raw[2 * i])); }
+        if (ok) { pcm.resize(n / 2); for (size_t i = 0; i < pcm.size(); i++) pcm[i] = int16_t(endian::loadLe16(&raw[2 * i])); }
     }
     fclose(f);
     return ok;

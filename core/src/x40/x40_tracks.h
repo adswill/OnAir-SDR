@@ -57,12 +57,10 @@ public:
     double binHz() const { return fs_ / kFft; }
     int snapshots() const { return snap_; }
     double noise() const { return noise_; }
-    int lastPeaks() const { return lastPeaks_; }
     std::vector<Track>& tracks() { return tracks_; }
     const std::vector<Track>& tracks() const { return tracks_; }
     std::function<void()> onSnapshot;
     // level of the signal that is at frequency hz (Hz from the centre) in the last snapshot's spectrum, in dB over the noise (for a lookup of a place with no peak)
-    float lastSpectrumDb(double hz) const { return spectrumDb(hz); }
     double lastPeakDbAt(double hz, double tolBins, double* where = nullptr) const {
         double best = -99, bw = 0; const int k0 = bin(hz), tb = (int)std::ceil(tolBins);
         for (int d = -tb; d <= tb; d++) { const int k = (k0 + d + kFft) % kFft; const double db = 10 * std::log10(std::max(1e-30, (double)last_[k] / noise_)); if (db > best) { best = db; bw = (k < kFft / 2 ? k : k - kFft) * binHz(); } }

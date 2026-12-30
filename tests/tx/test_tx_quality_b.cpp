@@ -178,18 +178,18 @@ bool measure(const TxModeSpec& m, Q& q, std::string& err) {
         if (inb <= 0) return -200.0;
         return std::max(loFits ? db(adjLo / inb) : -200.0, hiFits ? db(adjHi / inb) : -200.0);
     };
-    double far = 0, inPk = 0, outPk = 0;
+    double farPow = 0, inPk = 0, outPk = 0;
     for (int i = 0; i < nfft; i++) {
         const double ad = std::fabs(i - c);
         if (ad <= B / 2) inPk = std::max(inPk, p[(size_t)i]);
-        if (ad > 3 * B) far += p[(size_t)i];
+        if (ad > 3 * B) farPow += p[(size_t)i];
         if (ad > 1.5 * B) outPk = std::max(outPk, p[(size_t)i]);
     }
     q.aclrDb = aclrOf(p);
     std::vector<double> ps;
     welch(x, nfft, ps, true);
     q.aclrSteadyDb = aclrOf(ps);   // inside the bursts only: -200 when no 4096-sample stretch is free of silence
-    q.farDb = db(far / tot);
+    q.farDb = db(farPow / tot);
     q.spurDb = outPk > 0 ? db(outPk / inPk) : -200;
     return true;
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/tg_dir.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -15,13 +16,6 @@ std::string norm(const std::string& s) {
     std::string o;
     for (unsigned char c : s) if (std::isalnum(c)) o += (char)std::tolower(c);
     return o;
-}
-std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
 }
 bool nextRecord(const std::string& t, size_t& p, char sep, std::vector<std::string>& f) {
     f.clear();
@@ -42,7 +36,7 @@ bool nextRecord(const std::string& t, size_t& p, char sep, std::vector<std::stri
     return true;
 }
 bool parseId(const std::string& s0, uint32_t& v) {
-    const std::string s = trim(s0);
+    const std::string s = str::trimSpace(s0);
     if (s.empty() || s.size() > 10) return false;
     for (unsigned char c : s) if (!std::isdigit(c)) return false;
     const unsigned long long x = std::strtoull(s.c_str(), nullptr, 10);
@@ -85,12 +79,12 @@ size_t TgDir::import(const std::string& csvIn, TgKind panelKind, size_t* skipped
     size_t p = 0; std::vector<std::string> f; bool firstRow = true;
     uint32_t tmp;
     while (nextRecord(csv, p, sep, f)) {
-        { bool blank = true; for (const auto& c : f) if (!trim(c).empty()) { blank = false; break; } if (blank) continue; }
+        { bool blank = true; for (const auto& c : f) if (!str::trimSpace(c).empty()) { blank = false; break; } if (blank) continue; }
         if (!f.empty() && !f[0].empty() && f[0][0] == '#') continue;
         if (firstRow) {
             firstRow = false;
             bool header = false;
-            for (const auto& c : f) if (!trim(c).empty() && !parseId(c, tmp)) { header = true; break; }
+            for (const auto& c : f) if (!str::trimSpace(c).empty() && !parseId(c, tmp)) { header = true; break; }
             if (header && !parseId(f[0], tmp)) {
                 cKind = cId = cName = cGroup = cNote = cDesc = cCat = -1;
                 int cAlpha = -1, cTag = -1, cName2 = -1;
@@ -113,7 +107,7 @@ size_t TgDir::import(const std::string& csvIn, TgKind panelKind, size_t* skipped
                 continue;
             }
         }
-        auto at = [&](int i) { return i >= 0 && (size_t)i < f.size() ? trim(f[(size_t)i]) : std::string(); };
+        auto at = [&](int i) { return i >= 0 && (size_t)i < f.size() ? str::trimSpace(f[(size_t)i]) : std::string(); };
         TgDirEntry e; e.kind = panelKind;
         if (cKind >= 0) {
             bool any = false; TgKind k = panelKind;
@@ -147,18 +141,18 @@ bool TgDir::find(TgKind k, uint32_t id, TgDirEntry& out) const {
     out = it->second; return true;
 }
 std::string TgDir::label(TgKind k, uint32_t id) const { TgDirEntry e; return find(k, id, e) ? e.name : std::string(); }
-void TgDir::set(const TgDirEntry& e) { if (trim(e.name).empty()) m_.erase({(int)e.kind, e.id}); else m_[{(int)e.kind, e.id}] = e; }
+void TgDir::set(const TgDirEntry& e) { if (str::trimSpace(e.name).empty()) m_.erase({(int)e.kind, e.id}); else m_[{(int)e.kind, e.id}] = e; }
 bool TgDir::erase(TgKind k, uint32_t id) { return m_.erase({(int)k, id}) > 0; }
 size_t TgDir::count(TgKind k) const { size_t n = 0; for (const auto& kv : m_) if (kv.second.kind == k) n++; return n; }
 
 std::vector<TgDirEntry> TgDir::entries(TgKind k, const std::string& filter) const {
     std::vector<std::string> words;
-    { std::istringstream ws(lower(filter)); std::string w; while (ws >> w) words.push_back(w); }
+    { std::istringstream ws(str::lower(filter)); std::string w; while (ws >> w) words.push_back(w); }
     std::vector<TgDirEntry> v;
     for (const auto& kv : m_) {
         if (kv.second.kind != k) continue;
         const TgDirEntry& e = kv.second;
-        const std::string hay = std::to_string(e.id) + " " + lower(e.name) + " " + lower(e.group) + " " + lower(e.note);
+        const std::string hay = std::to_string(e.id) + " " + str::lower(e.name) + " " + str::lower(e.group) + " " + str::lower(e.note);
         bool ok = true;
         for (const auto& w : words) if (hay.find(w) == std::string::npos) { ok = false; break; }
         if (ok) v.push_back(e);

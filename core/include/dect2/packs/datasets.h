@@ -85,7 +85,6 @@ const std::string& userDir();
 std::string userText(const std::string& id);         // the override text, "" when none
 bool hasUserCopy(const std::string& id);
 bool readMeta(const std::string& id, UserMeta& m);
-std::string userCopyPath(const std::string& id);
 unsigned long long userCopyBytes(const std::string& id);
 // Import: validate, then store. False (and err) when the file is damaged; validation is always filled (the window shows it as a preview before the user confirms).
 bool importFile(const Descriptor& d, const std::string& path, Validation& v, std::string& err, const std::string& version = std::string());

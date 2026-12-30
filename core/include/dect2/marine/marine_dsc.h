@@ -63,7 +63,6 @@ public:
     void pushBit(float soft);
     bool locked() const { return locked_; }
     uint64_t callsOk() const { return ok_; }
-    uint64_t callsBad() const { return bad_; }
 private:
     struct Sym { int s = -1; float conf = 0; unsigned raw = 0; };
     void onSymbol(int s, float conf, unsigned raw);

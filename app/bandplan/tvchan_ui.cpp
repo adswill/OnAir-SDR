@@ -113,7 +113,7 @@ bool tvChannelCombo(App& a) {
 
     char lbl[64];
     std::snprintf(lbl, sizeof lbl, "%s", cur ? cur->label.c_str() : tr("Channel"));
-    ImGui::SetNextItemWidth(std::min(86 * gUi, ImGui::GetContentRegionAvail().x));
+    ImGui::SetNextItemWidth(std::min(86 * gUi, std::max(40 * gUi, ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - 2 * gUi)));
     if (ImGui::BeginCombo("##list", lbl)) {
         // the plan: a country or region; its name is the header
         char hdr[200];
@@ -160,7 +160,7 @@ bool tvChannelCombo(App& a) {
     ImGui::SameLine(0, 2 * gUi);
     if (ImGui::ArrowButton("##next", ImGuiDir_Right)) stepBy(+1);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Next channel of the plan"));
-    ImGui::SameLine(0, 4 * gUi);
+    sameLineIf(ImGui::CalcTextSize("(?)").x, 4 * gUi);
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered()) {
         ImGui::BeginTooltip();

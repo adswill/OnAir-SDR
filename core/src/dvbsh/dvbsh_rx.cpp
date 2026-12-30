@@ -5,6 +5,8 @@
 #include "dect2/dvbsh/dvbsh_rx.h"
 #include "dect2/dvbt/dvbt.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/ofdm/echo_window.h"
+#include "dect2/t2/t2ofdm.h"
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -47,11 +49,23 @@ struct Receiver::Impl {
     TpsFrame tf[4];
     bool tfOk[4] = {false, false, false, false};
     int symsSinceSync = 0;
-    double drift = 0;             // accumulated timing slope (rad per carrier)
-    int shiftPending = 0;
 
-    // channel estimate
-    std::vector<cf32> Hp;         // at pilot carriers (k % 3 == 0)
+    // channel estimate: every third carrier gets a scattered pilot every fourth symbol. The symbols wait kDelay symbols, so that their channel is
+    // interpolated between the pilots before and after them; the pilots are averaged over time with a gain chosen from how fast the channel moves
+    // against the noise, and between the pilots only the delays of the measured paths pass (as the ISDB-T and DVB-T receivers do).
+    static constexpr int kHist = 5, kDelay = 8;
+    struct Pend { std::vector<cf32> Y; int l = 0, frameIdx = 0, sf = 0; long t = 0; };
+    std::deque<Pend> pend;
+    std::vector<cf32> Yd, cpPrev;           // this symbol with the tracked phase and slope taken out; the continual pilots of the one before
+    double accPhi = 0, accSlope = 0;        // common phase, and phase per carrier (timing), taken out of the symbols
+    std::vector<cf32> gAvg, raw1, raw2, gh, gi, Hs;
+    std::vector<int> gCnt; std::vector<long> gt;
+    double ceD1 = 0, ceD2 = 0, ceAlpha = 1; int ceStats = 0;
+    GridInterpolator interp;
+    ofdm::EchoWindow window;
+    double cohAvg = 0; long estStart = 0;      // agreement of the continual pilots from symbol to symbol; when the estimate began
+    int backoff = 0; long long winShift = 0;   // samples the window has moved since the lock, turned back in the carriers
+    bool pathsKnown = false; double pathLo = 0, pathHi = 0, timingAcc = 0;
     float sigma2 = 0.1f;
     double sigAvg = 1;
 
@@ -74,7 +88,7 @@ struct Receiver::Impl {
     void resetAll() {
         buf.clear(); base = 0; level = 0; intKnown = false; intVotes = 0; havePrev = false; tpsHist.clear(); symIdx = -1; tpsFails = 0;
         for (bool& b : tfOk) b = false;
-        paramsKnown = false; dataOn = false; fnorm = 0; drift = 0;
+        paramsKnown = false; dataOn = false; fnorm = 0; pend.clear();
         RxStatus keep;
         keep.codewordsOk = st.codewordsOk; keep.codewordsBad = st.codewordsBad; keep.packetsOk = st.packetsOk; keep.packetsBad = st.packetsBad;
         keep.tpsFrames = st.tpsFrames;
@@ -112,7 +126,9 @@ struct Receiver::Impl {
                 }
                 for (int t = 0; t < s; t++) {
                     const double r = std::abs(acc[t]) / (en[t] + 1e-30);
-                    if (r > best) { best = r; bm = m; bg = g; bt = t; bphase = std::arg(acc[t]); }
+                    // Eight symbols of 1K with a guard interval of 1/32 last as long as one of 8K, and their pilots correlate over it (0.7): when two equal
+                    // paths halve the peak of the 1K signal that would win, so a larger size has to be clearly better than a smaller one
+                    if (r > (bm >= 0 && m != bm && best > 0.25 ? 1.5 * best : best)) { best = r; bm = m; bg = g; bt = t; bphase = std::arg(acc[t]); }
                 }
             }
         }
@@ -125,12 +141,12 @@ struct Receiver::Impl {
         fft = std::make_unique<Fft>(N);
         fnorm = -bphase / (kTwoPi * N);
         ncoPhase = 0; ncoPos = base;
-        const int backoff = std::max(1, G / 8);
+        backoff = std::max(1, G / 8);
         pos = base + bt + G - backoff;
-        Y.assign(K, 0); Yprev.assign(K, 0); Hp.assign(K, 0);
+        Y.assign(K, 0); Yprev.assign(K, 0); startEstimate(); window.reset(N, G); winShift = 0;
         level = 1; st.level = 1;
         if (getenv("DVBSH_DEBUG")) fprintf(stderr, "dvbsh: search %s GI %d metric %.3f t %d fnorm %.6f\n", modeName(mode), guard, best, bt, fnorm);
-        intKnown = false; intVotes = 0; havePrev = false; symIdx = -1; tpsHist.clear(); drift = 0;
+        intKnown = false; intVotes = 0; havePrev = false; symIdx = -1; tpsHist.clear();
         return true;
     }
 
@@ -154,6 +170,7 @@ struct Receiver::Impl {
     inline int bin(int k) const { return ((k - kc) % N + N) % N; }
 
     void processSymbol() {
+        const long long start = pos - G + backoff;   // where the symbol's guard interval begins
         fftAt(pos);
         pos += S;
         if (!intKnown) {
@@ -213,7 +230,7 @@ struct Receiver::Impl {
                 TpsFrame f;
                 if (tpsDecode(b, f, 1) && f.mode == mode && f.guard == guard) {
                     if (getenv("DVBSH_DEBUG")) fprintf(stderr, "dvbsh: TPS sync frame %d\n", f.frameIdx);
-                    symIdx = 0; frameIdx = (f.frameIdx + 1) & 3; symsSinceSync = 0; tpsFails = 0;
+                    symIdx = 0; frameIdx = (f.frameIdx + 1) & 3; symsSinceSync = 0; tpsFails = 0; startEstimate();
                     tf[f.frameIdx] = f; tfOk[f.frameIdx] = true;
                     for (int i = 0; i < 4; i++) if (i != f.frameIdx) tfOk[i] = false;
                     level = std::max(level, 1);
@@ -225,7 +242,8 @@ struct Receiver::Impl {
         }
         const int l = symIdx;
         frameBits[l] = tb;
-        symbolData(l, cpe);
+        if (start - S >= base && (!window.anchored() || l % 4 == 0)) window.foldPrefix(&buf[(size_t)(start - S - base)], start - S);   // (the symbol before: all of it is there)
+        symbolData(l);
         if (l == 67) endOfFrame();
         Yprev = Y;
         if (++symIdx == 68) { symIdx = 0; frameIdx = (frameIdx + 1) & 3; }
@@ -292,67 +310,115 @@ struct Receiver::Impl {
     std::vector<cf32> cells, deint;
     std::vector<float> n0, n0d, llr, stream;
     std::vector<std::complex<double>> zbuf;
-    void symbolData(int l, double /*cpe*/) {
+    void startEstimate() {
+        const size_t M = (size_t)(K + 2) / 3;
+        gAvg.assign(M, cf32(0, 0)); raw1 = gAvg; raw2 = gAvg; gCnt.assign(M, 0); gh.assign(M * kHist, cf32(0, 0)); gt.assign(M * kHist, -1);
+        pend.clear(); cpPrev.clear(); accPhi = accSlope = 0; ceStats = 0; ceAlpha = 1; pathsKnown = false; timingAcc = 0; cohAvg = 0; estStart = 0;
+    }
+    // the averaged pilots at symbol m: a cubic through the two before and the two after it, a line or the nearest at the ends. Every fourth grid
+    // point got its pilots in the same symbols, so there are four sets of weights.
+    void inTime(long m, std::vector<cf32>& out) const {
+        const size_t M = gAvg.size(); out.resize(M);
+        for (size_t c = 0; c < 4; c++) {
+            const long* t = &gt[c * kHist]; float w[kHist] = {};
+            int j = 0; while (j < kHist && (t[j] < 0 || t[j] <= m)) j++;
+            if (j == kHist) w[kHist - 1] = 1;
+            else if (j == 0 || t[j - 1] < 0) w[j] = 1;
+            else if (j >= 2 && j + 1 < kHist && t[j - 2] >= 0) {
+                for (int a = j - 2; a < j + 2; a++) { double v = 1; for (int b = j - 2; b < j + 2; b++) if (b != a) v *= (double)(m - t[b]) / (double)(t[a] - t[b]); w[a] = (float)v; }
+            } else { w[j] = (float)(m - t[j - 1]) / (float)(t[j] - t[j - 1]); w[j - 1] = 1 - w[j]; }
+            for (size_t g = c; g < M; g += 4) { cf32 s(0, 0); for (int a = 0; a < kHist; a++) s += gh[g * kHist + (size_t)a] * w[a]; out[g] = s; }
+        }
+    }
+    float stepR[64], stepI[64];
+    void symbolData(int l) {
         const auto& w = dvbt::prbsW();
         const auto& cp = continualPilots(mode);
         auto pv = [&](int k) { return (w[k] ? -1.f : 1.f) * 4.f / 3.f; };
-        carrierRoles(mode, l, roles);
-        // the window moved by a sample after the last symbol: turn the estimates with it
-        if (shiftPending) {
-            for (int k = 0; k < K; k += 3) {
-                const double a = -shiftPending * kTwoPi * (k - kc) / N;
-                Hp[k] *= cf32((float)std::cos(a), (float)std::sin(a));
+        const long now = ++symsSinceSync;
+        // common phase and phase slope (the drift of the clock) since the last symbol, from the continual pilots
+        double slope = 0;
+        if (!cpPrev.empty()) {
+            std::complex<double> z0 = 0; zbuf.resize(cp.size()); double kbar = 0;
+            for (size_t i = 0; i < cp.size(); i++) { zbuf[i] = std::complex<double>(Y[(size_t)cp[i]]) * std::polar(1.0, -(accPhi + accSlope * (cp[i] - kc))) * std::conj(std::complex<double>(cpPrev[i])); z0 += zbuf[i]; }
+            double sw = 0, num = 0, den = 0;
+            for (const auto& z : zbuf) sw += std::abs(z);
+            const double coh = sw > 0 ? std::abs(z0) / sw : 1; sw = 0;
+            const bool jump = coh < 0.3 && cohAvg > 0.6;   // samples were lost: the carriers have turned by whole turns across the band
+            if (!jump) cohAvg += 0.1 * (coh - cohAvg);
+            else {
+                while (!pend.empty()) { const Pend q = std::move(pend.front()); pend.pop_front(); equalise(q); }   // these still have their channel
+                std::fill(gCnt.begin(), gCnt.end(), 0); std::fill(gt.begin(), gt.end(), -1L);
+                pathsKnown = false; window.reset(N, G); estStart = now; z0 = 1; zbuf.assign(zbuf.size(), 0);
             }
-            shiftPending = 0;
-        }
-        // phase and timing drift since the last estimate, from the continual pilots
-        if (symsSinceSync > 0) {
-            // common phase, then a least-squares phase slope across the continual pilots (timing drift)
-            std::complex<double> z0 = 0;
-            double err = 0, pw = 0;
-            zbuf.resize(cp.size());
-            for (size_t i = 0; i < cp.size(); i++) {
-                const int k = cp[i];
-                zbuf[i] = std::complex<double>(Y[k]) * std::conj(std::complex<double>(Hp[k]) * (double)pv(k));
-                z0 += zbuf[i];
-            }
-            const double ph0 = std::arg(z0);
-            double kbar = 0;
-            for (int k : cp) kbar += k;
-            kbar /= cp.size();
-            double num = 0, den = 0;
-            for (size_t i = 0; i < cp.size(); i++) {
-                const double ph = std::arg(zbuf[i] * std::conj(z0));
-                const double dk = cp[i] - kbar;
-                num += dk * ph; den += dk * dk;
-            }
-            double slope = den > 0 ? num / den : 0;
+            for (size_t i = 0; i < cp.size(); i++) { const double a = std::abs(zbuf[i]); sw += a; kbar += a * cp[i]; }
+            kbar /= std::max(sw, 1e-30);
+            for (size_t i = 0; i < cp.size(); i++) { const double a = std::abs(zbuf[i]), dk = cp[i] - kbar; num += a * dk * std::arg(zbuf[i] * std::conj(z0)); den += a * dk * dk; }
+            if (den > 0) slope = num / den;
             if (!std::isfinite(slope)) slope = 0;
-            const double phc = ph0 - slope * (kbar - kc);   // the common phase at the centre carrier
-            const cf32 r0((float)std::cos(phc), (float)std::sin(phc));
-            for (int k = 0; k < K; k += 3) {
-                const double a = slope * (k - kc);
-                Hp[k] *= r0 * cf32((float)std::cos(a), (float)std::sin(a));
-            }
-            for (int k : cp) { err += std::norm(Y[k] - Hp[k] * pv(k)); pw += std::norm(Hp[k]); }
-            const float s2 = (float)(err / cp.size() / 2.0);   // the prediction error holds the noise twice
-            sigma2 = symsSinceSync < 8 ? s2 : 0.9f * sigma2 + 0.1f * s2;
-            sigAvg = pw / cp.size();
-            drift += slope;
-            // keep the window inside the guard: a slope of 2 pi / N per carrier is one sample. The next FFT takes the moved window, so the
-            // estimates turn with it after this symbol's pilots are in.
-            if (std::fabs(drift) * N / kTwoPi >= 1.0) {
-                shiftPending = drift > 0 ? 1 : -1;   // window late: move it earlier
-                pos -= shiftPending;
-                drift -= shiftPending * kTwoPi / N;
+            if (!jump) { accSlope += slope; accPhi += std::arg(z0) - slope * (kbar - kc); }
+            accPhi = std::remainder(accPhi, kTwoPi);
+        }
+        Yd.resize((size_t)K);
+        for (int k0 = 0; k0 < K; k0 += 64) {   // (a table of 64 steps, and the start of every 64 carriers)
+            const std::complex<double> z0 = std::polar(1.0, -(accPhi + accSlope * (k0 - kc))); const float zr = (float)z0.real(), zi = (float)z0.imag();
+            if (k0 == 0) for (int j = 0; j < 64; j++) { stepR[j] = (float)std::cos(accSlope * j); stepI[j] = (float)-std::sin(accSlope * j); }
+            const int n = std::min(64, K - k0); const float* y = reinterpret_cast<const float*>(&Y[(size_t)k0]); float* o = reinterpret_cast<float*>(&Yd[(size_t)k0]);
+            for (int j = 0; j < n; j++) { const float a = zr * stepR[j] - zi * stepI[j], b = zr * stepI[j] + zi * stepR[j]; o[2 * j] = y[2 * j] * a - y[2 * j + 1] * b; o[2 * j + 1] = y[2 * j] * b + y[2 * j + 1] * a; }
+        }
+        cpPrev.resize(cp.size()); for (size_t i = 0; i < cp.size(); i++) cpPrev[i] = Yd[(size_t)cp[i]];
+        // the pilots of this symbol
+        double d1 = 0, d2 = 0, pw = 0; long n1 = 0, n2 = 0;
+        for (int k = 3 * (l % 4); k < K; k += 12) {
+            const size_t g = (size_t)k / 3; const cf32 v = Yd[(size_t)k] / pv(k);
+            if (gCnt[g] >= 1) { d1 += std::norm(v - raw1[g]); n1++; }
+            if (gCnt[g] >= 2) { d2 += std::norm(v - raw2[g]); n2++; }
+            pw += std::norm(v);
+            raw2[g] = raw1[g]; raw1[g] = v; gCnt[g]++;
+            gAvg[g] += (float)std::max(ceAlpha, 1.0 / gCnt[g]) * (v - gAvg[g]);
+            cf32* h = &gh[g * kHist]; long* t = &gt[g * kHist];
+            for (int j = 0; j + 1 < kHist; j++) { h[j] = h[j + 1]; t[j] = t[j + 1]; }
+            h[kHist - 1] = gAvg[g]; t[kHist - 1] = now;
+        }
+        sigAvg = pw / ((K + 11 - 3 * (l % 4)) / 12);
+        // E|p - p(-4)|^2 = 2 r + q, E|p - p(-8)|^2 = 2 r + 4 q (r: the noise of a pilot, q: how far the channel moves in four symbols)
+        if (n1) {
+            d1 /= (double)n1; d2 = n2 ? d2 / (double)n2 : d1;
+            const double a = std::max(0.08, 1.0 / ++ceStats); ceD1 += a * (d1 - ceD1); ceD2 += a * (d2 - ceD2);
+            const double r = ceStats < 8 ? 0.5 * ceD1 : std::max(0.02 * ceD1, (4 * ceD1 - ceD2) / 6), q = std::max(0.0, (ceD2 - ceD1) / 3);
+            double least = 1e300; ceAlpha = 1;
+            if (ceStats >= 8) for (int i = 2; i <= 20; i++) { const double b = i / 20.0, e = q * ((1 - b) / b) * ((1 - b) / b) + r * b / (2 - b); if (e < least) { least = e; ceAlpha = b; } }
+            sigma2 = (float)std::max(1e-12, r * 16.0 / 9.0);
+        }
+        if (sigma2 > 0) st.snrDb = 10 * std::log10(std::max(1e-6, sigAvg / sigma2));
+        // the window: whole samples of the drift, and where the impulse response wants it (from the next symbol on)
+        int shift = 0;
+        timingAcc -= slope * N / kTwoPi;
+        if (std::fabs(timingAcc) >= 1) { shift = (int)std::lround(timingAcc); timingAcc -= shift; }
+        pend.push_back({Yd, l, frameIdx, sf, now});
+        if (now - estStart >= 12 && ((now - estStart) == 12 || now % 16 == 0)) {
+            inTime(now - kDelay, gi);
+            window.addGrid(gi.data(), (int)gi.size());
+            const double offs = backoff + accSlope * N / kTwoPi; int move = 0; double lo = 0, hi = 0;   // a path `d` after the window's symbol start: delay d + offs in the grid
+            if (window.place(pos - G + backoff, offs, move, lo, hi)) {
+                pathsKnown = true; pathLo = lo; pathHi = hi; shift += move;
+                if (getenv("DVBSH_DEBUG")) fprintf(stderr, "dvbsh: paths %.0f .. %.0f, window moved %d\n", lo - offs, hi - offs, move);
             }
         }
-        for (int k = 3 * (l % 4); k < K; k += 12) Hp[k] = Y[k] / pv(k);
-        for (int k : cp) Hp[k] = Y[k] / pv(k);
-        symsSinceSync++;
-        if (sigma2 > 0) st.snrDb = 10 * std::log10(std::max(1e-6, sigAvg / sigma2));
-        if (!dataOn || symsSinceSync < 5) return;
-        if (!dataStarted) { if (l != 0 || frameIdx != 0) return; dataStarted = true; }
+        if (shift) { pos += shift; accSlope += shift * kTwoPi / N; shiftPrev(shift); }
+        if (pend.size() > (size_t)kDelay) { const Pend q = std::move(pend.front()); pend.pop_front(); equalise(q); }
+    }
+    // the carriers of the symbol before, as the moved window would have shown them (the differential TPS and carrier tracking compare with it)
+    void shiftPrev(int shift) { const std::complex<double> s1 = std::polar(1.0, shift * kTwoPi / N); std::complex<double> z = std::polar(1.0, -shift * kTwoPi / N * kc); for (int k = 0; k < K; k++) { Y[(size_t)k] *= cf32((float)z.real(), (float)z.imag()); z *= s1; } }
+    void equalise(const Pend& pe) {
+        const int l = pe.l;
+        if (!dataOn || pe.t < 5) return;
+        if (!dataStarted) { if (l != 0 || pe.frameIdx != 0) return; dataStarted = true; }
+        carrierRoles(mode, l, roles);
+        inTime(pe.t, gi);
+        const double half = 0.5 * (pathHi - pathLo) * 1.4 + 48 * N / 8192.0 + 8;
+        if (pathsKnown) interp.run(gi, 3, K, N, 0.5 * (pathLo + pathHi), Hs, std::min(1.0, half / (N / 6.0)));
+        else interp.run(gi, 3, K, N, G / 2.0 + accSlope * N / kTwoPi, Hs, 1.0);
 
         // equalise the data cells
         const int Nd = dataCarriers(mode);
@@ -360,11 +426,9 @@ struct Receiver::Impl {
         int q = 0;
         for (int k = 0; k < K; k++) {
             if (roles[k] != 0) continue;
-            const int k0 = k / 3 * 3;
-            const float f = (float)(k - k0) / 3.f;
-            const cf32 h = k0 + 3 < K ? Hp[k0] * (1.f - f) + Hp[k0 + 3] * f : Hp[k0];
+            const cf32 h = Hs[(size_t)k];
             const float hh = std::max(1e-12f, std::norm(h));
-            cells[q] = Y[k] * std::conj(h) / hh;
+            cells[q] = pe.Y[(size_t)k] * std::conj(h) / hh;
             n0[q] = 0.5f * sigma2 / hh;   // per axis (dvbt::demap)
             q++;
         }
@@ -385,9 +449,9 @@ struct Receiver::Impl {
         }
         // position in the SH frame
         const int fps = framesPerShFrame(p);
-        const int frameNo = sf * 4 + frameIdx;
+        const int frameNo = pe.sf * 4 + pe.frameIdx;
         const long long bitPos = (long long)(frameNo % std::max(1, fps)) * 68 * (Nd * v) + (long long)l * (Nd * v);
-        if (bitPos % ((long long)kShFrameIu * kIuBits) == 0 && gIn % kShFrameIu != 0) { startData(); dataStarted = true; }
+        if (bitPos % ((long long)kShFrameIu * kIuBits) == 0 && gIn % kShFrameIu != 0) { startData(); if (!dataOn) return; dataStarted = true; }
         if (gIn == 0 && bitPos % ((long long)kShFrameIu * kIuBits) != 0) return;   // wait for a SH frame start
         for (size_t i = 0; i < stream.size(); i++) {
             const float t = std::max(-127.f, std::min(127.f, std::round(stream[i] * kLlrScale)));
@@ -461,7 +525,6 @@ Receiver::~Receiver() = default;
 void Receiver::configure(double fs) { d_->fs = fs; d_->resetAll(); }
 void Receiver::reset() { d_->resetAll(); }
 void Receiver::setLowPriority(bool lp) { if (lp != d_->lowPriority) { d_->lowPriority = lp; d_->dataOn = false; if (d_->paramsKnown) d_->startData(); } }
-void Receiver::setMaxInterleaverBytes(size_t b) { d_->maxTiBytes = b; }
 void Receiver::setPacketCallback(std::function<void(const uint8_t*, size_t)> cb) { d_->cb = std::move(cb); }
 void Receiver::feed(const cf32* x, size_t n) { d_->feed(x, n); }
 RxStatus Receiver::status() const { return d_->st; }

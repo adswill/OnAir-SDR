@@ -40,7 +40,6 @@ namespace dect2::ag {
 
 // ============================================================================================================================ 1. radio models
 enum class StageKind { Lna, Mixer, Vga, If, Amp, Atten, Overall };
-const char* stageKindName(StageKind k);
 
 struct GainStage {
     std::string id;               // "lna", "vga", "overall", "rfgr", "amp" ...

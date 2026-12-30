@@ -4,6 +4,7 @@
 // GPS navigation message and the models of IS-GPS-200 (see gnss_nav.h).
 #include "dect2/gnss/gnss_nav.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/bits.h"
 #include <cmath>
 
 namespace dect2 {
@@ -22,16 +23,15 @@ template <size_t N> static uint32_t maskOf(const uint8_t (&l)[N]) {
     for (size_t i = 0; i < N; i++) m |= 1u << (24 - l[i]);
     return m;
 }
-static int parity32(uint32_t v) { return __builtin_parity(v); }
 
 uint32_t lnavParity(uint32_t d24, int d29, int d30) {
     static const uint32_t m25 = maskOf(kPar25), m26 = maskOf(kPar26), m27 = maskOf(kPar27), m28 = maskOf(kPar28), m29 = maskOf(kPar29), m30 = maskOf(kPar30);
-    const uint32_t p25 = (uint32_t)(d29 ^ parity32(d24 & m25));
-    const uint32_t p26 = (uint32_t)(d30 ^ parity32(d24 & m26));
-    const uint32_t p27 = (uint32_t)(d29 ^ parity32(d24 & m27));
-    const uint32_t p28 = (uint32_t)(d30 ^ parity32(d24 & m28));
-    const uint32_t p29 = (uint32_t)(d30 ^ parity32(d24 & m29));
-    const uint32_t p30 = (uint32_t)(d29 ^ parity32(d24 & m30));
+    const uint32_t p25 = (uint32_t)(d29 ^ bits::parity32(d24 & m25));
+    const uint32_t p26 = (uint32_t)(d30 ^ bits::parity32(d24 & m26));
+    const uint32_t p27 = (uint32_t)(d29 ^ bits::parity32(d24 & m27));
+    const uint32_t p28 = (uint32_t)(d30 ^ bits::parity32(d24 & m28));
+    const uint32_t p29 = (uint32_t)(d30 ^ bits::parity32(d24 & m29));
+    const uint32_t p30 = (uint32_t)(d29 ^ bits::parity32(d24 & m30));
     return p25 << 5 | p26 << 4 | p27 << 3 | p28 << 2 | p29 << 1 | p30;
 }
 

@@ -4,6 +4,7 @@
 // DTMB screens: status bar, the analysis row (constellation, channel impulse response from the PN header, C/N and MER history, codeword loss),
 // the Receiver tab, the decoder option and the options of the test signal. The TV tab, services and the player are the shared ones.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/dsp/gpu_ldpc.h"
 #include <cmath>
 #include <deque>
@@ -80,7 +81,7 @@ void status(App& a) {
     const float loss = recentLoss();
     int ldpc = 0;
     if (on && t.siOk) ldpc = (loss >= 0 && loss > 20) ? 3 : t.dataValid ? 1 : t.blocksBad > 0 ? 3 : 2;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("PN sync", !on ? 0 : t.state >= 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("SI", !on ? 0 : t.siOk ? 1 : t.state >= 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("Carrier", !on ? 0 : t.carriers > 0 ? 1 : t.state >= 1 ? 2 : 0); flowNext(12 * gUi);

@@ -114,7 +114,6 @@ public:
     Page query(const Query& q) const;
     int64_t count(const Query& q) const;
     std::vector<SessionLink> links(uint64_t id) const;
-    std::vector<SessionLink> linksOfType(uint8_t type, int32_t mode = -1) const;
     std::vector<LibFile> libraryFiles(uint8_t linkType) const;
     bool note(uint64_t id, Note& out) const;
     std::string meta(const std::string& key) const;

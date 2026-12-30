@@ -31,9 +31,6 @@ public:
     uint64_t framesStarted() const { return frames_; }
     float carrierDb() const;                 // smoothed carrier level of the last samples, dB below full scale
     double audioRate() const { return audioRate_; }
-    // for the tests: the demodulator's bits (polarity as the framer sees them) since the last call, when recording is on
-    void recordBits(bool on) { rec_ = on; bits_.clear(); }
-    const std::vector<uint8_t>& bits() const { return bits_; }
 
 private:
     // The MSK demodulator can settle on a sampling instant that suits the data badly, and then loses a bit in a long block. Several
@@ -87,8 +84,6 @@ private:
     std::vector<Pending> pending_;
     std::vector<AcarsRawBlock> blocks_;
     uint64_t frames_ = 0;
-    bool rec_ = false;
-    std::vector<uint8_t> bits_;
 };
 
 } // namespace dect2

@@ -293,13 +293,6 @@ Ac4Descriptor parseAc4Descriptor(const uint8_t* p, size_t n) {
     return a;
 }
 
-namespace {
-std::mutex gDsiMu;
-Ac4DsiInfo gDsi;
-}
-void ac4NoteDsi(const Ac4DsiInfo& d) { std::lock_guard<std::mutex> g(gDsiMu); gDsi = d; }
-Ac4DsiInfo ac4LastDsi() { std::lock_guard<std::mutex> g(gDsiMu); return gDsi; }
-
 // ---- output layout -------------------------------------------------------------------------------------------------------------------
 DolbyOutputConfig& DolbyOutputConfig::global() { static DolbyOutputConfig c; return c; }
 

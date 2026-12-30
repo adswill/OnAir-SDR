@@ -5,12 +5,12 @@
 // the frequencies of their bursts (Doppler and drift). Downlink: the carrier followed through the pass with the predicted Doppler of the
 // MetOp satellites above the horizon (from the pass planner's TLEs), and the HDLC frames in hex. Receive only.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/argos/argos_rx.h"
 #include "dect2/argos/argos_tel.h"
 #include "state/results_export.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <map>
@@ -59,13 +59,6 @@ const char* kHelp = N_(
     "use other modulations whose specifications are not public: OnAir SDR lists those bursts without decoding them.\n\nThe satellites (MetOp-B, MetOp-C) also send a "
     "downlink on 465.9875 MHz: a 400 bit/s Manchester signal carrying HDLC frames, with a Doppler shift of up to about 10 kHz during a pass. What the frames hold is "
     "not public; they are shown as hex.\n\nOnAir SDR only receives.");
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void helpButton() {
     if (ImGui::SmallButton("?##arghelp")) ImGui::OpenPopup("##arghelppop");
@@ -279,7 +272,7 @@ void tab(App& a) {
     if (ImGui::Combo("##arglink", &S.link, links, 3)) { plat::prefs().setI("argosLink", S.link); a.engine.argos().setLink(S.link); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Automatic: the downlink above 430 MHz, the uplink below (and for a file)"));
     ImGui::SameLine();
-    if (live(a)) ImGui::TextDisabled("%s", dect2::argosSummary(a.rx.argos).c_str());
+    if (live(a)) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", dect2::argosSummary(a.rx.argos).c_str()); ImGui::PopTextWrapPos(); }
     const int v0 = S.view;
     subNav("argv", S.view, {tr("Bursts"), tr("Platforms"), tr("Downlink"), tr("Raw bits")});
     if (S.view != v0) plat::prefs().setI("argosView", S.view);
@@ -329,9 +322,7 @@ void list(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::ArgosTelemetry& t = a.rx.argos;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Carrier"), !on ? 0 : (t.link == 1 ? (t.dlLocked ? 1 : 0) : (t.bursts > 0 ? 1 : 0))); flowNext(10 * gUi);
     lamp(tr("Data"), !on ? 0 : t.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

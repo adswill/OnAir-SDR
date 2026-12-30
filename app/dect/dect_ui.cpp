@@ -4,6 +4,7 @@
 // DECT screens: the base stations heard on a carrier (RFPI, manufacturer code, level, slot, how often), the system information they send and the
 // burst log. Activity and signalling only: the voice is encrypted and its codec is not decoded, and nothing is sent.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/dect/dect_proto.h"
 #include "dect2/dect/dect_rx.h"
 #include "dect2/dect/dect_tel.h"
@@ -200,10 +201,8 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::DectTelemetry& t = a.rx.dect;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Bursts", !on ? 0 : t.state ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();
@@ -233,12 +232,12 @@ void tuner(App& a, bool& retune) {
     const dect::Band& bd = dect::band(S.band);
     ImGui::TextDisabled("%s", tr("Carrier"));
     for (int n = 0; n < bd.count; n++) {
-        ImGui::SameLine(0, 4 * gUi);
         char l[16]; snprintf(l, sizeof l, "%d##dc%d", n, n);
+        sameLineIf(ImGui::CalcTextSize(l, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x, 4 * gUi);
         if (ImGui::SmallButton(l)) { tuneFreq(a, dect::carrierMhz(S.band, n)); retune = true; S.scan = false; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("DECT carrier %d, %.3f MHz"), n, dect::carrierMhz(S.band, n));
     }
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::CalcTextSize(S.scan ? tr("Stop scan##dsc") : tr("Scan band##dsc"), nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x, 8 * gUi);
     if (ImGui::SmallButton(S.scan ? tr("Stop scan##dsc") : tr("Scan band##dsc"))) { S.scan = !S.scan; S.scanAt = 0; S.nextStep = 0; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Steps through the carriers of the band, 1.5 s each, and stays on one while bursts are heard."));
     if (S.scan && a.engine.running()) {

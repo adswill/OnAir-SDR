@@ -57,7 +57,6 @@ double isoUtc(const std::string& t);     // "2026-11-12T10:15:30" / "...Z" / "..
 bool parseSplit(const std::string& text, double dxHz, double& txHz);
 
 // ---- the spot book: every source together, newest first ----
-struct SpotNeed { int level = 0; std::string why; };   // level 0 worked, 1 not worked on this band, 2 a new slot (band/mode), 3 new DXCC ... see ham_needed.h
 class SpotBook {
 public:
     double maxAgeSec = 1800;

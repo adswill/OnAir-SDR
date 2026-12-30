@@ -12,21 +12,15 @@
 #include <fstream>
 #include <sstream>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2::ham {
 
 namespace {
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::string clean(const std::string& s) {   // one line, no tabs: what the cache file can hold
     std::string o;
     for (char c : s) o += (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;
-    return trim(o);
+    return str::trimSpace(o);
 }
 std::string urlenc(const std::string& s) {
     static const char* hex = "0123456789ABCDEF";
@@ -40,7 +34,7 @@ std::string urlenc(const std::string& s) {
 std::string child(const std::shared_ptr<XmlNode>& n, const char* name) {
     if (!n) return "";
     const auto c = n->first(name);
-    return c ? trim(c->text) : "";
+    return c ? str::trimSpace(c->text) : "";
 }
 std::shared_ptr<XmlNode> findDeep(const std::shared_ptr<XmlNode>& n, const std::string& name) {
     if (!n) return nullptr;
@@ -48,7 +42,7 @@ std::shared_ptr<XmlNode> findDeep(const std::shared_ptr<XmlNode>& n, const std::
     for (const auto& c : n->children) if (auto r = findDeep(c, name)) return r;
     return nullptr;
 }
-bool yes(const std::string& v) { const std::string u = upper(v); return u == "1" || u == "Y" || u == "YES"; }
+bool yes(const std::string& v) { const std::string u = str::upper(v); return u == "1" || u == "Y" || u == "YES"; }
 int num(const std::string& v) { return std::atoi(v.c_str()); }
 }  // namespace
 
@@ -62,12 +56,12 @@ CallbookReply parseQrzXml(const std::string& xml) {
     const auto c = findDeep(root, "Callsign");
     if (!c) { if (r.error.empty() && r.sessionKey.empty()) r.error = "no callsign in the answer"; return r; }
     CallbookEntry& e = r.e;
-    e.call = upper(child(c, "call"));
+    e.call = str::upper(child(c, "call"));
     const std::string fn = child(c, "fname"), ln = child(c, "name"), nick = child(c, "nickname");
-    e.name = trim(fn + (fn.empty() || ln.empty() ? "" : " ") + ln);
+    e.name = str::trimSpace(fn + (fn.empty() || ln.empty() ? "" : " ") + ln);
     if (e.name.empty()) e.name = nick;
     e.qth = child(c, "addr2");
-    e.state = upper(child(c, "state"));
+    e.state = str::upper(child(c, "state"));
     e.county = child(c, "county");
     e.country = child(c, "country");
     e.grid = child(c, "grid");
@@ -94,12 +88,12 @@ CallbookReply parseHamQthXml(const std::string& xml) {
     const auto s = findDeep(root, "search");
     if (!s) { if (r.error.empty() && r.sessionKey.empty()) r.error = "no callsign in the answer"; return r; }
     CallbookEntry& e = r.e;
-    e.call = upper(child(s, "callsign"));
+    e.call = str::upper(child(s, "callsign"));
     e.name = child(s, "nick");
     if (e.name.empty()) e.name = child(s, "adr_name");
     e.qth = child(s, "qth");
     if (e.qth.empty()) e.qth = child(s, "adr_city");
-    e.state = upper(child(s, "us_state"));
+    e.state = str::upper(child(s, "us_state"));
     e.county = child(s, "us_county");
     e.country = child(s, "country");
     e.grid = child(s, "grid");
@@ -118,7 +112,7 @@ CallbookReply parseHamQthXml(const std::string& xml) {
 
 CallbookEntry callbookFromLog(const std::vector<LogQso>& log, const std::string& call) {
     CallbookEntry e;
-    const std::string b = baseCall(upper(call));
+    const std::string b = baseCall(str::upper(call));
     if (b.empty()) return e;
     // newest first: the most recent value of each field wins
     std::vector<const LogQso*> v;
@@ -147,7 +141,7 @@ int callbookFill(LogQso& q, const CallbookEntry& e) {
     fill(q.qth, e.qth);
     fill(q.state, e.state);
     fill(q.country, e.country);
-    if (q.grid.empty() && !e.grid.empty()) { q.grid = upper(e.grid); n++; }
+    if (q.grid.empty() && !e.grid.empty()) { q.grid = str::upper(e.grid); n++; }
     if (!q.dxcc && e.dxcc) { q.dxcc = e.dxcc; n++; }
     if (!q.cqz && e.cqz) { q.cqz = e.cqz; n++; }
     if (!q.ituz && e.ituz) { q.ituz = e.ituz; n++; }
@@ -176,7 +170,7 @@ std::string callbookCacheLine(const CallbookEntry& e) {
              e.dxcc, e.cqz, e.ituz, e.lotw ? 1 : 0, e.eqsl ? 1 : 0);
     char t[32];
     snprintf(t, sizeof t, "%.0f", e.fetchedUtc);
-    return clean(upper(e.call)) + "\t" + clean(e.name) + "\t" + clean(e.qth) + "\t" + clean(e.state) + "\t" + clean(e.county) + "\t" + clean(e.country) +
+    return clean(str::upper(e.call)) + "\t" + clean(e.name) + "\t" + clean(e.qth) + "\t" + clean(e.state) + "\t" + clean(e.county) + "\t" + clean(e.country) +
            "\t" + clean(e.grid) + "\t" + clean(e.qslVia) + "\t" + tail + clean(e.source) + "\t" + t;
 }
 bool callbookCacheParse(const std::string& line, CallbookEntry& e) {
@@ -186,7 +180,7 @@ bool callbookCacheParse(const std::string& line, CallbookEntry& e) {
     f.push_back(cur);
     if (f.size() < 17 || f[0].empty()) return false;
     e = CallbookEntry();
-    e.call = upper(f[0]); e.name = f[1]; e.qth = f[2]; e.state = f[3]; e.county = f[4]; e.country = f[5]; e.grid = f[6]; e.qslVia = f[7];
+    e.call = str::upper(f[0]); e.name = f[1]; e.qth = f[2]; e.state = f[3]; e.county = f[4]; e.country = f[5]; e.grid = f[6]; e.qslVia = f[7];
     if (!f[8].empty() && !f[9].empty()) { e.lat = std::atof(f[8].c_str()); e.lon = std::atof(f[9].c_str()); e.hasPos = true; }
     e.dxcc = num(f[10]); e.cqz = num(f[11]); e.ituz = num(f[12]); e.lotw = f[13] == "1"; e.eqsl = f[14] == "1"; e.source = f[15];
     e.fetchedUtc = std::atof(f[16].c_str());
@@ -208,10 +202,10 @@ CallbookRequest callbookLookupRequest(const CallbookConfig& c, const std::string
     CallbookRequest r;
     if (c.service == CallbookService::Qrz) {
         r.url = "https://xmldata.qrz.com/xml/current/";
-        r.body = "s=" + urlenc(session) + "&callsign=" + urlenc(upper(call));
+        r.body = "s=" + urlenc(session) + "&callsign=" + urlenc(str::upper(call));
     } else if (c.service == CallbookService::HamQth) {
         r.url = "https://www.hamqth.com/xml.php";
-        r.body = "id=" + urlenc(session) + "&callsign=" + urlenc(upper(call)) + "&prg=OnAir";
+        r.body = "id=" + urlenc(session) + "&callsign=" + urlenc(str::upper(call)) + "&prg=OnAir";
     }
     return r;
 }
@@ -222,7 +216,6 @@ void CallbookClient::setConfig(const CallbookConfig& c) {
     cfg_ = c;
 }
 CallbookConfig CallbookClient::config() const { std::lock_guard<std::mutex> l(mu_); return cfg_; }
-void CallbookClient::forgetSession() { std::lock_guard<std::mutex> l(mu_); session_.clear(); }
 size_t CallbookClient::cacheSize() const { std::lock_guard<std::mutex> l(mu_); return cache_.size(); }
 
 bool CallbookClient::loadCache(const std::string& path) {
@@ -240,7 +233,7 @@ bool CallbookClient::loadCache(const std::string& path) {
 }
 bool CallbookClient::store(const CallbookEntry& e) {   // under mu_
     if (e.call.empty()) return false;
-    cache_[upper(e.call)] = e;
+    cache_[str::upper(e.call)] = e;
     if (path_.empty()) return true;
     {
         dect2::SaveStream o(path_ + ".tmp", std::ios::trunc);
@@ -256,10 +249,10 @@ CallbookEntry CallbookClient::local(const std::string& call, const std::vector<L
     CallbookEntry e;
     {
         std::lock_guard<std::mutex> l(mu_);
-        const auto it = cache_.find(upper(call));
+        const auto it = cache_.find(str::upper(call));
         if (it != cache_.end()) { e = it->second; e.source = "cache"; }
         else {
-            const auto ib = cache_.find(baseCall(upper(call)));
+            const auto ib = cache_.find(baseCall(str::upper(call)));
             if (ib != cache_.end()) { e = ib->second; e.source = "cache"; }
         }
     }
@@ -271,7 +264,7 @@ CallbookEntry CallbookClient::local(const std::string& call, const std::vector<L
 }
 
 bool CallbookClient::lookup(const std::string& call0, double now, CallbookEntry& out, std::string& err) {
-    const std::string call = upper(trim(call0));
+    const std::string call = str::upper(str::trimSpace(call0));
     if (call.empty()) { err = "no callsign"; return false; }
     CallbookConfig c;
     std::string session;
@@ -310,7 +303,7 @@ bool CallbookClient::lookup(const std::string& call0, double now, CallbookEntry&
             store(out);
             return true;
         }
-        const std::string el = upper(r.error);
+        const std::string el = str::upper(r.error);
         const bool expired = el.find("SESSION") != std::string::npos || el.find("EXPIRED") != std::string::npos || el.find("INVALID") != std::string::npos ||
                              (r.sessionKey.empty() && el.find("NOT FOUND") == std::string::npos);
         if (expired && attempt == 0) {

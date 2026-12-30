@@ -100,12 +100,10 @@ public:
     ~Renderer();
     // The default font (TrueType bytes). False when it is not one.
     bool setDefaultFont(std::shared_ptr<const std::vector<uint8_t>> ttf);
-    bool hasDefaultFont() const;
     // The layout as w * h RGB bytes. Missing files and fonts are skipped (the font falls back to the default one); `warn` says what.
     void render(const Layout& l, int w, int h, std::vector<uint8_t>& rgb, std::string* warn = nullptr);
     // The layer's bounding box in the picture (rotated text: the box around the rotated rectangle), for clicks and selection frames
     Box bounds(const Layer& l);
-    Box headerBounds(const Header& h, int w);
     void setVars(const Vars& v);
     // Puts every anchored layer where its anchor says (below the header bar for the top row).
     void applyAnchors(Layout& l, int w, int h);

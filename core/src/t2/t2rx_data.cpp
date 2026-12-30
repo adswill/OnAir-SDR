@@ -310,6 +310,61 @@ void T2Receiver::Impl::runDataStage() {
                 for (int kk = k0; kk < k1; kk++) { row[kk] *= cf32((float)z.real(), (float)z.imag()); z *= stepR; }
             }
         }
+        {
+            // Every step above is measured from the symbol before, so the errors of the steps add up over the frame (a random walk: 2 to 5 dB lost in
+            // 32K with echoes). Measure what is left of each symbol's phase and timing against the mean of all symbols, where nothing adds up.
+            for (int round = 0; round < 6; round++) {
+                double most = 0;   // largest correction of this round: stop when nothing moves any more
+                std::vector<cd> ref((size_t)K, cd(0, 0)), refAll((size_t)K, cd(0, 0));
+                for (int l = nP2; l < L; l++) {
+                    if (erased(l)) continue;
+                    for (int kk = 0; kk < K; kk++) {
+                        const uint8_t t = types[l][kk];
+                        if (!isPilot(t)) continue;
+                        const cf32 v = frameCells[l][off + kk] / pm.pilot(l, kk, t).real();
+                        refAll[(size_t)kk] += cd(v.real(), v.imag());
+                        if (t == kCellContinual) ref[(size_t)kk] += cd(v.real(), v.imag());
+                    }
+                }
+                for (int l = nP2; l < L; l++) {
+                    if (erased(l)) continue;
+                    cont.clear(); prod.clear();
+                    for (int pass = 0; pass < 2 && cont.size() < 4; pass++) {   // (the frame-closing symbol has no continual pilots)
+                        cont.clear(); prod.clear();
+                        for (int kk = 0; kk < K; kk++) {
+                            const uint8_t t = types[l][kk];
+                            if (pass == 0 ? t != kCellContinual : !isPilot(t)) continue;
+                            const cf32 v = frameCells[l][off + kk] / pm.pilot(l, kk, t).real();
+                            cont.push_back(kk);
+                            prod.push_back(cd(v.real(), v.imag()) * std::conj(pass == 0 ? ref[(size_t)kk] : refAll[(size_t)kk]));
+                        }
+                    }
+                    if (cont.size() < 4) continue;
+                    // both rests are small here: weighted least squares of the phase, a line over the carriers
+                    cd a = 0;
+                    for (const cd& p : prod) a += p;
+                    if (std::abs(a) <= 0) continue;
+                    const cd turn = std::conj(a) / std::abs(a);
+                    double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+                    for (size_t i = 0; i < cont.size(); i++) {
+                        const cd q = prod[i] * turn;
+                        const double w = std::abs(q), x = cont[i] - (K - 1) / 2.0;   // the imaginary part is weight times angle
+                        sw += w; sx += w * x; sy += q.imag(); sxx += w * x * x; sxy += x * q.imag();
+                    }
+                    const double den = sw * sxx - sx * sx;
+                    if (den <= 0) continue;
+                    const double beta = (sw * sxy - sx * sy) / den, alpha = std::arg(a) + (sy - beta * sx) / sw;
+                    most = std::max(most, std::fabs(alpha) + std::fabs(beta) * K / 2);
+                    cf32* row = &frameCells[l][off];
+                    const cd stepR = std::polar(1.0, -beta);
+                    for (int k0 = 0; k0 < K; k0 += 256) {
+                        cd z = std::polar(1.0, -(alpha + beta * (k0 - (K - 1) / 2.0)));
+                        for (int kk = k0; kk < std::min(K, k0 + 256); kk++) { row[kk] *= cf32((float)z.real(), (float)z.imag()); z *= stepR; }
+                    }
+                }
+                if (most < 2e-3) break;
+            }
+        }
         if (getenv("DECT2_DEBUG")) {
             std::vector<uint8_t> ta2, tb2;
             cd tot2 = 0; double mag2 = 0; int n3 = 0;

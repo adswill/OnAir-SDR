@@ -80,7 +80,6 @@ public:
     void setSilent(bool s);                           // decode but do not open the sound device (tests, command line)
     // tests: the 48 kHz audio of each carrier after the squelch (the gated stream), by plan key (-1 off the plan) and the demodulator in use
     void setChannelTap(std::function<void(int key, int demod, const float* x, size_t n)> cb);
-    int carrierCount() const;
     int playingKey() const;
     // wireless microphone finder
     void setMicListen(int id);                        // play the candidate with this id (0: none)

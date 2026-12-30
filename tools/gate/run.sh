@@ -67,7 +67,7 @@ spdx_headers() {   # warns only, so a merged branch with new files does not stop
 }
 step "SPDX headers on OnAir source files (tools/release/add_spdx.py --check)" spdx_headers
 step "socket timeouts are a DWORD on Windows (tools/lint/sock_timeo.py)" bash -c "python3 tools/lint/sock_timeo.py --self-test && python3 tools/lint/sock_timeo.py"
-step "no Windows macro as a name in app/ (tools/lint/win_macros.py)" bash -c "python3 tools/lint/win_macros.py --self-test && python3 tools/lint/win_macros.py"
+step "no Windows macro as a name (tools/lint/win_macros.py)" bash -c "python3 tools/lint/win_macros.py --self-test && python3 tools/lint/win_macros.py"
 step "every core source file is in the build (tools/lint/cmake_sources.py)" python3 tools/lint/cmake_sources.py
 step "diagnostic code rules (tools/lint/diag_check.py --self-test)" python3 tools/lint/diag_check.py --self-test
 step "diagnostic codes: numbers, unique codes and messages, permanence (tools/lint/diag_check.py)" python3 tools/lint/diag_check.py
@@ -101,7 +101,7 @@ PY
     build_and_run test_i18n tests/app/test_i18n.cpp app/i18n/i18n.cpp &
     wait
     echo "the three test programs: $((SECONDS - t0)) s"
-    report() { local n=$1 rc; rc=$(cat "$OUT/$n.rc" 2>/dev/null || echo 1); if [ "$rc" != 0 ]; then tail -40 "$OUT/$n.log"; return 1; fi; tail -2 "$OUT/$n.log"; }
+    report() { local n=$1 rc; rc=$(cat "$OUT/$n.rc" 2>/dev/null || echo 1); if [ "$rc" != 0 ]; then grep -m 60 "FAIL" "$OUT/$n.log"; tail -20 "$OUT/$n.log"; return 1; fi; tail -2 "$OUT/$n.log"; }
     step "gui_rules" report test_gui_rules
     step "credits table" report test_credits
     step "i18n catalogs" report test_i18n

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/thuraya/blind.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -23,12 +24,6 @@ std::vector<double> powerSpectrum(std::vector<cf32> y) {
     return p;
 }
 
-double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end());
-    return v[v.size() / 2];
-}
-
 struct Peak { double hz = 0; double ratio = 0; };
 
 // the strongest bin of p between lo and hi Hz (signed, bins wrapped), as the sum of it and its two neighbours (a line between bins counts
@@ -47,7 +42,7 @@ Peak peak(const std::vector<double>& p, double rate, double lo, double hi, doubl
     const long rw = std::max(16L, (long)(refHz / bin));
     std::vector<double> ref;
     for (long k = bk - rw; k <= bk + rw; k++) if (std::labs(k - bk) > 2) ref.push_back(at(k));
-    const double med = std::max(median(ref), 1e-30);
+    const double med = std::max(dsp::upperMedian(ref), 1e-30);
     const double a = at(bk - 1), b = at(bk), c = at(bk + 1);
     const double den = a - 2 * b + c;
     const double d = den != 0 ? std::clamp(0.5 * (a - c) / den, -0.5, 0.5) : 0;

@@ -168,7 +168,6 @@ const std::vector<std::pair<char, const char*>>& huff() {
     return h;
 }
 
-uint64_t getBits(const uint8_t* b, int from, int n) { return bits::getMsb(b, (size_t)from, n); }
 void putBits(uint8_t* b, int from, int n, uint64_t v) { bits::putMsb(b, (size_t)from, v, n); }
 
 std::string formatSnr(int snr) {
@@ -209,7 +208,7 @@ bool validGrid4(const std::string& g) {
 
 std::string bitsToChars(const uint8_t* m) {
     std::string s;
-    for (int i = 0; i < 12; i++) s += kAlpha72[getBits(m, 6 * i, 6)];
+    for (int i = 0; i < 12; i++) s += kAlpha72[bits::getMsb(m, 6 * i, 6)];
     return s;
 }
 
@@ -434,11 +433,11 @@ Frame unpackFrame(const uint8_t* m, int flags) {
         }
         return f;
     }
-    const int type = (int)getBits(m, 0, 3);
+    const int type = (int)bits::getMsb(m, 0, 3);
     if (type == kDirected) {
-        const uint32_t from = (uint32_t)getBits(m, 3, 28), to = (uint32_t)getBits(m, 31, 28);
-        const int cmd = (int)getBits(m, 59, 5);
-        int extra = (int)getBits(m, 64, 8);
+        const uint32_t from = (uint32_t)bits::getMsb(m, 3, 28), to = (uint32_t)bits::getMsb(m, 31, 28);
+        const int cmd = (int)bits::getMsb(m, 59, 5);
+        int extra = (int)bits::getMsb(m, 64, 8);
         const bool pf = (extra >> 7) & 1, pt = (extra >> 6) & 1;
         extra %= 64;
         f.type = kDirected;
@@ -451,9 +450,9 @@ Frame unpackFrame(const uint8_t* m, int flags) {
         return f;
     }
     // heartbeat / compound: a 50-bit callsign and a 16-bit number (grid or command)
-    const uint64_t c = getBits(m, 3, 50);
-    const uint16_t num = (uint16_t)((getBits(m, 53, 11) << 5) | getBits(m, 64, 5));
-    const int bits3 = (int)getBits(m, 69, 3);
+    const uint64_t c = bits::getMsb(m, 3, 50);
+    const uint16_t num = (uint16_t)((bits::getMsb(m, 53, 11) << 5) | bits::getMsb(m, 64, 5));
+    const int bits3 = (int)bits::getMsb(m, 69, 3);
     f.from = unpackAlphaNumeric50(c);
     if (f.from.empty()) return f;
     f.type = type;

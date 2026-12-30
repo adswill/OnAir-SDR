@@ -459,7 +459,11 @@ void tick(App& a) {
         s.scanGuideT = t;
         const auto res = a.scanner.guides();
         size_t sig = res.size();
-        for (const auto& r : res) if (r.guide) sig = sig * 31 + r.guide->size() * 7 + (size_t)r.bsid;
+        for (const auto& r : res) if (r.guide) {   // the programmes count too: the guide comes in parts, with the same services
+            size_t programmes = 0;
+            for (const auto& kv : *r.guide) programmes += kv.second.size();
+            sig = (sig * 31 + r.guide->size() * 7 + (size_t)r.bsid) * 31 + programmes;
+        }
         if (sig != s.scanGuideSig) {
             s.scanGuideSig = sig;
             bool named = false;
@@ -743,15 +747,16 @@ void tvGuideTab(App& a) {
     if (ImGui::SmallButton(tr("Now"))) { s.viewStart = 0; s.scrollNow = true; }
     ImGui::SameLine();
     if (ImGui::SmallButton("-6 h")) { s.viewStart -= 6 * 3600; s.rowsT = -10; }
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::SmallButton("+6 h")) { s.viewStart += 6 * 3600; s.rowsT = -10; }
-    ImGui::SameLine();
+    flowNext();
     ImGui::SetNextItemWidth(90 * gUi);
     ImGui::SliderFloat("##gzoom", &s.pph, 80, 400, "%.0f px/h");
-    ImGui::SameLine();
+    flowNext();
     ImGui::Checkbox(tr("This multiplex only"), &s.onlyThisMux);
-    ImGui::SameLine();
+    flowNext();
     ImGui::TextDisabled("%zu %s   %s %s", s.epg.count(), tr("programmes"), tr("time zone:"), s.col.zones().empty() ? tr("this computer") : s.col.zones()[0].country.c_str());
+    flowEnd();
     if (!s.msg.empty() && glfwGetTime() - s.msgT < 12) ImGui::TextColored(pal::warnAmber(), "%s", s.msg.c_str());
     if (s.epg.count() == 0) {
         ImGui::PushTextWrapPos(0);

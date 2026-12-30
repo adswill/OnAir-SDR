@@ -50,7 +50,6 @@ public:
     // Carrier follow-up (opt-in, 4.0), see spectral_afc.h: lets the channel filter be narrow without losing a signal that is off its
     // nominal frequency (a radio's reference error: 20 ppm is 17 kHz at 850 MHz).
     void setAfc(bool on, double searchHz = 9000.0, double maxHz = 20000.0) { afcOn_ = on; afc_.configure(work_, searchHz, maxHz); adj_ = 0; }
-    double afcOffsetHz() const { return adj_; }
     void setOffset(double hz) { if (hz != off_) { adj_ = 0; afc_.clearAdjust(); } off_ = hz; }   // where the channel sits relative to 0 Hz in the input
     void reset() {
         afc_.restart(); rs_.reset(); phRe_ = 1; phIm_ = 0; prev_ = cf32(0, 0); pw_ = 0;

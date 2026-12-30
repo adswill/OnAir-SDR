@@ -110,9 +110,6 @@ public:
         }
     }
 
-    // a decode of an HF utility station (WEFAX, RTTY weather, SITOR, STANAG, ALE, beacons, time signals)
-    void onUtility(double t, const std::string& station, double freqHz) { sched_.decoded(t, station, freqHz); }
-
     // about once a minute: the frequencies the receivers are on
     void tick(double now, const std::vector<double>& tunedHz = {}) {
         aprs_.tick(now, pending_);
@@ -134,15 +131,11 @@ public:
     }
     const std::deque<Insight>& recent() const { return recent_; }
 
-    WhoHearsMe& whoHearsMe() { return hears_; }
     AntennaPattern& antennaPattern() { return pattern_; }
     BustedCalls& bustedCalls() { return calls_; }
-    AprsHealth& aprsHealth() { return aprs_; }
     PagerPatterns& pagerPatterns() { return pager_; }
     TalkgroupHeatmap& heatmap() { return heat_; }
     TrunkLoad& trunk(const std::string& system) { return trunk_[system]; }
-    const std::map<std::string, TrunkLoad>& trunks() const { return trunk_; }
-    TalkgroupChanges& talkgroupChanges() { return changes_; }
     ScheduleWatch& schedule() { return sched_; }
     Field& field() { return field_; }
     std::vector<Insight>& pending() { return pending_; }   // the interface's feeds add their findings here (Field's feeds take it)

@@ -758,7 +758,6 @@ void SondeReceiver::reset() {
 void SondeReceiver::setSynchronous(bool on) { p_->syncMode = on; }
 void SondeReceiver::setCenterMhz(double mhz) { p_->centerHz = mhz * 1e6; }
 void SondeReceiver::setToneDetection(bool on) { p_->toneChipsOn = on; }
-bool SondeReceiver::toneDetection() const { return p_->toneChipsOn.load(); }
 void SondeReceiver::setSoftDecisions(bool on) { p_->softOn = on; }
 bool SondeReceiver::softDecisions() const { return p_->softOn.load(); }
 void SondeReceiver::setKindMask(uint32_t m) { p_->kindMask.store(m, std::memory_order_relaxed); }

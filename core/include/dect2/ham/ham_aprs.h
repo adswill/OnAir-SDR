@@ -44,7 +44,6 @@ std::string aprsStatus(const std::string& text);                     // ">text" 
 // ":ADDRESSEE:text{NNN" ; msgNo "" for a message that wants no ack. text: 67 characters at most, without | ~ {
 std::string aprsMessage(const std::string& to, const std::string& text, const std::string& msgNo);
 std::string aprsAck(const std::string& to, const std::string& msgNo);   // ":ADDRESSEE:ackNNN"
-std::string aprsRej(const std::string& to, const std::string& msgNo);
 std::string aprsBulletin(char id, const std::string& text);         // ":BLN1     :text" (id '0'..'9' or 'A'..'Z')
 // Maidenhead locator -> the centre of its square (for a position beacon from the station grid when no GPS is used)
 bool gridCentre(const std::string& grid, double& lat, double& lon);

@@ -162,6 +162,5 @@ void IridiumUnknownLog::write(const IridiumUnknownEntry& e, const int8_t* clip, 
 }
 
 std::string IridiumUnknownLog::path() const { std::lock_guard<std::mutex> lk(mu_); return path_; }
-std::string IridiumUnknownLog::clipPath() const { std::lock_guard<std::mutex> lk(mu_); return clipPath_; }
 
 } // namespace dect2

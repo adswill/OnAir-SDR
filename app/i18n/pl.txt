@@ -2480,24 +2480,7 @@ Nothing is recorded while the silence gate holds the sound off.	Nic nie jest nag
 Reset to the preset	Przywróć ustawienie wstępne
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Automatyczne wzmocnienie
-AGC settings	Ustawienia AGC
-Let AGC turn the amp on/off by itself	Pozwól AGC samodzielnie włączać i wyłączać wzmacniacz
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Domyślnie wyłączone. Gdy jest wyłączone, AGC zmienia tylko LNA i VGA i nigdy nie dotyka wzmacniacza: zostaje tak, jak go ustawisz. Wzmacniacz to pierwszy stopień i silne sygnały mogą go uszkodzić.
-This radio has no amp for the AGC to switch.	To radio nie ma wzmacniacza, który AGC mogłoby przełączać.
-The amp can fry itself on strong signals while on	Wzmacniacz może się spalić przy silnych sygnałach, dopóki jest włączony
-Aims for: %s	Cel: %s
-wide channel: ADC headroom	szeroki kanał: zapas przetwornika
-narrow channel: lowest noise, neighbours kept out	wąski kanał: najmniejszy szum, sąsiedzi odcięci
-pulsed signals: peaks decide	sygnały impulsowe: decydują szczyty
-strong stations: front end protected	silne stacje: wejście chronione
 Now: %s	Teraz: %s
-cut after an overload	obniżone po przesterowaniu
-lowering the gain	obniżanie wzmocnienia
-raising the gain	podnoszenie wzmocnienia
-strong neighbour: front gain limited	silny sąsiad: wzmocnienie wejścia ograniczone
-decoder locked: gain frozen	dekoder zsynchronizowany: wzmocnienie zamrożone
-at the end of the gain range	na końcu zakresu wzmocnienia
-holding the level	poziom utrzymany
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	Ton CTCSS
 Choose a signal in the list.	Wybierz sygnał z listy.

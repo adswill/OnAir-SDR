@@ -29,8 +29,6 @@ namespace {
 using dect2::math::kPi;
 constexpr double kFs = kChanRate;
 
-int popc(uint32_t v) { return dect2::bits::popcount(v); }
-
 // ---- the ASM hunter: the AX100 (0x930B51DE) and CCSDS (0x1ACFFC1D) sync words in a bit stream, either polarity, then the frame
 struct AsmHunter {
     enum St { Hunt, Golay, Body };
@@ -52,7 +50,7 @@ struct AsmHunter {
             if (++nb < 32) return;
             for (int k = 0; k < 2; k++) {
                 const uint32_t a = k ? kAsmCcsds : kAsmAx100;
-                const int e = popc(sh ^ a), ei = popc(~sh ^ a);
+                const int e = bits::popcount32(sh ^ a), ei = bits::popcount32(~sh ^ a);
                 if (e <= 2 || ei <= 2) {
                     inv = ei < e; ccsds = k == 1;
                     acc = 0; accBits = 0; body.clear();

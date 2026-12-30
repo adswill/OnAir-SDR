@@ -14,6 +14,7 @@
 // band moves together within minutes it is the GNSS side (interference or spoofing), not one altimeter.
 #pragma once
 #include "adsb_tel.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -182,8 +183,8 @@ public:
             slope = std::max(-0.08, std::min(0.08, slope));   // +-8 % of the height: far beyond any real temperature deviation
             const double icpt = (sy - slope * sx) / n;
             std::vector<double> res; for (auto& [k, p] : latest) res.push_back(p.second - (icpt + slope * p.first));
-            std::vector<double> dev; const double rm = median(res); for (double d : res) dev.push_back(std::fabs(d - rm));
-            const double mad = median(dev);
+            std::vector<double> dev; const double rm = dsp::upperMedian(res); for (double d : res) dev.push_back(std::fabs(d - rm));
+            const double mad = dsp::upperMedian(dev);
             const double off = a.gnssDiffFt - (icpt + slope * a.altFt) - rm;
             auto& h = hits_[a.icao];
             if (std::fabs(off) > std::max(limitFt, 4 * mad)) {
@@ -204,7 +205,7 @@ public:
         for (const auto& x : q) { if (now - x.t <= 60) recent[x.icao] = x.diff; else if (now - x.t >= shiftSec) older[x.icao] = x.diff; }
         if (recent.size() >= 3 && older.size() >= 3) {
             std::vector<double> r, o2; for (auto& [k, d] : recent) r.push_back(d); for (auto& [k, d] : older) o2.push_back(d);
-            const double s = median(r) - median(o2);
+            const double s = dsp::upperMedian(r) - dsp::upperMedian(o2);
             double& lf = shiftFlagged_.try_emplace(band, -1e9).first->second;
             if (std::fabs(s) > shiftFt && now - lf > cooldownSec) {
                 lf = now;
@@ -225,7 +226,6 @@ private:
     std::map<uint32_t, Hits> hits_;
     std::map<uint32_t, double> lastAdd_;
     std::map<int, double> shiftFlagged_;
-    static double median(std::vector<double> v) { if (v.empty()) return 0; std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end()); return v[v.size() / 2]; }
 };
 
 } // namespace dect2

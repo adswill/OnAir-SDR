@@ -2428,24 +2428,7 @@ Skip silence in the recording	Kayıtta sessizliği atla
 Nothing is recorded while the silence gate holds the sound off.	Sessizlik kapısı sesi kapalı tutarken hiçbir şey kaydedilmez.
 Reset to the preset	Ön ayara sıfırla
 Auto gain	Otomatik kazanç
-AGC settings	AGC ayarları
-Let AGC turn the amp on/off by itself	AGC yükselteci kendisi açıp kapatsın
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Varsayılan olarak kapalı. Kapalıyken AGC yalnızca LNA ve VGA'yı oynatır, yükseltece dokunmaz: ayarladığınız gibi kalır. Yükselteç ilk kattır ve güçlü sinyallerden zarar görebilir.
-This radio has no amp for the AGC to switch.	Bu radyoda AGC'nin anahtarlayacağı bir yükselteç yok.
-The amp can fry itself on strong signals while on	Yükselteç açıkken güçlü sinyallerde yanabilir
-Aims for: %s	Hedef: %s
-wide channel: ADC headroom	geniş kanal: ADC pay boşluğu
-narrow channel: lowest noise, neighbours kept out	dar kanal: en düşük gürültü, komşular dışarıda
-pulsed signals: peaks decide	darbeli sinyaller: tepeler belirler
-strong stations: front end protected	güçlü istasyonlar: giriş katı korunur
 Now: %s	Şimdi: %s
-cut after an overload	aşırı yüklemeden sonra kesildi
-lowering the gain	kazanç düşürülüyor
-raising the gain	kazanç yükseltiliyor
-strong neighbour: front gain limited	güçlü komşu: ön kazanç sınırlı
-decoder locked: gain frozen	çözücü kilitli: kazanç donduruldu
-at the end of the gain range	kazanç aralığının sonunda
-holding the level	seviye korunuyor
 CTCSS tone	CTCSS tonu
 Choose a signal in the list.	Listeden bir sinyal seçin.
 Default: %s	Varsayılan: %s
@@ -7164,7 +7147,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Frekans MHz
 Pages	Sayfalar
 no pages yet	henüz sayfa yok
-least attenuation: this radio sets its own level	en az zayıflatma: bu telsiz kendi seviyesini ayarlar
 can be damaged by strong signals	güçlü sinyallerle zarar görebilir
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	Açıkken yükselteç güçlü sinyallerde kendini yakabilir. Anten zayıf değilse ve yakında güçlü bir sinyal yoksa kapalı bırakın.
 IP datagrams	IP datagramları

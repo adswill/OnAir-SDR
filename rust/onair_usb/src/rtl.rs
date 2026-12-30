@@ -166,7 +166,7 @@ impl<T: UsbTransfer> RtlSdr<T> {
     }
 
     /// Writes a 1 or 2 byte register (`rtlsdr_write_reg`); the two byte form is big endian.
-    fn write_reg(&mut self, block: u8, addr: u16, val: u16, len: u8) -> i32 {
+    pub(crate) fn write_reg(&mut self, block: u8, addr: u16, val: u16, len: u8) -> i32 {
         let index = ((block as u16) << 8) | 0x10;
         let data = [if len == 1 { (val & 0xff) as u8 } else { (val >> 8) as u8 }, (val & 0xff) as u8];
         let n = (len as usize).min(2);
@@ -174,7 +174,7 @@ impl<T: UsbTransfer> RtlSdr<T> {
     }
 
     /// Reads a demodulator register (`rtlsdr_demod_read_reg`).
-    fn demod_read_reg(&mut self, page: u8, addr: u16, len: u8) -> u16 {
+    pub(crate) fn demod_read_reg(&mut self, page: u8, addr: u16, len: u8) -> u16 {
         let mut data = [0u8; 2];
         let n = (len as usize).min(2);
         let a = (addr << 8) | 0x20;
@@ -183,7 +183,7 @@ impl<T: UsbTransfer> RtlSdr<T> {
     }
 
     /// Writes a demodulator register, then does the dummy read the chip needs to latch it (`rtlsdr_demod_write_reg`).
-    fn demod_write_reg(&mut self, page: u8, addr: u16, val: u16, len: u8) -> i32 {
+    pub(crate) fn demod_write_reg(&mut self, page: u8, addr: u16, val: u16, len: u8) -> i32 {
         let index = 0x10 | page as u16;
         let a = (addr << 8) | 0x20;
         let data = [if len == 1 { (val & 0xff) as u8 } else { (val >> 8) as u8 }, (val & 0xff) as u8];

@@ -113,6 +113,11 @@ void updateButton(App& a) {
     ImGui::PushStyleColor(ImGuiCol_Text, col);
     if (ImGui::SmallButton(label)) { ImGui::OpenPopup("##updates"); }
     ImGui::PopStyleColor();
+    const bool fresh = st.phase == Updater::Phase::Available || st.phase == Updater::Phase::Downloading || st.phase == Updater::Phase::Ready;
+    if (fresh && updateWindowDue(st.release.version, a.updShown, a.updSkip, ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) || ImGui::IsAnyItemActive())) {
+        a.updShown = st.release.version; savePrefs(a);
+        ImGui::OpenPopup("##updates");
+    }
     const ImVec2 bmax = ImGui::GetItemRectMax();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Updates"));
     { static const bool dbg = getenv("ONAIR_OPEN_UPDATES") != nullptr; if (dbg && st.phase != Updater::Phase::Idle && st.phase != Updater::Phase::Checking && !ImGui::IsPopupOpen("##updates")) ImGui::OpenPopup("##updates"); }   // for screenshots

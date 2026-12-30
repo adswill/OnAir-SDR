@@ -69,8 +69,6 @@ public:
     int kind() const { return kind_; }
     // options (Auto when never set)
     void setThresholdDb(double db);          // detection threshold over the background, dB
-    void setBeaconOffsetHz(double hz);       // aurora / EME: the line to follow (otherwise the strongest line is found)
-    void setAutoLine(bool on);
 private:
     struct Impl;
     Impl* p_;
@@ -79,7 +77,6 @@ private:
 
 std::string evtCsv(const std::vector<EvtEvent>& ev, int64_t startUtc);    // one row per event (UTC time, seconds, type, frequency, peak, duration, aux columns)
 std::string evtTrendCsv(const EvtState& s, int64_t startUtc);              // the trend columns, one row per step
-const char* evtKindName(int kind);
 
 // generators (simulated signals; the receiver's own test signals, nothing is transmitted). All return complex samples at `rate`.
 struct EvtGenOpt {

@@ -6,7 +6,6 @@ namespace dect2::lbj {
 
 namespace {
 constexpr uint32_t kGen = 0x769;   // x^10+x^9+x^8+x^6+x^5+x^3+1
-inline int pop(uint32_t v) { return dect2::bits::popcount(v); }
 // POCSAG numeric set by the 4-bit value (sent least significant bit first)
 const char kNum[17] = "0123456789*U -)(";
 } // namespace
@@ -18,7 +17,7 @@ uint32_t bchRemainder(uint32_t word) {
     return r & 0x3FF;
 }
 
-bool codewordValid(uint32_t word) { return bchRemainder(word) == 0 && (pop(word) & 1) == 0; }
+bool codewordValid(uint32_t word) { return bchRemainder(word) == 0 && (bits::popcount32(word) & 1) == 0; }
 
 uint32_t encodeCodeword(uint32_t data21) {
     uint32_t w;
@@ -27,7 +26,7 @@ uint32_t encodeCodeword(uint32_t data21) {
     for (int i = 30; i >= 10; i--)
         if ((r >> i) & 1) r ^= kGen << (i - 10);
     w = ((data21 & 0x1FFFFF) << 11) | ((r & 0x3FF) << 1);
-    if (pop(w) & 1) w |= 1;
+    if (bits::popcount32(w) & 1) w |= 1;
     return w;
 }
 
@@ -63,13 +62,13 @@ CwResult correctSoft(uint32_t word, const float* rel) {
     if (hard.ok) { best = hard; bestCost = cost(word, hard.word); }
     // flip 0..2 of the eight least reliable bits, then allow one more hard correction
     for (int mask = 1; mask < 256; mask++) {
-        if (pop((uint32_t)mask) > 2) continue;
+        if (bits::popcount32((uint32_t)mask) > 2) continue;
         uint32_t w = word;
         for (int k = 0; k < 8; k++) if ((mask >> k) & 1) w ^= 1u << idx[k];
         const CwResult r = correctCodeword(w, 1);
         if (!r.ok) continue;
         const float c = cost(word, r.word);
-        if (c < bestCost) { bestCost = c; best = r; best.fixed = pop(word ^ r.word); }
+        if (c < bestCost) { bestCost = c; best = r; best.fixed = bits::popcount32(word ^ r.word); }
     }
     return best;
 }

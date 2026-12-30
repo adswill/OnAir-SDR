@@ -41,8 +41,6 @@ struct RigDetectResult { bool found = false; int model = 0, baud = 0, tries = 0;
 // note says a similar model may have answered.
 RigDetectResult detectRig(const std::vector<std::pair<int, int>>& plan, const std::function<bool(int model, int baud)>& probe,
                           const std::vector<RigModelInfo>& all = {});
-// One real probe: open (short timeout, no retry), read the frequency, close. Never keys PTT.
-bool hamlibProbe(int model, const std::string& path, int baud, std::string& err);
 
 // ---- audio pairing ----
 // The index in `outputs` of the sound card that most likely belongs to the rig ("USB Audio CODEC" of Icom / Yaesu / Kenwood, "QDX", "IC-705" ...),

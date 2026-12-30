@@ -3,6 +3,7 @@
 
 #include "dect2/source/mount_driver.h"
 #include "dect2/common/diag.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/source/rotator.h"
 #include "../net/netcompat.h"
 #include <algorithm>
@@ -20,12 +21,6 @@
 namespace dect2 {
 
 namespace {
-
-double normAz(double a) {
-    a = std::fmod(a, 360.0);
-    if (a < 0) a += 360.0;
-    return a;
-}
 
 std::string fmt(const char* f, double a, double b = 0) {
     char buf[96];
@@ -146,7 +141,7 @@ public:
         if (!c_.readLine(l2, 1500)) { err = "incomplete position reply"; return false; }
         double az = 0, el = 0;
         if (!parseRotctldPos(l1, l2, az, el)) { DIAG_ERROR(739559, "The position reply from rotctld could not be read, so the mount position is not updated."); err = "unreadable position from rotctld"; return false; }
-        out.azDeg = normAz(az); out.elDeg = el; out.azValid = out.elValid = true;
+        out.azDeg = dsp::wrap360(az); out.elDeg = el; out.azValid = out.elValid = true;
         return true;
     }
 private:
@@ -189,7 +184,7 @@ public:
     bool gotoAzEl(double az, double el, std::string& err) override {
         std::string v;
         moveAxesQuiet();
-        return put("slewtoaltazasync", fmt("Azimuth=%.4f&Altitude=%.4f", normAz(az), el), v, err);
+        return put("slewtoaltazasync", fmt("Azimuth=%.4f&Altitude=%.4f", dsp::wrap360(az), el), v, err);
     }
     bool stop(std::string& err) override {
         std::string v;
@@ -201,7 +196,7 @@ public:
         std::string az, el, sl, e2;
         if (!get("azimuth", az, err)) return false;
         if (!get("altitude", el, err)) return false;
-        out.azDeg = normAz(std::atof(az.c_str())); out.elDeg = std::atof(el.c_str());
+        out.azDeg = dsp::wrap360(std::atof(az.c_str())); out.elDeg = std::atof(el.c_str());
         out.azValid = out.elValid = true;
         if (get("slewing", sl, e2)) { out.slewing = sl == "true"; out.slewingValid = true; }
         return true;
@@ -259,7 +254,7 @@ private:
 } // namespace
 
 // ---------------------------------------------------------------- pure helpers
-std::string rotctldSetPosCmd(double az, double el) { return "P " + fmt("%.3f %.3f", normAz(az), el) + "\n"; }
+std::string rotctldSetPosCmd(double az, double el) { return "P " + fmt("%.3f %.3f", dsp::wrap360(az), el) + "\n"; }
 
 bool parseRprt(const std::string& line, int& code) {
     if (line.compare(0, 4, "RPRT") != 0) return false;

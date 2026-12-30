@@ -97,7 +97,6 @@ public:
     // SPI, the programme guide (TS 102 371): decode the packet mode sub-channel `subId` (packet address `packetAddress`) next to the selected service, or with
     // packetAddress -2 take the SPI objects from the PAD of the selected service. subId -1 stops. The result collects in spi().
     void selectSpi(int subId, int packetAddress);
-    int spiSelected() const;
     DabSpiDecoder& spi();
     // The packet layer of the SPI sub-channel: packets good / bad CRC / lost (continuity index), data units delivered / dropped
     struct SpiLink { uint64_t packets = 0, bad = 0, lost = 0, orphan = 0, other = 0, empty = 0, unitsOk = 0, unitsDropped = 0; };
@@ -155,36 +154,6 @@ public:
     // Tests: the frames queued in a simulated output (the rate control and gap filling follow it as they follow the real output)
     void setFillProbe(std::function<int()> probe);
     void setSilent(bool s);                               // decode but do not open the audio device (tests)
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> p_;
-};
-
-// ---- test transmitter: a complete DAB mode I signal with a small ensemble
-struct DabGenService {
-    uint16_t sid = 0x4001;
-    std::string label;
-    int subId = 1;
-    bool dabPlus = true;     // DAB+ (fake access units unless `payload` is set) or DAB (MP2 tone)
-    int bitrate = 48;        // kbit/s, a multiple of 8 (EEP-A, protection level 3-A)
-};
-struct DabGenConfig {
-    std::string ensembleLabel = "OnAir SDR Test";
-    uint16_t eid = 0xC001;
-    std::vector<DabGenService> services;
-    double snrDb = 30, cfoHz = 0, sroPpm = 0;
-    unsigned seed = 1;
-    double toneHz = 440;
-};
-
-class DabGenerator {
-public:
-    explicit DabGenerator(const DabGenConfig& cfg);
-    ~DabGenerator();
-    void generate(size_t n, std::vector<cf32>& out);      // appends n samples at 2.048 Msps
-    // Test hook: the exact bytes carried by the next DAB+ superframe of a sub-channel (110 * bitrate/8 bytes of payload incl. header)
-    uint64_t framesSent() const;
 
 private:
     struct Impl;

@@ -5,6 +5,7 @@
 // with the selected packet as hex and text, and the channel picker (Wi-Fi channels 1 - 14, or auto: hop over them with a dwell time).
 // Receive only: nothing is transmitted. Encrypted packets are shown as encrypted; only a key the user entered (Decode > Voice keys, ESP-NOW) opens them.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "../wifi/wifi_ui_int.h"
 #include "dect2/common/time_fmt.h"
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -53,13 +53,6 @@ void save() {
 bool live(const App& a) { return a.rx.standard == 899; }   // the engine reports its standard code minus one
 
 std::string clock(int64_t t) { return t <= 0 ? "-" : dect2::timefmt::clock(t); }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
@@ -360,10 +353,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("ESP-NOW", !on ? 0 : a.rx.espnow.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

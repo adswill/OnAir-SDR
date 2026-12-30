@@ -200,11 +200,6 @@ inline int countWithTag(const std::vector<Item>& items, const Query& q, int tagI
     for (const Item& it : items) if (passes(it, c) && inTab(it, q.tab, q)) n++;
     return n;
 }
-inline int countFit(const std::vector<Item>& items, const Query& q) {
-    int n = 0;
-    for (const Item& it : items) if (passes(it, q) && it.fits) n++;
-    return n;
-}
 
 // ---- recent list: most recent first, no duplicates, capped ----
 constexpr size_t kRecentCap = 12;

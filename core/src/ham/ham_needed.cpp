@@ -3,13 +3,13 @@
 
 // Worked-before and needed (4.0): see ham_needed.h.
 #include "dect2/ham/ham_needed.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 
 namespace dect2::ham {
 
 namespace {
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 bool hasDigit(const std::string& s) { return std::any_of(s.begin(), s.end(), [](char c) { return std::isdigit((unsigned char)c) != 0; }); }
 bool hasAlpha(const std::string& s) { return std::any_of(s.begin(), s.end(), [](char c) { return std::isalpha((unsigned char)c) != 0; }); }
 // the prefix of a plain call: up to and including the last digit before the suffix letters; no digit: the first two letters and 0
@@ -20,11 +20,11 @@ std::string plainPrefix(const std::string& c) {
     if (last == 0) return "";   // "1ABC" is not a call
     return c.substr(0, last + 1);
 }
-std::string grid4(const std::string& g) { return g.size() >= 4 ? upper(g.substr(0, 4)) : ""; }
+std::string grid4(const std::string& g) { return g.size() >= 4 ? str::upper(g.substr(0, 4)) : ""; }
 }  // namespace
 
 std::string wpxPrefix(const std::string& call0) {
-    const std::string call = upper(call0);
+    const std::string call = str::upper(call0);
     std::vector<std::string> parts;
     std::string cur;
     for (char c : call) { if (c == '/') { parts.push_back(cur); cur.clear(); } else if (std::isalnum((unsigned char)c)) cur += c; else return ""; }
@@ -66,7 +66,7 @@ void NeedIndex::build(const std::vector<LogQso>& log) {
 void NeedIndex::add(const LogQso& q) {
     const std::string c = baseCall(q.call);
     if (c.empty()) return;
-    const std::string band = q.band, mode = upper(q.mode);
+    const std::string band = q.band, mode = str::upper(q.mode);
     call_.insert(c);
     callBand_.insert(c + "|" + band);
     callSlot_.insert(c + "|" + band + "|" + mode);
@@ -91,7 +91,7 @@ NeedResult NeedIndex::check(const NeedQuery& q) const {
     NeedResult r;
     const std::string c = baseCall(q.call);
     if (c.empty()) return r;
-    const std::string band = q.band, mode = upper(q.mode);
+    const std::string band = q.band, mode = str::upper(q.mode);
     if (!call_.count(c)) r.bits |= NeedCall;
     if (!callBand_.count(c + "|" + band)) r.bits |= NeedCallBand;
     if (!callSlot_.count(c + "|" + band + "|" + mode)) r.bits |= NeedCallSlot;
@@ -104,7 +104,7 @@ NeedResult NeedIndex::check(const NeedQuery& q) const {
     }
     if (q.cqz > 0 && !cqz_.count(std::to_string(q.cqz))) r.bits |= NeedCqz;
     if (q.ituz > 0 && !ituz_.count(std::to_string(q.ituz))) r.bits |= NeedItuz;
-    if (!q.state.empty() && !state_.count(upper(q.state))) r.bits |= NeedState;
+    if (!q.state.empty() && !state_.count(str::upper(q.state))) r.bits |= NeedState;
     const std::string g = grid4(q.grid);
     if (!g.empty()) {
         if (!grid_.count(g)) r.bits |= NeedGrid;
@@ -127,7 +127,7 @@ NeedResult NeedIndex::check(const NeedQuery& q) const {
 }
 
 bool wildMatch(const std::string& pat0, const std::string& txt0) {
-    const std::string p = upper(pat0), t = upper(txt0);
+    const std::string p = str::upper(pat0), t = str::upper(txt0);
     size_t pi = 0, ti = 0, star = std::string::npos, mark = 0;
     while (ti < t.size()) {
         if (pi < p.size() && (p[pi] == '?' || p[pi] == t[ti])) { pi++; ti++; }
@@ -141,7 +141,7 @@ bool wildMatch(const std::string& pat0, const std::string& txt0) {
 
 bool NeedAlerter::check(const NeedQuery& q, const NeedResult& r, double now, std::string& why) {
     why.clear();
-    const std::string c = upper(q.call);
+    const std::string c = str::upper(q.call);
     if (c.empty()) return false;
     for (const auto& w : rules.watch) if (!w.empty() && wildMatch(w, c)) { why = "Watched call: " + c; break; }
     if (why.empty()) {
@@ -150,7 +150,7 @@ bool NeedAlerter::check(const NeedQuery& q, const NeedResult& r, double now, std
         else if (rules.newDxccClass && r.has(NeedDxccClass)) why = "DXCC new in " + modeClass(q.mode) + ": " + c;
         else if (rules.newZone && r.has(NeedCqz)) why = "New CQ zone " + std::to_string(q.cqz) + ": " + c;
         else if (rules.newZone && r.has(NeedItuz)) why = "New ITU zone " + std::to_string(q.ituz) + ": " + c;
-        else if (rules.newState && r.has(NeedState)) why = "New state " + upper(q.state) + ": " + c;
+        else if (rules.newState && r.has(NeedState)) why = "New state " + str::upper(q.state) + ": " + c;
         else if (rules.newGrid && r.has(NeedGrid)) why = "New grid " + grid4(q.grid) + ": " + c;
         else if (rules.newPrefix && r.has(NeedPrefix)) why = "New prefix " + wpxPrefix(c) + ": " + c;
     }

@@ -44,8 +44,6 @@ constexpr int kNeed = kMaxSyms * kSymSamples + 64;
 constexpr int kHist = 4 * kSymSamples + 64;
 constexpr int kErr = 7;                   // chip errors allowed in a preamble symbol (of 32)
 
-int popc(uint32_t v) { return dect2::bits::popcount(v); }
-
 // The sign of the frequency during chip n of a symbol (+1: the phase advances by pi/2): c'_n c'_{n-1} (-1)^(n+1) for the chips c' = +-1 (derived from
 // the O-QPSK half-sine definition: even chips on I, odd on Q delayed by one chip)
 struct Tables {
@@ -275,7 +273,7 @@ struct ZigbeeReceiver::Impl {
         meanSum += v - meanBuf[meanPos]; meanBuf[meanPos] = v; meanPos = (meanPos + 1) % kMean;
         const uint32_t bit = v > (float)(meanSum / kMean) ? 1u : 0u;
         reg[ph] = (reg[ph] << 1) | bit;
-        const bool m = popc(reg[ph] ^ tables().r0) <= kErr;
+        const bool m = bits::popcount32(reg[ph] ^ tables().r0) <= kErr;
         hhi[ph] = (hhi[ph] << 1) | (hlo[ph] >> 63);
         hlo[ph] = (hlo[ph] << 1) | (m ? 1u : 0u);
         if (m && (hlo[ph] >> 32 & 1) && (hhi[ph] & 1) && g >= skipTrig[ph]) {   // three symbols of the preamble in a row

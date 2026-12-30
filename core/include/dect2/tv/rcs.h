@@ -49,7 +49,6 @@ struct RcsView {
 
 const char* rcsTableName(int id);
 std::string rcsTableLabel(int id);
-const char* rcsDescriptorName(int tag);
 const char* rcsRateName(int code);
 const char* rcsModulationName(int m);
 const char* rcsPayloadName(int p);

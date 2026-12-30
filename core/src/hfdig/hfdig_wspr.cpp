@@ -253,15 +253,14 @@ std::string wsprUnpack(const uint8_t* d, std::map<uint32_t, std::string>& table,
 // ---------------------------------------------------------------- the convolutional code and the interleaver
 
 static constexpr uint32_t kPoly1 = 0xF2D05351u, kPoly2 = 0xE4613C47u;
-static inline int parity(uint32_t x) { return dect2::bits::parity(x); }
 
 void wsprConvEncode(const uint8_t* d, uint8_t* out) {
     uint32_t reg = 0;
     for (int i = 0; i < 81; i++) {
         const int bit = i < 50 ? (d[i / 8] >> (7 - i % 8)) & 1 : 0;
         reg = (reg << 1) | (uint32_t)bit;
-        out[2 * i] = (uint8_t)parity(reg & kPoly1);
-        out[2 * i + 1] = (uint8_t)parity(reg & kPoly2);
+        out[2 * i] = (uint8_t)bits::parity32(reg & kPoly1);
+        out[2 * i + 1] = (uint8_t)bits::parity32(reg & kPoly2);
     }
 }
 
@@ -302,7 +301,7 @@ bool wsprFano(const float* llr, uint8_t* d, long maxCycles) {
     std::vector<Node> nodes(kBits + 1);
     auto branch = [&](int k, uint32_t state, int bit) {   // state: the register with this bit shifted in
         (void)bit;
-        return m[2 * k][parity(state & kPoly1)] + m[2 * k + 1][parity(state & kPoly2)];
+        return m[2 * k][bits::parity32(state & kPoly1)] + m[2 * k + 1][bits::parity32(state & kPoly2)];
     };
     auto fill = [&](int k) {
         Node& n = nodes[(size_t)k];

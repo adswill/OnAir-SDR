@@ -122,8 +122,6 @@ bool notify(const std::string& title, const std::string& body);
 void locateStart();
 int locateState(double& lat, double& lon, double& accuracyM, std::string& msg);
 
-// Paths of fonts to try, best first (proportional UI font, monospaced font)
-std::vector<std::string> uiFontCandidates();
 // system CJK fonts merged into the UI fonts for Chinese/Japanese/Korean text; those of the interface language lang first (cjk_order.h)
 std::vector<std::string> cjkFontCandidates(const std::string& lang);
 std::vector<std::string> monoFontCandidates();

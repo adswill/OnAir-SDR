@@ -63,7 +63,6 @@ public:
     // (audioChannels), appended to out since the last call. rateHz is the sample rate. false when there is none (no library, not LC3, nothing new).
     bool takeAudio(int broadcast, int bis, std::vector<float>& out, int& rateHz);
     int audioChannels(int broadcast, int bis) const;       // channels in the PCM of that BIS (0 when it has no audio stream)
-    uint64_t packetsGood() const;                          // extended PDUs that passed the CRC
     // Engine contract (like every mode): telemetry for the interface when a new one is out (about 4 per second of signal), ready() once configured at 8 Msps or more
     bool ready() const;
     bool telemetry(AuracastTelemetry& out, uint64_t lastSeq);

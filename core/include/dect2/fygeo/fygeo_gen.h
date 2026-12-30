@@ -57,7 +57,6 @@ public:
     explicit Fy4Generator(const Fy4GenConfig& c);
     ~Fy4Generator();
     void generate(cf32* out, size_t n);
-    uint64_t cadusSent() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

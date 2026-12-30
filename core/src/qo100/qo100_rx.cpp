@@ -658,7 +658,6 @@ void Qo100Receiver::setAutoDecoders(unsigned mask) { p_->autoMask = mask; }
 void Qo100Receiver::setAutoMaxSlots(int n) { p_->maxSlotsReq = n; }
 void Qo100Receiver::setAutoCpuLimit(float c) { p_->cpuReq = c; }
 void Qo100Receiver::setAutoStartTime(double utc) { p_->startUtcReq = utc; }
-void Qo100Receiver::clearAutoResults() { p_->clearReq = true; }
 void Qo100Receiver::setConversationGapSec(double s) { p_->gapReq = s; }
 void Qo100Receiver::setListenConversation(int id) { p_->listenConvReq = id; }
 void Qo100Receiver::setAutoListen(int mode) { p_->autoListenReq = std::clamp(mode, 0, 2); }

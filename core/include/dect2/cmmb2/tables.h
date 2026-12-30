@@ -7,13 +7,7 @@
 
 namespace dect2::cmmb2::tables {
 
-// Annex C: COL_ORDER(i) is the code word position of parity bit i for i < 9216 - K, and of information bit
-// i - (9216 - K) after that (clause 5.2, equation 10).
-extern const uint16_t kColOrderHalf[9216];
-extern const uint16_t kColOrderThreeQuarters[9216];
-// Annex D: the code word positions of the ones in each row of H, 6 per row (rate 1/2) or 12 (rate 3/4).
-extern const uint16_t kCheckRowsHalf[4608 * 6];
-extern const uint16_t kCheckRowsThreeQuarters[2304 * 12];
+// Annexes C and D (the LDPC code) are in dect2/cmmb/cmmb_defs.h: kColOrderHalf, kColOrderThreeQuarters, ldpcCheckRow().
 // Annex A: 191 bits (8 MHz) or 37 bits (2 MHz), right aligned, most significant byte first.
 extern const uint8_t kTxId8[256][24];
 extern const uint8_t kTxId2[256][5];

@@ -51,7 +51,6 @@ public:
     bool ready() const { return inRate_ >= 2e6 - 1; }
     double timeSec() const { return rate_ > 0 ? (double)samples_ / rate_ - delaySec_ : 0; }
     double noiseDbfs() const { return n0_ > 0 ? 10.0 * std::log10((double)n0_) : -120.0; }
-    bool noiseReady() const { return noiseReady_; }
     uint64_t candidates() const { return candidates_; }     // preamble tests passed on the coarse grid
     uint64_t preambles() const { return preambles_; }       // ... and again after the timing was refined: frames that were sliced
     // test knobs

@@ -4,6 +4,7 @@
 // NOAA GFS winds from NOMADS for the landing predictor, see dect2/sonde/sonde_wx_noaa.h.
 #include "dect2/sonde/sonde_wx_noaa.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -13,7 +14,6 @@ namespace dect2 {
 namespace sondepred {
 
 namespace {
-double wrap360(double x) { x = std::fmod(x, 360.0); return x < 0 ? x + 360.0 : x; }
 double wrap180(double d) { d = std::fmod(d, 360.0); if (d > 180) d -= 360; if (d <= -180) d += 360; return d; }
 }  // namespace
 
@@ -25,7 +25,7 @@ std::string nomadsUrl(const std::vector<std::pair<double, double>>& pts, double 
     // the box: latitudes plain, longitudes around the first point (0..360) so a set that spans the date line does not become 360 wide
     double la0 = 90, la1 = -90, lo0 = 0, lo1 = 0, first = 0;
     for (size_t i = 0; i < pts.size(); i++) {
-        const double lat = pts[i].first, lon = wrap360(pts[i].second);
+        const double lat = pts[i].first, lon = dsp::wrap360(pts[i].second);
         if (i == 0) { first = lon; lo0 = lo1 = lon; }
         const double l = first + wrap180(lon - first);
         la0 = std::min(la0, lat); la1 = std::max(la1, lat); lo0 = std::min(lo0, l); lo1 = std::max(lo1, l);

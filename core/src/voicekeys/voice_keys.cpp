@@ -4,6 +4,7 @@
 // The voice key store model + per-call matching (see voice_keys.h). No key search or recovery: matching is by the user's own table,
 // and the only "trial" is the user's enabled list in stored order for a call with no key id.
 #include "dect2/voicekeys/voice_keys.h"
+#include "dect2/common/str.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <algorithm>
 #include <cctype>
@@ -125,12 +126,6 @@ void KeyStore::clear() { std::lock_guard<std::mutex> lk(mu_); keys_.clear(); }
 void KeyStore::setAll(std::vector<VoiceKey> keys) { std::lock_guard<std::mutex> lk(mu_); keys_ = std::move(keys); }
 
 namespace {
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::vector<std::string> splitCsvLine(const std::string& line) {
     std::vector<std::string> out; std::string cur; bool q = false;
     for (char c : line) {
@@ -139,7 +134,7 @@ std::vector<std::string> splitCsvLine(const std::string& line) {
         else cur += c;
     }
     out.push_back(cur);
-    for (auto& f : out) f = trim(f);
+    for (auto& f : out) f = str::trimSpace(f);
     return out;
 }
 long toLong(const std::string& s, long dflt) {
@@ -158,7 +153,7 @@ int KeyStore::parseCsv(const std::string& text, std::vector<VoiceKey>& staged, s
     while (std::getline(in, line)) {
         lineNo++;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        const std::string t = trim(line);
+        const std::string t = str::trimSpace(line);
         if (t.empty() || t[0] == '#') continue;
         const auto f = splitCsvLine(line);
         if (!headerChecked) {

@@ -30,6 +30,8 @@ std::vector<std::string> spectranApiHints();
 std::vector<std::string> rsaApiHints();
 // A Signal Hound device (USB vendor 2817) is plugged in but none of Signal Hound's API libraries was found: the one hint, or none
 std::vector<std::string> signalHoundApiHints();
+// A PortaPack is plugged in, running its own firmware: the one hint, or none (portapack.h)
+std::vector<std::string> portapackHints();
 // A LimeSDR Mini is plugged in but LimeSuite is missing or lists no radio: the one hint, or none (any OS)
 std::vector<std::string> limeLibraryHints();
 

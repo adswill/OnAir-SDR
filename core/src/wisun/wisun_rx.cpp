@@ -46,8 +46,6 @@ constexpr int kSearchBits = 512;          // how far into a burst the start of f
 
 using cf = std::complex<float>;
 
-int popc32(uint32_t v) { v = v - ((v >> 1) & 0x55555555u); v = (v & 0x33333333u) + ((v >> 2) & 0x33333333u); return (int)((((v + (v >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24); }
-
 // A windowed-sinc low-pass (Blackman), unity gain at 0 Hz; fc in cycles per sample
 std::vector<float> lowpass(int n, double fc) {
     std::vector<float> h((size_t)n);
@@ -582,10 +580,10 @@ struct WisunReceiver::Impl {
                 reg = reg << 1 | (g[(size_t)t] > m ? 1u : 0u);
                 if (nb < 40) continue;
                 // 24 bits of the 0101 preamble before the delimiter: random bits (other systems' bursts) rarely pass both
-                const bool pre = popc32((uint32_t)((reg >> 16) & 0xFFFFFF) ^ 0x555555u) <= 1;
+                const bool pre = bits::popcount32((uint32_t)((reg >> 16) & 0xFFFFFF) ^ 0x555555u) <= 1;
                 if (!pre) continue;
-                const bool u = popc32((uint32_t)(reg & 0xFFFF) ^ wisun::kSfdUncoded) <= 1;
-                const bool c = popc32((uint32_t)(reg & 0xFFFF) ^ wisun::kSfdCoded) <= 1;
+                const bool u = bits::popcount32((uint32_t)(reg & 0xFFFF) ^ wisun::kSfdUncoded) <= 1;
+                const bool c = bits::popcount32((uint32_t)(reg & 0xFFFF) ^ wisun::kSfdCoded) <= 1;
                 if (!u && !c) continue;
                 // how well the 32 bits up to here fit: the soft distance from the slicing level
                 double score = 0;

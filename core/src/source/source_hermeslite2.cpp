@@ -7,6 +7,7 @@
 #include "native_common.h"
 #include "../net/netcompat.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 #include "dect2/net/netradio.h"
 #include <array>
 #include <map>
@@ -52,8 +53,6 @@ uint8_t filterBits(uint32_t hz) {
         if (hz < e.below) return e.bits;
     return 0;
 }
-uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-void putBe32(uint8_t* p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = (uint8_t)v; }
 float be24(const uint8_t* p) {
     const int32_t v = (int32_t)((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8) / 256;
     return (float)v / 8388608.0f;
@@ -222,14 +221,14 @@ struct Link {
         if (model->lna) regs.emplace_back(0x0a, 0x40u | (uint32_t)(lnaDb + 12));
 
         uint8_t p[kPacket] = {0xEF, 0xFE, 0x01, 0x02};
-        putBe32(p + 4, txSeq++);
+        endian::storeBe32(p + 4, txSeq++);
         for (int f = 0; f < 2; f++) {
             uint8_t* fr = p + 8 + 512 * f;
             const auto& r = regs[cursor % regs.size()];
             cursor = (cursor + 1) % regs.size();
             fr[0] = fr[1] = fr[2] = 0x7F;
             fr[3] = (uint8_t)(r.first << 1);
-            putBe32(fr + 4, r.second);
+            endian::storeBe32(fr + 4, r.second);
         }
         sockSendTo(sock, p, sizeof p, addr);
     }
@@ -253,7 +252,7 @@ struct Link {
     }
 
     void handle(const uint8_t* p) {   // mu held
-        const uint32_t seq = be32(p + 4);
+        const uint32_t seq = endian::loadBe32(p + 4);
         const uint32_t gap = haveSeq ? seq - nextSeq : 0;
         nextSeq = seq + 1;
         haveSeq = true;

@@ -62,7 +62,7 @@ static void statusLamps(App& a, bool run, const RxTelemetry& rx, AdcStatus adc) 
             lamp("Sync", !run ? 0 : rx.state >= 1 ? 1 : 0); flowNext(12 * gUi);
             lamp("GI", !run ? 0 : rx.giIdx >= 0 ? (rx.state == 2 ? 1 : 2) : 0); flowNext(12 * gUi);
             lamp("TPS", !run ? 0 : rx.dvbt.tpsOk ? 1 : rx.state == 1 ? 2 : 0); flowNext(12 * gUi);
-            lamp("Chan", !run ? 0 : rx.chValid && rx.dataValid ? 1 : rx.dvbt.tpsOk ? 2 : 0); flowNext(12 * gUi);
+            if (!a.engine.tvChipActive()) { lamp("Chan", !run ? 0 : rx.chValid && rx.dataValid ? 1 : rx.dvbt.tpsOk ? 2 : 0); flowNext(12 * gUi); }   // (the RTL-SDR's own receiver does not report it)
             lamp("Viterbi", !run ? 0 : rx.dvbt.fecSync ? 1 : rx.dvbt.tpsOk ? 2 : 0); flowNext(12 * gUi);
             lamp("RS", fec); flowNext(12 * gUi);
         } else {

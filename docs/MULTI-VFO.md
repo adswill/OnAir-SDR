@@ -14,7 +14,7 @@ demodulators on the waterfall; they play to the same sound card when above their
   centre line to move it, double click opens the list).
 * The sound of the channels above their squelch is mixed (volume, pan, mute per channel) and played beside the main mode's own sound.
 * A decoder channel (Pager = POCSAG 512/1200/2400 and FLEX, APRS = AX.25 1200/9600) runs the normal receiver on its own channel; its pages or frames
-  and counters show in the channel's row (`Engine::vfoPager()` / `vfoPacket()` give the full telemetry).
+  and counters show in the channel's row.
 * Default off: with no rows nothing runs and the mode's own receiver is untouched. Rows are saved in the preferences (`vfoRows`).
 * No limits: any number of channels, any bandwidth. When the CPU cannot keep up the list shows a warning (load above 85 %); a channel outside the
   capture or narrower than a decoder needs shows "!" with the reason; nothing is refused.

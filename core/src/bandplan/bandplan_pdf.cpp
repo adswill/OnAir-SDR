@@ -6,6 +6,7 @@
 // labelled lines: Frequenzbereich, Funkdienst, Nutzung (ziv / mil), Frequenznutzung (the use) and Frequenzteilbereich(e) (the ranges of that use).
 #include "dect2/bandplan/bandplan.h"
 #include "dect2/common/pdf_text.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -19,12 +20,6 @@ namespace dect2::bandplan {
 namespace {
 
 bool startsWith(const std::string& s, const char* p) { return s.compare(0, std::char_traits<char>::length(p), p) == 0; }
-std::string trimmed(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t')) a++;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) b--;
-    return s.substr(a, b - a);
-}
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 // "9 - 11,3 kHz", "27,5 - 10000 MHz", "1 - 2 GHz": every range in the text, in Hz (German number format: a comma for the decimals)
@@ -78,13 +73,13 @@ bool footnoteWord(const std::string& w) {
     return i == w.size();
 }
 std::string withoutFootnotes(std::string s) {
-    s = trimmed(s);
+    s = str::trimChars(s, " \t");
     const size_t colon = s.find(": ");
-    if (colon != std::string::npos && colon < 12 && footnoteWord(s.substr(0, colon))) s = trimmed(s.substr(colon + 2));
+    if (colon != std::string::npos && colon < 12 && footnoteWord(s.substr(0, colon))) s = str::trimChars(s.substr(colon + 2), " \t");
     for (;;) {
         const size_t sp = s.find_last_of(' ');
         if (sp == std::string::npos || !footnoteWord(s.substr(sp + 1))) break;
-        s = trimmed(s.substr(0, sp));
+        s = str::trimChars(s.substr(0, sp), " \t");
     }
     return s;
 }
@@ -187,11 +182,11 @@ bool parseFrequenzplanLines(const std::vector<std::vector<std::string>>& pages, 
     std::string field, edition;
     for (size_t pi = 0; pi < pages.size(); pi++) {
         for (const std::string& line : pages[pi]) {
-            if (edition.empty() && pi < 3 && startsWith(line, "Stand:")) edition = trimmed(line.substr(6));
+            if (edition.empty() && pi < 3 && startsWith(line, "Stand:")) edition = str::trimChars(line.substr(6), " \t");
             if (startsWith(line, "\xC2\xA9")) continue;   // the page header "(c) Bundesnetzagentur Frequenzplan"
             const char* f = nullptr;
             std::string v;
-            for (const auto& l : labels) if (startsWith(line, l.first)) { f = l.second; v = trimmed(line.substr(std::char_traits<char>::length(l.first))); break; }
+            for (const auto& l : labels) if (startsWith(line, l.first)) { f = l.second; v = str::trimChars(line.substr(std::char_traits<char>::length(l.first)), " \t"); break; }
             if (f) {
                 field = f;
                 if (field == "plan") {

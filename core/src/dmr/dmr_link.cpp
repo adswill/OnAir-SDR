@@ -422,6 +422,39 @@ static int bptcAssisted(const Bits& burst, const float* z, const Validator& val,
     return -1;
 }
 
+// how good a burst with this sync word is, judged by the codes in it (less is better): the bits they have to change in a voice burst (the Golay
+// words of its three vocoder frames); of a data burst the slot type, and above all whether the payload passes its own check. 200 and more: not usable
+static int codeErrors(const Bits& burst, const float* z, int sync, int colourCode) {
+    if (syncIsVoice(sync)) {
+        Bits vs;
+        burstVoicePayload(burst, vs);
+        voicefec::AmbeProtector p;
+        int e = 0;
+        for (int k = 0; k < 3; k++) {
+            char fr[4][24] = {}, out[4][24];
+            uint8_t b[72];
+            for (int i = 0; i < 72; i++) b[i] = (uint8_t)vs[(size_t)(72 * k + i)];
+            nxdn::ambeFrame(b, fr);
+            const voicefec::FrameInfo fi = p.processHard(fr, out);
+            e += fi.c0Flips + fi.c1Flips;
+        }
+        return e;
+    }
+    const SlotTypeInfo st = burstSlotTypeSoft(burst, z);
+    if (!st.ok || (colourCode >= 0 && st.cc != colourCode)) return 300;   // a fit gone wrong makes all symbols alike: colour code 0
+    Validator val{0};
+    if (st.dt == kDtVoiceLcHeader) val = Validator{2};
+    else if (st.dt == kDtTerminatorLc) val = Validator{3};
+    else if (st.dt == kDtCsbk) val = Validator{1, kMaskCsbk};
+    else if (st.dt == kDtDataHeader) val = Validator{1, kMaskDataHeader};
+    else if (st.dt == kDtIdle) val = Validator{4};
+    else if (st.dt == kDtRate34 || st.dt == kDtRate1) return 50 + st.errors;   // no block code to judge by
+    Bits info;
+    bool assisted = false;
+    const int c = bptcAssisted(burst, z, val, info, assisted);
+    return st.errors + (c < 0 ? 200 : assisted ? 100 : val.kind == 0 ? 50 + c : c);
+}
+
 void Link::decodeBurst(Track& t) {
     const double t0 = t.nextT0;
     const double now = nowSec();
@@ -437,7 +470,6 @@ void Link::decodeBurst(Track& t) {
     burst.reserve(264);
     for (int j = 0; j < 132; j++) putBits(burst, symbolToDibit(h[j]), 2);
 
-    Outcome out;
     int sync = matchSync(burstCentre(burst), t.confirmed ? 5 : 3, nullptr);
     if (sync >= 0 && t.confirmed && t.family >= 0 && familyOf(sync) != t.family && sync != kSyncRc) sync = -1;
     // echo / simulcast: with a closed eye the symbol equaliser (trained on the sync word, kept per transmission) tries to open it; used only when
@@ -445,7 +477,9 @@ void Link::decodeBurst(Track& t) {
     if (symeq::enabled()) {
         float ref[24];
         bool haveRef = false;
-        const int rs = sync >= 0 ? sync : (t.lastAnchor >= 0 && std::fabs(t0 - t.lastAnchor) < 1.0 ? t.lastSync : -1);
+        // the sync word of this burst itself (five of six voice bursts have none: trained on it they were bent out of shape), found a little more tolerantly
+        int rs = sync;
+        if (rs < 0) { rs = matchSync(burstCentre(burst), 7, nullptr); if (rs >= 0 && t.family >= 0 && familyOf(rs) != t.family) rs = -1; }
         if (rs >= 0) {
             int8_t s8[24];
             syncSymbols(rs, s8);
@@ -453,14 +487,16 @@ void Link::decodeBurst(Track& t) {
             haveRef = true;
         }
         float y[132];
+        Bits eqBurst;
         if (t.eq.run(z, 132, 54, haveRef ? ref : nullptr, 24, y)) {
-            eqBursts_++;
+            for (int j = 0; j < 132; j++) putBits(eqBurst, symbolToDibit(y[j] >= 2.f ? 3 : y[j] >= 0.f ? 1 : y[j] >= -2.f ? -1 : -3), 2);
+            const int ccWant = t.confirmed ? t.cc : -1, eEq = codeErrors(eqBurst, y, rs, ccWant);
+            if (eEq >= 200 || eEq >= codeErrors(burst, z, rs, ccWant)) eqBurst.clear();   // a more open eye is not yet a better burst: the codes in it decide
+        }
+        if (!eqBurst.empty()) {
             memcpy(z, y, sizeof(z));
-            burst.clear();
-            for (int j = 0; j < 132; j++) {
-                h[j] = (int8_t)(z[j] >= 2.f ? 3 : z[j] >= 0.f ? 1 : z[j] >= -2.f ? -1 : -3);
-                putBits(burst, symbolToDibit(h[j]), 2);
-            }
+            burst = eqBurst;
+            for (int j = 0; j < 132; j++) h[j] = (int8_t)(z[j] >= 2.f ? 3 : z[j] >= 0.f ? 1 : z[j] >= -2.f ? -1 : -3);
             sync = matchSync(burstCentre(burst), t.confirmed ? 5 : 3, nullptr);
             if (sync >= 0 && t.confirmed && t.family >= 0 && familyOf(sync) != t.family && sync != kSyncRc) sync = -1;
         }

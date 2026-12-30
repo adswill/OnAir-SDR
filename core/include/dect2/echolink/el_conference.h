@@ -49,7 +49,6 @@ public:
     void setLocalTalk(bool on);
     void pushLocal(const int16_t* pcm, int n);
     int pullLocal(int16_t* out, int n);
-    int localBuffered() const { return (int)out_.size(); }
     bool sendChat(const std::string& message);    // to every station
 
     int size() const { return (int)m_.size(); }
@@ -60,7 +59,6 @@ public:
     std::vector<std::string> takeChat();          // "CALL>message", from every station
     std::vector<std::string> takeEvents();
     uint64_t packetsOut() const { return pktOut_; }
-    uint64_t mixBlocks() const { return blocks_; }
 
 private:
     struct Member {

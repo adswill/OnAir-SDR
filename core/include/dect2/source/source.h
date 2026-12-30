@@ -216,11 +216,25 @@ struct WideLine {
     uint64_t seq = 0;        // changes with each new line from the radio
 };
 
+// What a radio that decodes DVB-T itself reports about the channel (IqSource::tvChip). The numbers are the TPS codes of EN 300 744.
+struct TvChipStatus {
+    bool unsupported = false;  // this stick can never do it (another tuner)
+    bool present = false;      // the stick answers
+    bool locked = false;       // packets are coming
+    int stage = 0;             // the chip's receiver state, 0..15
+    int constellation = 0, hierarchy = 0, codeRate = 0, guard = 0, fft = 0;   // valid once it was locked
+    double bitRate = 0;        // net bits a second of the channel
+    uint64_t packets = 0, badPackets = 0;   // transport packets, and those marked as not repairable
+};
+
 class IqSource {
 public:
     virtual ~IqSource() = default;
     virtual bool start(const TuneSettings& s, IqRing& ring, std::string& err) = 0;
     virtual void stop() = 0;
+    // Told to end, without waiting for it. True: it is still in the middle of something long (a test signal being built), touches nothing of its
+    // owner any more, and stop() and the destructor may run later, on any thread. False: nothing long, call stop() as always
+    virtual bool stopLater() { return false; }
     virtual bool retune(const TuneSettings& s, std::string& err) = 0; // live changes
     virtual double sampleRate() const = 0;
     virtual bool realtimeHardware() const { return false; }
@@ -240,6 +254,11 @@ public:
     virtual bool scanBegin(const TuneSettings&, double /*lowHz*/, double /*highHz*/, double /*stepHz*/) { return false; }   // true: the fast path is taken
     virtual bool retuneFast(const TuneSettings& s, std::string& err) { return retune(s, err); }
     virtual void scanEnd() {}
+    // A radio that decodes the channel itself (source_rtltv.cpp): it sends transport packets and no samples. The sink is set before start() and
+    // called on the source's own thread with whole 188-byte packets and the signal time they stand for.
+    virtual bool sendsPackets() const { return false; }
+    virtual void setPacketSink(std::function<void(const uint8_t*, size_t, double)>) {}
+    virtual bool tvChip(TvChipStatus&) const { return false; }
 };
 
 // ---- transmit ---------------------------------------------------------------------------------------------------------------------------
@@ -311,10 +330,13 @@ bool probeSoapyRanges(const DeviceInfo& d);
 // Radios driven by their own libraries when those are installed: RTL-SDR, Airspy, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay (experimental).
 std::vector<DeviceInfo> listNativeDevices(std::string& err);
 std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d);
+// DVB-T decoded by the RTL-SDR's own chip (source_rtltv.cpp); null for another radio or where it cannot be used
+std::unique_ptr<IqSource> makeTvChipSource(const DeviceInfo& d);
 // Every radio found: HackRF first, then the native ones, then the SoapySDR ones (a radio found natively is not listed again through SoapySDR).
 std::vector<DeviceInfo> listRadios(std::string& err);
 std::unique_ptr<IqSource> makeSource(const DeviceInfo& d);
 // Tests only: makeSource() asks this first and uses its source when it returns one (an empty function turns it off)
+void setTestTvChipFactory(std::function<std::unique_ptr<IqSource>(const DeviceInfo&)> f);   // the same for makeTvChipSource
 void setTestSourceFactory(std::function<std::unique_ptr<IqSource>(const DeviceInfo&)> f);
 
 // File format helpers (sidecar-free for now): .cs8 interleaved signed 8-bit IQ, .cu8 unsigned, .cf32 float.

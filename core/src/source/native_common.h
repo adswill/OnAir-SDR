@@ -688,6 +688,7 @@ bool rsaApiInstalled();       // Tektronix's RSA API library (RSA_API) was found
 bool signalHoundApiInstalled();   // one of Signal Hound's API libraries (bb_api, sp_api, sm_api) was found (source_signalhound.cpp)
 bool spectranApiInstalled();  // Aaronia's RTSA API library (AaroniaRTSAAPI, from the RTSA-Suite PRO) was found (source_spectran.cpp)
 std::unique_ptr<IqSource> makeRtl(const DeviceInfo& d);
+std::unique_ptr<IqSource> makeRtlTv(const DeviceInfo& d);   // DVB-T by the stick's own chip (source_rtltv.cpp); null where it cannot be used
 std::unique_ptr<IqSource> makeAirspy(const DeviceInfo& d);
 std::unique_ptr<IqSource> makeHydra(const DeviceInfo& d);
 std::unique_ptr<IqSource> makeBlade(const DeviceInfo& d);

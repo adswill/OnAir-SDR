@@ -3,6 +3,7 @@
 
 // Ham contest helpers: exchanges, cut numbers, the received exchange, dupes and Cabrillo (ham_contest.h).
 #include "dect2/ham/ham_contest.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include <algorithm>
 #include <cctype>
@@ -14,11 +15,10 @@ namespace dect2::ham {
 
 namespace {
 using F = ContestField;
-std::string up(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 std::vector<std::string> words(const std::string& t) {
     std::vector<std::string> w;
     std::string cur;
-    for (char c : up(t)) {
+    for (char c : str::upper(t)) {
         if (isalnum((unsigned char)c) || c == '/') cur += c;
         else if (!cur.empty()) { w.push_back(cur); cur.clear(); }
     }
@@ -39,9 +39,9 @@ const char* const kNoise[] = {"DE","TU","TNX","K","KN","BK","R","QSL","UR","NR",
     "MY","HR","HERE","FER","GL","73","EE","SK", nullptr};
 }  // namespace
 
-bool isUsState(const std::string& s) { return inList(up(s), kStates); }
-bool isVeProvince(const std::string& s) { return inList(up(s), kProv); }
-bool isArrlSection(const std::string& s) { return inList(up(s), kSections); }
+bool isUsState(const std::string& s) { return inList(str::upper(s), kStates); }
+bool isVeProvince(const std::string& s) { return inList(str::upper(s), kProv); }
+bool isArrlSection(const std::string& s) { return inList(str::upper(s), kSections); }
 
 const std::vector<KeyerContestDef>& keyerContestDefs() {
     static const std::vector<KeyerContestDef> v = {
@@ -82,7 +82,7 @@ std::string cutNumbers(const std::string& s, bool all) {
     return o;
 }
 std::string uncutNumbers(const std::string& sIn) {
-    const std::string s = up(sIn);
+    const std::string s = str::upper(sIn);
     // only a token that has a digit or is made of cut letters alone and at least one of them is a digit-like letter in a numeric place
     bool digit = false, onlyCut = true;
     for (char c : s) { if (isdigit((unsigned char)c)) digit = true; else if (!strchr("TONAE", c)) onlyCut = false; }
@@ -111,17 +111,17 @@ std::string contestExchangeText(const KeyerContestDef& d, const ContestStation& 
         case F::Serial: snprintf(b, sizeof b, "%03d", std::max(1, serial)); t = b; break;
         case F::CqZone: snprintf(b, sizeof b, "%02d", s.cqZone); t = s.cqZone > 0 ? b : ""; break;
         case F::ItuZone: snprintf(b, sizeof b, "%02d", s.ituZone); t = s.ituZone > 0 ? b : ""; break;
-        case F::State: t = up(s.myState); break;
+        case F::State: t = str::upper(s.myState); break;
         case F::StateOrSerial:
-            if (!s.myState.empty()) t = up(s.myState);
+            if (!s.myState.empty()) t = str::upper(s.myState);
             else { snprintf(b, sizeof b, "%03d", std::max(1, serial)); t = b; }
             break;
-        case F::Name: t = up(s.myName); break;
-        case F::Class: t = up(s.myClass); break;
-        case F::Section: t = up(s.mySection); break;
+        case F::Name: t = str::upper(s.myName); break;
+        case F::Class: t = str::upper(s.myClass); break;
+        case F::Section: t = str::upper(s.mySection); break;
         case F::Time: t = hhmm; break;
-        case F::Power: t = up(s.power); break;
-        case F::Grid: t = up(s.myGrid).substr(0, 4); break;
+        case F::Power: t = str::upper(s.power); break;
+        case F::Grid: t = str::upper(s.myGrid).substr(0, 4); break;
         }
         if (t.empty()) continue;
         if (d.cwCut) t = f == F::Rst ? "5NN" : cutNumbers(t);
@@ -131,7 +131,7 @@ std::string contestExchangeText(const KeyerContestDef& d, const ContestStation& 
 }
 
 std::vector<ContestMacro> contestMacros(const KeyerContestDef& d, const ContestStation& s, const std::string& call, const std::string& exch) {
-    const std::string me = up(s.myCall), dx = up(call);
+    const std::string me = str::upper(s.myCall), dx = str::upper(call);
     const bool cw = d.cwCut;
     std::vector<ContestMacro> m;
     m.push_back({"CQ", cw ? "CQ TEST " + me + " " + me + " TEST" : "CQ TEST " + me + " " + me + " CQ\n"});
@@ -191,8 +191,8 @@ bool contestParseExchange(const KeyerContestDef& d, const std::string& text, Con
 }
 
 bool ContestLog::dupe(const std::string& call, const std::string& band, const std::string& mode) const {
-    const std::string c = up(call);
-    for (const auto& q : q_) if (up(q.call) == c && q.band == band && q.mode == mode) return true;
+    const std::string c = str::upper(call);
+    for (const auto& q : q_) if (str::upper(q.call) == c && q.band == band && q.mode == mode) return true;
     return false;
 }
 
@@ -208,8 +208,8 @@ std::string ContestLog::cabrilloLine(const ContestQso& q, const std::string& myC
     strftime(date, sizeof date, "%Y-%m-%d", &g);
     strftime(hm, sizeof hm, "%H%M", &g);
     char b[256];
-    snprintf(b, sizeof b, "QSO: %5ld %s %s %s %-13s %-10s %-13s %s", (long)(q.freqHz / 1000 + 0.5), q.mode.c_str(), date, hm, up(myCall).c_str(),
-             q.sent.c_str(), up(q.call).c_str(), q.rcvd.c_str());
+    snprintf(b, sizeof b, "QSO: %5ld %s %s %s %-13s %-10s %-13s %s", (long)(q.freqHz / 1000 + 0.5), q.mode.c_str(), date, hm, str::upper(myCall).c_str(),
+             q.sent.c_str(), str::upper(q.call).c_str(), q.rcvd.c_str());
     std::string s = b;
     while (!s.empty() && s.back() == ' ') s.pop_back();
     return s;
@@ -219,8 +219,8 @@ std::string ContestLog::cabrillo(const ContestStation& s) const {
     std::string o = "START-OF-LOG: 3.0\n";
     o += "CREATED-BY: OnAir\n";
     o += std::string("CONTEST: ") + d_.cabrillo + "\n";
-    o += "CALLSIGN: " + up(s.myCall) + "\n";
-    if (!s.myGrid.empty()) o += "GRID-LOCATOR: " + up(s.myGrid) + "\n";
+    o += "CALLSIGN: " + str::upper(s.myCall) + "\n";
+    if (!s.myGrid.empty()) o += "GRID-LOCATOR: " + str::upper(s.myGrid) + "\n";
     for (const auto& q : q_) o += cabrilloLine(q, s.myCall) + "\n";
     o += "END-OF-LOG:\n";
     return o;

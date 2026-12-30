@@ -33,7 +33,6 @@ std::vector<float> convRateRecover(const float* e, size_t E, size_t K);
 Bits viterbiTb(const float* llr, size_t K);
 
 // Turbo code (5.1.3.2): K must be one of the 188 interleaver sizes. F filler bits at the start are taken as 0 (and not sent).
-bool turboSizeOk(int K);
 int turboSizeFor(int B);        // smallest K >= B (B <= 6144), 0 when none
 void qppParams(int K, int& f1, int& f2);
 // out: d0, d1, d2 of K + 4 bits each (the 12 tail bits placed as in 5.1.3.2.2)

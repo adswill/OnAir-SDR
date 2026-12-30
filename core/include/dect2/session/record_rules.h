@@ -67,7 +67,6 @@ public:
     void addUsage(uint32_t ruleId, uint64_t bytes);
     // counters for the header: "N calls not recorded (cap)" and the rules that are at their cap now
     uint64_t cappedCount() const;
-    void noteCapped();
     bool atCap(uint32_t ruleId) const;
     // size estimate of an IQ clip: rate x 8 bytes (cf32) x seconds
     static uint64_t iqEstimateBytes(double rateHz, uint32_t seconds) { return (uint64_t)(rateHz * 8.0 * seconds); }

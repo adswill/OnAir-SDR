@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #include "dect2/mesh/meshcore_channels.h"
+#include "dect2/common/str.h"
 
 #include <algorithm>
 #include <cctype>
@@ -8,19 +9,15 @@
 namespace dect2 {
 
 namespace {
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
 }  // namespace
 
 std::vector<const MeshCoreKnownChannel*> meshCoreKnownChannels(const std::string& country, const std::string& filter) {
     std::vector<const MeshCoreKnownChannel*> out;
-    const std::string f = lower(filter);
+    const std::string f = str::lower(filter);
     for (int i = 0; i < kMeshCoreKnownChannelCount; i++) {
         const MeshCoreKnownChannel& e = kMeshCoreKnownChannels[i];
         if (!country.empty() && country != e.country) continue;
-        if (!f.empty() && lower(e.name).find(f) == std::string::npos && lower(e.description).find(f) == std::string::npos) continue;
+        if (!f.empty() && str::lower(e.name).find(f) == std::string::npos && str::lower(e.description).find(f) == std::string::npos) continue;
         out.push_back(&e);
     }
     return out;

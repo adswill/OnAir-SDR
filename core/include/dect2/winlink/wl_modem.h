@@ -36,8 +36,5 @@ bool parseWinlinkTxPayload(const std::string& payload, int& modem, std::vector<a
 // The transmit generator: the burst of the payload once, then finished(). Empty or unreadable payload: nullptr with err.
 std::unique_ptr<TxGenerator> makeWinlinkTxGenerator(const TxRequest& r, double rateHz, std::string& err);
 
-// Seconds on the air of a burst (for the link timers)
-double ax25BurstSec(const std::vector<ax25::Frame>& frames, int baud, double gapSec = 0.05);
-
 } // namespace winlink
 } // namespace dect2

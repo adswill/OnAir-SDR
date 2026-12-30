@@ -281,7 +281,9 @@ struct MhegEngine::Impl {
             if (!t.o || t.o->v.k != Val::Int || !getInt(*K(1), ctx, v)) break;
             int64_t& x = t.o->v.i;
             if (a.tag == 116) x += v; else if (a.tag == 218) x -= v; else if (a.tag == 171) x *= v;
-            else if (v == 0) note("division by zero ignored"); else if (a.tag == 129) x /= v; else x %= v;
+            else if (v == 0) note("division by zero ignored");
+            else if (v == -1) x = a.tag == 129 ? (int64_t)(0 - (uint64_t)x) : 0;   // the lowest number divided by -1 stops the program on x86
+            else if (a.tag == 129) x /= v; else x %= v;
             break;
         }
         case 118: {   // Append

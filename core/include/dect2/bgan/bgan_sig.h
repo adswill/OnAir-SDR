@@ -55,7 +55,6 @@ bool blockLooksValid(const uint8_t* d, size_t n);
 
 std::string describeBeamType(int t);
 std::string fbearerTypeName(int t);
-std::string returnBearerTypeName(int t);
 std::string describeSatellite(double lonDeg);                 // "Inmarsat-4 F3 (98 W)" style name, or the longitude when not known
 
 // ---- test signal ----

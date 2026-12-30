@@ -21,8 +21,6 @@ using namespace meshpb;
 
 namespace {
 
-void put32(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putLe32(v, x); }
-
 } // namespace
 
 
@@ -46,9 +44,9 @@ std::vector<uint8_t> meshtasticRaw(uint32_t from, uint32_t to, uint32_t packetId
                                    const std::string& channelName, const std::vector<uint8_t>& key, const std::vector<uint8_t>& dataProto) {
     std::vector<uint8_t> out;
     if (dataProto.size() > 255 - 16) return out;
-    put32(out, to);
-    put32(out, from);
-    put32(out, packetId);
+    endian::putLe32(out, to);
+    endian::putLe32(out, from);
+    endian::putLe32(out, packetId);
     out.push_back((uint8_t)((hopLimit & 7) | (wantAck ? 8 : 0) | ((hopStart & 7) << 5)));
     out.push_back(meshtasticChannelHash(channelName, key));
     out.push_back(0);                                   // next_hop: no preference

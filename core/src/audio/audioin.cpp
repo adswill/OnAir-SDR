@@ -11,13 +11,14 @@
 #include "dect2/common/diag.h"
 #include "dect2/tv/videogen.h"
 #include "dect2/tx/tx_station.h"
+#include "dect2/common/mathconst.h"
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/channel_layout.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
-#include "dect2/common/mathconst.h"
 }
 
 namespace dect2 {

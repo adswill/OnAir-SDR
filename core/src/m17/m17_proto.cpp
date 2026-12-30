@@ -224,8 +224,6 @@ std::string encText(uint16_t t) {
     return "";
 }
 
-const char* stationText(int st) { return st == 0 ? "fixed" : st == 1 ? "mobile" : st == 2 ? "handheld" : "other"; }
-
 void gnssPack(const Gnss& g, uint8_t m[14]) {
     memset(m, 0, 14);
     m[0] = (uint8_t)((g.source & 15) << 4 | (g.station & 15));

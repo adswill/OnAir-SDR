@@ -158,7 +158,6 @@ Generator::Generator(const GenCfg& c) : p_(new Impl(c)) {}
 Generator::~Generator() = default;
 void Generator::nextFrame(cf32* out) { p_->frame(out); }
 int Generator::frame() const { return p_->nf; }
-double Generator::carrierPower() const { return p_->c.amp * p_->c.amp; }
 
 } // namespace dect2::nbiot
 

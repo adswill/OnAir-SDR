@@ -3,6 +3,7 @@
 
 // Ham operating helpers: see ham_ops.h.
 #include "dect2/ham/ham_ops.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
@@ -17,7 +18,6 @@ namespace dect2::ham {
 namespace {
 constexpr double kPi = 3.14159265358979323846, kD = kPi / 180;
 double wrap180(double x) { x = std::fmod(x + 180, 360); if (x < 0) x += 360; return x - 180; }
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 }  // namespace
 
 // ---- the sun (low-precision almanac formulas, about 0.01 degree: plenty for a map) ----
@@ -147,8 +147,8 @@ std::string ContestSession::sent(const std::string& rst) const {
     char b[16]; snprintf(b, sizeof b, "%03d", nextSerial);
     switch (d.exch) {
     case Exch::Serial: return rst + " " + b;
-    case Exch::Grid: return upper(myExch.substr(0, 4));
-    default: return d.exch == Exch::Free && rst.empty() ? upper(myExch) : rst + " " + upper(myExch);
+    case Exch::Grid: return str::upper(myExch.substr(0, 4));
+    default: return d.exch == Exch::Free && rst.empty() ? str::upper(myExch) : rst + " " + str::upper(myExch);
     }
 }
 bool ContestSession::dupe(const Logbook& log, const std::string& call, const std::string& band, const std::string& mode) const {
@@ -182,7 +182,7 @@ void ContestSession::resume(const Logbook& log) {
     nextSerial = hi + 1;
 }
 std::string cabrilloMode(const std::string& m) {
-    const std::string u = upper(m);
+    const std::string u = str::upper(m);
     if (u == "CW") return "CW";
     if (u == "RTTY") return "RY";
     if (u == "FM") return "FM";
@@ -192,8 +192,8 @@ std::string cabrilloMode(const std::string& m) {
 std::string cabrilloExport(const std::vector<LogQso>& log, const CabrilloHeader& h) {
     std::string o = "START-OF-LOG: 3.0\nCREATED-BY: OnAir\n";
     auto line = [&o](const char* k, const std::string& v) { if (!v.empty()) o += std::string(k) + ": " + v + "\n"; };
-    line("CONTEST", h.contest); line("CALLSIGN", upper(h.call)); line("CATEGORY", h.category); line("LOCATION", h.location);
-    line("GRID-LOCATOR", upper(h.grid)); line("NAME", h.name); line("CLUB", h.club); line("OPERATORS", upper(h.operators)); line("SOAPBOX", h.soapbox);
+    line("CONTEST", h.contest); line("CALLSIGN", str::upper(h.call)); line("CATEGORY", h.category); line("LOCATION", h.location);
+    line("GRID-LOCATOR", str::upper(h.grid)); line("NAME", h.name); line("CLUB", h.club); line("OPERATORS", str::upper(h.operators)); line("SOAPBOX", h.soapbox);
     for (const LogQso& q : log) {
         if (!h.contest.empty() && q.contestId != h.contest) continue;
         char b[256];
@@ -201,7 +201,7 @@ std::string cabrilloExport(const std::vector<LogQso>& log, const CabrilloHeader&
         const std::string d = date.size() == 8 ? date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2) : date;
         const std::string sent = (q.rstSent.empty() ? "" : q.rstSent + " ") + q.stx, rcvd = (q.rstRcvd.empty() ? "" : q.rstRcvd + " ") + q.srx;
         snprintf(b, sizeof b, "QSO: %5ld %-2s %s %s %-13s %-10s %-13s %s\n", std::lround(q.freqHz / 1e3), cabrilloMode(q.mode).c_str(), d.c_str(),
-                 tm.substr(0, 4).c_str(), upper(q.myCall.empty() ? h.call : q.myCall).c_str(), sent.c_str(), q.call.c_str(), rcvd.c_str());
+                 tm.substr(0, 4).c_str(), str::upper(q.myCall.empty() ? h.call : q.myCall).c_str(), sent.c_str(), q.call.c_str(), rcvd.c_str());
         std::string l = b;
         while (l.size() > 1 && l[l.size() - 2] == ' ') l.erase(l.size() - 2, 1);   // no trailing spaces
         o += l;
@@ -235,7 +235,7 @@ std::string expandMacro(const std::string& t, const MacroVars& v) {
         if (t[i] == '{') {
             const size_t e = t.find('}', i);
             if (e != std::string::npos) {
-                const std::string k = upper(t.substr(i + 1, e - i - 1));
+                const std::string k = str::upper(t.substr(i + 1, e - i - 1));
                 const std::string* r = k == "MYCALL" ? &v.myCall : k == "MYGRID" ? &v.myGrid : k == "CALL" ? &v.call : k == "GRID" ? &v.grid : k == "RST" ? &v.rst
                                      : k == "SNR" ? &v.snr : k == "SERIAL" ? &v.serial : k == "EXCH" ? &v.exch : k == "NAME" ? &v.name : k == "QTH" ? &v.qth : nullptr;
                 if (r) { o += *r; i = e; continue; }

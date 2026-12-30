@@ -171,7 +171,6 @@ double estimateRolloff(const cf* y, size_t n, double fs, double baud, bool* rect
 enum class Diff { None = 0, Dpsk = 1, NrzM = 2, NrzS = 3 };   // NRZI is NRZ-S here (a 0 is a change, as AX.25 / HDLC)
 enum class Scrambler { None = 0, G3ruh = 1, Ccsds = 2 };
 const char* diffName(Diff d);
-const char* scramblerName(Scrambler s);
 // symbol index (0..M-1, counter-clockwise from decide()) to bits, MSB first. BPSK: 0 -> 0. QPSK / OQPSK: bit 0 from I (I < 0 -> 1), bit 1
 // from Q. 8PSK: Gray code along the circle.
 void symbolBits(int idx, Order o, uint8_t* out);
@@ -208,7 +207,6 @@ std::vector<size_t> findSync(const Bits& b, const Bits& sync, int maxErr);   // 
 std::vector<uint8_t> packBits(const Bits& b, bool lsbFirst = false);
 Bits parseBitsOrHex(const std::string& s);   // "0101..." or hex "1ACFFC1D" / "0x1ACFFC1D"
 std::string bitsHex(const Bits& b, size_t from, size_t n);
-std::string bitsAscii(const Bits& b, size_t from, size_t n);   // printable bytes, others as '.'
 
 // Streaming bit decoder for the receiver: the same as symbolsToBits but symbol by symbol, with a sync hunt over a window to fix the ambiguity.
 class BitDecoder {

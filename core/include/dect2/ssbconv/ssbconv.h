@@ -39,7 +39,6 @@ struct BandInfo {
 BandInfo bandInfo(double hz);                 // from the built-in table (the amateur bands, maritime, aviation, CB, 60 m channels)
 Side conventionSide(double hz);               // LSB below 10 MHz, USB above; 60 m, maritime, aviation and utility USB
 double estimateS(double snrDb);               // S-units 0..9 (+ fractions); above S9 it stays 9 (see overDb)
-double overS9Db(double snrDb);                // dB over S9 (0 below)
 std::string sText(double snrDb);              // "S5", "S9+12"
 
 // ---------------------------------------------------------------- voice analysis
@@ -138,7 +137,6 @@ public:
     void reset();
     // Occupied bands of the last window (for drawing on the spectrum): (lowHz, highHz) RF, with the confirmed flag
     struct Band { double lowHz, highHz; bool confirmed; Side side; };
-    std::vector<Band> lastBands() const;
     double noiseFloorDb() const;
     size_t trackCount() const;
     double busy() const;   // share of real time the last window took to analyse (needs the caller's timing; 0 until a window completed)
@@ -303,7 +301,6 @@ public:
     bool update(double now, int activeSignals);
     size_t steps() const { return centres_.size(); }
     size_t index() const { return idx_; }
-    const std::string& rangeName() const;
 private:
     std::vector<double> centres_;
     std::vector<size_t> rangeOf_;
@@ -321,7 +318,6 @@ public:
     // The conversation ended / recording was switched off: writes the metadata, closes the file. Returns the WAV path ("" when nothing was recorded).
     std::string finish(const Conversation& c, double now);
     std::string pathFor(uint32_t id) const;
-    size_t openClips() const { return clips_.size(); }
 private:
     struct Clip { std::string path; size_t samples = 0; double rate = 8000; double t0 = 0; void* fp = nullptr; };
     std::string dir_;

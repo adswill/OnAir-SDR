@@ -55,7 +55,6 @@ public:
     // The radio's frequency error found in an earlier run (GnssTelemetry::cfoHz): the first search looks there before it widens
     void setFrequencyHint(double hz, bool valid);
     void setAcquisitionRate(int fftsPerMs);              // work given to the search per millisecond of signal (default 10)
-    void setApproxPosition(double latDeg, double lonDeg, bool valid);   // a position hint: only used to choose which satellites to search first
     // Compare the computer's clock with the satellites' UTC (a radio or the test signal, not a file): GnssTelemetry::clockOffsetMs
     void setClockCompare(bool on);
     void setElevationMask(double deg);                   // satellites below this elevation are not used in the fix (default 5)

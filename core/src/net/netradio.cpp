@@ -3,6 +3,7 @@
 
 // Radios on the network that the user adds by address: see netradio.h
 #include "tcp_client.h"
+#include "dect2/common/str.h"
 #include "../source/native_common.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/net_proto.h"
@@ -84,8 +85,6 @@ std::string plutoUri(const NetRadio& r) {
     const std::string h = cleanHost(r.host);
     return "ip:" + (r.port > 0 ? hostPort(h, r.port) : h);
 }
-std::string trimWs(const std::string& v) { return dect2::str::trimChars(v, " \t"); }
-std::string lower(std::string v) { return dect2::str::lower(std::move(v)); }
 // SoapyRemote's own network timeout is 100 ms (connect, and the wait for the server to answer the log connection). A server that is slow
 // to answer (a small computer, a busy one, a server that is still probing its radios) makes the client give up and drop the connection:
 // the server logs "handlerLoop() FAIL: SoapyRPCUnpacker::recv(header)" and the client sees no radios (issue #84). A few seconds
@@ -158,7 +157,7 @@ std::string soapyRemoteArgs(const NetRadio& r) {
     while (pos <= r.remote.size()) {
         size_t e = r.remote.find(',', pos);
         if (e == std::string::npos) e = r.remote.size();
-        const std::string kv = trimWs(r.remote.substr(pos, e - pos));
+        const std::string kv = str::trimChars(r.remote.substr(pos, e - pos), " \t");
         pos = e + 1;
         if (kv.empty()) continue;
         a += kv.find('=') == std::string::npos ? ",remote:driver=" + kv : ",remote:" + kv;
@@ -179,7 +178,7 @@ std::vector<RemoteSoapyDevice> soapyRemoteOffers(const std::vector<std::map<std:
         RemoteSoapyDevice d;
         d.driver = get(m, "driver"); d.serial = get(m, "serial"); d.label = get(m, "label");
         if (d.driver.empty() || d.driver == "remote") continue;
-        if (!includeAudio && lower(d.driver) == "audio") continue;
+        if (!includeAudio && str::lower(d.driver) == "audio") continue;
         out.push_back(d);
     }
     return out;
@@ -196,7 +195,7 @@ std::vector<RemoteSoapyDevice> soapyRemoteList(const NetRadio& r, bool includeAu
         const auto it = gOffered.find(key);
         if (it != gOffered.end() && std::chrono::steady_clock::now() - it->second.at < std::chrono::seconds(60)) {
             std::vector<RemoteSoapyDevice> v;
-            for (const auto& d : it->second.all) if (includeAudio || lower(d.driver) != "audio") v.push_back(d);
+            for (const auto& d : it->second.all) if (includeAudio || str::lower(d.driver) != "audio") v.push_back(d);
             return v;
         }
     }
@@ -226,7 +225,7 @@ std::string soapyRemoteFailureHelp(const std::string& args) {
     std::string s = "The SoapyRemote server " + key + " did not give OnAir SDR a radio. ";
     if (all.empty()) return s + "It lists no radios: check that SoapySDRServer runs there and that the radio's SoapySDR module (for example mirisdr or sdrplay) is installed on that computer, then pick the radio, or type its driver in the Remote driver box.";
     std::string pick;
-    for (const auto& d : all) if (lower(d.driver) != "audio") { pick = d.driver; break; }
+    for (const auto& d : all) if (str::lower(d.driver) != "audio") { pick = d.driver; break; }
     s += "It offers:";
     for (const auto& d : all) s += " " + d.driver + (d.label.empty() && d.serial.empty() ? "" : " (" + (d.label.empty() ? d.serial : d.label) + ")") + ";";
     s += " pick the radio in the list, or type its driver ";
@@ -285,7 +284,7 @@ static std::vector<RemoteSoapyDevice> soapyRemoteListNoBlock(const NetRadio& r) 
         const auto it = gOffered.find(key);
         if (it != gOffered.end() && std::chrono::steady_clock::now() - it->second.at < std::chrono::seconds(60)) {
             cached = true;
-            for (const auto& d : it->second.all) if (lower(d.driver) != "audio") v.push_back(d);
+            for (const auto& d : it->second.all) if (str::lower(d.driver) != "audio") v.push_back(d);
         }
     }
     if (injected) return soapyRemoteList(r);
@@ -313,7 +312,7 @@ bool isOnAirTxDevice(const DeviceInfo& d) {
 
 bool parseShareLink(const std::string& text, NetRadio& r) {
     static const std::string pre = "rtltcp://";
-    const std::string t = trimWs(text);
+    const std::string t = str::trimChars(text, " \t");
     if (t.compare(0, pre.size(), pre) != 0) return false;
     const size_t hash = t.find('#');
     const std::string hp = t.substr(pre.size(), hash == std::string::npos ? std::string::npos : hash - pre.size());

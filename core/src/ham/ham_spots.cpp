@@ -4,6 +4,7 @@
 // Spots from outside the station (4.0): see ham_spots.h.
 #include "dect2/ham/ham_spots.h"
 #include "dect2/common/xmlmini.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include "dect2/ham/ham_ops.h"
 #include "dect2/ham/ham_station.h"
@@ -18,13 +19,6 @@
 namespace dect2::ham {
 
 namespace {
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::vector<std::string> words(const std::string& s) {
     std::vector<std::string> w;
     std::stringstream ss(s);
@@ -50,7 +44,7 @@ bool isNumber(const std::string& s, double& v) {
 }
 bool gridLike(const std::string& g) {
     if (g.size() != 4 && g.size() != 6) return false;
-    const std::string u = upper(g);
+    const std::string u = str::upper(g);
     if (u[0] < 'A' || u[0] > 'R' || u[1] < 'A' || u[1] > 'R' || !std::isdigit((unsigned char)u[2]) || !std::isdigit((unsigned char)u[3])) return false;
     if (u.size() == 6 && (u[4] < 'A' || u[4] > 'X' || u[5] < 'A' || u[5] > 'X')) return false;
     return true;
@@ -202,7 +196,7 @@ double isoUtc(const std::string& t) {
 std::string spotModeGuess(const std::string& comment, double hz, int region) {
     static const char* kNames[] = {"FT8", "FT4", "FT2", "JS8", "WSPR", "Q65", "MSK144", "JT65", "JT9", "FST4", "CW", "RTTY", "PSK31", "PSK63",
                                    "PSK125", "OLIVIA", "SSTV", "FM", "AM", "MFSK", "THOR", "HELL", "DSTAR", "DMR", "C4FM", "M17", "FREEDV"};
-    for (const auto& w0 : words(upper(comment))) {
+    for (const auto& w0 : words(str::upper(comment))) {
         std::string w;
         for (char c : w0) if (std::isalnum((unsigned char)c)) w += c;
         if (w == "USB" || w == "LSB" || w == "SSB") return "SSB";
@@ -226,19 +220,19 @@ std::string spotModeGuess(const std::string& comment, double hz, int region) {
 }
 
 bool parseClusterLine(const std::string& line0, double nowUtc, ExtSpot& out) {
-    const std::string line = trim(line0);
-    if (line.size() < 20 || upper(line.substr(0, 6)) != "DX DE ") return false;
+    const std::string line = str::trimSpace(line0);
+    if (line.size() < 20 || str::upper(line.substr(0, 6)) != "DX DE ") return false;
     const size_t colon = line.find(':', 6);
     if (colon == std::string::npos) return false;
     ExtSpot s;
-    s.spotter = upper(trim(line.substr(6, colon - 6)));
+    s.spotter = str::upper(str::trimSpace(line.substr(6, colon - 6)));
     if (s.spotter.empty()) return false;
     const auto w = words(line.substr(colon + 1));
     if (w.size() < 2) return false;
     double khz = 0;
     if (!isNumber(w[0], khz) || khz < 100 || khz > 1e7) return false;
     s.freqHz = khz * 1e3;
-    s.call = upper(w[1]);
+    s.call = str::upper(w[1]);
     if (!callLike(s.call)) return false;
     // the time token HHMMZ, the last one in the line; a locator may follow it
     int ti = -1;
@@ -248,7 +242,7 @@ bool parseClusterLine(const std::string& line0, double nowUtc, ExtSpot& out) {
     }
     const size_t cEnd = ti >= 0 ? (size_t)ti : w.size();
     for (size_t i = 2; i < cEnd; i++) { if (!s.comment.empty()) s.comment += ' '; s.comment += w[i]; }
-    if (ti >= 0 && (size_t)ti + 1 < w.size() && gridLike(w[(size_t)ti + 1])) s.spotterGrid = upper(w[(size_t)ti + 1]);
+    if (ti >= 0 && (size_t)ti + 1 < w.size() && gridLike(w[(size_t)ti + 1])) s.spotterGrid = str::upper(w[(size_t)ti + 1]);
     if (ti >= 0) {
         const int hh = std::atoi(w[(size_t)ti].substr(0, 2).c_str()), mm = std::atoi(w[(size_t)ti].substr(2, 2).c_str());
         if (hh > 23 || mm > 59) return false;
@@ -259,7 +253,7 @@ bool parseClusterLine(const std::string& line0, double nowUtc, ExtSpot& out) {
     const bool rbn = s.spotter.size() > 2 && s.spotter.compare(s.spotter.size() - 2, 2, "-#") == 0;
     s.src = rbn ? SpotSrc::Rbn : SpotSrc::Cluster;
     if (rbn) {
-        const auto cw = words(upper(s.comment));
+        const auto cw = words(str::upper(s.comment));
         if (!cw.empty()) s.mode = cw[0] == "PSK" ? "PSK31" : cw[0];
         for (size_t i = 1; i < cw.size(); i++) {
             double v = 0;
@@ -278,16 +272,16 @@ std::vector<ExtSpot> parsePotaSpots(const std::string& json) {
     for (const JObj& o : r.array()) {
         ExtSpot s;
         s.src = SpotSrc::Pota;
-        s.call = upper(trim(get(o, "activator")));
+        s.call = str::upper(str::trimSpace(get(o, "activator")));
         double khz = 0;
-        if (!callLike(s.call) || !isNumber(trim(get(o, "frequency")), khz) || khz <= 0) continue;
+        if (!callLike(s.call) || !isNumber(str::trimSpace(get(o, "frequency")), khz) || khz <= 0) continue;
         s.freqHz = khz * 1e3;
-        s.mode = upper(trim(get(o, "mode")));
+        s.mode = str::upper(str::trimSpace(get(o, "mode")));
         if (s.mode == "USB" || s.mode == "LSB") s.mode = "SSB";
-        s.ref = upper(trim(get(o, "reference")));
+        s.ref = str::upper(str::trimSpace(get(o, "reference")));
         s.refName = get(o, "name");
         if (s.refName.empty()) s.refName = get(o, "parkName");
-        s.spotter = upper(trim(get(o, "spotter")));
+        s.spotter = str::upper(str::trimSpace(get(o, "spotter")));
         s.comment = get(o, "comments");
         s.utc = isoUtc(get(o, "spotTime"));
         s.grid = get(o, "grid6");
@@ -304,16 +298,16 @@ std::vector<ExtSpot> parseSotaSpots(const std::string& json) {
     for (const JObj& o : r.array()) {
         ExtSpot s;
         s.src = SpotSrc::Sota;
-        s.call = upper(trim(get(o, "activatorCallsign")));
+        s.call = str::upper(str::trimSpace(get(o, "activatorCallsign")));
         double mhz = 0;
-        if (!callLike(s.call) || !isNumber(trim(get(o, "frequency")), mhz) || mhz <= 0) continue;
+        if (!callLike(s.call) || !isNumber(str::trimSpace(get(o, "frequency")), mhz) || mhz <= 0) continue;
         s.freqHz = mhz * 1e6;
-        s.mode = upper(trim(get(o, "mode")));
+        s.mode = str::upper(str::trimSpace(get(o, "mode")));
         if (s.mode == "USB" || s.mode == "LSB") s.mode = "SSB";
-        const std::string a = trim(get(o, "associationCode")), c = trim(get(o, "summitCode"));
-        s.ref = upper(a.empty() ? c : a + "/" + c);
+        const std::string a = str::trimSpace(get(o, "associationCode")), c = str::trimSpace(get(o, "summitCode"));
+        s.ref = str::upper(a.empty() ? c : a + "/" + c);
         s.refName = get(o, "summitDetails");
-        s.spotter = upper(trim(get(o, "callsign")));
+        s.spotter = str::upper(str::trimSpace(get(o, "callsign")));
         s.comment = get(o, "comments");
         s.utc = isoUtc(get(o, "timeStamp"));
         v.push_back(s);
@@ -333,14 +327,14 @@ std::vector<ExtSpot> parsePskReporterXml(const std::string& xml) {
         if (n->local() != "receptionReport") continue;
         ExtSpot s;
         s.src = SpotSrc::PskReporter;
-        s.call = upper(n->attr("senderCallsign"));
-        s.spotter = upper(n->attr("receiverCallsign"));
+        s.call = str::upper(n->attr("senderCallsign"));
+        s.spotter = str::upper(n->attr("receiverCallsign"));
         double f = 0, t = 0, snr = 0;
         if (s.call.empty() || s.spotter.empty() || !isNumber(n->attr("frequency"), f) || f <= 0) continue;
         s.freqHz = f;
         if (isNumber(n->attr("flowStartSeconds"), t)) s.utc = t;
         if (isNumber(n->attr("sNR"), snr)) s.snr = (int)std::lround(snr);
-        s.mode = upper(n->attr("mode"));
+        s.mode = str::upper(n->attr("mode"));
         s.grid = n->attr("senderLocator");
         s.spotterGrid = n->attr("receiverLocator");
         v.push_back(s);
@@ -350,7 +344,7 @@ std::vector<ExtSpot> parsePskReporterXml(const std::string& xml) {
 }
 
 bool parseSplit(const std::string& text, double dxHz, double& txHz) {
-    const auto w = words(upper(text));
+    const auto w = words(str::upper(text));
     // a number, or a range "5-10" (its middle)
     auto amount = [](const std::string& t, double& v) {
         const size_t d = t.find('-');
@@ -425,11 +419,11 @@ void SpotBook::expire(double now) {
 }
 std::vector<const SpotBook::Row*> SpotBook::filter(const std::string& band, const std::string& mode, unsigned mask) const {
     std::vector<const Row*> out;
-    const std::string m = upper(mode);
+    const std::string m = str::upper(mode);
     for (const Row& r : v_) {
         if (!(mask >> (int)r.s.src & 1u)) continue;
         if (!band.empty() && r.s.band() != band) continue;
-        if (!m.empty() && upper(r.s.mode) != m) continue;
+        if (!m.empty() && str::upper(r.s.mode) != m) continue;
         out.push_back(&r);
     }
     return out;

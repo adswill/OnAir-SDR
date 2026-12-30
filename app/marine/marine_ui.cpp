@@ -6,6 +6,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../ui/typography.h"
 #include "panels/gallery.h"
 #include "panels/enhance_ui.h"
@@ -539,17 +540,18 @@ void dscView(App& a) {
     incidentBoardUi(a, true);   // sea distress incidents: DSC + AIS + AIS-SART + NAVTEX in one card (marine_incident.h)
     ImGui::SetNextItemWidth(180 * gUi);
     ImGui::InputTextWithHint("##dscf", tr("search calls"), S.dscFilter, sizeof S.dscFilter);
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Button(tr("Export CSV")) && !t.dsc.empty()) {
         const std::string p = saveFileDialog("dsc_calls.csv");
         if (!p.empty()) { dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary); f << dscCsv(t.dsc); { char mb[600]; snprintf(mb, sizeof mb, f ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; } }
     }
-    ImGui::SameLine();
+    flowNext();
     importUi();
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Button(tr("Watchlists"))) a.watchlistOpen = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("In a Ships list, the entry DSC distress alerts on every DSC distress call; an MMSI alerts on that station."));
-    if (!S.dscMsg.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.dscMsg.c_str()); }
+    if (!S.dscMsg.empty()) { flowNext(); ImGui::TextDisabled("%s", S.dscMsg.c_str()); }
+    flowEnd();
     const std::string needle = lowerStr(S.dscFilter);
     // fixed widths that fit the content and a horizontal scroll bar when the pane is narrow, so no column is cut
     const ImGuiTableFlags fl = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable;
@@ -652,19 +654,6 @@ void uploadFax(App& a) {
     }
     S.last = std::move(im);
     presentLast(false);
-}
-
-// a picture as PNG, where the user picks
-std::string saveFaxImage(const dect2::FaxImage& im, const std::string& name) {
-    if (im.width <= 0 || im.height <= 0) return "";
-    const std::string path = saveFileDialog(name.c_str());
-    if (path.empty()) return "";
-    std::vector<uint8_t> rgba((size_t)im.width * im.height * 4);
-    for (size_t i = 0; i < im.pix.size() && i * 4 + 3 < rgba.size(); i++) {
-        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = im.pix[i];
-        rgba[i * 4 + 3] = 255;
-    }
-    return gfx::writePng(path.c_str(), rgba.data(), im.width, im.height) ? "saved " + path : "could not write " + path;
 }
 
 void saveFax() {
@@ -1624,9 +1613,7 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::MarineTelemetry& t = a.rx.marine;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Signal", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(12 * gUi);
     lamp("Decoding", !on ? 0 : t.state == 2 ? 1 : t.dataValid ? 2 : 0); flowNext(10 * gUi);
     bool distress = false;

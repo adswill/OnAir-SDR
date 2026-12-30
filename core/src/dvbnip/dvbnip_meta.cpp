@@ -3,6 +3,7 @@
 
 #include "dect2/dvbnip/dvbnip_meta.h"
 #include "dect2/common/xmlmini.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -21,27 +22,20 @@ namespace {
 
 using N = std::shared_ptr<XmlNode>;
 
-std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 N child(const N& n, const char* name) {
     if (!n) return nullptr;
-    const std::string want = lower(name);
-    for (auto& c : n->children) if (lower(c->local()) == want) return c;
+    const std::string want = str::lower(name);
+    for (auto& c : n->children) if (str::lower(c->local()) == want) return c;
     return nullptr;
 }
 std::vector<N> children(const N& n, const char* name) {
     std::vector<N> v;
     if (!n) return v;
-    const std::string want = lower(name);
-    for (auto& c : n->children) if (lower(c->local()) == want) v.push_back(c);
+    const std::string want = str::lower(name);
+    for (auto& c : n->children) if (str::lower(c->local()) == want) v.push_back(c);
     return v;
 }
-std::string text(const N& n, const char* name) { auto c = child(n, name); return c ? trim(c->text) : std::string(); }
+std::string text(const N& n, const char* name) { auto c = child(n, name); return c ? str::trimSpace(c->text) : std::string(); }
 int intOf(const std::string& s, int def = -1) { return s.empty() ? def : (int)strtol(s.c_str(), nullptr, 10); }
 double dblOf(const std::string& s) { return s.empty() ? 0.0 : strtod(s.c_str(), nullptr); }
 std::string esc(const std::string& s) {
@@ -88,7 +82,7 @@ void parseNetwork(const N& n, bool actual, Nif& out) {
         if (!o.empty()) {
             w.hasPosition = true;
             w.orbitalPosition = dblOf(o);
-            if (lower(text(p, "West_East_flag")) == "west") w.orbitalPosition = -w.orbitalPosition;
+            if (str::lower(text(p, "West_East_flag")) == "west") w.orbitalPosition = -w.orbitalPosition;
         }
     }
     for (auto& s : children(n, "NIPStream")) { NifStream x; parseStream(s, x); w.streams.push_back(x); }
@@ -113,12 +107,12 @@ std::string streamXml(const NifStream& s) {
 
 bool parseNif(const std::string& xml, Nif& out) {
     auto r = parseXml(xml);
-    if (!r || lower(r->local()) != "networkinformationfile") return false;
+    if (!r || str::lower(r->local()) != "networkinformationfile") return false;
     out = Nif();
     out.version = text(r, "VersionUpdate");
     out.type = text(r, "NIFType");
     for (auto& n : r->children) {
-        const std::string l = lower(n->local());
+        const std::string l = str::lower(n->local());
         if (l == "actualbroadcastnetwork") parseNetwork(n, true, out);
         else if (l == "otherbroadcastnetwork") parseNetwork(n, false, out);
     }
@@ -145,7 +139,7 @@ std::string buildNif(const Nif& n) {
 
 bool parseSif(const std::string& xml, Sif& out) {
     auto r = parseXml(xml);
-    if (!r || lower(r->local()) != "serviceinformationfile") return false;
+    if (!r || str::lower(r->local()) != "serviceinformationfile") return false;
     out = Sif();
     out.version = text(r, "VersionUpdate");
     out.providerName = text(r, "NIPNetworkProviderName");
@@ -156,7 +150,7 @@ bool parseSif(const std::string& xml, Sif& out) {
         s.linkId = intOf(text(b, "NIPLinkID"));
         s.serviceId = intOf(text(b, "NIPServiceID"));
         if (auto m = child(b, "BroadcastMedia")) {
-            for (auto& u : children(m, "URI")) s.uris.push_back(trim(u->text));
+            for (auto& u : children(m, "URI")) s.uris.push_back(str::trimSpace(u->text));
             for (auto& a : children(m, "InteractiveApplications")) { const std::string u = text(a, "ApplicationURI"); if (!u.empty()) s.applications.push_back(u); }
         }
         out.streams.push_back(s);
@@ -177,7 +171,7 @@ std::string buildSif(const Sif& s) {
 
 bool parseServiceList(const std::string& xml, DvbiServiceList& out) {
     auto r = parseXml(xml);
-    if (!r || lower(r->local()) != "servicelist") return false;
+    if (!r || str::lower(r->local()) != "servicelist") return false;
     out = DvbiServiceList();
     out.name = text(r, "Name");
     out.provider = text(r, "ProviderName");
@@ -216,10 +210,10 @@ std::string buildServiceList(const DvbiServiceList& l) {
 
 bool parseGatewayConfig(const std::string& xml, GatewayConfig& out) {
     auto r = parseXml(xml);
-    if (!r || lower(r->local()) != "multicastgatewayconfiguration") return false;
+    if (!r || str::lower(r->local()) != "multicastgatewayconfiguration") return false;
     out = GatewayConfig();
     for (auto& t : r->children) {
-        const std::string l = lower(t->local());
+        const std::string l = str::lower(t->local());
         if (l.find("transportsession") == std::string::npos) continue;
         GwSession s;
         s.gatewayConfig = l.find("gatewayconfiguration") != std::string::npos;
@@ -259,7 +253,7 @@ std::string buildGatewayConfig(const GatewayConfig& g) {
 std::string documentKind(const std::string& xml) {
     auto r = parseXml(xml);
     if (!r) return "";
-    const std::string l = lower(r->local());
+    const std::string l = str::lower(r->local());
     if (l == "networkinformationfile") return "nif";
     if (l == "serviceinformationfile") return "sif";
     if (l == "servicelist") return "servicelist";

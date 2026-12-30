@@ -7,7 +7,6 @@ namespace dect2::lbj {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-inline int pop(uint32_t v) { return dect2::bits::popcount(v); }
 constexpr int kMaxBatches = 6;
 constexpr double kChannelHz = 6000.0, kSmoothHz = 1500.0;
 constexpr double kDcTau = 0.03;     // seconds: the slicer threshold follows the carrier offset (a preamble is balanced)
@@ -89,11 +88,11 @@ void Modem::process(cf32 v, std::vector<Burst>& out) {
     reg_[ph] = (reg_[ph] << 1) | (sum5 > dc_ ? 1u : 0u);
     if (!lockActive_ && n_ > 4000) {
         const uint32_t xx = reg_[ph] ^ kSyncWord;
-        const int e = pop(xx);
+        const int e = bits::popcount32(xx);
         const int ee = std::min(e, 32 - e);
         bool accept = ee <= 2;
         if (!accept && ee <= 5) {   // a weaker sync is only believed after a preamble (alternating bits) in front of it
-            const int pe = std::min(pop(prevWord_[ph] ^ 0xAAAAAAAAu), pop(prevWord_[ph] ^ 0x55555555u));
+            const int pe = std::min(bits::popcount32(prevWord_[ph] ^ 0xAAAAAAAAu), bits::popcount32(prevWord_[ph] ^ 0x55555555u));
             accept = pe <= 6;
         }
         if (accept) {
@@ -169,7 +168,7 @@ bool Modem::serviceLock(std::vector<Burst>& out) {
         const uint64_t e2 = end_ + (uint64_t)kSps * 544 + dlt;
         uint32_t cw = 0;
         for (int b = 0; b < 32; b++) cw = (cw << 1) | (((avgAt(e2 - (uint64_t)kSps * (31 - b)) > thr) != inv_) ? 1u : 0u);
-        const int err = pop(cw ^ kSyncWord);
+        const int err = bits::popcount32(cw ^ kSyncWord);
         if (err < bestErr) { bestErr = err; bestD = dlt; }
     }
     batches_++;

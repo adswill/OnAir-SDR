@@ -13,9 +13,9 @@ namespace {
 bool live(const App& a) { return a.rx.standard == 481; }   // the engine reports its standard code minus one
 
 void tab(App& a) {
-    ImGui::TextDisabled("%s", tr("Primary scrambling codes heard in this 5 MHz channel, with their pilot level and the operator and cell identity when the broadcast channel is read."));
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Primary scrambling codes heard in this 5 MHz channel, with their pilot level and the operator and cell identity when the broadcast channel is read.")); ImGui::PopTextWrapPos();
     char cl[40]; snprintf(cl, sizeof cl, "%s##umts", tr("Clear"));
-    ImGui::SameLine(); if (ImGui::Button(cl)) a.engine.umts().clearResults();
+    sameLineIf(ImGui::CalcTextSize(cl, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x); if (ImGui::Button(cl)) a.engine.umts().clearResults();
     if (!live(a)) { ImGui::TextDisabled("%s", tr("Start the receiver with this mode selected.")); return; }
     const UmtsTelemetry& t = a.rx.umts;
     {

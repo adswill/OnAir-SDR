@@ -7,6 +7,7 @@
 #include <cstring>
 #include "dect2/common/mathconst.h"
 #include "dect2/common/window.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 namespace dvbs {
@@ -14,12 +15,10 @@ namespace dvbs {
 namespace {
 using dect2::math::kPi;
 
-double besselI0(double x) { return dect2::window::besselI0(x, 60, 1e-12); }
 double kaiser(double x, double beta) {            // x in [-1, 1]
     if (std::fabs(x) >= 1) return 0;
-    return besselI0(beta * std::sqrt(1 - x * x)) / besselI0(beta);
+    return window::besselI0(beta * std::sqrt(1 - x * x), 60, 1e-12) / window::besselI0(beta, 60, 1e-12);
 }
-double sinc(double x) { return std::fabs(x) < 1e-12 ? 1.0 : std::sin(kPi * x) / (kPi * x); }
 
 #if defined(DVBS_AVX2_DOT)
 DECT2_AVX2_TARGET DECT2_SIMD_BODY void mixBlockAvx2(const float* x, size_t m, float* re, float* im,
@@ -206,7 +205,7 @@ Halfband::Halfband() {
     double sum = 0.5;
     for (int j = 0; j < kHbJ; j++) {
         const int off = 2 * j + 1;
-        const double v = 0.5 * sinc(off / 2.0) * kaiser(off / (half + 1), beta);
+        const double v = 0.5 * dsp::sinc(off / 2.0) * kaiser(off / (half + 1), beta);
         h_[j] = (float)v;
         sum += 2 * v;
     }
@@ -263,7 +262,7 @@ void PolyResampler::design(double r) {
         std::vector<double> t(n);
         for (int i = 0; i < n; i++) {
             const double tau = (double)p / phases_ + (n / 2 - 1 - i);
-            t[i] = 2 * fc * sinc(2 * fc * tau) * kaiser(tau / (n / 2.0), 7.0);
+            t[i] = 2 * fc * dsp::sinc(2 * fc * tau) * kaiser(tau / (n / 2.0), 7.0);
             sum += t[i];
         }
         for (int i = 0; i < n; i++) bank_[(size_t)p * n + i] = (float)(t[i] / sum);

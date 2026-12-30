@@ -9,7 +9,7 @@ Every receiver in OnAir SDR reports through one struct per mode inside `dect2::R
 draws each with its own ImGui panel. The web page cannot carry 290 panels, so the server exports the struct itself as JSON and a **schema**
 tells the page what each field is, and the page renders every mode with the same handful of components.
 
-`tools/gen_web_schema.py` reads the headers and generates `core/src/results/web_schema_gen.cpp` (1.4 MB of plain code, no templates):
+`tools/gen_web_schema.py` reads the headers and generates `core/src/results/web_schema_gen.cpp` (one table per struct, no code per field):
 
 ```
 headers (structs, nested rows, enums, trailing comments)
@@ -17,11 +17,13 @@ engine_telemetry.cpp  (case N: ... &RxTelemetry::member   -> standard N uses str
 app/ui/mode_table.cpp (the 294 rows: family, name, group, blurb, sub id)
         |
         v
-web_schema_gen.cpp:  ev_<Struct>(std::string&, const Struct&)   one writer per reachable struct (616)
-                     kSchema_<Struct>[]                          the schema JSON of each struct
-                     kStd[]      standard -> member, struct, schema, writer   (247 standards)
+web_schema_gen.cpp:  WEB_TABLE(<Struct>)   the name, label and unit of every field of each reachable struct
+                     kStd[]      standard -> member and its struct's table
                      kRows[]     the mode rows with family, engine standard, telemetry standard, member
 ```
+
+`core/src/results/web_fields.cpp` walks these tables to write the panel object, to write the schema, and to read a panel object back into the
+structs (the desktop app on an OnAir server). How a value is written follows from the C++ type of the member: `Value<T>` in `web_fields.h`.
 
 The quick gate runs `tools/gen_web_schema.py --check`, so the generated file cannot drift from the headers. Add a field to a telemetry struct,
 rerun the script, and it is on the web.

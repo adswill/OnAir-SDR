@@ -5,6 +5,7 @@
 // docs/SAT-XBAND-3.8.md.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "panels/gallery.h"
 #include "platform/platform.h"
@@ -12,7 +13,6 @@
 #include "dect2/xband/xband_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -45,13 +45,6 @@ struct State {
 State gS[kXbNumProfiles];
 
 bool live(const App& a, int P) { return a.engine.running() && a.rx.standard == 531 + P; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 // The telemetry shown: the recording being played, or the live receiver
 const XbTelemetry& shown(App& a, int P, State& s) {

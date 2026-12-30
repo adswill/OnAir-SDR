@@ -7,6 +7,7 @@
 #include "dect2/integrations/commands.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -34,12 +35,6 @@ automation::FamilyMask Settings::hookFamilies() const {
 }
 
 namespace {
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 
 // one topic level made safe
 std::string level(const std::string& v) {
@@ -79,7 +74,7 @@ js::Value toJsonValue(const au::Value& v) {
 }  // namespace
 
 std::string checkTopicTemplate(const std::string& tpl) {
-    if (trim(tpl).empty()) return "the topic is empty";
+    if (str::trimSpace(tpl).empty()) return "the topic is empty";
     if (tpl.size() > 300) return "the topic is too long";
     if (tpl[0] == '/') return "the topic must not start with /";
     // wildcards and control characters are never allowed in the fixed parts
@@ -148,7 +143,7 @@ std::string eventJson(const au::Event& ev) {
 }
 
 std::string httpUrlProblem(const std::string& u0) {
-    const std::string u = trim(u0);
+    const std::string u = str::trimSpace(u0);
     if (u.size() < 12 || u.size() > 500) return "the address is not a web address";
     if (u.compare(0, 8, "https://") != 0 && u.compare(0, 7, "http://") != 0) return "the address must start with http:// or https://";
     for (unsigned char c : u) if (c <= 0x20 || c == 0x7f) return "the address has spaces or odd characters";
@@ -353,7 +348,7 @@ bool fromJson(const std::string& text, Settings& s, std::string& err) {
     if (const js::Value* m = root.get("mqtt")) {
         MqttSettings& q = n.mqtt;
         q.enabled = m->flag("enabled");
-        q.host = trim(m->str("host"));
+        q.host = str::trimSpace(m->str("host"));
         q.port = (int)std::max(1.0, std::min(65535.0, m->num("port", 1883)));
         q.tls = m->flag("tls");
         q.user = m->str("user");
@@ -367,7 +362,7 @@ bool fromJson(const std::string& text, Settings& s, std::string& err) {
         q.haBase = m->str("ha_base", "onair");
         q.commands = m->flag("commands");
     }
-    if (const js::Value* w = root.get("webhook")) { n.webhook.enabled = w->flag("enabled"); n.webhook.url = trim(w->str("url")); n.webhook.token = w->str("token"); }
+    if (const js::Value* w = root.get("webhook")) { n.webhook.enabled = w->flag("enabled"); n.webhook.url = str::trimSpace(w->str("url")); n.webhook.token = w->str("token"); }
     if (const js::Value* j = root.get("jsonl")) { n.jsonl.enabled = j->flag("enabled"); n.jsonl.path = j->str("path"); n.jsonl.maxMegabytes = (int)std::max(0.0, std::min(100000.0, j->num("max_mb", 100))); }
     if (const js::Value* a = root.get("archive")) {
         n.archive.enabled = a->flag("enabled"); n.archive.folder = a->str("folder");
@@ -545,7 +540,7 @@ struct Hub::Impl {
             if (!ok) { std::lock_guard<std::mutex> lk(mu); st.webhookFailed++; st.webhookStatus = "the token has odd characters"; return; }
             hd.push_back("Authorization: Bearer " + w.token);
         }
-        const bool ok = p(trim(w.url), json, hd);
+        const bool ok = p(str::trimSpace(w.url), json, hd);
         std::lock_guard<std::mutex> lk(mu);
         if (ok) { st.webhookSent++; st.webhookStatus = "sent"; } else { st.webhookFailed++; st.webhookStatus = "failed"; }
     }

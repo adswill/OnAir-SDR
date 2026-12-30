@@ -318,7 +318,6 @@ void Engine::setConfirmedRuns(const std::set<std::string>& f) { std::lock_guard<
 void Engine::setClock(std::function<double()> c) { std::lock_guard<std::mutex> lk(p_->mu); p_->clock = c ? c : systemNow; }
 void Engine::setTzOffset(int s) { std::lock_guard<std::mutex> lk(p_->mu); p_->tz = s; }
 void Engine::setMaxActionsPerMinute(int n) { std::lock_guard<std::mutex> lk(p_->mu); p_->maxPerMin = n; }
-void Engine::setFiringHook(std::function<void(const Firing&)> f) { std::lock_guard<std::mutex> lk(p_->mu); p_->hook = std::move(f); }
 
 void Engine::setRules(const std::vector<Rule>& r) {
     {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/voice/conversation.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -13,28 +14,10 @@ namespace dect2::voice {
 
 namespace {
 
-std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-
 std::string srcId(const CallInfo& c) { return c.srcText.empty() ? (c.src ? std::to_string(c.src) : std::string()) : c.srcText; }
 std::string dstId(const CallInfo& c) { return c.dstText.empty() ? (c.dst ? std::to_string(c.dst) : std::string()) : c.dstText; }
 
 int64_t endWall(const CallEntry& c) { return c.wallEnd >= c.wallStart ? c.wallEnd : c.wallStart; }
-
-std::string jsonEsc(const std::string& s) {
-    std::string o;
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\r': o += "\\r"; break;
-        case '\t': o += "\\t"; break;
-        default:
-            if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; } else o += (char)c;
-        }
-    }
-    return o;
-}
 
 std::string csvCell(const std::string& s) {
     std::string v = s;
@@ -88,8 +71,8 @@ bool callMatches(const CallEntry& c, const ConvFilter& f) {
     if (f.slot > 0 && c.info.slot != f.slot) return false;
     if (f.sinceWall > 0 && c.wallStart < f.sinceWall) return false;
     if (!f.query.empty()) {
-        const std::string q = lower(f.query);
-        const std::string hay = lower(targetText(c.info) + "\n" + sourceText(c.info) + "\n" + c.info.alias + "\n" + c.label + "\n" + c.info.access
+        const std::string q = str::lower(f.query);
+        const std::string hay = str::lower(targetText(c.info) + "\n" + sourceText(c.info) + "\n" + c.info.alias + "\n" + c.label + "\n" + c.info.access
                                       + "\n" + stateText(c));
         if (hay.find(q) == std::string::npos) return false;
     }
@@ -169,22 +152,22 @@ std::string conversationsCsv(const std::vector<Conversation>& conv) {
 }
 
 std::string conversationsJson(const std::vector<Conversation>& conv, const std::string& mode) {
-    std::string s = "{\n  \"mode\": \"" + jsonEsc(mode) + "\",\n  \"conversations\": [";
+    std::string s = "{\n  \"mode\": \"" + str::jsonEscape(mode) + "\",\n  \"conversations\": [";
     bool firstV = true;
     for (const auto& v : conv) {
         s += firstV ? "\n" : ",\n"; firstV = false;
-        s += "    {\"title\": \"" + jsonEsc(v.title) + "\", \"label\": \"" + jsonEsc(v.label) + "\", \"access\": \"" + jsonEsc(v.access) + "\", \"slot\": " + std::to_string(v.slot)
+        s += "    {\"title\": \"" + str::jsonEscape(v.title) + "\", \"label\": \"" + str::jsonEscape(v.label) + "\", \"access\": \"" + str::jsonEscape(v.access) + "\", \"slot\": " + std::to_string(v.slot)
            + ", \"start_utc\": \"" + utcText(v.firstWall) + "\", \"end_utc\": \"" + utcText(v.lastWall) + "\", \"calls\": " + std::to_string(v.calls.size())
            + ", \"talk_seconds\": " + num(v.talkSeconds) + ", \"recordings\": " + std::to_string(v.withAudio) + ", \"encrypted_calls\": " + std::to_string(v.encrypted)
            + ", \"talkers\": [";
         for (size_t i = 0; i < v.talkers.size(); ++i)
-            s += std::string(i ? ", " : "") + "{\"who\": \"" + jsonEsc(v.talkers[i].who) + "\", \"calls\": " + std::to_string(v.talkers[i].calls) + ", \"seconds\": " + num(v.talkers[i].seconds) + "}";
+            s += std::string(i ? ", " : "") + "{\"who\": \"" + str::jsonEscape(v.talkers[i].who) + "\", \"calls\": " + std::to_string(v.talkers[i].calls) + ", \"seconds\": " + num(v.talkers[i].seconds) + "}";
         s += "], \"call_list\": [";
         for (size_t i = 0; i < v.calls.size(); ++i) {
             const auto& c = v.calls[i];
-            s += std::string(i ? ", " : "") + "{\"start_utc\": \"" + utcText(c.wallStart) + "\", \"seconds\": " + num(c.seconds()) + ", \"source\": \"" + jsonEsc(sourceText(c.info))
-               + "\", \"alias\": \"" + jsonEsc(c.info.alias) + "\", \"bit_error\": " + (c.errorRate >= 0 ? num(c.errorRate, 4) : std::string("null")) + ", \"state\": \"" + jsonEsc(stateText(c))
-               + "\", \"recording\": \"" + jsonEsc(c.file) + "\"}";
+            s += std::string(i ? ", " : "") + "{\"start_utc\": \"" + utcText(c.wallStart) + "\", \"seconds\": " + num(c.seconds()) + ", \"source\": \"" + str::jsonEscape(sourceText(c.info))
+               + "\", \"alias\": \"" + str::jsonEscape(c.info.alias) + "\", \"bit_error\": " + (c.errorRate >= 0 ? num(c.errorRate, 4) : std::string("null")) + ", \"state\": \"" + str::jsonEscape(stateText(c))
+               + "\", \"recording\": \"" + str::jsonEscape(c.file) + "\"}";
         }
         s += "]}";
     }

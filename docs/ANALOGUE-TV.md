@@ -8,10 +8,14 @@ for PALplus, MAC and the systems before 1950 no real recording was at hand. If y
 
 ## Tuning
 
-Tune the **centre of the channel**. A channel is 6, 7 or 8 MHz wide and the receiver needs at least 8 Msps (an Airspy R2 at 2.5 Msps is too slow for
-it, use its 10 Msps setting). If you tune the **vision carrier** itself (channel tables list it, for example 471.25 MHz for E21), that works too: when no carrier is
+Tune the **centre of the channel**. A channel is 6, 7 or 8 MHz wide. From 8 Msps on you get picture, colour and sound. A slower radio, such as an RTL-SDR,
+shows the picture in black and white from 2 Msps; colour and sound come with 6 to 8 Msps. If you tune the **vision carrier** itself (channel tables list it, for example 471.25 MHz for E21), that works too: when no carrier is
 found away from the centre, a carrier at the very centre with a sound carrier next to it is taken. At 10 Msps the sound carrier is then beyond the edge of the band (the picture
 still locks); 16 to 20 Msps gets the sound too. The 819-line system E is 14 MHz wide and needs about 20 Msps.
+
+Everything else is found by itself: the system, the colour, the sound and, for FM video, its pre-emphasis. The picture also locks on signals that are not quite
+standard, as game consoles, home computers and cheap cameras send them: a line rate up to 2 % off, a field sync without its small pulses, and
+240 or 288 lines that repeat instead of interlacing.
 
 ## Systems
 

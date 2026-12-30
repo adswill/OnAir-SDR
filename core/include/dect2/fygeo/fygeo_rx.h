@@ -51,7 +51,6 @@ public:
     void setFileCallback(std::function<void(const std::vector<uint8_t>&, int vcid, int apid)> cb);
     // every CADU found (FY-4: 1024 bytes) and every S-VISSR frame (44356 bytes, descrambled) as they come
     void setCaduCallback(std::function<void(const uint8_t*)> cb);
-    void setSvissrFrameCallback(std::function<void(const uint8_t*)> cb);
     // FY-4: the CADUs of a .cadu file (1024 byte frames) through the file layers; S-VISSR: the frames of a .svissr file (44356 bytes, descrambled)
     // done on the analysis thread at its next feed(), so the mode must be running
     void importFrames(std::vector<uint8_t> data);

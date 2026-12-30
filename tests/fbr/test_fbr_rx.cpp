@@ -125,6 +125,14 @@ int main() {
             show(nm, t);
             CHECK(t.framed && t.status == kMixed, "%s: framed %d %s", nm, t.framed, t.status.c_str());
         }
+        // near the limit constant and 1010.. channels must not pass for the sync channel, whatever the noise
+        for (uint32_t seed = 1; seed <= (lng ? 12u : 4u); seed++) {
+            FbrGenConfig d = c; d.snrDb = 4; d.seed = seed;
+            char nm[40]; snprintf(nm, sizeof nm, "snr 4 dB, noise %u", seed);
+            const FbrTelemetry t = run(d, 16);
+            show(nm, t);
+            CHECK(t.framed && t.status == kMixed, "%s: framed %d %s", nm, t.framed, t.status.c_str());
+        }
         FbrGenConfig d = c; d.snrDb = 15; d.fadeDepthDb = 12;
         const FbrTelemetry t = run(d, 16);
         show("fading 12 dB, snr 15", t);

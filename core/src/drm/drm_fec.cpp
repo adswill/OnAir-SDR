@@ -244,14 +244,15 @@ void MlcCode::encode(const uint8_t* u, cf32* cells) const {
     }
 }
 
-void MlcCode::decode(const cf32* z, const float* w, uint8_t* u, int iterations) const {
-    const Impl& d = *d_;
+// decisions between the levels; true when two sweeps in a row gave the same bits and the cells agree with them
+static bool hardDecode(const MlcCode::Impl& d, int l1_, const cf32* z, const float* w, uint8_t* u, int iterations) {
     const int N = d.nCells, L = d.levels, nPts = 1 << L;
     const float a = qamNorm(L), a2 = a * a;
     std::vector<uint8_t> yHard[3];
     bool known[3] = {false, false, false};
     std::vector<float> llr((size_t)2 * N), v((size_t)2 * N);
-    std::vector<uint8_t> xs[3];
+    std::vector<uint8_t> xs[3], prev[3];
+    bool settled = L == 1; float doubt = 0;
     std::vector<float> soft;
     std::vector<uint8_t> c, hv((size_t)2 * N);
     for (int it = 0; it < std::max(1, iterations); it++) {
@@ -288,8 +289,16 @@ void MlcCode::decode(const cf32* z, const float* w, uint8_t* u, int iterations) 
             yHard[l].assign((size_t)2 * N, 0);
             for (int i = 0; i < 2 * d.n1; i++) yHard[l][(size_t)i] = d.permA[l] ? hv[(size_t)(*d.permA[l])[(size_t)i]] : hv[(size_t)i];
             for (int i = 0; i < 2 * d.n2; i++) yHard[l][(size_t)(2 * d.n1 + i)] = d.permB[l] ? hv[(size_t)(2 * d.n1 + (*d.permB[l])[(size_t)i])] : hv[(size_t)(2 * d.n1 + i)];
+            if (l == 1) {   // the part of the soft weight that the decoded bits contradict: more than usual, and the decisions may have settled on wrong bits
+                float no = 0, all = 1e-30f;
+                for (int i = 0; i < 2 * N; i++) { const float q = soft[d.map[l][(size_t)i]]; all += std::fabs(q); if ((q < 0) != (hv[(size_t)i] != 0)) no += std::fabs(q); }
+                doubt = no / all;
+            }
             known[l] = true;
         }
+        if (it >= 1) { settled = true; for (int l = 0; l < L; l++) settled = settled && xs[l] == prev[l]; }
+        if (settled && it >= 2) break;
+        for (int l = 0; l < L; l++) prev[l] = xs[l];
     }
     uint8_t* pa = u;
     uint8_t* pb = u + l1_;
@@ -297,6 +306,69 @@ void MlcCode::decode(const cf32* z, const float* w, uint8_t* u, int iterations) 
         std::memcpy(pa, xs[l].data(), (size_t)d.m1[l]); pa += d.m1[l];
         std::memcpy(pb, xs[l].data() + d.m1[l], (size_t)d.m2[l]); pb += d.m2[l];
     }
+    return settled && doubt < 0.0016f;   // measured: of the wrong bits after such a decoding 1 in 100 or fewer were left below this
+}
+
+static inline float maxStar(float a, float b) { const float m = a > b ? a : b, d = a > b ? a - b : b - a; const float x = d < 3.f ? 3.f - d : 0.f; return m + 0.0485f * x + 0.0605f * x * x; }   // ln(1 + e^-d) within 0.05
+// BCJR over the mother code: in = LLR (ln P0/P1) of the 6 outputs of every step, out = a posteriori LLR of the same outputs, bits = decisions
+static void bcjr(const float* in, int n, uint8_t* bits, float* app) {
+    const Trellis& T = trellis(); const int steps = n + 6;
+    static thread_local std::vector<float> al; al.resize((size_t)(steps + 1) * 64);
+    const auto ms = maxStar;
+    std::vector<float> bms((size_t)steps * 8);
+    for (int i = 0; i < steps; i++) { const float* f = in + i * 6; const float s0 = 0.5f * (f[0] + f[3]), s1 = 0.5f * (f[1] + f[4]), s2 = 0.5f * (f[2] + f[5]); for (int o = 0; o < 8; o++) bms[(size_t)(i * 8 + o)] = ((o & 1) ? -s0 : s0) + ((o & 2) ? -s1 : s1) + ((o & 4) ? -s2 : s2); }
+    for (int k = 0; k < 64; k++) al[(size_t)k] = k ? -1e9f : 0.f;
+    for (int i = 0; i < steps; i++) {
+        const float *a = &al[(size_t)i * 64], *bm = &bms[(size_t)i * 8]; float* b = &al[(size_t)(i + 1) * 64]; float top = -1e30f;
+        for (int ns = 0; ns < 64; ns++) { if (i >= n && (ns & 1)) { b[ns] = -1e9f; continue; } b[ns] = ms(a[ns >> 1] + bm[T.br[ns][0]], a[(ns >> 1) | 32] + bm[T.br[ns][1]]); top = std::max(top, b[ns]); }
+        for (int ns = 0; ns < 64; ns++) b[ns] -= top;
+    }
+    float be[64], bn[64]; for (int k = 0; k < 64; k++) be[k] = k ? -1e9f : 0.f;
+    for (int i = steps - 1; i >= 0; i--) {
+        const float *a = &al[(size_t)i * 64], *bm = &bms[(size_t)i * 8]; float o[8]; for (float& v : o) v = -1e9f; float u0 = -1e9f, u1 = -1e9f; for (int k = 0; k < 64; k++) bn[k] = -1e9f;
+        for (int ns = 0; ns < 64; ns++) { if (be[ns] < -1e8f) continue; for (int c = 0; c < 2; c++) { const int s = (ns >> 1) | (c << 5), x = T.br[ns][c]; const float g = be[ns] + bm[x], m = a[s] + g; o[x] = ms(o[x], m); bn[s] = ms(bn[s], g); if (ns & 1) u1 = std::max(u1, m); else u0 = std::max(u0, m); } }
+        if (i < n) bits[i] = u1 > u0;
+        float L[3]; for (int q = 0; q < 3; q++) { float p0 = -1e9f, p1 = -1e9f; for (int x = 0; x < 8; x++) { if ((x >> q) & 1) p1 = ms(p1, o[x]); else p0 = ms(p0, o[x]); } L[q] = p0 - p1; }
+        for (int q = 0; q < 6; q++) app[i * 6 + q] = L[q % 3];
+        float top = -1e30f; for (float v : bn) top = std::max(top, v); for (int k = 0; k < 64; k++) be[k] = bn[k] - top;
+    }
+}
+void MlcCode::decode(const cf32* z, const float* w, uint8_t* u, int iterations) const {
+    const Impl& d = *d_; const int N = d.nCells, L = d.levels, nPts = 1 << L; const float a = qamNorm(L), a2 = a * a;
+    if (hardDecode(d, l1_, z, w, u, L == 1 ? 1 : std::max(3, iterations))) return;
+    // The exact soft values need weights that are 1 / noise. The decisions tell whether they are: the weighted distance of the cells to the nearest
+    // point is below 1 then, the one to the decided points above.
+    auto away = [&](const std::vector<cf32>& c) { double e = 0; for (int i = 0; i < N; i++) e += (double)w[i] * std::norm(z[i] - c[(size_t)i]); return e / N + 1e-12; };
+    std::vector<cf32> pts((size_t)N);
+    encode(u, pts.data());
+    const double decided = away(pts);
+    for (int i = 0; i < N; i++) { uint8_t b[6]; qamDemapHard(L, z[i], b); pts[(size_t)i] = qamMap(L, b); }
+    const double nearest = away(pts);
+    const float scale = (float)(decided < 1 ? 1 / decided : nearest > 1 ? 1 / nearest : 1.0);
+    const int IT = std::min(4, std::max(iterations, 1));
+    std::vector<float> pri[3], llr((size_t)2 * N), v((size_t)2 * N), soft, app; std::vector<uint8_t> xs[3]; for (auto& p : pri) p.assign((size_t)2 * N, 0.f);
+    std::vector<uint8_t> prevX[3]; bool same = false;
+    for (int it = 0; it < IT && !same; it++) { same = it > 0; for (int l = 0; l < L; l++) {
+        for (int i = 0; i < N; i++) for (int r = 0; r < 2; r++) {
+            const float x = (r ? z[i].imag() : z[i].real()) / a; float m0 = -1e9f, m1 = -1e9f;
+            for (int idx = 0; idx < nPts; idx++) { const float e = x - (float)((nPts - 1) - 2 * idx); float m = -scale * w[i] * a2 * e * e; for (int q = 0; q < L; q++) if (q != l) { const float p = 0.5f * pri[q][(size_t)(2 * i + r)]; m += ((idx >> q) & 1) ? -p : p; } if ((idx >> l) & 1) m1 = maxStar(m1, m); else m0 = maxStar(m0, m); }
+            llr[(size_t)(2 * i + r)] = std::max(-40.f, std::min(40.f, m0 - m1));
+        }
+        for (int i = 0; i < 2 * d.n1; i++) v[(size_t)(d.permA[l] ? (*d.permA[l])[(size_t)i] : i)] = llr[(size_t)i];
+        for (int i = 0; i < 2 * d.n2; i++) v[(size_t)(2 * d.n1 + (d.permB[l] ? (*d.permB[l])[(size_t)i] : i))] = llr[(size_t)(2 * d.n1 + i)];
+        soft.assign((size_t)d.steps[l] * 6, 0.f); app.assign(soft.size(), 0.f);
+        for (int i = 0; i < 2 * N; i++) soft[d.map[l][(size_t)i]] = v[(size_t)i];
+        const int nb = d.m1[l] + d.m2[l]; xs[l].assign((size_t)nb, 0); bcjr(soft.data(), nb, xs[l].data(), app.data());
+        if (prevX[l] != xs[l]) { same = false; prevX[l] = xs[l]; }
+        for (int i = 0; i < 2 * N; i++) { const size_t m = d.map[l][(size_t)i]; v[(size_t)i] = std::max(-30.f, std::min(30.f, app[m] - soft[m])); }   // extrinsic
+        for (int i = 0; i < 2 * d.n1; i++) pri[l][(size_t)i] = v[(size_t)(d.permA[l] ? (*d.permA[l])[(size_t)i] : i)];
+        for (int i = 0; i < 2 * d.n2; i++) pri[l][(size_t)(2 * d.n1 + i)] = v[(size_t)(2 * d.n1 + (d.permB[l] ? (*d.permB[l])[(size_t)i] : i))];
+    } }
+    std::vector<uint8_t> us((size_t)infoBits());
+    uint8_t* pa = us.data(); uint8_t* pb = pa + l1_;
+    for (int l = 0; l < L; l++) { std::memcpy(pa, xs[l].data(), (size_t)d.m1[l]); pa += d.m1[l]; std::memcpy(pb, xs[l].data() + d.m1[l], (size_t)d.m2[l]); pb += d.m2[l]; }
+    encode(us.data(), pts.data());
+    if (away(pts) < decided) std::memcpy(u, us.data(), us.size());   // the codeword nearer to what was received
 }
 
 }} // namespace dect2::drm

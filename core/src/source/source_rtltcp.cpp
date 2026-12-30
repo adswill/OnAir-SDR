@@ -50,8 +50,6 @@ std::vector<int> tunerGains(int tuner) { return netp::rtlTunerGains(tuner); }
 std::string tunerName(int t) { return netp::rtlTunerName(t); }
 bool splitHostPort(const std::string& a, std::string& host, int& port) { return netp::splitHostPort(a, host, port); }
 
-uint32_t be32(const unsigned char* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-
 constexpr double kOtherMinRate = 0.25e6, kOtherMaxRate = 20e6;
 constexpr double kAnyMinRate = 0.1e6, kAnyMaxRate = 40e6;   // "Allow any sample rate (advanced)": only sanity limits, the server and the network decide the rest
 
@@ -151,8 +149,8 @@ protected:
         std::string magic;
         if (!rtlTcpGreeting(hdr, magic, detected_)) { DIAG_ERROR(321423, "The server at %s did not greet like rtl_tcp, so it is not used.", addr_.c_str()); err = "rtl_tcp: " + addr_ + " is not an rtl_tcp server"; openFailure_ = OpenFailure::Final; return false; }
         rtlTcpNoteServer(addr_, detected_);
-        tuner_ = (int)be32(hdr + 4);
-        const uint32_t nGains = be32(hdr + 8);
+        tuner_ = (int)endian::loadBe32(hdr + 4);
+        const uint32_t nGains = endian::loadBe32(hdr + 8);
         gains_ = tunerGains(tuner_);
         local_ = isLoopbackHost(host);
         sockRecvTimeout(sock_, kStallMs);

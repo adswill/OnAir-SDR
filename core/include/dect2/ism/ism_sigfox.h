@@ -76,7 +76,6 @@ private:
 
 // ---- test signal (nothing is transmitted): one uplink as bits, and its samples
 // payload 0..12 bytes. The frame type and CRC follow the specification; the authentication bytes are made up (no key).
-std::vector<uint8_t> sigfoxFrameBits(uint32_t id, uint32_t seq, const std::vector<uint8_t>& payload, bool downlinkRequest = false, int rank = 1);
 struct SigfoxTx {
     double offsetHz = 0;         // from the dial
     double startSec = 0;

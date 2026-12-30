@@ -328,14 +328,6 @@ std::string lastCrashDump() { return gPrevDump; }
 
 int failedStarts() { return gFailedStarts; }
 
-std::string lastReportHead() {
-    if (gReportTxt.empty()) return {};
-    std::ifstream f(toPath(gReportTxt));
-    std::string line;
-    if (f) std::getline(f, line);
-    return line;
-}
-
 void startupDone() {
     if (gBootMark.empty()) return;
     std::error_code ec;

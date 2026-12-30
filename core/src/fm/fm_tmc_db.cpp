@@ -10,6 +10,7 @@
 #include "dect2/common/text_charset.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -41,11 +42,6 @@ std::string trim(const std::string& s) {
     while (a < b && (unsigned char)s[a] <= ' ') a++;
     while (b > a && (unsigned char)s[b - 1] <= ' ') b--;
     return s.substr(a, b - a);
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
 }
 
 bool toInt(const std::string& s0, int& v) {
@@ -83,7 +79,7 @@ std::string field(const std::vector<std::string>& r, int c) { return c >= 0 && (
 
 // The language a column name, a file name or a text says
 std::string langOfName(const std::string& n) {
-    const std::string s = lower(n);
+    const std::string s = str::lower(n);
     // whole tokens of the name ("text_de", "EL-DEU", "events english")
     std::vector<std::string> tok;
     std::string cur;
@@ -107,7 +103,7 @@ std::string langOfText(const std::vector<std::string>& samples) {
     static const char* const kEn[] = {"traffic", "closed", "accident", "queue", "roadworks", "slow", "road", "lane", "fog", "delays", " and ", " the ", " of ", " on "};
     int de = 0, en = 0;
     for (const std::string& s0 : samples) {
-        const std::string s = " " + lower(s0) + " ";
+        const std::string s = " " + str::lower(s0) + " ";
         for (const char* k : kDe) if (s.find(k) != std::string::npos) de++;
         for (const char* k : kEn) if (s.find(k) != std::string::npos) en++;
     }
@@ -269,7 +265,7 @@ ImportReport Database::importText(const std::string& raw, const std::string& nam
     std::vector<std::string> norm;
     for (const std::string& h : c.cols) norm.push_back(normCol(h));
     auto has = [&](const char* n) { return std::find(norm.begin(), norm.end(), n) != norm.end(); };
-    std::string base = lower(nameHint);
+    std::string base = str::lower(nameHint);
     const size_t dot = base.find_last_of('.');
     if (dot != std::string::npos) base = base.substr(0, dot);
     base = normCol(base);
@@ -754,12 +750,12 @@ ImportReport loadFolder(Database& db, const std::string& folder) {
     std::vector<std::filesystem::path> files;
     for (const auto& e : std::filesystem::directory_iterator(u8file(folder), ec)) {
         if (!e.is_regular_file(ec)) continue;
-        std::string ext = lower(e.path().extension().string());
+        std::string ext = str::lower(e.path().extension().string());
         if (ext == ".csv" || ext == ".txt" || ext == ".dat" || ext == ".tsv") files.push_back(e.path());
     }
     // names last: the TISA name ids are resolved against every location read before
     std::sort(files.begin(), files.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
-        const bool na = lower(a.filename().string()).find("name") != std::string::npos, nb = lower(b.filename().string()).find("name") != std::string::npos;
+        const bool na = str::lower(a.filename().string()).find("name") != std::string::npos, nb = str::lower(b.filename().string()).find("name") != std::string::npos;
         return na != nb ? nb : a < b;
     });
     for (const auto& f : files) {

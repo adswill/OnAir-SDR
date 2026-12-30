@@ -1350,8 +1350,6 @@ void generalScanInfo(const App& a, bool& sqOn, bool& squelchOpen, bool& isLive, 
 void generalControlsPanel(App& a) { controls(a); }
 void generalTick(App& a) { tick(a); }
 void generalApiSetWidthHz(double hz) { load(); S.width[S.demod] = dect2::generalClampWidth(S.demod, hz); save(); }
-double generalApiWidthHz() { load(); return S.width[S.demod]; }
-dect2::GeneralReceiver& generalRx(App& a) { return grx(a); }
 bool generalApiSetDemod(int d) { load(); if (d < 0 || d >= dect2::GenDemodCount) return false; setDemod(d); return true; }
 bool generalToneSquelch() { load(); return toneOn(S.demod); }
 void generalApiSquelch(bool on, bool autoLevel, double db, const std::string& tone) { load(); S.sqTone = on && !tone.empty(); if (S.sqTone) { S.tone = tone; autoLevel = true; } S.sqOn = on; S.sqAuto = autoLevel; if (db > -140 && db < 20) S.sqDb = (float)db; save(); }

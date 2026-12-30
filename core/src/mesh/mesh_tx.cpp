@@ -3,6 +3,7 @@
 
 // Mesh transmit identity and packets: see mesh_tx.h.
 #include "dect2/mesh/mesh_tx.h"
+#include "dect2/common/str.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include "dect2/mesh/mesh_proto.h"
 #include <algorithm>
@@ -13,13 +14,6 @@
 namespace dect2 {
 
 namespace {
-std::string lowerS(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 bool isHex8(const std::string& s) {
     if (s.size() != 8) return false;
     for (char c : s) if (!std::isxdigit((unsigned char)c)) return false;
@@ -30,7 +24,7 @@ const uint8_t kDefaultKey[16] = {0xd4, 0xf1, 0xbb, 0x3a, 0x20, 0x29, 0x07, 0x59,
 
 bool meshTxParsePsk(const std::string& pskIn, std::vector<uint8_t>& key) {
     key.clear();
-    const std::string p = trim(pskIn), l = lowerS(p);
+    const std::string p = str::trimSpace(pskIn), l = str::lower(p);
     if (l.empty() || l == "default" || l == "aq==" || l == "aq") { key.assign(kDefaultKey, kDefaultKey + 16); return true; }
     if (l == "none" || l == "off" || l == "ag==") return true;
     std::vector<uint8_t> raw;
@@ -44,7 +38,7 @@ bool meshTxParsePsk(const std::string& pskIn, std::vector<uint8_t>& key) {
 }
 
 bool meshTxParseNodeId(const std::string& idIn, uint32_t& num) {
-    std::string s = trim(idIn);
+    std::string s = str::trimSpace(idIn);
     if (!s.empty() && s[0] == '!') s.erase(0, 1);
     if (!isHex8(s)) return false;
     num = (uint32_t)std::strtoul(s.c_str(), nullptr, 16);
@@ -55,16 +49,16 @@ uint32_t meshTxNodeNum(const MeshTxIdentity& id) {
     uint32_t n = 0;
     if (meshTxParseNodeId(id.nodeId, n) && n != 0 && n != 0xFFFFFFFFu) return n;
     // a stable number: FNV-1a over the callsign (or the long name), kept clear of the reserved low numbers and the broadcast address
-    const std::string& src = !trim(id.callsign).empty() ? id.callsign : id.longName;
+    const std::string& src = !str::trimSpace(id.callsign).empty() ? id.callsign : id.longName;
     uint32_t h = 2166136261u;
-    for (char c : lowerS(trim(src))) { h ^= (uint8_t)c; h *= 16777619u; }
+    for (char c : str::lower(str::trimSpace(src))) { h ^= (uint8_t)c; h *= 16777619u; }
     if (h < 0x100) h += 0x1000;
     if (h == 0xFFFFFFFFu) h = 0xFFFFFFFEu;
     return h;
 }
 
 std::string meshTxText(const MeshTxIdentity& id, const std::string& text) {
-    const std::string cs = trim(id.callsign);
+    const std::string cs = str::trimSpace(id.callsign);
     if (id.callsignInMessage && !cs.empty()) return cs + ": " + text;
     return text;
 }
@@ -82,15 +76,15 @@ std::vector<std::string> meshTxWarnings(const MeshTxIdentity& id, const std::str
     if (id.longName.size() > 39) w.push_back("The long name is longer than 39 bytes: it is cut.");
     if (id.longName.empty()) w.push_back("The long name is empty.");
     uint32_t n = 0;
-    if (!trim(id.nodeId).empty() && !meshTxParseNodeId(id.nodeId, n)) w.push_back("The node ID is not 8 hex digits (like !1a2b3c4d): one is made from the callsign instead.");
-    else if (!trim(id.nodeId).empty() && (n == 0 || n == 0xFFFFFFFFu)) w.push_back("The node ID 0 and !ffffffff are reserved: one is made from the callsign instead.");
+    if (!str::trimSpace(id.nodeId).empty() && !meshTxParseNodeId(id.nodeId, n)) w.push_back("The node ID is not 8 hex digits (like !1a2b3c4d): one is made from the callsign instead.");
+    else if (!str::trimSpace(id.nodeId).empty() && (n == 0 || n == 0xFFFFFFFFu)) w.push_back("The node ID 0 and !ffffffff are reserved: one is made from the callsign instead.");
     std::vector<uint8_t> key;
     if (!meshTxParsePsk(id.psk, key)) w.push_back("The PSK is not default, none, hex or base64 of 1, 16 or 32 bytes: the default key is used.");
     else if (key.empty()) w.push_back("No PSK: the message goes out unencrypted, anyone can read it.");
     if (id.hopLimit < 0 || id.hopLimit > 7) w.push_back("The hop limit must be 0 to 7: it is limited to that.");
     else if (id.hopLimit > 3) w.push_back("A hop limit above 3 loads the whole mesh with your message; 3 is the usual setting.");
     if (id.channelName.empty()) w.push_back("The channel name is empty: the default name for the preset is used.");
-    if (id.callsignInMessage && trim(id.callsign).empty()) w.push_back("The callsign box is ticked but no callsign is set: nothing is added.");
+    if (id.callsignInMessage && str::trimSpace(id.callsign).empty()) w.push_back("The callsign box is ticked but no callsign is set: nothing is added.");
     const std::string t = meshTxText(id, text);
     if (t.size() > 200) w.push_back("The text is longer than 200 bytes: it is cut (a Meshtastic message holds 233 bytes).");
     return w;
@@ -100,7 +94,7 @@ std::vector<MeshTxFrame> meshTxPackets(const MeshTxIdentity& id, const std::stri
     std::vector<MeshTxFrame> out;
     std::vector<uint8_t> key;
     if (!meshTxParsePsk(id.psk, key)) key.assign(kDefaultKey, kDefaultKey + 16);   // a bad PSK is warned about, never refused
-    std::string chan = trim(id.channelName);
+    std::string chan = str::trimSpace(id.channelName);
     if (chan.empty()) chan = id.preset.empty() ? "LongFast" : id.preset;
     const int hop = std::max(0, std::min(7, id.hopLimit));
     const uint32_t num = meshTxNodeNum(id);

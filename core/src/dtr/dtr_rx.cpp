@@ -5,6 +5,7 @@
 // over frames); every FFT bin belongs to the nearest grid channel; a channel's power is the mean of its bins. Floor: follows down fast, up slowly, only while
 // the channel is quiet. A burst starts 10 dB over the floor and ends below 6 dB for two frames. Burst length = energy / plateau power (corrects the edge frames).
 #include "dect2/dtr/dtr_rx.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -43,11 +44,6 @@ void fft(std::vector<std::complex<float>>& a) {
     }
 }
 
-double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    return v[v.size() / 2];
-}
 } // namespace
 
 struct DtrReceiver::Impl {
@@ -191,7 +187,7 @@ struct DtrReceiver::Impl {
         c.pw.clear();
         if (nf < 2) { bad++; return; }
         std::vector<double> sorted(p.begin(), p.end());
-        const double plateau = std::max(nf >= 3 ? median(sorted) : *std::max_element(p.begin(), p.end()), 1e-20);
+        const double plateau = std::max(nf >= 3 ? dsp::upperMedian(sorted) : *std::max_element(p.begin(), p.end()), 1e-20);
         double e = 0; for (float v : p) e += v;
         double dur = std::min((double)nf, e / plateau) * hopSec;
         if (dur > kMaxBurstSec) { bad++; return; }
@@ -247,7 +243,7 @@ struct DtrReceiver::Impl {
         o.coverLoMhz = covLo / 1e6; o.coverHiMhz = covHi / 1e6; o.channelsCovered = covered;
         o.noiseDb = noiseN ? (float)(noiseAcc / (double)noiseN) : -120;
         o.blocksOk = ok; o.blocksBad = bad;
-        {   std::vector<double> v(offs.begin(), offs.end()); o.freqOffsetHz = median(v); o.cfoHz = o.freqOffsetHz; }
+        {   std::vector<double> v(offs.begin(), offs.end()); o.freqOffsetHz = dsp::upperMedian(v); o.cfoHz = o.freqOffsetHz; }
         std::vector<int> act;
         for (int h = 0; h < kDtrHopsets; h++) {
             DtrHopsetInfo& r = o.hop[h];
@@ -257,8 +253,8 @@ struct DtrReceiver::Impl {
             if (hs[h].empty()) continue;
             std::vector<double> d, l, w;
             for (const Burst& b : hs[h]) { d.push_back(b.dur); l.push_back(b.db); w.push_back(b.rmsHz); }
-            r.dwellMs = median(d) * 1e3; r.levelDb = median(l);
-            r.devEstHz = median(w) / std::sqrt(5.25);          // 8 equal-step levels (+-0.5 ... +-3.5 steps): rms = step x sqrt(5.25). An estimate.
+            r.dwellMs = dsp::upperMedian(d) * 1e3; r.levelDb = dsp::upperMedian(l);
+            r.devEstHz = dsp::upperMedian(w) / std::sqrt(5.25);          // 8 equal-step levels (+-0.5 ... +-3.5 steps): rms = step x sqrt(5.25). An estimate.
             r.lastHeardAgoSec = std::max(0.0, now - lastEndT[h]);
             r.active = nBursts[h] >= (uint64_t)kMinBursts && r.channelsSeen >= kMinChannels && r.lastHeardAgoSec < kActiveSec;
             if (!r.active) continue;
@@ -280,7 +276,7 @@ struct DtrReceiver::Impl {
         o.hopsetsActive = (int)act.size();
         o.state = !act.empty() ? 2 : (ok ? 1 : 0);
         o.dataValid = ok > 0;
-        { std::vector<double> l; for (int h : act) l.push_back(o.hop[h].levelDb); o.snrDb = (float)median(l); }
+        { std::vector<double> l; for (int h : act) l.push_back(o.hop[h].levelDb); o.snrDb = (float)dsp::upperMedian(l); }
         o.map.assign(map.begin(), map.end());
         return o.seq != lastSeq;
     }

@@ -165,7 +165,6 @@ struct Range {
     double minKm = 0;       // nearest such distance (0: heard right from the transmitter)
     bool any = false;
     std::vector<std::pair<double, double>> spans;   // the distances where it is heard, near to far (a skip zone is a gap between two)
-    double firstEndKm() const { return spans.empty() ? 0 : spans.front().second; }
 };
 Range findRange(const Params& p, double bearingDeg = 0, double maxKm = 20000.0);
 

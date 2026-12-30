@@ -5,6 +5,7 @@
 // station's name and text, the events, and what FM's RDS shows of them.
 #include "dect2/tx/tx_station.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "dect2/fm/rds_live.h"
 #include "../audio/audio_file_stream.h"
 #include <algorithm>
@@ -26,19 +27,6 @@ namespace {
 constexpr size_t kMaxEvents = 256;
 constexpr int kMaxNext = 8;
 
-std::string esc(const std::string& s) {
-    std::string o;
-    o.reserve(s.size() + 8);
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
-        else if (c == '\n') o += "\\n";
-        else if (c == '\r') o += "\\r";
-        else if (c == '\t') o += "\\t";
-        else if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else o += (char)c;
-    }
-    return o;
-}
 std::string s8(const std::u8string& u) { return std::string(u.begin(), u.end()); }   // C++20: u8string() is char8_t
 std::string num(double v) { char b[32]; snprintf(b, sizeof b, "%.1f", v); return b; }
 
@@ -123,8 +111,8 @@ struct TxStation::Impl {
     std::string songObj(int idx) const {
         if (idx < 0 || idx >= (int)list.size()) return "null";
         const TxSong& s = list[(size_t)idx];
-        return "{\"number\":" + std::to_string(idx + 1) + ",\"title\":\"" + esc(s.title) + "\",\"artist\":\"" + esc(s.artist) + "\",\"album\":\"" + esc(s.album) +
-               "\",\"seconds\":" + num(s.seconds) + ",\"file\":\"" + esc(s8(fs::u8path(s.file).filename().u8string())) + "\"}";
+        return "{\"number\":" + std::to_string(idx + 1) + ",\"title\":\"" + str::jsonEscape(s.title) + "\",\"artist\":\"" + str::jsonEscape(s.artist) + "\",\"album\":\"" + str::jsonEscape(s.album) +
+               "\",\"seconds\":" + num(s.seconds) + ",\"file\":\"" + str::jsonEscape(s8(fs::u8path(s.file).filename().u8string())) + "\"}";
     }
 
     void rebuildOrder() {
@@ -416,13 +404,13 @@ int TxStation::current() const { std::lock_guard<std::mutex> lk(p_->mu); return 
 void TxStation::setName(const std::string& n) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->name = n;
-    p_->event("station", "\"name\":\"" + esc(n) + "\"");
+    p_->event("station", "\"name\":\"" + str::jsonEscape(n) + "\"");
     p_->pushRds();
 }
 void TxStation::setText(const std::string& t) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->text = t;
-    p_->event("station", "\"text\":\"" + esc(t) + "\"");
+    p_->event("station", "\"text\":\"" + str::jsonEscape(t) + "\"");
     p_->pushRds();
 }
 std::string TxStation::name() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->name; }
@@ -443,7 +431,7 @@ void TxStation::setNowPlaying(const std::string& title, const std::string& artis
     d.ext.item = d.item;
     for (const std::string& s : next) if (!s.empty() && (int)d.ext.next.size() < kMaxNext) d.ext.next.push_back(s);
     d.extStart = std::chrono::steady_clock::now();
-    if (fresh) d.event("nowplaying", "\"title\":\"" + esc(title) + "\",\"artist\":\"" + esc(artist) + "\"");
+    if (fresh) d.event("nowplaying", "\"title\":\"" + str::jsonEscape(title) + "\",\"artist\":\"" + str::jsonEscape(artist) + "\"");
     d.pushRds();
 }
 void TxStation::clearNowPlaying() {
@@ -509,20 +497,20 @@ std::string TxStation::json() const {
     std::lock_guard<std::mutex> lk(p_->mu);
     const Impl& d = *p_;
     const TxNowPlaying n = d.now();
-    std::string o = "{\"name\":\"" + esc(d.name) + "\",\"text\":\"" + esc(d.text) + "\",\"shuffle\":" + (d.shuffle ? "true" : "false") + ",\"repeat\":\"" +
+    std::string o = "{\"name\":\"" + str::jsonEscape(d.name) + "\",\"text\":\"" + str::jsonEscape(d.text) + "\",\"shuffle\":" + (d.shuffle ? "true" : "false") + ",\"repeat\":\"" +
                     txRepeatName(d.rep) + "\",\"playing\":" + (d.cur >= 0 ? "true" : "false") + ",\"ended\":" + (d.ended ? "true" : "false") +
                     ",\"current\":" + std::to_string(d.want >= 0 ? d.want + 1 : d.cur + 1) + ",\"now\":";
     if (n.title.empty()) o += "null";
     else {
-        o += "{\"title\":\"" + esc(n.title) + "\",\"artist\":\"" + esc(n.artist) + "\",\"album\":\"" + esc(n.album) + "\",\"seconds\":" + num(n.seconds) +
+        o += "{\"title\":\"" + str::jsonEscape(n.title) + "\",\"artist\":\"" + str::jsonEscape(n.artist) + "\",\"album\":\"" + str::jsonEscape(n.album) + "\",\"seconds\":" + num(n.seconds) +
              ",\"elapsed\":" + num(n.elapsed) + ",\"song\":" + std::to_string(n.song) + ",\"item\":" + std::to_string(n.item) + ",\"next\":[";
-        for (size_t i = 0; i < n.next.size(); i++) o += std::string(i ? "," : "") + "\"" + esc(n.next[i]) + "\"";
+        for (size_t i = 0; i < n.next.size(); i++) o += std::string(i ? "," : "") + "\"" + str::jsonEscape(n.next[i]) + "\"";
         o += "]}";
     }
     o += ",\"songs\":[";
     for (size_t i = 0; i < d.list.size(); i++) o += std::string(i ? "," : "") + d.songObj((int)i);
-    o += "],\"folder\":\"" + esc(d.folder) + "\",\"folderSongs\":[";
-    for (size_t i = 0; i < folderFiles.size(); i++) o += std::string(i ? "," : "") + "\"" + esc(folderFiles[i]) + "\"";
+    o += "],\"folder\":\"" + str::jsonEscape(d.folder) + "\",\"folderSongs\":[";
+    for (size_t i = 0; i < folderFiles.size(); i++) o += std::string(i ? "," : "") + "\"" + str::jsonEscape(folderFiles[i]) + "\"";
     return o + "],\"event\":" + std::to_string(d.evSeq) + "}";
 }
 

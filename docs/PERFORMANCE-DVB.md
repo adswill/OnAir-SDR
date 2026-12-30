@@ -232,7 +232,7 @@ the spectrum thread 10%, the file source thread 10% (8-bit to float; integ-30 no
   compares bits and path metric). The toolbar's COMPUTE control (Auto / GPU / CPU) now also covers the DVB-T Viterbi and its tooltip says
   which stage runs on which device. DECT2_NOGPU=1 keeps everything on the CPU.
 - File source: the 8-bit formats are converted in a loop of their own (the per-sample format switch kept it scalar).
-- Spectrum thread: its block copies are reused instead of allocated per block; `Engine::setSpectrumBlocksPerFrame(n)` /
+- Spectrum thread: its block copies are reused instead of allocated per block;
   DECT2_SPEC_BLOCKS caps the FFT blocks averaged per display frame (16 = every sample at 10 Msps with 32768 bins).
 - DVB-T resampler: 14 lobes (32 taps) instead of 16 (36): worst in-band error -42 dB, at the band-edge carriers only.
 - DVB-T equaliser: one reciprocal per carrier instead of two float and one double division.

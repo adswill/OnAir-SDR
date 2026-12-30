@@ -4,6 +4,7 @@
 // Wireshark output: the hub (wire.h). One worker thread does all file and socket work, so a decoder only ever copies a packet into a queue.
 // It runs only while at least one switch is on: with all off there is no thread, no open port and no file.
 #include "dect2/common/incognito.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/wirecap/wire.h"
 #include "../net/netcompat.h"
 #include <algorithm>
@@ -35,7 +36,6 @@ constexpr int64_t kHelloTimeoutMs = 5000;
 
 std::string u8s(const fs::path& p) { const auto s = p.u8string(); return std::string((const char*)s.data(), s.size()); }
 int64_t nowUsec() { return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-int64_t steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 void setNonBlocking(sock_t s) {
 #ifdef _WIN32
@@ -249,7 +249,7 @@ struct Hub::Impl {
             sock_t s = accept(listener, nullptr, nullptr);
             if (s != kBadSock) {
                 if ((int)clients.size() >= kMaxClients) sockClose(s);
-                else { setNonBlocking(s); Client c; c.s = s; c.since = steadyMs(); clients.push_back(std::move(c)); }
+                else { setNonBlocking(s); Client c; c.s = s; c.since = steadyNowMs(); clients.push_back(std::move(c)); }
             }
         }
         for (auto& cl : clients) {
@@ -280,7 +280,7 @@ struct Hub::Impl {
         cl.closing = true;
     }
     void reapClients() {
-        const int64_t t = steadyMs();
+        const int64_t t = steadyNowMs();
         for (auto& cl : clients) {
             if (cl.chan < 0 && !cl.closing && t - cl.since > kHelloTimeoutMs) { cl.closing = true; cl.sent = cl.out.size(); }
             if (cl.chan >= 0 && !cl.closing && !self->enabled((Chan)cl.chan)) { cl.closing = true; cl.sent = cl.out.size(); }

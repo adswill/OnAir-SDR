@@ -48,7 +48,5 @@ struct Result {
 Result compute(const Input& in);
 double knifeEdgeJ(double v);                                             // eq. (12)
 double invQ(double x);                                                   // Attachment 2 (0.000001..0.999999)
-double sigmaLocationDb(double fGHz, double resolutionM);                 // eq. (64)
-double heightVariation(double hM, double clutterM);                      // u(h), eq. (65)
 
 } // namespace dect2::prop::p1812

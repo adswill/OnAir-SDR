@@ -145,8 +145,8 @@ struct ViirsDec {
             if (sz <= 0) continue;
             if (co < 4 || (size_t)co + 8 > p.data.size() - off) continue;
             const uint32_t sw = (uint32_t)d[co + 4] << 24 | d[co + 5] << 16 | d[co + 6] << 8 | d[co + 7];
-            int fs = fill, bits = 0;
-            while (fs % 8 != 0) { bits++; fs--; }
+            int fs = fill;
+            while (fs % 8 != 0) fs--;
             int bytes = sz - fs / 8;
             if (bytes >= 0 && bytes <= sz) sz = bytes + 1;
             if (sz > 8 && (sw == pat || sw == 0xC000FFEE)) {
@@ -191,7 +191,6 @@ std::vector<uint8_t> viirsBuildBody(int det, uint32_t syncPat, const std::vector
     return p;
 }
 
-const char* viirsName(int c) { return kViirs[c].name; }
 int viirsCount() { return kNumViirs; }
 void viirsChannelInfo(int c, int& apid, int& zh, const int*& zw, const int*& os, int& ref, int& scale, int& decim) {
     apid = kViirs[c].apid; zh = kViirs[c].zh; zw = kViirs[c].zw; os = kViirs[c].os; ref = kViirs[c].ref; scale = kViirs[c].scale; decim = kViirs[c].decim;

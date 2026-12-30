@@ -39,7 +39,4 @@ MmsstvImport importMmsstvTemplate(const uint8_t* data, size_t size, int w, int h
 // Saves the template's pictures as dir/<prefix><n>.bmp and sets the layers' paths. Returns how many were written.
 int writeMmsstvPictures(MmsstvImport& imp, const std::string& dir, const std::string& prefix);
 
-// File extension MMSSTV uses for templates
-inline const char* mmsstvTemplateExt() { return ".mtm"; }
-
 }  // namespace dect2::ham::sstved

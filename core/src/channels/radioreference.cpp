@@ -6,6 +6,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/channels/radioreference.h"
 #include "dect2/common/xmlmini.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -17,8 +18,6 @@
 namespace dect2 {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) { const size_t b = s.find_first_not_of(" \t\r\n"), e = s.find_last_not_of(" \t\r\n"); return b == std::string::npos ? "" : s.substr(b, e - b + 1); }
 std::string xmlEsc(const std::string& s) {
     std::string o;
     for (char c : s) { switch (c) { case '&': o += "&amp;"; break; case '<': o += "&lt;"; break; case '>': o += "&gt;"; break; case '"': o += "&quot;"; break; default: o += c; } }
@@ -36,11 +35,11 @@ void collect(const std::shared_ptr<XmlNode>& n, const std::string& local, std::v
     if (n->local() == local) { out.push_back(n); return; }
     for (const auto& c : n->children) collect(c, local, out);
 }
-std::string childText(const std::shared_ptr<XmlNode>& n, const std::string& local) { auto c = n ? n->first(local) : nullptr; return c ? trim(c->text) : std::string(); }
+std::string childText(const std::shared_ptr<XmlNode>& n, const std::string& local) { auto c = n ? n->first(local) : nullptr; return c ? str::trimChars(c->text, " \t\r\n") : std::string(); }
 int toInt(const std::string& s) { return atoi(s.c_str()); }
 
 std::string demodOf(const std::string& rrMode) {
-    const std::string m = lower(trim(rrMode));
+    const std::string m = str::lower(str::trimChars(rrMode, " \t\r\n"));
     if (m == "am") return "am";
     if (m == "usb") return "usb";
     if (m == "lsb") return "lsb";
@@ -55,7 +54,7 @@ Memory makeMemory(const std::string& name, uint64_t hz, const std::string& mode,
     m.name = name; m.freqHz = hz; m.mode = "fm"; m.group = group; m.notes = notes;
     const std::string d = demodOf(mode);
     if (!d.empty()) m.options["demod"] = d;
-    if (!trim(tone).empty()) m.options["tone"] = trim(tone);
+    if (!str::trimChars(tone, " \t\r\n").empty()) m.options["tone"] = str::trimChars(tone, " \t\r\n");
     m.tags = "radioreference";
     return m;
 }
@@ -73,18 +72,18 @@ std::vector<std::vector<std::string>> csvRows(const std::string& t, char delim) 
         else if (c == '\n' || c == '\r') {
             if (c == '\r' && i + 1 < t.size() && t[i + 1] == '\n') i++;
             row.push_back(cell); cell.clear();
-            if (!(row.size() == 1 && trim(row[0]).empty())) rows.push_back(row);
+            if (!(row.size() == 1 && str::trimChars(row[0], " \t\r\n").empty())) rows.push_back(row);
             row.clear();
         } else cell += c;
     }
     if (!cell.empty() || !row.empty()) { row.push_back(cell); rows.push_back(row); }
     return rows;
 }
-std::string colKey(const std::string& s) { std::string o; for (char c : trim(s)) if (isalnum((unsigned char)c)) o += (char)tolower((unsigned char)c); return o; }
+std::string colKey(const std::string& s) { std::string o; for (char c : str::trimChars(s, " \t\r\n")) if (isalnum((unsigned char)c)) o += (char)tolower((unsigned char)c); return o; }
 } // namespace
 
 bool rrValidateUsZip(const std::string& in, std::string& norm) {
-    const std::string s = trim(in);
+    const std::string s = str::trimChars(in, " \t\r\n");
     if (s.size() != 5 && !(s.size() == 10 && s[5] == '-')) return false;
     for (size_t i = 0; i < s.size(); i++) {
         if (i == 5 && s.size() == 10) continue;
@@ -128,7 +127,7 @@ RrError rrFault(const std::string& xml) {
     if (!root) { e.kind = RrError::Other; e.text = "RadioReference sent an answer OnAir SDR could not read."; return e; }
     const auto f = findDeep(root, "Fault");
     if (!f) return e;
-    std::string s = lower(childText(f, "faultstring") + " " + childText(f, "faultcode"));
+    std::string s = str::lower(childText(f, "faultstring") + " " + childText(f, "faultcode"));
     if (s.find("subscri") != std::string::npos || s.find("premium") != std::string::npos) { e.kind = RrError::NoSubscription; e.text = "This RadioReference account has no active premium subscription, which the web service needs."; }
     else if (s.find("appkey") != std::string::npos || s.find("app key") != std::string::npos || s.find("application") != std::string::npos) { e.kind = RrError::BadKey; e.text = "RadioReference refused the application key."; }
     else if (s.find("password") != std::string::npos || s.find("username") != std::string::npos || s.find("auth") != std::string::npos || s.find("invalid") != std::string::npos || s.find("login") != std::string::npos) { e.kind = RrError::BadCredentials; e.text = "RadioReference refused the user name or password."; }
@@ -197,7 +196,7 @@ std::vector<Memory> rrParseCsv(const std::string& text, const std::string& defau
     const int cm = col({"mode", "modulation"}), ct = col({"tone", "ctcss", "pl", "ctcsstone", "plctcss"});
     const int cg = col({"category", "agency", "agencycategory", "tag", "group", "service"});
     if (cf < 0) { rep.ok = false; rep.error = "no frequency column"; return out; }
-    auto at = [&](const std::vector<std::string>& r, int i) { return i >= 0 && i < (int)r.size() ? trim(r[i]) : std::string(); };
+    auto at = [&](const std::vector<std::string>& r, int i) { return i >= 0 && i < (int)r.size() ? str::trimChars(r[i], " \t\r\n") : std::string(); };
     for (size_t ri = 1; ri < rows.size(); ri++) {
         const auto& r = rows[ri];
         uint64_t hz = 0;

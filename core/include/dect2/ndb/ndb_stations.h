@@ -5,6 +5,7 @@
 // Pure text and arithmetic, no file or radio access. Header-only so the UI and the test share one copy.
 #pragma once
 #include <cctype>
+#include "dect2/common/str.h"
 #include <cmath>
 #include <cstdlib>
 #include <string>
@@ -29,18 +30,6 @@ constexpr double kNdbMatchTolKhz = 1.0;
 
 namespace ndbstations_detail {
 
-inline std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-
-inline std::string upper(std::string s) {
-    for (char& c : s) c = (char)std::toupper((unsigned char)c);
-    return s;
-}
-
 // One CSV line into trimmed fields. Double quotes group a field (commas inside it); "" inside quotes is one quote.
 inline std::vector<std::string> splitCsv(const std::string& line) {
     std::vector<std::string> out;
@@ -55,13 +44,13 @@ inline std::vector<std::string> splitCsv(const std::string& line) {
         } else if (c == '"') {
             quoted = true;
         } else if (c == ',') {
-            out.push_back(trim(cur));
+            out.push_back(str::trimSpace(cur));
             cur.clear();
         } else {
             cur += c;
         }
     }
-    out.push_back(trim(cur));
+    out.push_back(str::trimSpace(cur));
     return out;
 }
 
@@ -95,7 +84,7 @@ inline std::vector<NdbStation> parseNdbStations(const std::string& text, size_t*
         if (eol == std::string::npos) eol = text.size();
         std::string line = text.substr(pos, eol - pos);
         pos = eol + 1;
-        const std::string t = trim(line);
+        const std::string t = str::trimSpace(line);
         if (t.empty() || t[0] == '#') continue;
         const std::vector<std::string> f = splitCsv(t);
         double khz = 0, lat = 0, lon = 0;
@@ -107,7 +96,7 @@ inline std::vector<NdbStation> parseNdbStations(const std::string& text, size_t*
             continue;
         }
         NdbStation s;
-        s.ident = upper(f[0]);
+        s.ident = str::upper(f[0]);
         s.freqKhz = khz;
         s.lat = lat;
         s.lon = lon;
@@ -123,7 +112,7 @@ inline std::vector<bool> matchNdbHeard(const std::vector<NdbStation>& st, const 
     using namespace ndbstations_detail;
     std::vector<bool> hit(st.size(), false);
     for (const NdbHeard& h : heard) {
-        const std::string id = upper(h.ident);
+        const std::string id = str::upper(h.ident);
         for (size_t i = 0; i < st.size(); i++)
             if (st[i].ident == id && std::fabs(st[i].freqKhz - h.freqKhz) <= tolKhz) hit[i] = true;
     }

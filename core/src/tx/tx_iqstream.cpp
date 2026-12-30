@@ -261,7 +261,6 @@ void TxIqStream::push(const cf32* x, size_t n) {
 
 int TxIqStream::clients() const { std::lock_guard<std::mutex> lk(p_->mu); return (int)p_->cl.size(); }
 int TxIqStream::port() const { return p_->dataPort; }
-uint64_t TxIqStream::samplesSent() const { return p_->sent; }
 uint64_t TxIqStream::blocksDropped() const { return p_->dropped; }
 
 void txIqStreamSetConfig(const TxIqStreamConfig& c) { std::lock_guard<std::mutex> lk(gCfgMu); gCfg = c; }

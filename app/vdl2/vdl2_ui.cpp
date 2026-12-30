@@ -11,6 +11,7 @@
 #include "ui/kit/mode_frame.h"
 #include "../adsb/adsb_map.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "map/pos_predict.h"
 #include "map/derived_kin.h"
 #include "state/results_export.h"
@@ -267,7 +268,7 @@ void logExportRow() {
         }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Every frame heard since the receiver started (not only the list below), each with its UTC date and time, ground stations and link frames included."));
-    ImGui::SameLine(0, 6 * gUi);
+    sameLineIf(ImGui::CalcTextSize(tr("Clear log"), nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x, 6 * gUi);
     if (ImGui::SmallButton(tr("Clear log"))) { gLog.clear(); note.clear(); }
     if (!note.empty()) { ImGui::SameLine(0, 8 * gUi); ImGui::TextDisabled("%s", tr(note.c_str())); }
 }
@@ -719,12 +720,10 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::Vdl2Telemetry& t = a.rx.vdl2;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
     int act = 0;
     for (const auto& c : t.channels) act += c.active;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Bursts", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(12 * gUi);
     lamp("Frames", !on ? 0 : t.state == 2 ? 1 : t.blocksOk > 0 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
@@ -761,10 +760,10 @@ void tuner(App& a, bool&) {
         plat::prefs().setS("vdl2Chans", S.chans);
     };
     if (ImGui::SmallButton(tr("Europe"))) { S.chans[0] = 0; plat::prefs().setS("vdl2Chans", S.chans); }
-    ImGui::SameLine();
+    sameLineIf(ImGui::CalcTextSize(tr("Europe 2027")).x + 2 * ImGui::GetStyle().FramePadding.x);
     if (ImGui::SmallButton(tr("Europe 2027"))) fill(dect2::vdl2Europe2027Channels());
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The 12 channels 136.700 .. 136.975 MHz that Europe brings in from January 2027."));
-    ImGui::SameLine();
+    sameLineIf(ImGui::CalcTextSize(tr("North America")).x + 2 * ImGui::GetStyle().FramePadding.x);
     if (ImGui::SmallButton(tr("North America"))) S.chans[0] = 0, snprintf(S.chans, sizeof S.chans, "136.100 136.300 136.650 136.800 136.975"), plat::prefs().setS("vdl2Chans", S.chans);
 }
 

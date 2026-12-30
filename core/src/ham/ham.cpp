@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/incognito.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include "dect2/ham/ham_safety.h"
 #include <algorithm>
@@ -15,7 +16,6 @@
 namespace dect2::ham {
 
 namespace {
-std::string up(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 std::vector<std::string> split(const std::string& s) {
     std::vector<std::string> v;
     std::istringstream is(s);
@@ -100,7 +100,7 @@ bool hamCbBand(double hz) { return hz >= 26.965e6 && hz <= 27.405e6; }
 std::string rxBandNameFor(double hz) { return hamCbBand(hz) ? "11m" : bandNameFor(hz); }
 
 bool hamCallValid(const std::string& callIn) {
-    std::string c = up(callIn), core;
+    std::string c = str::upper(callIn), core;
     size_t pos = 0;
     while (pos <= c.size()) {   // the longest part between slashes is the call
         const size_t e = c.find('/', pos);
@@ -117,7 +117,7 @@ bool hamCallValid(const std::string& callIn) {
     return true;
 }
 bool hamGridValid(const std::string& g0) {
-    const std::string g = up(g0);
+    const std::string g = str::upper(g0);
     if (g.size() != 4 && g.size() != 6) return false;
     if (!gridLike(g.substr(0, 4))) return false;
     if (g.size() == 6 && !(g[4] >= 'A' && g[4] <= 'X' && g[5] >= 'A' && g[5] <= 'X')) return false;
@@ -156,9 +156,9 @@ std::string adifRecord(const QsoRecord& q) {
     dateTime(q.endUtc > 0 ? q.endUtc : q.startUtc, d2, t2);
     field(o, "CALL", q.call);
     field(o, "GRIDSQUARE", q.grid);
-    if (up(q.mode) == "FT4") { field(o, "MODE", "MFSK"); field(o, "SUBMODE", "FT4"); }
-    else if (!q.submode.empty()) { field(o, "MODE", up(q.mode)); field(o, "SUBMODE", up(q.submode)); }
-    else field(o, "MODE", up(q.mode));
+    if (str::upper(q.mode) == "FT4") { field(o, "MODE", "MFSK"); field(o, "SUBMODE", "FT4"); }
+    else if (!q.submode.empty()) { field(o, "MODE", str::upper(q.mode)); field(o, "SUBMODE", str::upper(q.submode)); }
+    else field(o, "MODE", str::upper(q.mode));
     field(o, "BAND", bandNameFor(q.freqHz));
     char f[32];
     snprintf(f, sizeof f, "%.6f", q.freqHz / 1e6);
@@ -191,7 +191,7 @@ std::vector<QsoRecord> adifParse(const std::string& s) {
     std::string date, tm, sub;
     bool any = false, inHeader = true;
     size_t i = 0;
-    if (up(s).find("<EOH>") == std::string::npos) inHeader = false;
+    if (str::upper(s).find("<EOH>") == std::string::npos) inHeader = false;
     while (i < s.size()) {
         const size_t lt = s.find('<', i);
         if (lt == std::string::npos) break;
@@ -199,7 +199,7 @@ std::vector<QsoRecord> adifParse(const std::string& s) {
         if (gt == std::string::npos) break;
         const std::string spec = s.substr(lt + 1, gt - lt - 1);
         const size_t c1 = spec.find(':');
-        const std::string name = up(spec.substr(0, c1));
+        const std::string name = str::upper(spec.substr(0, c1));
         i = gt + 1;
         if (name == "EOH") { inHeader = false; cur = QsoRecord(); any = false; continue; }
         if (name == "EOR") {
@@ -219,21 +219,21 @@ std::vector<QsoRecord> adifParse(const std::string& s) {
         const std::string v = s.substr(i, (size_t)len);
         i += (size_t)len;
         any = true;
-        if (name == "CALL") cur.call = up(v);
-        else if (name == "GRIDSQUARE") cur.grid = up(v);
-        else if (name == "MODE") cur.mode = up(v);
-        else if (name == "SUBMODE") sub = up(v);
+        if (name == "CALL") cur.call = str::upper(v);
+        else if (name == "GRIDSQUARE") cur.grid = str::upper(v);
+        else if (name == "MODE") cur.mode = str::upper(v);
+        else if (name == "SUBMODE") sub = str::upper(v);
         else if (name == "FREQ") cur.freqHz = atof(v.c_str()) * 1e6;
         else if (name == "RST_SENT") cur.rstSent = v;
         else if (name == "RST_RCVD") cur.rstRcvd = v;
         else if (name == "QSO_DATE") date = v;
         else if (name == "TIME_ON") tm = v;
-        else if (name == "STATION_CALLSIGN") cur.myCall = up(v);
-        else if (name == "MY_GRIDSQUARE") cur.myGrid = up(v);
+        else if (name == "STATION_CALLSIGN") cur.myCall = str::upper(v);
+        else if (name == "MY_GRIDSQUARE") cur.myGrid = str::upper(v);
     }
     return out;
 }
-void WorkedLog::add(const QsoRecord& q) { keys_.push_back(up(q.call) + "|" + bandNameFor(q.freqHz) + "|" + up(q.mode)); }
+void WorkedLog::add(const QsoRecord& q) { keys_.push_back(str::upper(q.call) + "|" + bandNameFor(q.freqHz) + "|" + str::upper(q.mode)); }
 bool WorkedLog::load(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
@@ -243,12 +243,12 @@ bool WorkedLog::load(const std::string& path) {
     return true;
 }
 bool WorkedLog::worked(const std::string& call) const {
-    const std::string p = up(call) + "|";
+    const std::string p = str::upper(call) + "|";
     for (const auto& k : keys_) if (k.compare(0, p.size(), p) == 0) return true;
     return false;
 }
 bool WorkedLog::workedOn(const std::string& call, const std::string& band, const std::string& mode) const {
-    const std::string k = up(call) + "|" + band + "|" + up(mode);
+    const std::string k = str::upper(call) + "|" + band + "|" + str::upper(mode);
     return std::find(keys_.begin(), keys_.end(), k) != keys_.end();
 }
 
@@ -269,7 +269,7 @@ double hamModeBwHz(int mode, int sub) {
     case 3: return 6;
     case 4: return sub == 1 ? 360 : sub == 2 ? 720 : 180;   // JT65 A 177.6 Hz, B 355, C 710 (tone spacing 2.7 Hz x 1/2/4, 65 tones + sync)
     case 5: return 16;
-    case 10: { static const double a[] = {18, 36, 72, 144, 288, 576, 1152}; return a[sub < 0 ? 0 : sub > 6 ? 6 : sub]; }   // 4 tones, spacing 4.375 Hz x 1 .. 64
+    case 10: { static const double a[] = {17.5, 30.6, 56.9, 122.5, 240.6, 476.9, 949.4}; return a[sub < 0 ? 0 : sub > 6 ? 6 : sub]; }   // the widths of the WSJT-X User Guide
     case 6: return 110.0 * (1 << (sub < 0 ? 0 : sub > 4 ? 4 : sub));   // Q65-60: 65 tones of 1.67 Hz x 1 .. 16 (A .. E)
     case 7: return 50;     // FST4-60: 4-GFSK, about 13 Hz; 50 Hz leaves room for the shorter periods
     case 8: return 2400;   // MSK144: 2000 Bd MSK
@@ -288,28 +288,28 @@ std::string reportText(int snr) {
     snprintf(b, sizeof b, "%+03d", snr);
     return b;
 }
-std::string msgCq(const std::string& me, const std::string& grid) { return "CQ " + up(me) + (grid.empty() ? "" : " " + up(grid).substr(0, 4)); }
+std::string msgCq(const std::string& me, const std::string& grid) { return "CQ " + str::upper(me) + (grid.empty() ? "" : " " + str::upper(grid).substr(0, 4)); }
 std::string msgCqMod(const std::string& mod, const std::string& me, const std::string& grid) {
     std::string m;
-    for (char c : up(mod)) if (isalpha((unsigned char)c)) m += c;
+    for (char c : str::upper(mod)) if (isalpha((unsigned char)c)) m += c;
     if (m.size() > 4) m = m.substr(0, 4);
-    return m.empty() ? msgCq(me, grid) : "CQ " + m + " " + up(me) + (grid.empty() ? "" : " " + up(grid).substr(0, 4));
+    return m.empty() ? msgCq(me, grid) : "CQ " + m + " " + str::upper(me) + (grid.empty() ? "" : " " + str::upper(grid).substr(0, 4));
 }
-std::string msgGrid(const std::string& to, const std::string& me, const std::string& grid) { return up(to) + " " + up(me) + " " + up(grid).substr(0, 4); }
-std::string msgReport(const std::string& to, const std::string& me, int snr, bool roger) { return up(to) + " " + up(me) + " " + (roger ? "R" : "") + reportText(snr); }
-std::string msgRR73(const std::string& to, const std::string& me) { return up(to) + " " + up(me) + " RR73"; }
-std::string msgRRR(const std::string& to, const std::string& me) { return up(to) + " " + up(me) + " RRR"; }
-std::string msg73(const std::string& to, const std::string& me) { return up(to) + " " + up(me) + " 73"; }
+std::string msgGrid(const std::string& to, const std::string& me, const std::string& grid) { return str::upper(to) + " " + str::upper(me) + " " + str::upper(grid).substr(0, 4); }
+std::string msgReport(const std::string& to, const std::string& me, int snr, bool roger) { return str::upper(to) + " " + str::upper(me) + " " + (roger ? "R" : "") + reportText(snr); }
+std::string msgRR73(const std::string& to, const std::string& me) { return str::upper(to) + " " + str::upper(me) + " RR73"; }
+std::string msgRRR(const std::string& to, const std::string& me) { return str::upper(to) + " " + str::upper(me) + " RRR"; }
+std::string msg73(const std::string& to, const std::string& me) { return str::upper(to) + " " + str::upper(me) + " 73"; }
 std::string msgFree(const std::string& t) {
     std::string o;
-    for (char c : up(t)) if (isalnum((unsigned char)c) || c == ' ' || c == '+' || c == '-' || c == '.' || c == '/' || c == '?') o += c;
+    for (char c : str::upper(t)) if (isalnum((unsigned char)c) || c == ' ' || c == '+' || c == '-' || c == '.' || c == '/' || c == '?') o += c;
     return o.substr(0, 13);
 }
 
 std::string msgExch(const std::string& to, const std::string& me, const std::string& exch, bool roger) {
     std::string e;
-    for (const auto& w : split(up(exch))) e += (e.empty() ? "" : " ") + w;
-    return up(to) + " " + up(me) + (roger ? " R " : " ") + e;
+    for (const auto& w : split(str::upper(exch))) e += (e.empty() ? "" : " ") + w;
+    return str::upper(to) + " " + str::upper(me) + (roger ? " R " : " ") + e;
 }
 namespace {
 // the contest forms (4.0): [TU;] TO FROM [R] 6A WI (Field Day) / [TU;] TO FROM [R] 579 WI|0012 (RTTY Roundup)
@@ -337,7 +337,7 @@ bool parseContest(std::vector<std::string> t, ParsedMsg& p) {
 
 ParsedMsg parseMessage(const std::string& msg) {
     ParsedMsg p;
-    const auto t = split(up(msg));
+    const auto t = split(str::upper(msg));
     {
         ParsedMsg c;
         if (parseContest(t, c)) return c;
@@ -374,8 +374,8 @@ void QsoEngine::startCq(double now) {
     s_ = Cq; resumeCq_ = true; dx_.clear(); sentCount_ = 0; wd_ = false; lastUser_ = now; nowUtc_ = now;
 }
 void QsoEngine::callStation(double now, const std::string& call, const std::string& grid, int snr, double theirSlotUtc, double theirHz) {
-    if (up(call) == up(c_.myCall) || call.empty()) return;
-    dx_ = up(call); dxGrid_ = up(grid); dxSnr_ = snr; rstRcvd_.clear();
+    if (str::upper(call) == str::upper(c_.myCall) || call.empty()) return;
+    dx_ = str::upper(call); dxGrid_ = str::upper(grid); dxSnr_ = snr; rstRcvd_.clear();
     s_ = Tx1Grid; resumeCq_ = false; sentCount_ = 0; wd_ = false; logged_ = false;
     lastUser_ = now; nowUtc_ = now; startUtc_ = now;
     c_.txEven = !slotEven(theirSlotUtc, slotPeriod(c_.mode));
@@ -395,12 +395,12 @@ void QsoEngine::logQso(double now) {
     QsoRecord q;
     q.call = dx_; q.grid = dxGrid_; q.mode = hamModeName(c_.mode);
     q.rstSent = reportText(dxSnr_); q.rstRcvd = rstRcvd_;
-    q.myCall = up(c_.myCall); q.myGrid = up(c_.myGrid);
+    q.myCall = str::upper(c_.myCall); q.myGrid = str::upper(c_.myGrid);
     q.startUtc = startUtc_ > 0 ? startUtc_ : now; q.endUtc = now;
     q.freqHz = c_.dialHz;
     if (c_.contest) {   // the exchange: Field Day has no RST, RTTY Roundup starts with one
         auto splitRst = [this](const std::string& e, std::string& rst, std::string& rest) {
-            const auto w = split(up(e));
+            const auto w = split(str::upper(e));
             rst.clear(); rest.clear();
             for (size_t i = 0; i < w.size(); i++) {
                 if (i == 0 && c_.contest == 2) { rst = w[0]; continue; }
@@ -418,7 +418,7 @@ void QsoEngine::onDecode(double now, const std::string& msg, int snr, double slo
     nowUtc_ = now;
     if (!c_.autoSeq) return;
     const ParsedMsg m = parseMessage(msg);
-    if (m.to != up(c_.myCall) || m.from.empty()) return;
+    if (m.to != str::upper(c_.myCall) || m.from.empty()) return;
     using K = ParsedMsg;
     // a station whose QSO we just finished repeats its R-report: it did not copy our RR73 (WSJT-X sends it again; logged once)
     if ((s_ == Cq || s_ == Idle) && !lastDx_.empty() && m.from == lastDx_ && (m.kind == K::RReport || m.kind == K::RExch) && slotUtc <= lastDxUntil_) {

@@ -1,5 +1,6 @@
 // ASTERIX categories 021 (edition 2.x UAP), 048 and 062: framing, data item lengths and the fields a track table needs. See asterix_proto.h.
 #include "dect2/asterix/asterix_proto.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -169,7 +170,6 @@ bool readItem(Rd& r, const Item& it, const uint8_t** start, size_t* len) {
 }
 
 std::string name6(const uint8_t* d) { return icao6(d, 8); }
-double wrap360(double x) { x = std::fmod(x, 360.0); return x < 0 ? x + 360.0 : x; }
 int octalDigits(uint32_t v12) { return (int)(((v12 >> 9) & 7) * 1000 + ((v12 >> 6) & 7) * 100 + ((v12 >> 3) & 7) * 10 + (v12 & 7)); }
 
 void sourceId(Target& t, const uint8_t* d) { t.sac = d[0]; t.sic = d[1]; }
@@ -227,7 +227,7 @@ void item062(Target& t, const std::string& id, const uint8_t* d, size_t n, const
     else if (id == "185") {
         const double vx = sbe(d, 2) * 0.25, vy = sbe(d + 2, 2) * 0.25;       // m/s
         t.hasGs = true; t.gsKt = std::hypot(vx, vy) / 0.514444;
-        t.hasTrack = true; t.trackDeg = wrap360(std::atan2(vx, vy) * 180.0 / kPi);
+        t.hasTrack = true; t.trackDeg = dsp::wrap360(std::atan2(vx, vy) * 180.0 / kPi);
     }
     else if (id == "060") { t.squawkInvalid = (d[0] & 0xC0) != 0; t.squawk = octalDigits(be(d, 2) & 0xFFF); }
     else if (id == "245") t.callsign = icao6(d + 1, 8);

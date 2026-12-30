@@ -35,7 +35,6 @@ static struct Dev { bool sel = false; double t0 = 0, t1 = 0, f0 = 0, f1 = 0; int
 static std::mutex gDropMu;
 static std::string gDrop;
 
-bool haveSource() { return S().src != nullptr; }
 double rateHz() { return S().src ? S().src->rate() : 1; }
 
 std::string fmtFreq(double hz, int d) {
@@ -546,13 +545,13 @@ static void loadBar(App& a) {
     ImGui::SetNextItemWidth(96 * gUi);
     ImGui::InputText("##wbrate", s.rateBuf, sizeof s.rateBuf, ImGuiInputTextFlags_CharsScientific);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Samples per second, for raw files that do not say it (a name such as capture_2Msps.cs8, a SigMF file or a WAV do)."));
-    ImGui::SameLine(0, 10 * gUi);
+    sameLineIf(ImGui::CalcTextSize(tr("Centre Hz")).x + 102 * gUi, 10 * gUi);
     ImGui::TextDisabled(tr("Centre Hz"));
     ImGui::SameLine(0, 6 * gUi);
     ImGui::SetNextItemWidth(96 * gUi);
     ImGui::InputText("##wbcf", s.cfBuf, sizeof s.cfBuf, ImGuiInputTextFlags_CharsScientific);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The radio frequency of the recording's centre, for absolute frequencies in the read-outs (0: show offsets)."));
-    ImGui::SameLine(0, 10 * gUi);
+    sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("stereo is I/Q")).x, 10 * gUi);
     const bool before = s.stereoIq;
     ImGui::Checkbox(tr("stereo is I/Q"), &s.stereoIq);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("An audio file with two channels: left = I, right = Q (a baseband IQ recording saved as a WAV). Off: stereo is mixed to a real signal."));

@@ -68,7 +68,6 @@ struct DmacData {
     DmMessage msg;
 };
 bool parseDmacData(const Bits& b, int commType, DmacData& out);
-Bits encodeDmacData(const DmacData& d, int commType, int len);
 
 std::string describeMessage(const DmMessage& m);
 

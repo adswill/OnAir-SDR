@@ -130,25 +130,8 @@ int main() {
         const double w = barError(r, gp);
         char nm[48]; snprintf(nm, sizeof nm, "%.1f Msps", rate / 1e6);
         line(nm, r, w);
-        if (rate < 9e6) {
-            // the video band ends below the colour subcarrier: the picture is monochrome, it says so, and the grey levels are those of the bars' luminance
-            CHECK(r.tel.state == 2 && !r.tel.colour && r.tel.colourSystem == "mono", "%.1f Msps: state %d colour %d '%s'", rate / 1e6, r.tel.state, (int)r.tel.colour, r.tel.colourSystem.c_str());
-            double worstY = 9;
-            if (r.frame) {
-                AtvCard card(gp);
-                double col[8][3];
-                barColours(*r.frame, card, col);
-                worstY = 0;
-                for (int i = 0; i < 8; i++) {
-                    float rgb[3]; atvEbuBar(i, rgb);
-                    const double y = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-                    for (int k = 0; k < 3; k++) worstY = std::max(worstY, std::fabs(col[i][k] - y));
-                }
-            }
-            jprintf("   luma error of the bars (grey picture) %.3f\n", worstY);
-            CHECK(worstY < 0.08, "%.1f Msps: luma error %.3f", rate / 1e6, worstY);
-        }
-        else CHECK(r.tel.state == 2 && r.tel.colour && w < 0.06, "%.1f Msps: state %d colour %d bars %.3f", rate / 1e6, r.tel.state, (int)r.tel.colour, w);
+        // 8 Msps too: the band just holds the colour subcarrier
+        CHECK(r.tel.state == 2 && r.tel.colour && w < 0.06, "%.1f Msps: state %d colour %d bars %.3f", rate / 1e6, r.tel.state, (int)r.tel.colour, w);
     });
     for (double rate : {0.5e6, 1e6, 1.8e6}) jobs.add([&, rate] {
         AtvReceiver rx;

@@ -13,6 +13,31 @@
 #include <vector>
 
 namespace watterson {
+
+// Gaussian numbers that are the same on every system (std::normal_distribution is not: a channel that failed on Linux could not be looked at on a Mac):
+// the polar method over the generator's own bits, in the order of libstdc++, so the channels of the Linux runs stay what they were.
+template <class T> class Normal {
+public:
+    Normal(T mean, T sd) : mean_(mean), sd_(sd) {}
+    T operator()(std::mt19937& g) {
+        if (has_) { has_ = false; return saved_ * sd_ + mean_; }
+        T x, y, r2;
+        do { x = T(2) * uniform(g) - T(1); y = T(2) * uniform(g) - T(1); r2 = x * x + y * y; } while (r2 > T(1) || r2 == T(0));
+        const T m = std::sqrt(T(-2) * std::log(r2) / r2);
+        saved_ = x * m; has_ = true;
+        return y * m * sd_ + mean_;
+    }
+private:
+    static T uniform(std::mt19937& g) {
+        T v;
+        if (sizeof(T) == 4) v = (T)g() / T(4294967296.0);
+        else { const double lo = (double)g(), hi = (double)g(); v = (T)((lo + hi * 4294967296.0) / 18446744073709551616.0); }
+        return v < T(1) ? v : std::nextafter(T(1), T(0));
+    }
+    T mean_, sd_, saved_ = 0;
+    bool has_ = false;
+};
+
 using cf32 = std::complex<float>;
 
 struct Path {
@@ -45,7 +70,7 @@ inline std::vector<cf32> tapProcess(size_t n, const Cfg& c, std::mt19937& rng) {
     for (int i = -half; i <= half; i++) { const double t = i / c.tapRate; h[(size_t)(i + half)] = std::exp(-t * t / (2 * sigT * sigT)); e += h[(size_t)(i + half)] * h[(size_t)(i + half)]; }
     for (auto& v : h) v /= std::sqrt(e);
     const size_t nt = (size_t)std::ceil((double)n / c.fs * c.tapRate) + 3;
-    std::normal_distribution<double> nd(0.0, std::sqrt(0.5));
+    Normal<double> nd(0.0, std::sqrt(0.5));
     std::vector<std::complex<double>> w(nt + h.size());
     for (auto& v : w) v = {nd(rng), nd(rng)};
     std::vector<std::complex<double>> t(nt);
@@ -79,8 +104,8 @@ inline std::vector<cf32> apply(const std::vector<cf32>& x, const Cfg& c) {
 inline void noise3k(std::vector<cf32>& x, double snrDb, double sigPower, double fs = 24000, uint32_t seed = 7) {
     const double n0 = sigPower / std::pow(10.0, snrDb / 10) * (fs / 3000.0);
     std::mt19937 rng(seed);
-    std::normal_distribution<float> g(0.f, (float)std::sqrt(n0 / 2));
-    for (auto& v : x) v += cf32(g(rng), g(rng));
+    Normal<float> g(0.f, (float)std::sqrt(n0 / 2));
+    for (auto& v : x) { const float im = g(rng), re = g(rng); v += cf32(re, im); }   // a fixed order: arguments may be evaluated in any
 }
 
 inline double power(const std::vector<cf32>& x, size_t from, size_t to) {

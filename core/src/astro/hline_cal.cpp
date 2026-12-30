@@ -38,38 +38,10 @@ YFactor yFactor(double pHot, double pCold, double tHotK, double tColdK) {
     return r;
 }
 
-YFactorSpec yFactorSpectrum(const std::vector<double>& hot, const std::vector<double>& cold, double tHotK, double tColdK) {
-    YFactorSpec r;
-    if (hot.size() != cold.size() || hot.empty()) return r;
-    r.trx.resize(hot.size()); r.gainPerK.resize(hot.size());
-    std::vector<double> good;
-    for (size_t i = 0; i < hot.size(); i++) {
-        const YFactor y = yFactor(hot[i], cold[i], tHotK, tColdK);
-        r.trx[i] = y.ok ? y.trx : 0; r.gainPerK[i] = y.ok ? y.gainPerK : 0;
-        if (y.ok) good.push_back(y.trx);
-    }
-    r.ok = !good.empty();
-    r.trxMedian = medianOf(good);
-    return r;
-}
-
 std::vector<double> antennaTemperature(const std::vector<double>& on, const std::vector<double>& off, double tsysK) {
     std::vector<double> o(on.size(), 0.0);
     if (on.size() != off.size()) return o;
     for (size_t i = 0; i < on.size(); i++) o[i] = off[i] > 0 ? tsysK * (on[i] - off[i]) / off[i] : 0;
-    return o;
-}
-
-std::vector<double> antennaTemperaturePower(const std::vector<double>& p, const std::vector<double>& off, const std::vector<double>& g) {
-    std::vector<double> o(p.size(), 0.0);
-    if (p.size() != off.size() || p.size() != g.size()) return o;
-    for (size_t i = 0; i < p.size(); i++) o[i] = g[i] > 0 ? (p[i] - off[i]) / g[i] : 0;
-    return o;
-}
-
-std::vector<double> dbAboveBaseline(const std::vector<double>& y, const std::vector<double>& b) {
-    std::vector<double> o(y.size(), 0.0);
-    for (size_t i = 0; i < y.size() && i < b.size(); i++) o[i] = (y[i] > 0 && b[i] > 0) ? 10 * std::log10(y[i] / b[i]) : 0;
     return o;
 }
 
@@ -94,18 +66,6 @@ std::vector<double> applyGain(const std::vector<double>& s, const std::vector<do
     std::vector<double> o(s);
     for (size_t i = 0; i < s.size() && i < gain.size(); i++) if (gain[i] > 0) o[i] = s[i] / gain[i];
     return o;
-}
-
-std::vector<double> frequencySwitchFold(const std::vector<double>& a, const std::vector<double>& b, int s) {
-    const int n = (int)a.size();
-    std::vector<double> r((size_t)n, 0.0), f((size_t)n, 0.0);
-    if (b.size() != a.size()) return f;
-    for (int i = 0; i < n; i++) r[(size_t)i] = b[(size_t)i] > 0 ? (a[(size_t)i] - b[(size_t)i]) / b[(size_t)i] : 0;
-    for (int i = 0; i < n; i++) {
-        const int j = i + s;
-        f[(size_t)i] = (j >= 0 && j < n) ? 0.5 * (r[(size_t)i] - r[(size_t)j]) : r[(size_t)i];
-    }
-    return f;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------- RFI

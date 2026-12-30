@@ -5,6 +5,7 @@
 // tuner (BS channel, stream to decode) and the test signal options. The TV tab, services and the player are the shared ones (the decoded
 // transport stream goes there like DVB-S's).
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/isdbs/isdbs_rx.h"
 #include <cmath>
 #include <deque>
@@ -39,10 +40,8 @@ void tick(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const IsdbsTelemetry& t = a.rx.isdbs;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Frame", !on ? 0 : t.locked ? 1 : 0); flowNext(12 * gUi);
     lamp("TMCC", !on ? 0 : t.tmcc.valid ? 1 : t.locked ? 2 : 0); flowNext(12 * gUi);
     lamp("RS", !on ? 0 : t.packets == 0 ? 0 : t.rsFailed * 10 > t.packets ? 3 : t.rsFailed ? 2 : 1); flowNext(12 * gUi);

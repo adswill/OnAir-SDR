@@ -11,7 +11,6 @@
 namespace dect2 {
 namespace {
 
-uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
 unsigned be16(const uint8_t* p) { return (unsigned)dect2::endian::loadBe16(p); }
 
 int paeth(int a, int b, int c) {
@@ -31,13 +30,13 @@ bool decodePng(const uint8_t* d, size_t n, int& w, int& h, std::vector<uint8_t>&
     int depth = 0, ctype = -1, interlace = 0;
     std::vector<uint8_t> idat, plte, trns;
     for (size_t pos = 8; pos + 12 <= n;) {
-        const uint32_t len = be32(d + pos);
+        const uint32_t len = endian::loadBe32(d + pos);
         if (len > n - pos - 12) return false;
         const uint8_t* type = d + pos + 4;
         const uint8_t* c = d + pos + 8;
         if (!memcmp(type, "IHDR", 4)) {
             if (len < 13 || c[10] != 0 || c[11] != 0) return false;   // compression and filter method are 0 in every PNG
-            W = be32(c); H = be32(c + 4); depth = c[8]; ctype = c[9]; interlace = c[12];
+            W = endian::loadBe32(c); H = endian::loadBe32(c + 4); depth = c[8]; ctype = c[9]; interlace = c[12];
         } else if (!memcmp(type, "PLTE", 4)) plte.assign(c, c + len);
         else if (!memcmp(type, "tRNS", 4)) trns.assign(c, c + len);
         else if (!memcmp(type, "IDAT", 4)) idat.insert(idat.end(), c, c + len);

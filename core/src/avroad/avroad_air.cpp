@@ -1,5 +1,6 @@
 // FANET (the LoRa receiver of the LoRa (raw) mode, set to the FANET channel) and the OGN tracker protocol (the FLARM air format, with its own sync word and an LDPC code).
 #include "avroad_int.h"
+#include "dect2/common/endian.h"
 #include "dect2/avroad/avroad_proto.h"
 #include "dect2/loraraw/loraraw_rx.h"
 #include "dect2/loraraw/loraraw_tel.h"
@@ -82,8 +83,6 @@ FanetFrame fanetParse(const uint8_t* p, size_t n) {
 
 // ---- OGN
 namespace {
-uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-void wr32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 void tea(uint32_t* d, bool enc) {
     constexpr int kLoops = 8; constexpr uint32_t kDelta = 0x9e3779b9;
     uint32_t a = d[0], b = d[1];
@@ -104,9 +103,9 @@ int chkByte(int row, int byte) { return kParityCheck_n208k160[row][byte >> 2] >>
 }
 
 void ognWhiten(uint8_t* p) {
-    uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = rd32(p + 4 + 4 * i);
+    uint32_t d[4]; for (int i = 0; i < 4; i++) d[i] = endian::loadLe32(p + 4 + 4 * i);
     tea(d, true); tea(d + 2, true);
-    for (int i = 0; i < 4; i++) wr32(p + 4 + 4 * i, d[i]);
+    for (int i = 0; i < 4; i++) endian::storeLe32(p + 4 + 4 * i, d[i]);
 }
 int ognParityErrors(const uint8_t* p) {
     int bad = 0;
@@ -144,7 +143,7 @@ bool ognRepair(uint8_t* p, const float* soft, int iters) {
 }
 OgnPacket ognParse(const uint8_t* in) {
     OgnPacket o;
-    uint32_t w[5]; for (int i = 0; i < 5; i++) w[i] = rd32(in + 4 * i);
+    uint32_t w[5]; for (int i = 0; i < 5; i++) w[i] = endian::loadLe32(in + 4 * i);
     const uint32_t h = w[0];
     o.address = h & 0xFFFFFF; o.addrType = h >> 24 & 3; o.other = h >> 26 & 1; o.relay = h >> 28 & 3; o.encrypted = h >> 30 & 1; o.emergency = h >> 31 & 1;
     o.addrParityOk = !(__builtin_popcount(h & 0x0FFFFFFF) & 1);

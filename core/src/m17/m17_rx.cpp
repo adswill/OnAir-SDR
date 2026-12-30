@@ -2,15 +2,13 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // M17 receiver (see m17_rx.h).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/m17/m17_rx.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/results/results_io.h"
 #include "dect2/m17/m17_tel.h"
 #include "dect2/m17/m17_proto.h"
 #include "dect2/m17/m17_codec2.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -27,6 +25,7 @@ namespace dect2 {
 namespace {
 using dect2::math::kPi;
 constexpr double kFs = 48000;            // demodulator rate, 10 samples per symbol
+using voice::pearson;
 constexpr int kSps = 10;
 constexpr int kFrame = 192 * kSps;       // samples per frame
 constexpr int kYMask = 16383;
@@ -42,14 +41,6 @@ struct SyncInit {
     }
 } gSyncInit;
 
-float pearson(const float* v, const int8_t* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
 inline float level(float z) { return z >= 2 ? 3.f : z >= 0 ? 1.f : z >= -2 ? -1.f : -3.f; }
 std::string printable(const uint8_t* p, size_t n) {
     std::string s;
@@ -58,19 +49,14 @@ std::string printable(const uint8_t* p, size_t n) {
 }
 } // namespace
 
-struct M17Receiver::Impl {
+struct M17Receiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("m17") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0;
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::atomic<bool> tapReq{false};
     std::atomic<int> canFilter{-1};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
-    voice::Monitor* monSet = nullptr;   // setVoiceMonitor; else voice::monitor("m17") while not silent
-    voice::CallInfo playing;            // the call whose voice is in aud8
-    voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("m17"); }
     M17Telemetry pub;
 
     double rate = 0, offset = 0;
@@ -82,17 +68,8 @@ struct M17Receiver::Impl {
         Impl* m = nullptr;
         bool mirror = false;
         // front end
-        int D = 1;
-        double fd = 0;
-        std::complex<double> lo{1, 0}, loStep{1, 0};
-        int loCount = 0;
-        Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
-        int decCount = 0;
-        std::vector<cf32> dbuf;          // decimated samples, ring
-        int64_t dN = 0;                  // decimated samples so far
-        double rp = 0, rstep = 0;        // resampler position (decimated index) and step
-        int M = 0, nPh = 64;
-        std::vector<float> fir;          // nPh * 2M
+        voice::ChannelFront front;
+        std::vector<float> fir;          // the channel filter
         cf32 prevZ{0, 0};
         std::vector<float> rrc, rrcHist;
         int rrcPos = 0;
@@ -110,33 +87,8 @@ struct M17Receiver::Impl {
         float yAt(int64_t i) const { return ybuf[(size_t)(i & kYMask)]; }
         double sigSec() const { return (double)yN / kFs; }
         void init(double rate, double offset) {
-            D = std::max(1, (int)std::floor(rate / 100000.0));
-            fd = rate > 0 ? rate / D : 0;
-            lo = 1; loCount = 0;
-            loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-            cic.reset();
-            decCount = 0;
-            dbuf.assign(8192, cf32(0, 0)); dN = 0;
-            rstep = fd / kFs;
-            // the channel filter: windowed sinc, 8 kHz cut, about 5 kHz transition
-            M = std::max(8, (int)std::ceil(5.5 * fd / 5000.0 / 2));
-            fir.assign((size_t)nPh * 2 * M, 0.f);
-            const double fc = 5500.0 / fd;
-            for (int ph = 0; ph < nPh; ph++) {
-                const double frac = (double)ph / nPh;
-                double sum = 0;
-                for (int k = 0; k < 2 * M; k++) {
-                    const double t = (double)(k - M + 1) - frac;   // tap k multiplies x[floor(p) - M + 1 + k]; t = its distance from p
-                    const double x = 2 * fc * t;
-                    const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                    const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                    const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                    fir[(size_t)ph * 2 * M + k] = (float)v;
-                    sum += v;
-                }
-                for (int k = 0; k < 2 * M; k++) fir[(size_t)ph * 2 * M + k] /= (float)sum;
-            }
-            rp = M + 2;
+            front.start(rate, offset, 5.5, 5000.0);
+            front.design(fir, 5500.0 / front.midRate());   // the channel filter: 5.5 kHz cut, about 5 kHz transition
             prevZ = cf32(0, 0);
             rrc = m17::rrcTaps(kSps, 8);
             double s = 0; for (float v : rrc) s += v;
@@ -147,34 +99,9 @@ struct M17Receiver::Impl {
             lastFrameSec = -10;
         }
         // one input sample (already conjugated on the mirrored path)
-        void input(std::complex<double> x, double inv) {
-            const std::complex<double> v = x * lo;
-            lo *= loStep;
-            if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-            cic.integrate(v);
-            if (++decCount >= D) {
-                decCount = 0;
-                const std::complex<double> c = cic.comb();
-                pushDecimated(cf32((float)(c.real() * inv), (float)(c.imag() * inv)));
-            }
-        }
-
-        // ------------------------------------------------------------ front end
-
-        void pushDecimated(cf32 z) {
-            dbuf[(size_t)(dN & 8191)] = z;
-            dN++;
-            while (dN > (int64_t)std::floor(rp) + M) {
-                const int64_t base = (int64_t)std::floor(rp);
-                const double frac = rp - (double)base;
-                const int ph = std::min(nPh - 1, (int)std::lround(frac * nPh));
-                const float* h = &fir[(size_t)ph * 2 * M];
-                cf32 acc(0, 0);
-                const int64_t i0 = base - M + 1;
-                for (int k = 0; k < 2 * M; k++) acc += dbuf[(size_t)((i0 + k) & 8191)] * h[k];
-                rp += rstep;
-                demod(acc);
-            }
+        void input(std::complex<double> x) {
+            cf32 z;
+            if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); });
         }
 
         void demod(cf32 z) {
@@ -350,9 +277,6 @@ struct M17Receiver::Impl {
     int lastFnSeen = -1;
     std::unique_ptr<M17Codec2> c2;
     int c2Rate = 0;
-    std::unique_ptr<AudioOut> audioOut;
-    std::vector<float> aud8, pcmOut;
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
     std::string lastPosSrc; double lastPosLat = 1e9, lastPosLon = 1e9, lastPosSec = -1e9;
 
     double sigSec() const { return paths[0].sigSec(); }
@@ -577,26 +501,8 @@ struct M17Receiver::Impl {
             tel.voiceFrames++;
         }
         tel.now.voice = true;
+        if (!aud8.empty() && tapReq.exchange(false)) { std::lock_guard<std::mutex> lk(mu); tap = tapSet; }
         flushAudio();
-    }
-
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tapReq.exchange(false)) { std::lock_guard<std::mutex> lk(mu); tap = tapSet; }
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
-            }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
     }
 
     void report() {
@@ -626,14 +532,13 @@ void M17Receiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false)) m.resetState();
     m.takeRequests();
     if (m.rate <= 0 || n == 0) return;
-    const double inv = 1.0 / ((double)m.paths[0].D * m.paths[0].D * m.paths[0].D);
     for (size_t i = 0; i < n; i++) {
         float re = x[i].real(), im = x[i].imag();
         if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
         m.power += (double)re * re + (double)im * im;
         // both readings of the spectrum (the frames of one are ignored while the other decodes)
-        m.paths[0].input(std::complex<double>(re, im), inv);
-        m.paths[1].input(std::complex<double>(re, -im), inv);
+        m.paths[0].input(std::complex<double>(re, im));
+        m.paths[1].input(std::complex<double>(re, -im));
         m.nIn++;
         if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
     }

@@ -5,6 +5,7 @@
 // list, status lamps, the analysis plots (FAC / SDC / MSC cells, channel, SNR), the Receiver tab with all telemetry and the options of the test signal.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/ease/ease.h"
 #include <memory>
 #include "panels/gallery.h"
@@ -181,7 +182,7 @@ void tick(App& a) {
 
 // ---------------------------------------------------------------- the Radio tab
 
-void kvRow(const App& a, const char* k, const std::string& v, float x = 110.f) {
+void kvText(const App& a, const char* k, const std::string& v, float x = 110.f) {
     ImGui::TextDisabled("%s", tr(k)); kvColumn(x * gUi);   // a narrow pane: the column moves left and the value wraps
     ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(v.c_str())); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
@@ -323,22 +324,22 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
         if (v.slide.seq) {
             if (!v.slide.caption.empty()) { ImGui::PushFont(a.ui, 18.f); ImGui::TextUnformatted(v.slide.caption.c_str()); ImGui::PopFont(); }
             snprintf(b, sizeof b, "%s, %d x %d, %s", v.slide.type.c_str(), v.slide.w, v.slide.h, bytesText(v.slide.bytes).c_str());
-            kvRow(a, "picture", b);
-            if (!v.slide.name.empty()) kvRow(a, "name", v.slide.name);
+            kvText(a, "picture", b);
+            if (!v.slide.name.empty()) kvText(a, "name", v.slide.name);
             if (!v.slide.category.empty() || v.slide.categoryId >= 0) {
                 std::string cat = v.slide.category;
                 if (v.slide.categoryId >= 0) cat += (cat.empty() ? "" : "  ") + std::string("(category ") + std::to_string(v.slide.categoryId) + ", slide " + std::to_string(v.slide.slideId) + ")";
-                kvRow(a, "category", cat);
+                kvText(a, "category", cat);
             }
-            if (!v.slide.trigger.empty()) kvRow(a, N_("trigger time"), v.slide.trigger);
-            if (!v.slide.clickUrl.empty()) kvRow(a, "link", v.slide.clickUrl + "  (shown only, never opened)");
-            if (!v.slide.altUrl.empty()) kvRow(a, N_("alternative"), v.slide.altUrl);
+            if (!v.slide.trigger.empty()) kvText(a, N_("trigger time"), v.slide.trigger);
+            if (!v.slide.clickUrl.empty()) kvText(a, "link", v.slide.clickUrl + "  (shown only, never opened)");
+            if (!v.slide.altUrl.empty()) kvText(a, N_("alternative"), v.slide.altUrl);
             snprintf(b, sizeof b, "%llu picture%s received; every picture is saved to Decode > Recordings > Images", (unsigned long long)v.slide.seq, v.slide.seq == 1 ? "" : "s");
             ImGui::TextDisabled("%s", tr(b));
         }
     } else if (v.userApp == 0x004) {
         snprintf(b, sizeof b, "%llu frames, %s in %llu data groups", (unsigned long long)v.tpegFrames, bytesText(v.tpegBytes).c_str(), (unsigned long long)v.mot.groups);
-        kvRow(a, "TPEG", b);
+        kvText(a, "TPEG", b);
         ImGui::TextDisabled(tr("Traffic and travel messages are identified and counted; the TPEG content (TS 102 818) is not decoded."));
     } else if (v.userApp == 0x003 && !S.webSource) {
         ImGui::Checkbox(tr("Show source files"), &S.webSource);
@@ -381,9 +382,9 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
     ImGui::PopTextWrapPos();
     if (v.packet && v.dataUnit && v.packetLen > 0) {
         snprintf(b, sizeof b, "%llu ok, %llu bad CRC, %llu lost, %llu orphan", (unsigned long long)v.packets, (unsigned long long)v.badPackets, (unsigned long long)v.lostPackets, (unsigned long long)v.orphanPackets);
-        kvRow(a, "packets", b, 80);
+        kvText(a, "packets", b, 80);
         snprintf(b, sizeof b, "%llu ok, %llu dropped", (unsigned long long)v.unitsOk, (unsigned long long)v.unitsDropped);
-        kvRow(a, "data units", b, 80);
+        kvText(a, "data units", b, 80);
     }
     ImGui::EndChild();
 }
@@ -476,8 +477,8 @@ void programmeGuide(App& a, const DrmService& service) {
     }
     if (playing && ((playing->duration > 0 && now - playing->start >= playing->duration) ||
                     (playing->duration == 0 && !next))) playing = nullptr;
-    if (playing) kvRow(a, "Now", playing->title);
-    if (next) kvRow(a, "Next", guideTime(next->start) + "  " + next->title);
+    if (playing) kvText(a, "Now", playing->title);
+    if (next) kvText(a, "Next", guideTime(next->start) + "  " + next->title);
     if (ImGui::TreeNode(trw("Schedule (local time)"))) {
         if (ImGui::BeginTable("##drm_epg", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 180.f * gUi))) {
             ImGui::TableSetupColumn(tr("Time"), ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("12-31 23:59").x + 6 * gUi);
@@ -520,14 +521,14 @@ void nowPlaying(App& a, float w, float h) {
     ImGui::PopFont();
     { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", s->audio ? "audio service" : s->appName.empty() ? "data service" : (s->appName + ", " + s->appMode).c_str()); ImGui::PopTextWrapPos(); }
     ImGui::Spacing();
-    kvRow(a, "programme", s->programmeName.empty() ? "-" : s->programmeName);
-    kvRow(a, "language", s->languageName.empty() ? "-" : s->languageName);
-    kvRow(a, "country", s->country.empty() ? "-" : upper(s->country));
+    kvText(a, "programme", s->programmeName.empty() ? "-" : s->programmeName);
+    kvText(a, "language", s->languageName.empty() ? "-" : s->languageName);
+    kvText(a, "country", s->country.empty() ? "-" : upper(s->country));
     char b[64];
     snprintf(b, sizeof b, "%06X", s->id & 0xFFFFFF);
-    kvRow(a, "service id", b);
-    kvRow(a, "audio", s->codecText.empty() ? "-" : s->codecText);
-    if (s->bitrateBps > 0) { snprintf(b, sizeof b, "%.1f kbit/s", s->bitrateBps / 1000.0); kvRow(a, N_("stream rate"), b); }
+    kvText(a, "service id", b);
+    kvText(a, "audio", s->codecText.empty() ? "-" : s->codecText);
+    if (s->bitrateBps > 0) { snprintf(b, sizeof b, "%.1f kbit/s", s->bitrateBps / 1000.0); kvText(a, N_("stream rate"), b); }
     ImGui::TextDisabled(tr("state")); kvColumn(110 * gUi);
     const ImVec4 col = t.audioState == 2 ? kGood : t.audioState == 1 ? kWarn : ImVec4(0.62f, 0.65f, 0.68f, 1);
     { ImGui::PushTextWrapPos(0); ImGui::TextColored(col, "%s", t.audioState == 2 ? "playing" : t.audioState == 1 ? "frames received, cannot decode" : s->audio ? "waiting for audio" : "no audio"); ImGui::PopTextWrapPos(); }
@@ -556,11 +557,11 @@ void signalPanel(App& a, float w, float h) {
     ImGui::BeginChild("##drm_sig", ImVec2(w, h), ImGuiChildFlags_Borders);
     sectionHeader(Ic::Wave, "Signal");
     char b[96];
-    kvRow(a, "mode", on ? std::string("robustness ") + modeText(t.mode) : "-", 100);
-    kvRow(a, N_("occupancy"), on && t.occupancy >= 0 ? khz(t.bandwidthKhz) : "-", 100);
-    kvRow(a, N_("interleaver"), on && t.longInterleave >= 0 ? (t.longInterleave ? "long (2 s)" : "short (400 ms)") : "-", 100);
+    kvText(a, "mode", on ? std::string("robustness ") + modeText(t.mode) : "-", 100);
+    kvText(a, N_("occupancy"), on && t.occupancy >= 0 ? khz(t.bandwidthKhz) : "-", 100);
+    kvText(a, N_("interleaver"), on && t.longInterleave >= 0 ? (t.longInterleave ? "long (2 s)" : "short (400 ms)") : "-", 100);
     if (on && t.mscQam) snprintf(b, sizeof b, "%d-QAM  (SDC %d-QAM)", t.mscQam, t.sdcQam); else snprintf(b, sizeof b, "-");
-    kvRow(a, "MSC", b, 100);
+    kvText(a, "MSC", b, 100);
     if (on && t.numStreams > 0) {
         const bool two = t.streamLenA[0] > 0;   // part A exists: unequal error protection
         if (two && t.protRateA > 0) snprintf(b, sizeof b, "A %d (%d%%), B %d (%d%%)", t.protA, t.protRateA, t.protB, t.protRateB);
@@ -568,9 +569,9 @@ void signalPanel(App& a, float w, float h) {
         else if (t.protRateB > 0) snprintf(b, sizeof b, "level %d (rate %d%%)", t.protB, t.protRateB);
         else snprintf(b, sizeof b, "level %d", t.protB);
     } else snprintf(b, sizeof b, "-");
-    kvRow(a, N_("protection"), b, 100);
-    snprintf(b, sizeof b, on ? "%.1f dB" : "-", t.snrDb); kvRow(a, "SNR", b, 100);
-    snprintf(b, sizeof b, on ? "%+.1f Hz" : "-", t.cfoHz); kvRow(a, "carrier offset", b, 108);
+    kvText(a, N_("protection"), b, 100);
+    snprintf(b, sizeof b, on ? "%.1f dB" : "-", t.snrDb); kvText(a, "SNR", b, 100);
+    snprintf(b, sizeof b, on ? "%+.1f Hz" : "-", t.cfoHz); kvText(a, "carrier offset", b, 108);
     ImGui::Spacing();
     sectionHeader(Ic::Clock, "Time from the signal");
     ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(on ? timeText(t).c_str() : "-"); ImGui::PopFont();
@@ -1055,11 +1056,9 @@ void announcedApps(const dect2::DrmDataApps& apps) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const DrmTelemetry& t = a.rx.drm;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     const double now = ImGui::GetTime();
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Signal", !on ? 0 : t.mode >= 0 ? 1 : 0); flowNext(12 * gUi);
     lamp("Frame", !on ? 0 : t.state >= 1 ? 1 : t.mode >= 0 ? 2 : 0); flowNext(12 * gUi);
     lamp("FAC", !on ? 0 : blockLamp(S.facOkAt, S.facBadAt, 3.0, now)); flowNext(12 * gUi);
@@ -1132,8 +1131,8 @@ void receiver(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
     ImGui::BeginChild("##drm_rcv", ImVec2(0, 0));
     char b[200];
-    auto kv = [&](const char* k, const std::string& v) { kvRow(a, k, v, 150); };
-    auto kf = [&](const char* k, const char* fmt, auto... v) { snprintf(b, sizeof b, fmt, v...); kvRow(a, k, b, 150); };
+    auto kv = [&](const char* k, const std::string& v) { kvText(a, k, v, 150); };
+    auto kf = [&](const char* k, const char* fmt, auto... v) { snprintf(b, sizeof b, fmt, v...); kvText(a, k, b, 150); };
     sectionHeader(Ic::Chip, "Receiver");
     {
         static const char* cf[] = {"automatic", "10 kHz channel", "20 kHz channel"};

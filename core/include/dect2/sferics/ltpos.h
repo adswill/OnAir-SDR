@@ -31,7 +31,6 @@ constexpr double kFineLimitNs = 20000;        // a detection timed better than t
 // ---------------------------------------------------------------- 1. timing sources
 enum class TimeSrc : uint8_t { None = 0, GpsHw = 1, Gnss = 2, CommonView = 3, Ptp = 4, Ntp = 5, System = 6 };
 const char* timeSrcName(TimeSrc s);           // "GPS (radio time)", "GNSS receiver", "common view", "PTP", "NTP", "system clock", "none"
-int timeSrcRank(TimeSrc s);                   // 1 = best ... 6, 99 for None
 double timeSrcTypicalNs(TimeSrc s);           // the 1-sigma error to expect before any measurement says otherwise
 bool timeSrcFineCapable(TimeSrc s);           // GPS, GNSS and common view can reach the microsecond level; PTP, NTP and the system clock cannot
 inline bool fineTiming(TimeSrc s, double sigmaNs) { return timeSrcFineCapable(s) && sigmaNs > 0 && sigmaNs <= kFineLimitNs; }
@@ -63,7 +62,6 @@ public:
     uint64_t refused() const { return refused_; }
     uint64_t restarts() const { return restarts_; }
     double lastMarkS() const { return marks_.empty() ? -1e300 : marks_.back().sampleS; }
-    double rmsNs() const { return rmsNs_; }   // scatter of the marks about the fit
 private:
     void fit();
     double windowS_;
@@ -80,11 +78,6 @@ private:
 // The system clock as a source: the time a block of samples arrived marks its last sample (the radio's buffering is unknown: it is the error).
 // kind: 0 not synchronised, 1 NTP, 2 PTP. userSigmaUs > 0 replaces the typical figure for the clock itself.
 TimeMark systemClockMark(int kind, double sampleS, int64_t nowNs, double userSigmaUs, double bufferS);
-
-// OnAir's GNSS receiver as a source (a second radio): its fix gives UTC at its own signal time. streamToLocalS moves that signal time onto this
-// radio's sample time (0 when both streams come from one device / one clock); alignSigmaNs says how well that is known.
-struct GnssTime { double signalS = 0; double unixAtSignal = 0; float tdop = 0; float residualRmsM = 0; bool valid = false; };
-bool gnssMark(const GnssTime& g, double streamToLocalS, double alignSigmaNs, TimeMark& out);
 
 // ---------------------------------------------------------------- 3. the sferic detector with precise timing
 struct Pulse {

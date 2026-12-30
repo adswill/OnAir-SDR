@@ -45,7 +45,6 @@ public:
     bool locked() const;
     double wpm() const;
     bool farnsworth() const;
-    float markLevel() const;
     float noiseLevel() const;
     // appends the text decoded since the last call; conf: one digit '0'-'9' per character (9 = sure), alt: the best other reading per
     // character (' ' none; a prosign shows as '^')

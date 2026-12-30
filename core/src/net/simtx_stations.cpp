@@ -7,12 +7,12 @@
 #include <algorithm>
 #include <chrono>
 #include "dect2/common/version.h"
+#include "dect2/common/timecompat.h"
 
 
 namespace dect2::simtx {
 
 namespace {
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 
 std::vector<TxMark> txMarks(const std::vector<Station>& stations) {
@@ -101,7 +101,7 @@ void StationPoller::loop(std::string host, int port, int everySec, bool plain) {
                     std::vector<TxMark> t = txMarks(m.stations);
                     const size_t n = t.size();
                     { std::lock_guard<std::mutex> lk(mu_); marks_.swap(t); status_ = std::to_string(n) + (n == 1 ? " transmitter" : " transmitters") + " in SimTX"; }
-                    updatedMs_ = nowMs();
+                    updatedMs_ = steadyNowMs();
                     got = true;
                 } else if (m.kind == ServerMsg::Error && m.requestId == req) {
                     setStatus("no station list: " + m.text);

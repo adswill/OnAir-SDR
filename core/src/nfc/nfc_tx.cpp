@@ -11,8 +11,6 @@
 
 namespace dect2 {
 
-bool nfcTxFrequencyAllowed(double hz) { return hz >= kNfcIsmLoHz && hz <= kNfcIsmHiHz; }
-
 namespace {
 // A courtesy amplitude cap so the generator never asks the radio for full scale on this mode.
 constexpr float kNfcAmpCap = 0.25f;

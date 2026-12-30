@@ -14,6 +14,7 @@
 #include "dect2/goesdcs/goesdcs_tel.h"
 #include "dect2/meteor/meteor_proto.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/rrc.h"
 #include "dcs_cic.h"
@@ -138,8 +139,6 @@ struct HrdcpReceiver::Impl {
     bool dirty = true;
     DcsTelemetry pub;
 
-    static int64_t nowUtc() { return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-
     void resetState() {
         slots.clear(); cands.clear(); ignore.clear();
         const double r = rateSet > 0 ? rateSet : 1e6;
@@ -159,7 +158,7 @@ struct HrdcpReceiver::Impl {
         wf.assign((size_t)kDcsWfRows * kDcsWfCols, 0);
         spec.assign(kDcsWfCols, 0.f);
         const int64_t s = startReq.load();
-        baseUtc = s ? s : nowUtc();
+        baseUtc = s ? s : unixNow();
         nIn = 0; nextPub = 0; timeSec = 0; bestSnr = 0;
         dirty = true;
     }

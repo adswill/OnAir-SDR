@@ -52,7 +52,6 @@ std::unique_ptr<DvbsTxSource> makeDvbsTx(const DvbsTxConfig& cfg, std::function<
 double dvbsNetBitrate(const DvbsTxConfig& cfg);
 // The MODCODs that `vcm` cycles through: (modulation, rate, short, pilots)
 struct VcmStep { int mod, rate; bool shortFrame, pilots; };
-const std::vector<VcmStep>& dvbsVcmCycle();
 
 } // namespace dvbs
 } // namespace dect2

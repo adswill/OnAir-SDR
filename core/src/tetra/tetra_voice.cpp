@@ -9,7 +9,6 @@ namespace dect2::tetra {
 
 namespace { std::atomic<bool> g_playUnknown{false}; }
 void setPlayUnknownState(bool on) { g_playUnknown = on; }
-bool playUnknownState() { return g_playUnknown; }
 
 VoiceVerdict voiceVerdict(const CallEncryption& e) {
     if (!e.known) return g_playUnknown && e.encMode == 0 ? VoiceVerdict::Passed : VoiceVerdict::StateUnknownNotDecoded;

@@ -345,6 +345,11 @@ struct FbrReceiver::Impl {
             r.activity = m > 1 ? (float)trans / (float)(m - 1) : 0;
             if (r.ones >= 0.9f || r.ones <= 0.1f) { r.cls = 'i'; continue; }
             if (r.activity >= 0.9f) { r.cls = 'r'; continue; }
+            // the same two on a noisy link: bit errors take them past the limits above, but a constant and a 1010.. column still agree with themselves two
+            // frames on, at every even period too, and would pass for a sync channel. A real sync sequence does not agree with itself at that distance
+            size_t two = 0;
+            for (size_t i = 0; i + 2 < m; i++) two += v[i] == v[i + 2];
+            if (m > 2 && (double)two >= 0.75 * (double)(m - 2)) { r.cls = r.activity > 0.5f ? 'r' : 'i'; continue; }
             int bestP = 0;
             double bestAgree = 0;
             for (int P = 3; P <= 64; P++) {

@@ -6,6 +6,7 @@
 #include "dect2/common/incognito.h"
 #include "../ui/typography.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/dvbnip/dvbnip_rx.h"
@@ -167,7 +168,7 @@ void sessionsView(App& a) {
 void tab(App& a) {
     loadState();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("DVB-NIP: internet data sent over a DVB-S2 satellite carrier. Set the carrier in the tuning bar."));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("DVB-NIP: internet data sent over a DVB-S2 satellite carrier. Set the carrier in the tuning bar.")); ImGui::PopTextWrapPos(); }
     ImGui::Spacing();
     subNav("nipv", S.view, {"Information", "Files", "Sessions"});
     if (!live(a)) { notRunning(a); return; }
@@ -197,10 +198,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     dvbsStatusRows(a, a.rx.dvbnip.phy, on, run);
     flowNext(12 * gUi);
     lamp(tr("Announcement"), !on ? 0 : a.rx.dvbnip.announcement ? 1 : 0);

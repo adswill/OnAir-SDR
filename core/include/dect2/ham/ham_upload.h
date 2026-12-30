@@ -50,7 +50,6 @@ public:
     ~HamUploader() { stopWorker(); }
     void setConfig(const UpConfig& c);
     UpConfig config() const;
-    void setTestAllowPlainLoopback(bool b) { loopback_ = b; }   // tests only: http://127.0.0.1 accepted
     bool load(const std::string& path);           // the persisted queue; later saves go to the same file
     void enqueue(const QsoRecord& q, long long now);   // queues it; sends nothing by itself
     // Sends what is due, at most one request per service per kMinGapSec. Returns requests made. Never touches a service that is off.

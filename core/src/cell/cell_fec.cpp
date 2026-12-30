@@ -141,7 +141,6 @@ static const int kQpp[188][3] = {
 #include "cell_qpp.inc"
 };
 
-bool turboSizeOk(int K) { for (auto& q : kQpp) if (q[0] == K) return true; return false; }
 int turboSizeFor(int B) { for (auto& q : kQpp) if (q[0] >= B) return q[0]; return 0; }
 void qppParams(int K, int& f1, int& f2) {
     f1 = f2 = 0;

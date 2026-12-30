@@ -11,6 +11,7 @@
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/fast_sincos.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -112,7 +113,6 @@ struct Interp2 {
     }
 };
 
-inline int8_t sat8(float v) { return (int8_t)std::clamp((int)std::lround(v), -127, 127); }
 inline float fastTanh(float x) {   // x (27 + x^2) / (27 + 9 x^2) is within 2% of tanh up to |x| = 3; beyond it the value is 1
     if (x > 3.f) return 1.f;
     if (x < -3.f) return -1.f;
@@ -677,7 +677,7 @@ struct Fy3Receiver::Impl {
             if (constel.size() < 256) constel.emplace_back(In, Qn); else { constel[constelPos] = {In, Qn}; constelPos = (constelPos + 1) % 256; }
         }
         const float sc = 40.f / std::max(ampSlow, 1e-9f);
-        afterSoft(sat8(I * sc), sat8(Q * sc));
+        afterSoft(dsp::softBit8(I * sc), dsp::softBit8(Q * sc));
     }
 
     // --- the two-rail code ---------------------------------------------------------------------------------------------------------------

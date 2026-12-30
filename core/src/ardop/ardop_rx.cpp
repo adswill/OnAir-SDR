@@ -16,6 +16,8 @@
 #include <mutex>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
@@ -34,8 +36,6 @@ constexpr int kHeaderSamples = kHeaderSyms * kWin;
 constexpr double kLead1 = 1475, kLead2 = 1525;
 constexpr double kMaxDist = 0.45;         // soft distance of the frame type above which the header is rejected
 
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-
 // magnitude of the tone f (Hz) over len samples from the start of the window
 double toneMag(const float* ring, int64_t start, int len, double f) {
     const std::complex<double> w = std::polar(1.0, -2 * kPi * f / kFs);
@@ -51,12 +51,6 @@ double toneMag(const float* ring, int64_t start, int len, double f) {
 std::string printable(const std::vector<uint8_t>& p) {
     std::string s;
     for (uint8_t c : p) s += (c == '\n' || c == '\r') ? '\n' : (c >= 0x20 && c < 0x7F) ? (char)c : '.';
-    return s;
-}
-std::string hexOf(const std::vector<uint8_t>& p) {
-    std::string s;
-    char b[4];
-    for (size_t i = 0; i < p.size() && i < 64; i++) { snprintf(b, sizeof b, "%02X", p[i]); s += b; if (i + 1 < p.size()) s += ' '; }
     return s;
 }
 const char* kindName(ardop::Kind k) {
@@ -163,7 +157,7 @@ struct ArdopReceiver::Impl {
         std::fill(&f2[0][0], &f2[0][0] + kNumHyp * kHist, 0.f);
         hopCount = 0; st = Search; skipUntil = 0;
         nIn = 0; nextReport = 0; power = 0; nPower = 0;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         lastFrameSec = -1e9;
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         changed = true;
@@ -394,7 +388,7 @@ struct ArdopReceiver::Impl {
             cur.from = p.from; cur.to = p.to; cur.locator = p.locator;
             cur.leaderMs = p.leaderMs; cur.snrDb = p.snrDb;
             if (p.quality >= 0) cur.quality = p.quality;
-            if (!p.payload.empty()) { cur.text = printable(p.payload); cur.hex = hexOf(p.payload); }
+            if (!p.payload.empty()) { cur.text = printable(p.payload); cur.hex = str::toHex(p.payload, true, ' '); }
             curPayload = p.payload;
             if (def.kind == ardop::KData) {
                 dataOk++;

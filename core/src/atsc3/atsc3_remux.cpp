@@ -3,6 +3,7 @@
 
 #include "dect2/common/diag.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/endian.h"
 #include "dect2/atsc3/atsc3_remux.h"
 #include "dect2/audio/ac4_dec.h"
 #include "dect2/audio/dolby_audio.h"
@@ -32,9 +33,7 @@ namespace dect2 {
 
 namespace {
 
-uint16_t rd16(const uint8_t* p) { return (uint16_t)((uint16_t)p[0] << 8 | p[1]); }
-uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-uint64_t rd64(const uint8_t* p) { return (uint64_t)rd32(p) << 32 | rd32(p + 4); }
+uint64_t rd64(const uint8_t* p) { return (uint64_t)endian::loadBe32(p) << 32 | endian::loadBe32(p + 4); }
 
 struct Box { std::array<char, 4> type; size_t start, body, end; };   // body: where the content starts (after the size, type and a 64-bit size)
 
@@ -44,11 +43,11 @@ bool boxesOf(const uint8_t* d, size_t from, size_t to, std::vector<Box>& out) {
     size_t pos = from;
     while (pos < to) {
         if (to - pos < 8) return false;
-        uint64_t size = rd32(d + pos);
+        uint64_t size = endian::loadBe32(d + pos);
         size_t hdr = 8;
         if (size == 1) {
             if (to - pos < 16) return false;
-            size = (uint64_t)rd32(d + pos + 8) << 32 | rd32(d + pos + 12);
+            size = (uint64_t)endian::loadBe32(d + pos + 8) << 32 | endian::loadBe32(d + pos + 12);
             hdr = 16;
         } else if (size == 0) size = to - pos;   // to the end
         if (size < hdr || size > to - pos) return false;
@@ -126,10 +125,10 @@ struct SimpleFmp4TsMux {
         size_t p = 23;
         ps.clear();
         for (int a = 0; a < numArrays && p + 3 <= n; a++) {
-            const int cnt = rd16(d + p + 1);
+            const int cnt = endian::loadBe16(d + p + 1);
             p += 3;
             for (int j = 0; j < cnt && p + 2 <= n; j++) {
-                const size_t l = rd16(d + p);
+                const size_t l = endian::loadBe16(d + p);
                 p += 2;
                 if (p + l > n) return false;
                 appendNal(ps, d + p, l);
@@ -146,7 +145,7 @@ struct SimpleFmp4TsMux {
         size_t p = 6;
         const int nSps = d[5] & 0x1F;
         for (int i = 0; i < nSps && p + 2 <= n; i++) {
-            const size_t l = rd16(d + p);
+            const size_t l = endian::loadBe16(d + p);
             p += 2;
             if (p + l > n) return false;
             appendNal(ps, d + p, l);
@@ -155,7 +154,7 @@ struct SimpleFmp4TsMux {
         if (p >= n) return true;
         const int nPps = d[p++];
         for (int i = 0; i < nPps && p + 2 <= n; i++) {
-            const size_t l = rd16(d + p);
+            const size_t l = endian::loadBe16(d + p);
             p += 2;
             if (p + l > n) return false;
             appendNal(ps, d + p, l);
@@ -225,10 +224,10 @@ struct SimpleFmp4TsMux {
                     for (const auto& x : mvex) {
                         if (is(x, "trex") && x.end - x.body >= 24) {
                             TrexDefaults td;
-                            const uint32_t tid = rd32(d + x.body + 4);
-                            td.dur = rd32(d + x.body + 12);
-                            td.size = rd32(d + x.body + 16);
-                            td.flags = rd32(d + x.body + 20);
+                            const uint32_t tid = endian::loadBe32(d + x.body + 4);
+                            td.dur = endian::loadBe32(d + x.body + 12);
+                            td.size = endian::loadBe32(d + x.body + 16);
+                            td.flags = endian::loadBe32(d + x.body + 20);
                             outTrex[tid] = td;
                         }
                     }
@@ -241,8 +240,8 @@ struct SimpleFmp4TsMux {
                 for (const auto& kb : trak) {
                     if (is(kb, "tkhd") && kb.end - kb.body >= 4) {
                         const uint8_t ver = d[kb.body];
-                        if (ver == 0 && kb.end - kb.body >= 20) tr.trackId = rd32(d + kb.body + 12);
-                        else if (ver == 1 && kb.end - kb.body >= 28) tr.trackId = rd32(d + kb.body + 20);
+                        if (ver == 0 && kb.end - kb.body >= 20) tr.trackId = endian::loadBe32(d + kb.body + 12);
+                        else if (ver == 1 && kb.end - kb.body >= 28) tr.trackId = endian::loadBe32(d + kb.body + 20);
                     }
                     std::vector<Box> mdia;
                     if (!is(kb, "mdia") || !boxesOf(d, kb.body, kb.end, mdia)) continue;
@@ -250,8 +249,8 @@ struct SimpleFmp4TsMux {
                         if (is(db, "mdhd") && db.end - db.body >= 4) {
                             const uint8_t ver = d[db.body];
                             uint16_t lp = 0;
-                            if (ver == 0 && db.end - db.body >= 22) { tr.timescale = std::max(1u, rd32(d + db.body + 12)); lp = rd16(d + db.body + 20); }
-                            else if (ver == 1 && db.end - db.body >= 34) { tr.timescale = std::max(1u, rd32(d + db.body + 20)); lp = rd16(d + db.body + 32); }
+                            if (ver == 0 && db.end - db.body >= 22) { tr.timescale = std::max(1u, endian::loadBe32(d + db.body + 12)); lp = endian::loadBe16(d + db.body + 20); }
+                            else if (ver == 1 && db.end - db.body >= 34) { tr.timescale = std::max(1u, endian::loadBe32(d + db.body + 20)); lp = endian::loadBe16(d + db.body + 32); }
                             const char l[4] = {(char)(((lp >> 10) & 0x1F) + 0x60), (char)(((lp >> 5) & 0x1F) + 0x60), (char)((lp & 0x1F) + 0x60), 0};
                             if (l[0] >= 'a' && l[0] <= 'z' && l[1] >= 'a' && l[1] <= 'z' && l[2] >= 'a' && l[2] <= 'z' && strcmp(l, "und") != 0) tr.lang = l;
                         }
@@ -564,18 +563,18 @@ struct SimpleFmp4TsMux {
                 uint64_t decodeTime = 0;
                 for (const auto& x : traf) {
                     if (is(x, "tfhd") && x.end - x.body >= 8) {
-                        tfFlags = rd32(d + x.body) & 0xFFFFFFu;
-                        trackId = rd32(d + x.body + 4);
+                        tfFlags = endian::loadBe32(d + x.body) & 0xFFFFFFu;
+                        trackId = endian::loadBe32(d + x.body + 4);
                         size_t p = x.body + 8;
                         if (tfFlags & 0x1) { if (p + 8 <= x.end) { baseOffset = rd64(d + p); hasBaseOff = true; } p += 8; }
                         if (tfFlags & 0x2) p += 4;
-                        if (tfFlags & 0x8) { if (p + 4 <= x.end) { defDur = rd32(d + p); hasDefDur = true; } p += 4; }
-                        if (tfFlags & 0x10) { if (p + 4 <= x.end) { defSize = rd32(d + p); hasDefSize = true; } p += 4; }
-                        if (tfFlags & 0x20) { if (p + 4 <= x.end) { defFlags = rd32(d + p); hasDefFlags = true; } }
+                        if (tfFlags & 0x8) { if (p + 4 <= x.end) { defDur = endian::loadBe32(d + p); hasDefDur = true; } p += 4; }
+                        if (tfFlags & 0x10) { if (p + 4 <= x.end) { defSize = endian::loadBe32(d + p); hasDefSize = true; } p += 4; }
+                        if (tfFlags & 0x20) { if (p + 4 <= x.end) { defFlags = endian::loadBe32(d + p); hasDefFlags = true; } }
                     } else if (is(x, "tfdt") && x.end - x.body >= 8) {
                         const uint8_t ver = d[x.body];
                         if (ver == 1 && x.end - x.body >= 12) decodeTime = rd64(d + x.body + 4);
-                        else decodeTime = rd32(d + x.body + 4);
+                        else decodeTime = endian::loadBe32(d + x.body + 4);
                     }
                 }
                 Track* tr = nullptr;
@@ -592,14 +591,14 @@ struct SimpleFmp4TsMux {
                 for (const auto& x : traf) {
                     if (!is(x, "trun") || x.end - x.body < 8) continue;
                     const uint8_t ver = d[x.body];
-                    const uint32_t fl = rd32(d + x.body) & 0xFFFFFFu, n = rd32(d + x.body + 4);
+                    const uint32_t fl = endian::loadBe32(d + x.body) & 0xFFFFFFu, n = endian::loadBe32(d + x.body + 4);
                     size_t p = x.body + 8;
                     int32_t dataOff = 0;
                     const bool hasOff = (fl & 0x1u) != 0;
-                    if (hasOff) { if (p + 4 > x.end) break; dataOff = (int32_t)rd32(d + p); p += 4; }
+                    if (hasOff) { if (p + 4 > x.end) break; dataOff = (int32_t)endian::loadBe32(d + p); p += 4; }
                     uint32_t firstFlags = defFlags;
                     const bool hasFirstFlags = (fl & 0x4u) != 0;
-                    if (hasFirstFlags) { if (p + 4 > x.end) break; firstFlags = rd32(d + p); p += 4; }
+                    if (hasFirstFlags) { if (p + 4 > x.end) break; firstFlags = endian::loadBe32(d + p); p += 4; }
                     if (hasOff) {
                         const uint64_t base = hasBaseOff ? baseOffset : top[i].start;
                         pos = (uint64_t)((int64_t)base + dataOff);
@@ -608,13 +607,13 @@ struct SimpleFmp4TsMux {
                     if ((uint64_t)n * per > x.end - p) break;
                     for (uint32_t k = 0; k < n; k++) {
                         size_t sp = p + (size_t)k * per;
-                        const uint32_t dur = (fl & 0x100u) ? rd32(d + sp) : defDur;
+                        const uint32_t dur = (fl & 0x100u) ? endian::loadBe32(d + sp) : defDur;
                         if (fl & 0x100u) sp += 4;
-                        const uint32_t sz = (fl & 0x200u) ? rd32(d + sp) : defSize;
+                        const uint32_t sz = (fl & 0x200u) ? endian::loadBe32(d + sp) : defSize;
                         if (fl & 0x200u) sp += 4;
-                        const uint32_t sFlags = (fl & 0x400u) ? rd32(d + sp) : ((k == 0 && hasFirstFlags) ? firstFlags : defFlags);
+                        const uint32_t sFlags = (fl & 0x400u) ? endian::loadBe32(d + sp) : ((k == 0 && hasFirstFlags) ? firstFlags : defFlags);
                         if (fl & 0x400u) sp += 4;
-                        const int64_t cts = (fl & 0x800u) ? (ver == 1 ? (int64_t)(int32_t)rd32(d + sp) : (int64_t)rd32(d + sp)) : 0;
+                        const int64_t cts = (fl & 0x800u) ? (ver == 1 ? (int64_t)(int32_t)endian::loadBe32(d + sp) : (int64_t)endian::loadBe32(d + sp)) : 0;
                         if (sz > 0 && pos >= mdat->body && pos <= mdat->end && sz <= mdat->end - pos) {
                             const bool sync = (sFlags & 0x00010000u) == 0;
                             bool outSync = sync;
@@ -654,7 +653,7 @@ static std::map<uint32_t, uint32_t> trexSizes(const std::vector<uint8_t>& init) 
         if (!is(a, "moov") || !boxesOf(init.data(), a.body, a.end, moov)) continue;
         for (auto& b : moov) {
             if (!is(b, "mvex") || !boxesOf(init.data(), b.body, b.end, mvex)) continue;
-            for (auto& t : mvex) if (is(t, "trex") && t.end - t.body >= 24) r[rd32(&init[t.body + 4])] = rd32(&init[t.body + 16]);
+            for (auto& t : mvex) if (is(t, "trex") && t.end - t.body >= 24) r[endian::loadBe32(&init[t.body + 4])] = endian::loadBe32(&init[t.body + 16]);
         }
     }
     return r;
@@ -683,13 +682,13 @@ static bool segmentUsable(const std::vector<uint8_t>& seg, const std::map<uint32
             for (auto& x : traf) {
                 if (!is(x, "tfhd")) continue;
                 if (x.end - x.body < 8) return false;
-                tfFlags = rd32(d + x.body) & 0xffffff;
-                const uint32_t track = rd32(d + x.body + 4);
+                tfFlags = endian::loadBe32(d + x.body) & 0xffffff;
+                const uint32_t track = endian::loadBe32(d + x.body + 4);
                 size_t p = x.body + 8;
                 if (tfFlags & 0x1) { absolute = true; p += 8; }   // base-data-offset: positions in the file, not checked here
                 if (tfFlags & 0x2) p += 4;
                 if (tfFlags & 0x8) p += 4;
-                if (tfFlags & 0x10) { if (p + 4 > x.end) return false; defSize = rd32(d + p); haveDef = true; }
+                if (tfFlags & 0x10) { if (p + 4 > x.end) return false; defSize = endian::loadBe32(d + p); haveDef = true; }
                 if (!haveDef) { auto it = trex.find(track); if (it != trex.end()) { defSize = it->second; haveDef = true; } }
             }
             // where the data of the first run starts without a data offset is not checked (it depends on the traf before); with one, it is
@@ -701,11 +700,11 @@ static bool segmentUsable(const std::vector<uint8_t>& seg, const std::map<uint32
             for (auto& x : traf) {
                 if (!is(x, "trun")) continue;
                 if (x.end - x.body < 8) return false;
-                const uint32_t fl = rd32(d + x.body) & 0xffffff, n = rd32(d + x.body + 4);
+                const uint32_t fl = endian::loadBe32(d + x.body) & 0xffffff, n = endian::loadBe32(d + x.body + 4);
                 size_t p = x.body + 8;
                 int64_t off = 0;
                 const bool hasOff = fl & 0x1;
-                if (hasOff) { if (p + 4 > x.end) return false; off = (int32_t)rd32(d + p); p += 4; }
+                if (hasOff) { if (p + 4 > x.end) return false; off = (int32_t)endian::loadBe32(d + p); p += 4; }
                 if (fl & 0x4) p += 4;
                 const size_t per = 4 * (!!(fl & 0x100) + !!(fl & 0x200) + !!(fl & 0x400) + !!(fl & 0x800));
                 if (p > x.end || (uint64_t)n * per > x.end - p) return false;
@@ -714,7 +713,7 @@ static bool segmentUsable(const std::vector<uint8_t>& seg, const std::map<uint32
                 uint64_t total = 0;
                 if (fl & 0x200) {
                     const size_t so = 4 * !!(fl & 0x100);
-                    for (uint32_t k = 0; k < n; k++) total += rd32(d + p + k * per + so);
+                    for (uint32_t k = 0; k < n; k++) total += endian::loadBe32(d + p + k * per + so);
                 } else total = (uint64_t)n * defSize;
                 if (hasOff && fromMoof) { pos = (uint64_t)((int64_t)top[i].start + off); havePos = true; }
                 else if (!hasOff && !havePos) sized = false;   // starts where the data of another track run ends: not known here
@@ -1469,7 +1468,6 @@ void Atsc3Remux::pushTo(int id, const std::vector<uint8_t>& data, int service) {
                 if (dsi.valid) d += ", " + std::to_string(dsi.presentations) + " presentation(s)";
                 // Dolby Atmos in AC-4: a presentation with objects / A-JOC or height channels (TS 103 190-2 E.10, dolby_audio.h)
                 const Ac4DsiInfo di = parseAc4DsiV1(dsi.raw.data(), dsi.raw.size());
-                ac4NoteDsi(di);
                 if (di.immersive) d += ", Dolby Atmos (AC-4" + (di.bed.empty() ? std::string() : ", " + di.bed) + ")";
                 ac4NoteSeen(d);
             }

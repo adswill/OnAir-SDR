@@ -118,7 +118,6 @@ bool hamlibLibLoad(std::string& err) {
     gLibErr.clear();
     return true;
 }
-std::string hamlibLibPath() { std::lock_guard<std::mutex> lk(gLibMu); return gLibOk ? gLib.path : std::string(); }
 #endif
 
 bool hamlibLibraryReady(std::string* why) {

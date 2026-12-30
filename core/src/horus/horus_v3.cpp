@@ -4,6 +4,7 @@
 // Horus Binary v3, see horus_v3.h. UPER (X.691) rules used by the schema: constrained integers in ceil(log2(range)) bits,
 // permitted-alphabet IA5String, SEQUENCE OF with a size constraint, an extension marker on Telemetry (the one addition, "via", is skipped).
 #include "dect2/horus/horus_v3.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -86,7 +87,6 @@ constexpr const char* kNameAlpha = "abcdefghijklmnopqrstuvwxyz0123456789-";
 constexpr const char* kStrAlpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ +/=-.";
 
 std::string num(double v) { char b[40]; snprintf(b, sizeof b, "%.10g", v); return b; }
-std::string hexOf(const std::vector<uint8_t>& v) { std::string s; char b[3]; for (uint8_t x : v) { snprintf(b, sizeof b, "%02X", x); s += b; } return s; }
 
 void sensors(Bits& r, Packet& k) {
     const int cnt = (int)cint(r, 1, 4);
@@ -160,7 +160,7 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
         const int m = (int)cint(r, 0, 255);
         std::vector<uint8_t> d((size_t)m);
         for (auto& b : d) b = (uint8_t)r.get(8);
-        k.custom.push_back({"custom_data", hexOf(d)});
+        k.custom.push_back({"custom_data", str::toHex(d)});
     }
     if (ext && !r.bad) {   // extension additions: only "via" is defined; read its value, skip the rest
         if (r.get(1)) r.bad = true;

@@ -424,21 +424,6 @@ const ModeUi* modeUi(int family) {
     }
 }
 
-// the title of the list on the right: STATIONS for FM and DAB, the mode's own, or SERVICES
-const char* listTitle(const App& a, bool upper) {
-    if (const ModeUi* mu = modeUi(a.family)) {
-        if (upper) return mu->sideTitle;
-        static char b[8][32];
-        static int k = 0;
-        char* o = b[k++ & 7];
-        snprintf(o, 32, "%s", mu->sideTitle);
-        for (int i = 1; o[i]; i++) o[i] = (char)tolower((unsigned char)o[i]);
-        return o;
-    }
-    const bool stations = a.fmMode || a.dabMode;
-    return upper ? (stations ? "STATIONS" : "SERVICES") : (stations ? "Stations" : "Services");
-}
-
 // ---------------------------------------------------------------- second mode
 
 namespace {
@@ -516,7 +501,6 @@ static std::set<int>& wideFamilies() {
 }
 bool modeSupportsWideChannels(int family) { return family == 27 || family == 35; }   // VDL2, HFDL: the receiver decodes every channel in the capture (setWholeSpan)
 bool modeSupportsWide(int family) { return modeSupportsWideHf(family) || modeSupportsWideChannels(family) || wideFamilies().count(family) > 0; }
-void registerWideMode(int family) { wideFamilies().insert(family); }
 
 bool wideFamOn(const App& a, int f) {
     if (f < 0 || f >= 192) return false;
@@ -641,8 +625,8 @@ void wideCarriersTable(App& a, float h) {
     static std::map<int, std::string> recording;   // carrier id -> file
     const dect2::WideStatus& st = a.rx.wideStatus;
     // the header line: the floor, the load, the cap; the settings
-    ImGui::TextDisabled("%s", tr("Carriers in the span (click: listen and show; double click or Tune: tune to it)"));
-    ImGui::SameLine();
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Carriers in the span (click: listen and show; double click or Tune: tune to it)")); ImGui::PopTextWrapPos();
+    sameLineIf(ImGui::CalcTextSize(tr("Settings##wide"), nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x);
     if (ImGui::SmallButton(tr("Settings##wide"))) ImGui::OpenPopup("##widecfg");
     wideSettingsPopup(a);
     ImGui::TextDisabled(tr("noise %.1f dB, %zu carriers, CPU %.0f %% of real time, at most %d"), st.noiseDb, a.rx.wide.size(), st.load * 100, st.cap);
@@ -653,8 +637,10 @@ void wideCarriersTable(App& a, float h) {
     ImGui::SetNextItemWidth(140 * gUi); ImGui::InputTextWithHint("##widefilt", tr("filter"), filter, sizeof filter);
     ImGui::SameLine(); ImGui::Checkbox(tr("locked only"), &onlyLocked);
     ImGui::SameLine(); ImGui::Checkbox(tr("on air only"), &onlyOnAir);
-    const int flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate;
-    if (!ImGui::BeginTable("##widecars", 9, flags, ImVec2(0, h > 0 ? h : 160 * gUi))) return;
+    const float need = 600 * gUi;   // a pane narrower than the columns scrolls sideways, so the Listen buttons at the end can be reached
+    const bool narrow = ImGui::GetContentRegionAvail().x < need;
+    const int flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | (narrow ? ImGuiTableFlags_ScrollX : 0);
+    if (!ImGui::BeginTable("##widecars", 9, flags, ImVec2(0, h > 0 ? h : 160 * gUi), narrow ? need : 0.f)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn(tr("Carrier MHz"), ImGuiTableColumnFlags_DefaultSort);
     ImGui::TableSetupColumn(tr("Level dB")); ImGui::TableSetupColumn(tr("SNR dB")); ImGui::TableSetupColumn(tr("Width kHz"));

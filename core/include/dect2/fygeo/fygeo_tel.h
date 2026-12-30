@@ -44,8 +44,7 @@ inline double fygeoMhz(int link) {
     default: return 1697.0;
     }
 }
-// the DVB-S2 MODCOD the link uses (EN 302 307 table: 3 QPSK 2/5, 10 QPSK 8/9, 9 QPSK 5/6); 0 for S-VISSR
-inline int fygeoModcod(int link) { return link == kFy4aLrit ? 3 : link == kFy4bLrit ? 10 : link == kFy4aHrit ? 9 : 0; }
+// the DVB-S2 MODCOD the link uses (EN 302 307 table)
 inline const char* fygeoModcodName(int link) {
     return link == kFy4aLrit ? "QPSK 2/5" : link == kFy4bLrit ? "QPSK 8/9" : link == kFy4aHrit ? "QPSK 5/6" : "BPSK (NRZ-M)";
 }

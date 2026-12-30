@@ -5,6 +5,7 @@
 // addr=24607:1027, serial=1D40CA8B2ED29A"). Pure functions, no library calls, so the tests can check them without a radio.
 #pragma once
 #include <cctype>
+#include "dect2/common/str.h"
 #include <cstring>
 #include <algorithm>
 #include <string>
@@ -22,21 +23,16 @@ struct LimeBoard {
     std::string serial;     // "serial=" value, may be empty
 };
 
-inline std::string limeLower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
 inline LimeBoard limeBoard(const std::string& info) {
     LimeBoard b;
     const size_t comma = info.find(',');
     const std::string head = comma == std::string::npos ? info : info.substr(0, comma);
-    const std::string low = limeLower(head);
+    const std::string low = str::lower(head);
     b.mini = low.find("mini") != std::string::npos;
     // LimeSuite names a Mini 2 "LimeSDR Mini v2.x" (older strings: "LimeSDR-Mini_v2"); a 1.x board has no version or says v1.x
     b.v2 = b.mini && (low.find("v2") != std::string::npos || low.find("mini 2") != std::string::npos || low.find("mini2") != std::string::npos);
     b.model = b.mini ? (b.v2 ? "LimeSDR Mini 2" : "LimeSDR Mini") : head;
-    b.usb3 = limeLower(info).find("media=usb 2") == std::string::npos;
+    b.usb3 = str::lower(info).find("media=usb 2") == std::string::npos;
     const size_t s = info.find("serial=");
     if (s != std::string::npos) {
         const size_t e = info.find(',', s);

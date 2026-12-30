@@ -2,17 +2,15 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // NXDN receiver (see nxdn_rx.h).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/common/payload_hex.h"
 #include "dect2/nxdn/nxdn_rx.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/results/results_io.h"
 #include "dect2/nxdn/nxdn_tel.h"
 #include "dect2/nxdn/nxdn_proto.h"
 #include "dect2/nxdn/nxdn_ambe.h"
 #include "dect2/voicekeys/voice_decrypt.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include "dect2/voice/access_learn.h"
 #include <algorithm>
 #include <atomic>
@@ -31,43 +29,24 @@ namespace dect2 {
 namespace {
 using dect2::math::kPi;
 constexpr double kFs = 48000;            // demodulator rate: 20 samples per NXDN48 symbol, 10 per NXDN96 symbol
+using voice::nearestLevel;
+using voice::pearson;
+using voice::lsFit;
 constexpr int kYMask = 32767;
 constexpr double kNarrowHz = 5000.0;     // channel filter cut of the NXDN48 chain (the signal reaches 2.5 kHz)
 constexpr size_t kMaxEvents = 200;
 
-float pearson(const float* v, const int* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
-void lsFit(const float* v, const int* s, int n, double& g, double& d) {   // v = g * s + d
-    double ms = 0, mv = 0;
-    for (int i = 0; i < n; i++) { ms += s[i]; mv += v[i]; }
-    ms /= n; mv /= n;
-    double c = 0, a = 0;
-    for (int i = 0; i < n; i++) { c += (s[i] - ms) * (v[i] - mv); a += (s[i] - ms) * (s[i] - ms); }
-    g = a > 0 ? c / a : 0; d = mv - g * ms;
-}
-int nearestLevel(double v) { return v >= 2 ? 3 : v >= 0 ? 1 : v >= -2 ? -1 : -3; }
 } // namespace
 
-struct NxdnReceiver::Impl {
+struct NxdnReceiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("nxdn") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0;
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::function<void(const uint8_t*)> vtapSet, vtap;
     std::function<void(const nxdn::Msg&)> grantSet, grant;   // a voice call assignment of a trunked system's control channel (see setGrantSink)
     std::atomic<bool> tapReq{false};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
-    voice::Monitor* monSet = nullptr;   // setVoiceMonitor; else voice::monitor("nxdn") while not silent
-    voice::CallInfo playing;            // the call whose voice is in aud8
-    voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("nxdn"); }
     NxdnTelemetry pub, tel;
 
     double rate = 0, offset = 0;
@@ -76,16 +55,7 @@ struct NxdnReceiver::Impl {
     double sigSec() const { return rate > 0 ? (double)nIn / rate : 0; }
 
     // ------------------------------------------------------------ front end: mix, CIC, windowed-sinc to 48 kHz, FM discriminator
-    int D = 1;
-    double fd = 0, inv = 1;
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
-    Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
-    int decCount = 0;
-    std::vector<cf32> dbuf;
-    int64_t dN = 0;
-    double rp = 0, rstep = 0;
-    int M = 0, nPh = 64;
+    voice::ChannelFront front;
     std::vector<float> fir, firN;   // wide channel filter (NXDN96) and a narrow one for NXDN48 (less noise into the discriminator)
     cf32 prevZ{0, 0}, prevZn{0, 0};
 
@@ -94,75 +64,29 @@ struct NxdnReceiver::Impl {
     void moveLo(double hz) {
         if (std::fabs(afcHz + hz) > MeanAfc::kMaxTotalHz) return;
         afcHz += hz;
-        loStep = std::polar(1.0, -2 * kPi * (offset + afcHz) / rate);
+        front.tune(offset + afcHz);
     }
 
     void initFront() {
         afc.reset(); afc.enableFine(true); afcHz = 0;
-        D = std::max(1, (int)std::floor(rate / 100000.0));
-        fd = rate > 0 ? rate / D : 0;
-        inv = 1.0 / ((double)D * D * D);
-        lo = 1; loCount = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-        cic.reset();
-        decCount = 0;
-        dbuf.assign(8192, cf32(0, 0)); dN = 0;
-        rstep = fd / kFs;
-        M = std::max(8, (int)std::ceil(5.5 * fd / 6000.0 / 2));
-        auto design = [&](std::vector<float>& f, double cutHz) {
-            f.assign((size_t)nPh * 2 * M, 0.f);
-            const double fc = cutHz / std::max(1.0, fd);
-            for (int ph = 0; ph < nPh; ph++) {
-                const double frac = (double)ph / nPh;
-                double sum = 0;
-                for (int k = 0; k < 2 * M; k++) {
-                    const double t = (double)(k - M + 1) - frac;
-                    const double x = 2 * fc * t;
-                    const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                    const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                    const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                    f[(size_t)ph * 2 * M + k] = (float)v;
-                    sum += v;
-                }
-                for (int k = 0; k < 2 * M; k++) f[(size_t)ph * 2 * M + k] /= (float)sum;
-            }
-        };
-        design(fir, 7500.0);
-        design(firN, kNarrowHz);
-        rp = M + 2;
+        front.start(rate, offset, 5.5, 6000.0);
+        front.design(fir, 7500.0 / std::max(1.0, front.midRate()));
+        front.design(firN, kNarrowHz / std::max(1.0, front.midRate()));
         prevZ = prevZn = cf32(0, 0);
     }
 
     void input(std::complex<double> x) {
-        const std::complex<double> v = x * lo;
-        lo *= loStep;
-        if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-        cic.integrate(v);
-        if (++decCount >= D) {
-            decCount = 0;
-            const std::complex<double> c = cic.comb();
-            dbuf[(size_t)(dN & 8191)] = cf32((float)(c.real() * inv), (float)(c.imag() * inv));
-            dN++;
-            while (dN > (int64_t)std::floor(rp) + M) {
-                const int64_t base = (int64_t)std::floor(rp);
-                const int ph = std::min(nPh - 1, (int)std::lround((rp - (double)base) * nPh));
-                const float* h = &fir[(size_t)ph * 2 * M];
-                const float* hn = &firN[(size_t)ph * 2 * M];
-                cf32 acc(0, 0), accN(0, 0);
-                const int64_t i0 = base - M + 1;
-                for (int k = 0; k < 2 * M; k++) { const cf32 z = dbuf[(size_t)((i0 + k) & 8191)]; acc += z * h[k]; accN += z * hn[k]; }
-                rp += rstep;
-                const cf32 d = acc * std::conj(prevZ);
-                prevZ = acc;
-                const float f = (float)(std::atan2(d.imag(), d.real()) * kFs / (2 * kPi));
-                const cf32 dn = accN * std::conj(prevZn);
-                prevZn = accN;
-                const float fn = (float)(std::atan2(dn.imag(), dn.real()) * kFs / (2 * kPi));
-                if (const double a = afc.push(f, kFs)) moveLo(a);
-                ch[0].push(fn); ch[1].push(f);
-                for (int k = 0; k < 2; k++) chainStep(k);
-            }
-        }
+        cf32 z;
+        if (!front.decimate(x, z)) return;
+        front.resample(z, [&](int64_t first, int phase) {
+            cf32 wide, narrow;
+            front.applyBoth(fir, firN, first, phase, wide, narrow);
+            const float f = voice::discriminatorHz(wide, prevZ);
+            const float fn = voice::discriminatorHz(narrow, prevZn);
+            if (const double a = afc.push(f, kFs)) moveLo(a);
+            ch[0].push(fn); ch[1].push(f);
+            for (int k = 0; k < 2; k++) chainStep(k);
+        });
     }
 
     // ------------------------------------------------------------ one chain per symbol rate
@@ -290,9 +214,6 @@ struct NxdnReceiver::Impl {
     // User-supplied-key decryption of the current call (see voice_decrypt.h). Null unless the call is encrypted AND a key the user loaded
     // matches it. The NXDN scrambler (15-bit LFSR) is publicly specified; DES/AES use the OFB keystream.
     std::unique_ptr<voicekeys::Decryptor> dec;
-    std::vector<float> aud8, pcmOut;
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
-    std::unique_ptr<AudioOut> audioOut;
 
     void addBer(int e, int n) { berErr += e; berBits += n; callBer += (uint32_t)e; callBits += (uint32_t)n; }
     void event(const std::string& s) {
@@ -608,24 +529,6 @@ struct NxdnReceiver::Impl {
         if (aud8.size() >= 1600) flushAudio();
     }
 
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
-            }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
-    }
-
     // The call log, the control messages and the site stay through resets: Clear and a loaded file reach the feed thread's copy through these requests (mu), and the
     // published report at once
     bool clearReq = false, loadReq = false;
@@ -739,7 +642,6 @@ void NxdnReceiver::setMuted(bool m) { p_->muted = m; }
 void NxdnReceiver::setSilent(bool s) { p_->silent = s; }
 void NxdnReceiver::setVoiceMonitor(voice::Monitor* m) { p_->monSet = m; }
 void NxdnReceiver::setAudioTap(std::function<void(const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->tapSet = std::move(cb); p_->tapReq = true; }
-void NxdnReceiver::setGrantSink(std::function<void(const nxdn::Msg&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->grantSet = std::move(cb); p_->tapReq = true; }
 void NxdnReceiver::setVoiceTap(std::function<void(const uint8_t bits[72])> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->vtapSet = std::move(cb); p_->tapReq = true; }
 
 ModeTuning nxdnTuning() {

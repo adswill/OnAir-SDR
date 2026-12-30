@@ -1116,10 +1116,6 @@ std::vector<double> hopPower(const cf32* iq, size_t n) {
     return sp;
 }
 
-std::vector<HuntCandidate> huntLook(const cf32* iq, size_t n, double rate, const HuntTarget& t, double bwHz, double thr, const LookLearn* ll, LookOut* lookOut) {
-    return huntLookPower(hopPower(iq, n), rate, t, bwHz, thr, ll, lookOut);
-}
-
 std::vector<HuntCandidate> huntLookPower(const std::vector<double>& sp, double rate, const HuntTarget& t, double bwHz, double thr, const LookLearn* ll, LookOut* lookOut) {
     std::vector<HuntCandidate> out;
     const size_t N = sp.size();

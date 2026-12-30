@@ -15,6 +15,7 @@
 // (save()/load()). Pure logic, no clock: times are Unix seconds (UTC).
 #pragma once
 #include <algorithm>
+#include "dect2/common/str.h"
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -54,7 +55,7 @@ public:
 
     // one decoded message (station B1, subject B2, header "B1B2B3B4", text); changes are appended to `out`
     void add(char station, char subject, const std::string& header, const std::string& textIn, int64_t rx, std::vector<NavtexChange>& out) {
-        const std::string text = upper(textIn);
+        const std::string text = str::upper(textIn);
         if (station < 'A' || station > 'Z') return;
         // 1. cancellations of other warnings
         const auto cancels = cancelRefs(text);
@@ -108,7 +109,6 @@ public:
     size_t total() const { size_t n = 0; for (const auto& [s, set] : st_) n += set.size(); return n; }
 
     // ---- parsing helpers (public for the tests)
-    static std::string upper(std::string s) { for (auto& c : s) c = (char)std::toupper((unsigned char)c); return s; }
     // "123/24" style numbers and "WZ 1093" in the first three lines: what other messages use to name this one
     static std::vector<std::string> ownRefs(const std::string& text) {
         std::vector<std::string> v;
@@ -192,7 +192,7 @@ public:
             w.header = f[1]; w.station = f[2][0]; w.subject = f[2][1];
             w.firstRx = std::atoll(f[3].c_str()); w.lastRx = std::atoll(f[4].c_str()); w.expires = std::atoll(f[5].c_str());
             w.text = f[6]; for (auto& c : w.text) if (c == '\x1f') c = '\n';
-            const std::string u = upper(w.text);
+            const std::string u = str::upper(w.text);
             w.refs = ownRefs(u);
             if (w.header.size() == 4 && w.header.substr(2) != "00") w.refs.push_back(w.header);
             w.title = titleOf(w.text);

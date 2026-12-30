@@ -101,6 +101,5 @@ std::vector<PagerCandidate> PagerFinder::rows() const {
 
 double PagerFinder::seconds() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->seen; }
 bool PagerFinder::done() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->rate > 0 && p_->seen >= p_->maxSec; }
-void PagerFinder::setLimit(double s) { std::lock_guard<std::mutex> lk(p_->mu); p_->maxSec = s; }
 
 } // namespace dect2

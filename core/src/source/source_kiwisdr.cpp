@@ -275,8 +275,6 @@ private:
 
 }  // namespace
 
-bool kiwiParseMsgForTest(const unsigned char* p, size_t n, std::vector<std::pair<std::string, std::string>>& kv) { return kiwi::parseMsg(p, n, kv); }
-
 bool kiwiProbe(const std::string& host, int port, int timeoutMs, std::string& err) {
     WsClient ws;
     KiwiInfo info;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/ham/ham_mapfeed.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
@@ -11,8 +12,6 @@
 #include <iterator>
 
 namespace dect2::ham::mapfeed {
-
-static std::string up(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 
 static std::string normMode(const std::string& m) {
     std::string o;
@@ -50,7 +49,7 @@ static bool callChars(const std::string& s) {
 
 bool buildTrack(const Contact& c, int gridChars, double nowUtc, Track& out) {
     const std::string mode = normMode(c.mode);
-    const std::string from = up(c.from), to = up(c.to);
+    const std::string from = str::upper(c.from), to = str::upper(c.to);
     if (mode.empty() || !callChars(from) || !callChars(to) || !hamCallValid(from) || !hamCallValid(to) || from == to) return false;
     double lat, lon;
     if (!roundedCentre(c.fromGrid, gridChars, lat, lon)) return false;
@@ -65,7 +64,7 @@ bool buildTrack(const Contact& c, int gridChars, double nowUtc, Track& out) {
 }
 
 std::string dedupeKey(const Contact& c) {
-    return up(c.from) + ">" + up(c.to) + "|" + bandNameFor(c.freqHz) + "|" + normMode(c.mode);
+    return str::upper(c.from) + ">" + str::upper(c.to) + "|" + bandNameFor(c.freqHz) + "|" + normMode(c.mode);
 }
 
 bool Feed::offer(const Switches& sw, const Contact& c, double nowUtc) {

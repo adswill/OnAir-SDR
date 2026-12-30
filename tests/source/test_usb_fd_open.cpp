@@ -63,7 +63,7 @@ int main() {
 
     // the USB ids of the device filter
     CHECK(usbFdKindForId(0x0bda, 0x2832) == "rtlsdr" && usbFdKindForId(0x0ccd, 0x00a9) == "rtlsdr" && usbFdKindForId(0x1d50, 0x604b) == "hackrf" &&
-          usbFdKindForId(0x1d50, 0xcc15) == "hackrf" && usbFdKindForId(0x1df7, 0x3000).empty());   // (an SDRplay RSP: not supported)
+          usbFdKindForId(0x1d50, 0xcc15) == "hackrf" && usbFdKindForId(0x1df7, 0x3010).empty());   // (an SDRplay RSP: not supported)
 
     // the pushed sound-card input: rate, order, overflow drops the oldest
     audioPushConfigure(48000, 0.1);   // 4800 frames

@@ -4,6 +4,7 @@
 // CDR screens: the Radio tab (the picked service and the signal), the station list (every service tagged DRA+: the sound is not decoded),
 // status lamps (Signal, Sync, SIC, SDC, Data), the analysis plots (SIC / SDC / MSD cells, channel, SNR), the Receiver tab and the test signal.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "codec/speech_codec_ui.h"
 #include "dect2/cdr/cdr_defs.h"
 #include "dect2/cdr/cdr_mux.h"
@@ -49,7 +50,7 @@ const char* kDraNote = "DRA+ sound of the selected service";
 void draNotice(const dect2::CdrTelemetry& t, bool compact) {
     if (t.draFound) {
         ImGui::TextColored(kGood, "%s", tr("DRA+ decoder loaded"));
-        if (!compact) { ImGui::SameLine(); codecHelpButton(CodecHelp::Dra); }
+        if (!compact) { sameLineIf(ImGui::GetFrameHeight()); codecHelpButton(CodecHelp::Dra); }
         return;
     }
     iconInline(Ic::Warning, ImGui::GetColorU32(kWarn));
@@ -131,7 +132,7 @@ void resyncButton(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Drop the lock and search for the CDR signal again without stopping the radio.\nUse it when the sound stays silent after the signal faded."));
 }
 
-void kvRow(const App& a, const char* k, const std::string& v, float x = 110.f) {
+void kvText(const App& a, const char* k, const std::string& v, float x = 110.f) {
     ImGui::TextDisabled("%s", tr(k)); kvColumn(x * gUi);
     ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(v.c_str())); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
@@ -161,18 +162,18 @@ void details(App& a, float w, float h) {
     resyncButton(a);
     ImGui::Spacing();
     char b[96];
-    snprintf(b, sizeof b, "%04X  (multiplex frame %d, sub-frame %d)", s->id, s->smfId, s->subIndex); kvRow(a, N_("service id"), b);
-    kvRow(a, "kind", cdrServiceKind(*s));
-    if (s->seen) { snprintf(b, sizeof b, "%.1f kbit/s", s->kbps); kvRow(a, "share", b); }
-    else kvRow(a, "status", cdrSubFrameStatus(*s).c_str());
+    snprintf(b, sizeof b, "%04X  (multiplex frame %d, sub-frame %d)", s->id, s->smfId, s->subIndex); kvText(a, N_("service id"), b);
+    kvText(a, "kind", cdrServiceKind(*s));
+    if (s->seen) { snprintf(b, sizeof b, "%.1f kbit/s", s->kbps); kvText(a, "share", b); }
+    else kvText(a, "status", cdrSubFrameStatus(*s).c_str());
     for (const auto& st : s->streams) {
-        snprintf(b, sizeof b, "DRA+ (algorithm code %d)", st.algo); kvRow(a, "codec", b);
-        snprintf(b, sizeof b, "%.1f kbit/s", st.bitrate / 1000.0); kvRow(a, "bit rate", st.bitrate ? b : "-");
-        snprintf(b, sizeof b, "%g kHz, %s", st.sampleRate / 1000.0, channelsText(st.channelsCode).c_str()); kvRow(a, "audio", st.sampleRate ? b : "-");
-        kvRow(a, "language", st.language.empty() ? "-" : st.language);
+        snprintf(b, sizeof b, "DRA+ (algorithm code %d)", st.algo); kvText(a, "codec", b);
+        snprintf(b, sizeof b, "%.1f kbit/s", st.bitrate / 1000.0); kvText(a, "bit rate", st.bitrate ? b : "-");
+        snprintf(b, sizeof b, "%g kHz, %s", st.sampleRate / 1000.0, channelsText(st.channelsCode).c_str()); kvText(a, "audio", st.sampleRate ? b : "-");
+        kvText(a, "language", st.language.empty() ? "-" : st.language);
     }
     if (s->audio) {
-        snprintf(b, sizeof b, "%d units, %d bytes per logical frame", s->audioUnits, s->audioBytes); kvRow(a, "received", b);
+        snprintf(b, sizeof b, "%d units, %d bytes per logical frame", s->audioUnits, s->audioBytes); kvText(a, "received", b);
         ImGui::TextDisabled(tr("sound")); kvColumn(110 * gUi);
         draNotice(t, false);
     }
@@ -195,9 +196,9 @@ void details(App& a, float w, float h) {
     if (s->data) {
         std::string ty;
         for (int d : s->dataTypes) { if (!ty.empty()) ty += ", "; ty += std::to_string(d) + " " + dect2::cdr::dataUnitTypeText(d); }
-        kvRow(a, N_("data units"), ty.empty() ? "-" : ty);
+        kvText(a, N_("data units"), ty.empty() ? "-" : ty);
     }
-    snprintf(b, sizeof b, "%llu ok, %llu bad", (unsigned long long)s->subOk, (unsigned long long)s->subBad); kvRow(a, N_("sub-frames"), b);
+    snprintf(b, sizeof b, "%llu ok, %llu bad", (unsigned long long)s->subOk, (unsigned long long)s->subBad); kvText(a, N_("sub-frames"), b);
     ImGui::Spacing();
     sectionHeader(Ic::Radio, "Text");
     ImGui::PushTextWrapPos(0);
@@ -221,20 +222,20 @@ void signalPanel(App& a, float w, float h) {
     ImGui::BeginChild("##cdr_sig", ImVec2(w, h), ImGuiChildFlags_Borders);
     sectionHeader(Ic::Wave, "Signal");
     char b[96];
-    snprintf(b, sizeof b, "%d", t.tm); kvRow(a, "mode", on ? b : "-", 100);
+    snprintf(b, sizeof b, "%d", t.tm); kvText(a, "mode", on ? b : "-", 100);
     const dect2::cdr::SpectrumMode* sm = dect2::cdr::spectrumMode(t.sm);
-    snprintf(b, sizeof b, "%d  (%d00 kHz)", t.sm, sm ? sm->ni : 0); kvRow(a, N_("spectrum"), on ? b : "-", 100);
+    snprintf(b, sizeof b, "%d  (%d00 kHz)", t.sm, sm ? sm->ni : 0); kvText(a, N_("spectrum"), on ? b : "-", 100);
     const bool si = on && t.siValid;
-    snprintf(b, sizeof b, "%s, rate %s", modName(t.msdMod), rateText(t.rate)); kvRow(a, N_("service data"), si ? b : "-", 100);
-    kvRow(a, N_("description"), si ? modName(t.sdiMod) : "-", 100);
-    snprintf(b, sizeof b, "mode %d", t.alloc); kvRow(a, N_("allocation"), si ? b : "-", 100);
-    snprintf(b, sizeof b, "%.1f dB", t.snrDb); kvRow(a, "SNR", on ? b : "-", 100);
-    snprintf(b, sizeof b, "%+.1f Hz", t.cfoHz); kvRow(a, "carrier offset", on ? b : "-", 108);
+    snprintf(b, sizeof b, "%s, rate %s", modName(t.msdMod), rateText(t.rate)); kvText(a, N_("service data"), si ? b : "-", 100);
+    kvText(a, N_("description"), si ? modName(t.sdiMod) : "-", 100);
+    snprintf(b, sizeof b, "mode %d", t.alloc); kvText(a, N_("allocation"), si ? b : "-", 100);
+    snprintf(b, sizeof b, "%.1f dB", t.snrDb); kvText(a, "SNR", on ? b : "-", 100);
+    snprintf(b, sizeof b, "%+.1f Hz", t.cfoHz); kvText(a, "carrier offset", on ? b : "-", 108);
     ImGui::Spacing();
     sectionHeader(Ic::Layers, "Network");
-    kvRow(a, "name", t.network.empty() ? "-" : t.network, 100);
-    snprintf(b, sizeof b, "%llX", (unsigned long long)t.networkId); kvRow(a, "id", on && !t.network.empty() ? b : "-", 100);
-    kvRow(a, "country", t.country.empty() ? "-" : t.country, 100);
+    kvText(a, "name", t.network.empty() ? "-" : t.network, 100);
+    snprintf(b, sizeof b, "%llX", (unsigned long long)t.networkId); kvText(a, "id", on && !t.network.empty() ? b : "-", 100);
+    kvText(a, "country", t.country.empty() ? "-" : t.country, 100);
     ImGui::EndChild();
 }
 
@@ -324,11 +325,9 @@ void panels(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::CdrTelemetry& t = a.rx.cdr;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     const double now = ImGui::GetTime();
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Signal", !on ? 0 : t.state >= 1 ? 1 : t.levelDb > -90 ? 2 : 0); flowNext(12 * gUi);
     lamp("Sync", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(12 * gUi);
     lamp("SIC", !on ? 0 : blockLamp(S.siOkAt, S.siBadAt, 2.0, now)); flowNext(12 * gUi);
@@ -362,8 +361,8 @@ void receiver(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
     ImGui::BeginChild("##cdr_rcv", ImVec2(0, 0));
     char b[200];
-    auto kv = [&](const char* k, const std::string& v) { kvRow(a, k, v, 150); };
-    auto kf = [&](const char* k, const char* fmt, auto... v) { snprintf(b, sizeof b, fmt, v...); kvRow(a, k, b, 150); };
+    auto kv = [&](const char* k, const std::string& v) { kvText(a, k, v, 150); };
+    auto kf = [&](const char* k, const char* fmt, auto... v) { snprintf(b, sizeof b, fmt, v...); kvText(a, k, b, 150); };
     sectionHeader(Ic::Chip, "Receiver");
     kv("state", dect2::cdrStateText(t.state));
     kv("status", t.status.empty() ? "-" : t.status);

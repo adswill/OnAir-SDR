@@ -60,7 +60,17 @@ static void pushRun(HdcAudio& a, int prog, unsigned seq0, int count, int fill0, 
     }
 }
 
-int main() {
+int main(int argc, char** argv) {
+    // The library is looked for once in a program, so the one from before 2026-12-18 has a run of its own: it gives the right channel first, OnAir turns it round
+    if (argc > 1 && std::string(argv[1]) == "rightfirst") {
+        setEnv("DECT2_FAAD_HDC_PATH", FAKE_HDC_RIGHTFIRST);
+        CHECK(hdcRescan(), "older library refused");
+        HdcDecoder d;
+        std::vector<int16_t> pcm;
+        const std::vector<uint8_t> p = packet(5, 160);
+        CHECK(d.decode(p.data(), p.size(), pcm) == 2048 && pcm[0] == 0 && pcm[1] == 507 && pcm[4095] == 507, "older library: L %d R %d", pcm.empty() ? -1 : pcm[0], pcm.empty() ? -1 : pcm[1]);
+        return testSummary("hdr_hdc_rightfirst");
+    }
     // ---------------------------------------------------------------- 1 the loader
     std::string path, prob;
     setEnv("DECT2_FAAD_HDC_PATH", "/nonexistent-folder/libfaad_hdc.so");

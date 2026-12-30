@@ -104,7 +104,6 @@ public:
     UpdateResult update(const Fix& f);
     bool estimate(double now, PosEstimate& out, bool quick = false) const;   // quick: mean only (no covariance, no route)
     void setRoute(const RouteHint& r) { route_ = r; }
-    void clearRoute() { route_ = RouteHint(); }
     const RouteHint& route() const { return route_; }
     void setWindPrior(double eMs, double nMs, double sigmaMs);   // used until the track has a wind of its own
     bool started() const { return c_.init; }

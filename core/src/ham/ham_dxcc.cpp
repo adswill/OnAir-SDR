@@ -3,6 +3,7 @@
 
 // Callsign prefix -> DXCC entity: see ham_dxcc.h.
 #include "dect2/ham/ham_dxcc.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -13,13 +14,6 @@ namespace {
 const char* kBuiltin =
 #include "ham_dxcc_data.inc"
     ;
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 bool hasDigit(const std::string& s) { for (char c : s) if (std::isdigit((unsigned char)c)) return true; return false; }
 }  // namespace
 
@@ -39,19 +33,19 @@ bool DxccDb::loadCty(const std::string& text, std::string& err) {
         while (got < 8 && p < text.size()) {
             const size_t c = text.find(':', p);
             if (c == std::string::npos) break;
-            f[got++] = trim(text.substr(p, c - p));
+            f[got++] = str::trimSpace(text.substr(p, c - p));
             p = c + 1;
         }
-        if (got < 8) { if (trim(text.substr(std::min(p, text.size()))).empty() || got == 0) break; err = "a country header is cut short"; return false; }
+        if (got < 8) { if (str::trimSpace(text.substr(std::min(p, text.size()))).empty() || got == 0) break; err = "a country header is cut short"; return false; }
         const size_t semi = text.find(';', p);
         if (semi == std::string::npos) { err = "the prefix list of " + f[0] + " has no ';'"; return false; }
         const std::string list = text.substr(p, semi - p);
         p = semi + 1;
         DxccEntity e;
-        e.name = f[0]; e.cqz = std::atoi(f[1].c_str()); e.ituz = std::atoi(f[2].c_str()); e.cont = upper(f[3]);
+        e.name = f[0]; e.cqz = std::atoi(f[1].c_str()); e.ituz = std::atoi(f[2].c_str()); e.cont = str::upper(f[3]);
         e.lat = std::atof(f[4].c_str()); e.lon = -std::atof(f[5].c_str());   // cty.dat: west positive
         e.tz = std::atof(f[6].c_str());
-        e.primary = upper(f[7]);
+        e.primary = str::upper(f[7]);
         if (!e.primary.empty() && e.primary[0] == '*') { e.primary.erase(0, 1); e.wae = true; }
         if (e.primary.empty()) { err = "the country " + f[0] + " has no primary prefix"; return false; }
         const int idx = (int)out.ents_.size();
@@ -63,7 +57,7 @@ bool DxccDb::loadCty(const std::string& text, std::string& err) {
             while (q <= list.size()) {
                 size_t c = list.find(',', q);
                 if (c == std::string::npos) c = list.size();
-                const std::string t = trim(list.substr(q, c - q));
+                const std::string t = str::trimSpace(list.substr(q, c - q));
                 if (!t.empty()) toks.push_back(t);
                 q = c + 1;
             }
@@ -86,7 +80,7 @@ bool DxccDb::loadCty(const std::string& text, std::string& err) {
                     if (sl != std::string::npos) { r.hasPos = true; r.lat = std::atof(v.c_str()); r.lon = -std::atof(v.c_str() + sl + 1); }
                     i = e2;
                 }
-                else if (ch == '{') { const size_t e2 = closeOf('}'); r.cont = upper(t.substr(i + 1, e2 - i - 1)); i = e2; }
+                else if (ch == '{') { const size_t e2 = closeOf('}'); r.cont = str::upper(t.substr(i + 1, e2 - i - 1)); i = e2; }
                 else if (ch == '~') i = closeOf('~');
                 else base += (char)std::toupper((unsigned char)ch);
             }
@@ -124,7 +118,7 @@ const DxccEntity* DxccDb::byAdif(int adif) const {
 std::string prefixPart(const std::string& callIn) {
     std::vector<std::string> parts;
     {
-        const std::string c = upper(trim(callIn));
+        const std::string c = str::upper(str::trimSpace(callIn));
         size_t p = 0;
         while (p <= c.size()) {
             size_t e = c.find('/', p);
@@ -159,7 +153,7 @@ std::string prefixPart(const std::string& callIn) {
 
 DxccHit DxccDb::lookup(const std::string& call) const {
     DxccHit h;
-    const std::string c = upper(trim(call));
+    const std::string c = str::upper(str::trimSpace(call));
     if (c.empty()) return h;
     auto ex = exact_.find(c);
     if (ex != exact_.end()) { fill(h, ex->second); h.prefix = "=" + c; return h; }

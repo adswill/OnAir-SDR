@@ -19,8 +19,6 @@
 
 namespace dect2 {
 
-static double bessel0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
-
 bool RationalResampler::configure(double inRate, double outRate, double* relError, double occupiedHz) {
     double target = outRate / inRate;
     int bestL = 0, bestM = 0;
@@ -67,7 +65,7 @@ bool RationalResampler::configure(double inRate, double outRate, double* relErro
     // n_p such that (n_p * M) mod L = p
     std::vector<int> nOf(L_);
     for (int n = 0; n < L_; n++) nOf[(int)(((long long)n * M_) % L_)] = n;
-    const double i0Beta = bessel0(beta);
+    const double i0Beta = window::besselI0(beta);
     for (int p = 0; p < L_; p++) {
         int np = nOf[p];
         long long num = (long long)np * M_;
@@ -81,7 +79,7 @@ bool RationalResampler::configure(double inRate, double outRate, double* relErro
             double a = 2 * fc * x;
             double sinc = std::fabs(a) < 1e-12 ? 1.0 : std::sin(M_PI * a) / (M_PI * a);
             double r = x / H_;
-            double w = std::fabs(r) >= 1 ? 0 : bessel0(beta * std::sqrt(1 - r * r)) / i0Beta;
+            double w = std::fabs(r) >= 1 ? 0 : window::besselI0(beta * std::sqrt(1 - r * r)) / i0Beta;
             h[t] = 2 * fc * sinc * w;
             sum += h[t];
         }

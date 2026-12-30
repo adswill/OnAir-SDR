@@ -33,17 +33,14 @@ public:
     // The KMA decryption keys (EncryptionKeyMessage.bin or "index:hexkey" lines); returns the keys read. Keys are never built in.
     int importKeys(const std::vector<uint8_t>& file);
     void setKeys(const std::vector<std::pair<int, std::array<uint8_t, 8>>>& keys);
-    int keyCount() const { return keys_; }
     int link() const { return link_; }
     GoesReceiver& inner() { return inner_; }
-    void setBandwidthOverride(double) {}
 
 private:
     GoesReceiver inner_;
     int link_;
     int keys_ = 0;
     double rate_ = 0;
-    bool running_ = true;
 };
 
 ModeTuning gk2aLritTuning();

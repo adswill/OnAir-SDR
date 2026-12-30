@@ -23,10 +23,6 @@ const char* tvStdName(int s) {
     static const char* const t[TvCount] = {"unknown", "DVB-T", "DVB-T2", "DVB-C", "DVB-S/S2", "ISDB-T", "ATSC 1.0", "ATSC 3.0", "DTMB", "Analogue TV"};
     return s >= 0 && s < TvCount ? t[s] : "unknown";
 }
-int tvEngineStd(int s) {
-    static const int t[TvCount] = {-1, 2, 1, 42, 8, 6, 3, 5, 9, 10};
-    return s >= 0 && s < TvCount ? t[s] : -1;
-}
 int tvAppFamily(int s) {
     static const int t[TvCount] = {-1, 0, 0, 40, 6, 4, 1, 3, 7, 8};
     return s >= 0 && s < TvCount ? t[s] : -1;
@@ -36,10 +32,6 @@ const char* voiceSysName(int s) {
     static const char* const t[VoiceCount] = {"unknown", "DMR", "P25 Phase 1", "P25 Phase 2", "NXDN48", "NXDN96", "D-STAR", "dPMR", "Yaesu System Fusion",
                                               "TETRA", "M17", "Analogue FM"};
     return s >= 0 && s < VoiceCount ? t[s] : "unknown";
-}
-const char* voiceModeId(int s) {
-    static const char* const t[VoiceCount] = {"", "dmr", "p25", "p25p2", "nxdn", "nxdn", "dstar", "dpmr", "fusion", "tetra", "m17", "general"};
-    return s >= 0 && s < VoiceCount ? t[s] : "";
 }
 int voiceAppFamily(int s) {
     static const int t[VoiceCount] = {-1, 9, 50, 180, 38, 38, 33, 45, 128, 46, 31, 55};

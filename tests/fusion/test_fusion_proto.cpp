@@ -79,12 +79,14 @@ int main() {
 
     // FICH: every field, clean
     Fich f;
-    f.fi = 2; f.cs = 2; f.cm = 3; f.bn = 1; f.bt = 3; f.fn = 5; f.ft = 7; f.mr = 2; f.voip = 1; f.dt = 3; f.sqlOff = 0; f.sqlCode = 99;
+    f.fi = 2; f.cs = 2; f.cm = 3; f.bn = 1; f.bt = 3; f.fn = 5; f.ft = 7; f.mr = 2; f.voip = 1; f.dt = 3; f.dev = 1; f.sqlOn = 1; f.sqlCode = 99;
     const std::vector<uint8_t> fe = fichEncode(f);
     CHECK(fe.size() == 200, "FICH is 200 bits");
     Fich g; int fixes = 0;
     CHECK(fichDecode(fe.data(), g, fixes) && fixes == 0, "FICH clean decode");
-    CHECK(g.fi == 2 && g.cm == 3 && g.bn == 1 && g.bt == 3 && g.fn == 5 && g.ft == 7 && g.mr == 2 && g.voip == 1 && g.dt == 3 && g.sqlCode == 99, "FICH fields");
+    CHECK(g.fi == 2 && g.cm == 3 && g.bn == 1 && g.bt == 3 && g.fn == 5 && g.ft == 7 && g.mr == 2 && g.voip == 1 && g.dt == 3 && g.dev == 1 && g.sqlOn == 1 && g.sqlCode == 99, "FICH fields");
+    // the bits as G4KLX's YSFFICH.cpp has them: byte 2 bit 6 narrow, byte 3 bit 7 squelch code in use, then the code
+    CHECK(((fichPack(f) >> 8) & 0x40) && (fichPack(f) & 0xff) == (0x80 | 99), "FICH narrow and squelch bits");
     // FICH error correction: 8 bit errors spread over the frame
     int fixedOk = 0;
     for (int t = 0; t < 200; t++) {

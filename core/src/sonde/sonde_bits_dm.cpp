@@ -3,6 +3,7 @@
 
 // Shared M10/M20 pieces: checksum, line code, sync search, GPS time. See sonde_bits_dm.h for the sources.
 #include "sonde_bits_dm.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 
@@ -141,7 +142,6 @@ uint32_t syncWord() {
     return w;
 }
 const uint32_t kSyncWord = syncWord();
-inline int popc(uint32_t v) { return __builtin_popcount(v); }
 constexpr uint64_t kMergeSpan = 8;                 // candidates this close are the same sync seen with a few errors
 } // namespace
 
@@ -174,7 +174,7 @@ void DmFrameDecoder::push(const uint8_t* sym, size_t n, double timeSec, std::vec
         reg_ = (reg_ << 1) | s;
         total_++;
         if (total_ < 32) continue;
-        const int errN = popc((uint32_t)reg_ ^ kSyncWord);
+        const int errN = bits::popcount32((uint32_t)reg_ ^ kSyncWord);
         const int errI = 32 - errN;
         const int err = std::min(errN, errI);
         if (err > maxSyncErrors_) continue;

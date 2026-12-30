@@ -526,8 +526,6 @@ int bandState(const HfBand& b, double muf, double fmin) {
     return 1;
 }
 
-double scalingMuf(const IonoScaling& s) { return s.geometry == 2 ? s.pathMuf : s.geometry == 1 ? s.muf3000 : NAN; }
-
 std::string historyCsv(const std::vector<IonoHistPt>& h, const IonoSounder& s, const char* knownName) {
     std::string out = "time_utc,sounder,rate_khz_s,known,geometry,foE_mhz,foF1_mhz,foF2_mhz,hE_km,hF_km,m3000F2,muf3000F2_mhz,path_muf_mhz,distance_km\n";
     auto num = [](float v, const char* f) { char b[32]; if (std::isnan(v)) return std::string(); snprintf(b, sizeof b, f, v); return std::string(b); };

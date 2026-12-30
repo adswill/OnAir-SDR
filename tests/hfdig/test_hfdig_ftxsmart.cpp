@@ -109,6 +109,15 @@ int main(int argc, char** argv) {
         printf("noise: %d false decodes in %d slots\n", bad, (quick ? 1 : 2) * nSlots);
         CHECK(bad == 0, "noise: %d false decodes", bad);
     }
+    // noise where OSD or the assumed CQ bits found a word: FT2 and FT4 have several times the slots of FT8 an hour, and must not show them
+    if (want("noise") && !sweep) {
+        const struct { int mode, slots; uint64_t seed; } nn[] = {{2, 32, 9002}, {2, 32, 9022}, {1, 16, 9022}, {1, 16, 9026}};
+        for (const auto& n : nn) {
+            const auto d = ftxtest::decode(ftxtest::audio(n.mode, {}, n.slots, Faults(), n.seed), n.mode, kT0, true);
+            for (const auto& x : d) printf("  %s noise: false decode \"%s\"\n", ftxModeName(n.mode), x.msg.c_str());
+            CHECK(d.empty(), "%s noise, seed %d: %d false decodes", ftxModeName(n.mode), (int)n.seed, (int)d.size());
+        }
+    }
     // 4. the early decode: the audio up to 11.3 s into the slot is enough for a strong station; the full decode then replaces it
     if (want("early") && !sweep) {
         const std::string msg = "CQ K1ABC FN42", msg2 = "W9XYZ DL1ABC JO62";

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/dvbnip/dvbnip_rx.h"
+#include "dect2/common/str.h"
 #include "dect2/dvbs/dvbs_ip.h"
 #include <algorithm>
 #include <cctype>
@@ -17,11 +18,9 @@ namespace {
 constexpr int kAnnouncePort = 3937;
 const char* const kAnnounceGroup = "224.0.23.14";
 
-std::string lowerOf(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-
 // what a complete file is, from its Content-Type (the document's own root element is checked for the XML types)
 std::string kindOfType(const std::string& type) {
-    const std::string t = lowerOf(type);
+    const std::string t = str::lower(type);
     if (t.find("dvb-nip-nif") != std::string::npos) return "nif";
     if (t.find("dvb-nip-sif") != std::string::npos) return "sif";
     if (t.find("dvbisl") != std::string::npos) return "servicelist";
@@ -122,7 +121,7 @@ struct DvbNipReceiver::Impl {
             return;
         }
         for (const GwSession& g : gw.sessions) {
-            if (g.group != group || g.port != info.dport || lowerOf(g.protocol) != "flute") continue;
+            if (g.group != group || g.port != info.dport || str::lower(g.protocol) != "flute") continue;
             const std::string name = group + ":" + std::to_string(info.dport);
             session(name, false, group, src, info.dport, g.tsi).fr->push(payload, n);
             return;
@@ -131,7 +130,7 @@ struct DvbNipReceiver::Impl {
 
     void fileDone(Sess& s, const FluteFileInfo& info, const std::vector<uint8_t>& data) {
         std::string kind = kindOfType(info.type);
-        const bool xmlType = lowerOf(info.type).find("xml") != std::string::npos;
+        const bool xmlType = str::lower(info.type).find("xml") != std::string::npos;
         const std::string text(data.begin(), data.end());
         if ((kind.empty() || xmlType) && kind != "mpd" && !data.empty() && data.size() < (4u << 20)) {
             const std::string k = documentKind(text);

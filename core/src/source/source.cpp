@@ -456,7 +456,18 @@ private:
 
 class SyntheticSource : public PacedSource {
 public:
-    ~SyntheticSource() override { stop(); }
+    ~SyntheticSource() override { stop(); if (left_) leftBuilds_--; }
+
+    // A test signal with pictures and sound takes seconds to build, on a slow computer much longer, and nothing can interrupt that: a change of the
+    // mode waited for the signal of the mode before (ATSC 3.0: 40 s on a busy machine). run_ goes first: a build that ends after this line sees it
+    // and leaves the ring alone
+    bool stopLater() override {
+        run_ = false;
+        if (left_ || !building_) return left_;
+        left_ = true;
+        leftBuilds_++;
+        return true;
+    }
 
     bool retune(const TuneSettings& s, std::string&) override {
         std::lock_guard<std::mutex> lk(mu_);
@@ -476,8 +487,22 @@ protected:
         return true;
     }
 
+    // Around everything that builds a generator. A signal nobody waits for any more is finished first, so that quick changes do not pile up builds;
+    // go() is false when this source was stopped meanwhile
+    struct Building {
+        explicit Building(SyntheticSource& s) : s_(s) {
+            while (s_.run_ && leftBuilds_ > 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            s_.building_ = true;
+        }
+        ~Building() { s_.building_ = false; }
+        bool go() const { return s_.run_; }
+        SyntheticSource& s_;
+    };
+
     size_t produceMode(cf32* dst, size_t maxN) {   // the test signal of a mode added after FM
         if (regen_ || !ms_ || msMode_ != cfg_.mode) {
+            Building b(*this);
+            if (!b.go()) return 0;
             SynthMediaScope media(cfg_);   // Synthetic content: the picture and sound of the user's files (synth_media.h), built-in when none
             ms_ = makeModeSynth(cfg_.mode, cfg_, rate_);
             msMode_ = cfg_.mode;
@@ -497,6 +522,8 @@ protected:
         if (cfg_.mode >= 4) return produceMode(dst, maxN);
         if (cfg_.atsc) {
             if (regen_ || !agen_) {
+                Building b(*this);
+                if (!b.go()) return 0;
                 atsc::ChannelConfig cc;
                 cc.snrDb = cfg_.snrDb; cc.cfoHz = cfg_.cfoHz; cc.sroPpm = cfg_.sroPpm;
                 if (cfg_.echoDb > 0) cc.echoes.push_back({cfg_.echoDelay / rate_ * 1e6, -cfg_.echoDb, 0});
@@ -512,6 +539,8 @@ protected:
             return maxN;
         }
         if (regen_) {
+            Building b(*this);
+            if (!b.go()) return 0;
             SynthMediaScope media(cfg_);
             const bool withMedia = SynthMediaScope::current() != nullptr;
             if (cfg_.dvbt) {
@@ -583,6 +612,8 @@ protected:
     }
 
 private:
+    static inline std::atomic<int> leftBuilds_{0};   // sources that stopLater() let go and that are not gone yet
+    std::atomic<bool> building_{false}, left_{false};
     std::unique_ptr<atsc::Generator> agen_;
     std::unique_ptr<ModeSynth> ms_;
     int msMode_ = 0;

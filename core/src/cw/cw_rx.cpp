@@ -682,6 +682,5 @@ void CwReceiver::setTimingDecoder(int which) {
     p_->timingSel = which;   // the slice skimmers of the whole span follow in feed()
 }
 int CwReceiver::timingDecoder() const { return p_->timingSel.load(); }
-void CwReceiver::setKeyTap(std::function<void(int, double, bool)> cb) { p_->keyTap = std::move(cb); }
 
 } // namespace dect2

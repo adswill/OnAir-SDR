@@ -7,6 +7,7 @@
 // for every bit stream six data codings (NRZ, NRZI, G3RUH x^17 + x^12 + 1 descrambled, each in both polarities). Each of the resulting bit streams feeds an RTCM 3
 // framer that looks for 0xD3 + six zero bits at every bit offset and accepts a frame only when its CRC-24Q passes. The coding that produces valid frames names the link.
 #include "x40_int.h"
+#include "dect2/common/bits.h"
 #include "dect2/x40/rtk_proto.h"
 #include "dect2/gnss/rtcm3.h"
 #include <cmath>
@@ -22,8 +23,7 @@ constexpr double kWorkRate = 100000, kChanCut = 13000;
 constexpr int kPhases = 4, kRing = 16384, kVariants = 6, kPipes = 4, kLinks = kPipes * kVariants;
 constexpr double kBauds[2] = {9600, 19200};
 
-uint64_t getBits(const uint8_t* p, size_t start, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) { const size_t b = start + (size_t)i; v = (v << 1) | ((p[b >> 3] >> (7 - (b & 7))) & 1u); } return v; }
-int64_t getSigned(const uint8_t* p, size_t start, int n) { uint64_t v = getBits(p, start, n); if (v >> (n - 1)) v |= ~0ull << n; return (int64_t)v; }
+int64_t getSigned(const uint8_t* p, size_t start, int n) { uint64_t v = bits::getPackedMsb(p, start, n); if (v >> (n - 1)) v |= ~0ull << n; return (int64_t)v; }
 int popc(uint64_t v) { int c = 0; while (v) { v &= v - 1; c++; } return c; }
 
 struct Framer {
@@ -187,33 +187,33 @@ private:
 
     void parse(const uint8_t* p, size_t len, int total) {
         if (len < 2) return;
-        const int m = (int)getBits(p, 0, 12);
+        const int m = (int)bits::getPackedMsb(p, 0, 12);
         counts_[m]++;
         std::string txt = fmt("%s, %d bytes", rtk::messageName(m).c_str(), total);
         const size_t bits = len * 8;
         const bool withStn = (m >= 1001 && m <= 1013) || m == 1033 || m == 1029 || (m >= 1071 && m <= 1137);
-        if (withStn && bits >= 24) stn_ = (int)getBits(p, 12, 12);
+        if (withStn && bits >= 24) stn_ = (int)bits::getPackedMsb(p, 12, 12);
         if ((m == 1005 || m == 1006) && bits >= 152) {
             x_ = (double)getSigned(p, 34, 38) * 1e-4; y_ = (double)getSigned(p, 74, 38) * 1e-4; z_ = (double)getSigned(p, 114, 38) * 1e-4;
             hasPos_ = true; toGeodetic();
             txt += fmt(", ECEF %.4f %.4f %.4f, %.7f %.7f %.2f m", x_, y_, z_, lat_, lon_, h_);
-            if (m == 1006 && bits >= 168) { antHeight_ = (double)getBits(p, 152, 16) * 1e-4; txt += fmt(", antenna height %.4f m", antHeight_); }
+            if (m == 1006 && bits >= 168) { antHeight_ = (double)bits::getPackedMsb(p, 152, 16) * 1e-4; txt += fmt(", antenna height %.4f m", antHeight_); }
         } else if ((m == 1007 || m == 1008) && bits >= 32) {
-            size_t o = 24; const int n = (int)getBits(p, o, 8); o += 8;
+            size_t o = 24; const int n = (int)bits::getPackedMsb(p, o, 8); o += 8;
             ant_ = text(p, bits, o, n); o += (size_t)n * 8;
-            if (m == 1008 && o + 16 <= bits) { o += 8; const int ns = (int)getBits(p, o, 8); o += 8; serial_ = text(p, bits, o, ns); }
+            if (m == 1008 && o + 16 <= bits) { o += 8; const int ns = (int)bits::getPackedMsb(p, o, 8); o += 8; serial_ = text(p, bits, o, ns); }
             txt += ", " + ant_;
         } else if (m == 1033 && bits >= 32) {
-            size_t o = 24; int n = (int)getBits(p, o, 8); o += 8; ant_ = text(p, bits, o, n); o += (size_t)n * 8;
-            if (o + 16 <= bits) { o += 8; n = (int)getBits(p, o, 8); o += 8; const std::string as = text(p, bits, o, n); o += (size_t)n * 8; if (!as.empty()) ant_ += "  serial " + as; }
-            if (o + 8 <= bits) { n = (int)getBits(p, o, 8); o += 8; rcv_ = text(p, bits, o, n); o += (size_t)n * 8; }
-            if (o + 8 <= bits) { n = (int)getBits(p, o, 8); o += 8; fw_ = text(p, bits, o, n); o += (size_t)n * 8; }
-            if (o + 8 <= bits) { n = (int)getBits(p, o, 8); o += 8; serial_ = text(p, bits, o, n); }
+            size_t o = 24; int n = (int)bits::getPackedMsb(p, o, 8); o += 8; ant_ = text(p, bits, o, n); o += (size_t)n * 8;
+            if (o + 16 <= bits) { o += 8; n = (int)bits::getPackedMsb(p, o, 8); o += 8; const std::string as = text(p, bits, o, n); o += (size_t)n * 8; if (!as.empty()) ant_ += "  serial " + as; }
+            if (o + 8 <= bits) { n = (int)bits::getPackedMsb(p, o, 8); o += 8; rcv_ = text(p, bits, o, n); o += (size_t)n * 8; }
+            if (o + 8 <= bits) { n = (int)bits::getPackedMsb(p, o, 8); o += 8; fw_ = text(p, bits, o, n); o += (size_t)n * 8; }
+            if (o + 8 <= bits) { n = (int)bits::getPackedMsb(p, o, 8); o += 8; serial_ = text(p, bits, o, n); }
             txt += ", " + ant_ + ", " + rcv_;
         } else if ((m == 1019 || m == 1020) && bits >= 18) {
-            txt += fmt(", satellite %d", (int)getBits(p, 12, 6));
+            txt += fmt(", satellite %d", (int)bits::getPackedMsb(p, 12, 6));
         } else if (m >= 1071 && m <= 1137 && (m - 1071) % 10 >= 1 && (m - 1071) % 10 <= 7 && bits >= 169) {
-            const int ns = popc(getBits(p, 73, 64)), nsig = popc(getBits(p, 137, 32));
+            const int ns = popc(bits::getPackedMsb(p, 73, 64)), nsig = popc(bits::getPackedMsb(p, 137, 32));
             static const char* sys[] = {"GPS", "GLONASS", "Galileo", "SBAS", "QZSS", "BeiDou", "NavIC"};
             const int s = (m - 1071) / 10;
             if (s <= 6) { sats_[std::string("satellites ") + sys[s]] = fmt("%d satellites, %d signals (MSM%d)", ns, nsig, (m - 1071) % 10); }
@@ -236,7 +236,7 @@ private:
     }
     static std::string text(const uint8_t* p, size_t bits, size_t o, int n) {
         std::string s;
-        for (int i = 0; i < n && o + 8 <= bits; i++, o += 8) { const char ch = (char)getBits(p, o, 8); s += (ch >= 32 && ch < 127) ? ch : '?'; }
+        for (int i = 0; i < n && o + 8 <= bits; i++, o += 8) { const char ch = (char)bits::getPackedMsb(p, o, 8); s += (ch >= 32 && ch < 127) ? ch : '?'; }
         return s;
     }
     void toGeodetic() {

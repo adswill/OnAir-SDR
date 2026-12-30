@@ -2,6 +2,8 @@
 // Protocol: ibelinp/ic-r8600-usb-iq (MIT, Pieter Ibelings 2026) and the SoapySDR module of Pawel "Topol" Topolski (MIT, "Topol in collaboration
 // with AI"); see THIRD_PARTY.md.
 #include "dect2/common/incognito.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/str.h"
 #include "dect2/source/icom_r8600.h"
 #include "dect2/engine/updater.h"
 #include "native_common.h"
@@ -152,15 +154,7 @@ namespace {
 constexpr size_t kMaxRecords = 64, kMaxBytes = 64 * 1024;
 constexpr uint16_t kCpucs = 0xE600;
 
-uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
-std::string hexOf(const std::vector<uint8_t>& d) {
-    static const char* h = "0123456789abcdef";
-    std::string s;
-    for (uint8_t b : d) { s += h[b >> 4]; s += h[b & 15]; }
-    return s;
-}
 int hexVal(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 }   // namespace
 
@@ -174,8 +168,8 @@ bool sptToRecords(const std::vector<uint8_t>& d, std::vector<FwRecord>& out, std
     while (off < d.size()) {
         if (d.size() - off < 32 || memcmp(d.data() + off, "CSPT", 4) != 0) { err = "the .spt file is damaged (no CSPT record at byte " + std::to_string(off) + ")"; out.clear(); return false; }
         const uint8_t* h = d.data() + off;
-        const uint8_t bmRequestType = (uint8_t)(le32(h + 12) >> 24), bRequest = h[16];
-        const uint32_t plen = le32(h + 28);
+        const uint8_t bmRequestType = (uint8_t)(endian::loadLe32(h + 12) >> 24), bRequest = h[16];
+        const uint32_t plen = endian::loadLe32(h + 28);
         if (plen > d.size() - off - 32) { err = "the .spt file is damaged (a record runs past the end)"; out.clear(); return false; }
         if (bmRequestType != 0x40 || bRequest != 0xA0) {
             err = "the .spt file has a record that is not a firmware RAM write (type " + std::to_string(bmRequestType) + ", request " + std::to_string(bRequest) + "); not loading it";
@@ -184,7 +178,7 @@ bool sptToRecords(const std::vector<uint8_t>& d, std::vector<FwRecord>& out, std
         }
         if (out.size() >= kMaxRecords) { err = "the .spt file has too many records"; out.clear(); return false; }
         FwRecord r;
-        r.wValue = le16(h + 18);
+        r.wValue = endian::loadLe16(h + 18);
         r.data.assign(d.begin() + (long)(off + 32), d.begin() + (long)(off + 32 + plen));
         out.push_back(std::move(r));
         off += 32 + plen;
@@ -197,7 +191,7 @@ std::string recordsToJson(const std::vector<FwRecord>& recs) {
     std::string s = "[";
     for (size_t i = 0; i < recs.size(); i++) {
         if (i) s += ", ";
-        s += "{\"wValue\": " + std::to_string(recs[i].wValue) + ", \"data\": \"" + hexOf(recs[i].data) + "\"}";
+        s += "{\"wValue\": " + std::to_string(recs[i].wValue) + ", \"data\": \"" + str::toHex(recs[i].data, false) + "\"}";
     }
     s += "]\n";
     return s;

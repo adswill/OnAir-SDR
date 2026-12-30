@@ -102,8 +102,6 @@ public:
     // Never throws. Thread safe: tool calls run one at a time.
     std::string handleMessage(const std::string& text);
 
-    // The tools as MCP lists them (name, description, inputSchema), for tests and docs
-    Json toolsList() const;
     // Calls a tool directly (tests, the GUI's "try it"): the same path as tools/call
     Json callTool(const std::string& name, const Json& args);
 

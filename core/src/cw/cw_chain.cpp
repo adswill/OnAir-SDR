@@ -121,7 +121,6 @@ bool Chain::farnsworth() const {
     FistStats s; p_->dec.stats(s);
     return s.locked && s.charGapDots > 4.2f;
 }
-float Chain::markLevel() const { return p_->adaptive ? p_->hi : p_->lHi; }
 float Chain::noiseLevel() const { return p_->adaptive ? p_->lo : p_->lLo; }
 uint64_t Chain::unknownChars() const { return p_->unknown; }
 

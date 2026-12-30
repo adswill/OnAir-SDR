@@ -3,6 +3,7 @@
 
 // The spot feeds of the Ham screen (4.0): see ham_net.h.
 #include "dect2/common/incognito.h"
+#include "dect2/common/str.h"
 #include "dect2/net/netgate.h"
 #include "dect2/ham/ham_net.h"
 #include "../net/tcp_client.h"
@@ -22,7 +23,6 @@
 namespace dect2::ham {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 double nowUtc() { return (double)time(nullptr); }
 std::string hhmm(double t) {
     const long long d = ((long long)t % 86400 + 86400) % 86400;
@@ -59,7 +59,7 @@ std::vector<std::string> TelnetLines::feed(const char* d, size_t n) {
     return out;
 }
 bool telnetAsksCall(const std::string& t) {
-    const std::string l = lower(t);
+    const std::string l = str::lower(t);
     return l.find("login:") != std::string::npos || l.find("your call") != std::string::npos || l.find("callsign:") != std::string::npos ||
            l.find("call:") != std::string::npos;
 }

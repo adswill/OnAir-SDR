@@ -3,6 +3,7 @@
 
 #include "cdr_audio.h"
 #include "dect2/cdr/cdr_dra.h"
+#include "dect2/cdr/cdr_units.h"
 #include <algorithm>
 
 namespace dect2 {
@@ -10,15 +11,6 @@ namespace dect2 {
 namespace {
 constexpr int kStuckUnits = 80;      // units in (about 1.7 s of sound) without a single sound frame out: the decoder is rebuilt
 constexpr int kDeviceRetry = 40;     // sub-frames between attempts to open a sound device that failed
-
-// The DRA frame at the start of `p` (0x7FFF sync, then the header's frame size in 32-bit words), its length in bytes; 0 if there is none.
-size_t draFrameBytes(const uint8_t* p, size_t n) {
-    if (n < 6 || p[0] != 0x7F || p[1] != 0xFF) return 0;
-    const uint32_t v = (uint32_t)p[2] << 24 | (uint32_t)p[3] << 16 | (uint32_t)p[4] << 8 | p[5];
-    const size_t words = (v >> 31) ? (v >> 17) & 0x1FFF : (v >> 21) & 0x3FF;
-    const size_t bytes = words * 4;
-    return words >= 2 && bytes <= n ? bytes : 0;
-}
 }
 
 CdrAudio::CdrAudio(bool headless) : headless_(headless) {}
@@ -61,7 +53,7 @@ void CdrAudio::play(int want, uint16_t id, const std::vector<cdr::AudioUnit>& un
             const uint8_t* d = u.data.data();
             const size_t n = u.data.size();
             size_t at = 0, fed = 0;
-            for (size_t fb; (fb = draFrameBytes(d + at, n - at)) != 0; at += fb, fed++)
+            for (size_t fb; (fb = cdr::draFrameBytes(d + at, n - at)) != 0; at += fb, fed++)
                 if (api_->send(dra_, const_cast<unsigned char*>(d + at), (int)fb) != 0) { sent = false; break; }
             if (!fed && sent) sent = api_->send(dra_, const_cast<unsigned char*>(d), (int)n) == 0;      // no header found: the decoder decides
         }

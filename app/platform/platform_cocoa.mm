@@ -404,7 +404,6 @@ void showFatalError(const char* title, const char* text) {
 
 Prefs& basePrefs() { static DefaultsPrefs p; return p; }
 
-std::vector<std::string> uiFontCandidates() { return {"/System/Library/Fonts/Helvetica.ttc"}; }
 std::vector<std::string> cjkFontCandidates(const std::string& lang) {
     return cjkFontOrder(lang, {"/System/Library/Fonts/\xE3\x83\x92\xE3\x83\xA9\xE3\x82\xAE\xE3\x83\x8E\xE8\xA7\x92\xE3\x82\xB4\xE3\x82\xB7\xE3\x83\x83\xE3\x82\xAF W3.ttc"},
                         // Hiragino Sans GB first: one weight for every character; STHeiti draws those with simplified radicals (诊 错 辑) heavier

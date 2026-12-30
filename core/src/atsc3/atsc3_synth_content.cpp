@@ -76,16 +76,14 @@ void drawCard(AVFrame* f, int n) {
 }
 
 // ---------------------------------------------------------------- box helpers
-uint32_t rd32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-void wr32(uint8_t* p, uint32_t v) { dect2::endian::storeBe32(p, v); }
-uint64_t rd64(const uint8_t* p) { return ((uint64_t)rd32(p) << 32) | rd32(p + 4); }
-void wr64(uint8_t* p, uint64_t v) { wr32(p, (uint32_t)(v >> 32)); wr32(p + 4, (uint32_t)v); }
+uint64_t rd64(const uint8_t* p) { return ((uint64_t)endian::loadBe32(p) << 32) | endian::loadBe32(p + 4); }
+void wr64(uint8_t* p, uint64_t v) { endian::storeBe32(p, (uint32_t)(v >> 32)); endian::storeBe32(p + 4, (uint32_t)v); }
 
 // the first box of this type between begin and end: its start and size
 bool findBox(const std::vector<uint8_t>& d, size_t begin, size_t end, const char* type, size_t& pos, size_t& size) {
     end = std::min(end, d.size());
     while (begin + 8 <= end) {
-        const size_t sz = rd32(&d[begin]);
+        const size_t sz = endian::loadBe32(&d[begin]);
         if (sz < 8 || begin + sz > end) return false;
         if (!memcmp(&d[begin + 4], type, 4)) { pos = begin; size = sz; return true; }
         begin += sz;
@@ -103,14 +101,14 @@ uint32_t trackTimescale(const std::vector<uint8_t>& init) {
     if (!findBox(init, mp + 8, mp + ms, "mdhd", hp, hs)) return 0;
     const int ver = init[hp + 8];
     const size_t off = hp + 8 + 4 + (ver == 1 ? 16 : 8);
-    return off + 4 <= init.size() ? rd32(&init[off]) : 0;
+    return off + 4 <= init.size() ? endian::loadBe32(&init[off]) : 0;
 }
 
 // Splits what the muxer wrote: ftyp + moov as the init segment, and every moof + mdat pair as a fragment (other boxes, such as an mfra at the end, are left out).
 bool splitFragments(const uint8_t* d, size_t n, std::vector<uint8_t>& init, std::vector<std::vector<uint8_t>>& segs) {
     size_t pos = 0;
     while (pos + 8 <= n) {
-        const size_t sz = rd32(d + pos);
+        const size_t sz = endian::loadBe32(d + pos);
         if (sz < 8 || pos + sz > n) break;
         const char* t = (const char*)d + pos + 4;
         if (!memcmp(t, "ftyp", 4) || !memcmp(t, "moov", 4)) init.insert(init.end(), d + pos, d + pos + sz);
@@ -417,14 +415,14 @@ std::vector<uint8_t> shiftedFragment(const Content& c, bool video, int slot, uin
     size_t mp, ms;
     if (!findBox(f, 0, f.size(), "moof", mp, ms)) return f;
     size_t hp, hs;
-    if (findBox(f, mp + 8, mp + ms, "mfhd", hp, hs) && hs >= 16) wr32(&f[hp + 12], rd32(&f[hp + 12]) + (uint32_t)(cycle * (uint64_t)c.slots));
+    if (findBox(f, mp + 8, mp + ms, "mfhd", hp, hs) && hs >= 16) endian::storeBe32(&f[hp + 12], endian::loadBe32(&f[hp + 12]) + (uint32_t)(cycle * (uint64_t)c.slots));
     size_t tp, ts;
     for (size_t pos = mp + 8; findBox(f, pos, mp + ms, "traf", tp, ts); pos = tp + ts) {
         size_t dp, ds;
         if (!findBox(f, tp + 8, tp + ts, "tfdt", dp, ds)) continue;
         const int ver = f[dp + 8];
         if (ver == 1 && ds >= 20) wr64(&f[dp + 12], rd64(&f[dp + 12]) + cycle * (uint64_t)loop);
-        else if (ds >= 16) wr32(&f[dp + 12], rd32(&f[dp + 12]) + (uint32_t)(cycle * (uint64_t)loop));
+        else if (ds >= 16) endian::storeBe32(&f[dp + 12], endian::loadBe32(&f[dp + 12]) + (uint32_t)(cycle * (uint64_t)loop));
     }
     return f;
 }

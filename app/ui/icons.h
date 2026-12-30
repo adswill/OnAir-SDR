@@ -182,8 +182,6 @@ inline void draw(Ic id, ImVec2 centre, float size, ImU32 col, ImDrawList* dl = n
 
 // ---- widgets -----------------------------------------------------------------------------------------------------
 
-inline float iconSize() { return ImGui::GetFontSize() * 0.95f; }
-
 // The place of an icon before a word
 inline void iconInline(Ic id, ImU32 col, float scale = 1.f) {
     (void)id; (void)col; (void)scale;

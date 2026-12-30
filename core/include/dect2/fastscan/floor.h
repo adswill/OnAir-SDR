@@ -58,7 +58,6 @@ public:
     // in: one hop's bins (binsPerHop of them). Updates the profile and writes in - profile to out.
     void apply(const float* in, float* out);
     const std::vector<float>& profile() const { return prof_; }
-    int hopsSeen() const { return n_; }
     void reset() { std::fill(prof_.begin(), prof_.end(), 0.f); n_ = 0; }
 private:
     std::vector<float> prof_, tmp_;

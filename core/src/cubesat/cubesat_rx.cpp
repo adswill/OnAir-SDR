@@ -34,8 +34,6 @@ using pktdemod::kMidRate;
 constexpr int64_t kDupWindow = (int64_t)(0.05 * kMidRate);
 constexpr int kAsmMaxErr = 2;
 
-int popcount32(uint32_t v) { return dect2::bits::popcount(v); }
-
 uint64_t hashBytes(const std::vector<uint8_t>& d) {
     uint64_t h = 1469598103934665603ULL;
     for (uint8_t b : d) { h ^= b; h *= 1099511628211ULL; }
@@ -68,7 +66,7 @@ struct AsmFramer {
             if (++nb < 32) return;
             for (int k = 0; k < 2; k++) {
                 const uint32_t a = k ? kAsmCcsds : kAsmAx100;
-                const int e = popcount32(sh ^ a), ei = popcount32(~sh ^ a);
+                const int e = bits::popcount32(sh ^ a), ei = bits::popcount32(~sh ^ a);
                 if (e <= kAsmMaxErr || ei <= kAsmMaxErr) {
                     inv = ei < e; ccsds = k == 1;
                     acc = 0; accBits = 0; body.clear();

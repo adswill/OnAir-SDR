@@ -214,8 +214,8 @@ void tunerLine(App& a) {
         if (s.km >= 0) ImGui::TextDisabled(tr("Nearest active: %s, %.0f km"), s.name.c_str(), s.km);
         else ImGui::TextDisabled(tr("Active: %s"), s.name.c_str());
         for (const auto& f : s.freqs) {
-            ImGui::SameLine();
             char b[32]; snprintf(b, sizeof b, "%d##hfnt%d", f.khz, f.khz);
+            sameLineIf(ImGui::CalcTextSize(b, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x);
             if (ImGui::SmallButton(b)) tuneKhz(a, f.khz);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Tune to %d kHz (%s)"), f.khz, srcText(f.sources));
         }

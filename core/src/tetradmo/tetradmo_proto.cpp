@@ -172,26 +172,6 @@ bool parseSyncH(const Bits& b, int commType, DmMessage& o) {
     return true;
 }
 
-Bits encodeDmacData(const DmacData& d, int commType, int len) {
-    Bits b;
-    W w{b};
-    w.u(0, 2);                                  // MAC PDU type 00: DMAC-DATA
-    w.u(0, 1);                                  // fill
-    w.u(d.secondHalfStolen ? 1 : 0, 1);
-    w.u(0, 1);                                  // fragmentation
-    w.u(d.nullPdu ? 1 : 0, 1);
-    if (!d.nullPdu) {
-        w.u((uint32_t)d.msg.frameCountdown, 2);
-        w.u((uint32_t)d.aiEncState, 2);
-        w.u((uint32_t)d.msg.destType, 2); w.u(d.msg.dest, 24);
-        w.u((uint32_t)d.msg.srcType, 2); w.u(d.msg.src, 24);
-        w.u(commType < 2 ? d.msg.mni : 0, 24);
-        w.u((uint32_t)d.msg.messageType, 5);
-    }
-    b.resize((size_t)len);
-    return b;
-}
-
 bool parseDmacData(const Bits& b, int commType, DmacData& o) {
     if (b.size() < 8) return false;
     R r{b};

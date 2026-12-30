@@ -46,7 +46,6 @@ public:
     bool sendData(const uint8_t* p, size_t n, std::string& err);       // DATA on the stream, split to the frame size; false = flow-control window empty or the link failed
     bool pump(int waitMs, std::string& err);                           // read and answer frames for up to waitMs; false when the call or the connection ended (err says why)
     void close();
-    bool streamEnded() const;
 private:
     struct Impl;
     Impl* p_;

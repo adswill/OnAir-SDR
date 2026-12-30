@@ -90,7 +90,6 @@ public:
         if ((int)a.pis.size() >= minNew) { a.on = true; a.text = std::to_string(a.pis.size()) + " foreign stations that are not heard here normally: tropo or sporadic-E opening"; }
         return a;
     }
-    void clearNow() { now_.clear(); }
 private:
     struct Now { int reads = 0; double snr = -99; int pi = 0; double mhz = 0; };
     static long key(int pi, double mhz) { return (long)pi * 100000L + std::lround(mhz * 10.0); }

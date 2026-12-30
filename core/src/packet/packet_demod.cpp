@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The FM front end of the packet receivers: see packet_demod.h.
+#include "../dsp/decimation.h"
 #include "dect2/packet/packet_demod.h"
 #include "dect2/dsp/baseband_filter.h"
 #include <algorithm>
@@ -16,38 +17,6 @@ namespace {
 using dect2::math::kPi;
 constexpr size_t kNoiseBlocks = 250;           // the noise floor is a low percentile of the last 5 s
 
-int pickDecimation(double fs) {
-    const int hi = std::max(1, (int)std::floor(fs / kMidRate));
-    const int lo = std::max(1, (int)std::floor(fs / 130000.0));
-    auto largestPrime = [](int v) {
-        int lp = 1;
-        for (int p = 2; p <= v; p++) while (v % p == 0) { lp = p; v /= p; }
-        return lp;
-    };
-    int best = hi, bestPrime = largestPrime(hi);
-    for (int d = hi; d >= lo; d--) {
-        const int lp = largestPrime(d);
-        if (lp <= 7) { best = d; bestPrime = lp; break; }
-        if (lp < bestPrime) { best = d; bestPrime = lp; }
-    }
-    return best;
-}
-
-std::vector<int> splitFactors(int d) {
-    std::vector<int> primes;
-    for (int p = 2; d > 1;) {
-        if (d % p == 0) { primes.push_back(p); d /= p; }
-        else p++;
-    }
-    std::sort(primes.rbegin(), primes.rend());
-    std::vector<int> stages;
-    for (int p : primes) {
-        if (!stages.empty() && stages.back() * p <= 8) stages.back() *= p;
-        else stages.push_back(p);
-    }
-    return stages;
-}
-
 } // namespace
 
 bool FmFront::configure(double rate, double minRate) {
@@ -55,7 +24,7 @@ bool FmFront::configure(double rate, double minRate) {
     ready = false;
     stages.clear();
     if (fs < minRate - 1) return false;
-    const int d = pickDecimation(fs);
+    const int d = pickDecimation(fs, kMidRate, 130000.0);
     const std::vector<int> f = splitFactors(d);
     double r = fs;
     stages.assign(f.size(), dmr::Fir<cf32>());

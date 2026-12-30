@@ -299,9 +299,6 @@ struct BearerDemod::Impl {
         // raw symbols of this frame, plus timing early/late at the pilots
         frameSyms.resize(mos);
         for (int i = 0; i < mos; i++) frameSyms[i] = at(frameStart + spsEst * i);
-        double pwr = 0;
-        for (auto& v : frameSyms) pwr += std::norm(v);
-        pwr /= mos;
         const std::vector<int>& pp = layout.pilotPos;
         const int L = B0.ds + 1;
         // fine frequency: pairwise phase rotation of the pilots
@@ -600,8 +597,6 @@ void BearerDemod::reset() { p_->hardReset(); }
 void BearerDemod::feed(const cf32* x, size_t n) { p_->feed(x, n); }
 const DemodStatus& BearerDemod::status() const { return p_->st; }
 void BearerDemod::takeLines(std::vector<std::string>& out) { out = std::move(p_->lines); p_->lines.clear(); }
-void BearerDemod::setDecodeAll(bool on) { p_->decodeAll = on; }
 void BearerDemod::setDataSink(DataSink* sink, int carrierId) { p_->sink = sink; p_->sinkId = carrierId; }
-void BearerDemod::setForceBearer(int idx) { p_->force = idx; if (idx >= 0) { p_->bearerIdx = idx; p_->decided = idx; } else p_->decided = -1; }
 
 } // namespace dect2::bgan

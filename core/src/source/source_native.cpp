@@ -113,6 +113,11 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         out.erase(std::remove_if(out.begin(), out.end(), [](const DeviceInfo& d) {
             return d.board == "mirics" && d.nativeArgs.size() >= 9 && d.nativeArgs.compare(d.nativeArgs.size() - 9, 9, "1df7:2500") == 0;
         }), out.end());
+    const bool apiRsp1a = std::any_of(out.begin(), out.end(), [](const DeviceInfo& d) { return d.board == "sdrplay" && d.name.rfind("SDRplay RSP1A", 0) == 0; });
+    if (apiRsp1a)
+        out.erase(std::remove_if(out.begin(), out.end(), [](const DeviceInfo& d) {
+            return d.board == "mirics" && d.nativeArgs.size() >= 9 && d.nativeArgs.compare(d.nativeArgs.size() - 9, 9, "1df7:3000") == 0;
+        }), out.end());
     return out;
 }
 
@@ -124,6 +129,14 @@ std::unique_ptr<TxSink> makeNativeTxSink(const DeviceInfo& d) {
     if (d.board == "spectran") return native::makeSpectranTx(d);   // ---- spectran
     if (d.board == "signalhound") return native::makeSignalHoundTx(d);   // ---- signalhound (the VSG60A / VSG200 generators)
     return nullptr;
+}
+
+static std::function<std::unique_ptr<IqSource>(const DeviceInfo&)> g_testTvChipFactory;
+void setTestTvChipFactory(std::function<std::unique_ptr<IqSource>(const DeviceInfo&)> f) { g_testTvChipFactory = std::move(f); }
+
+std::unique_ptr<IqSource> makeTvChipSource(const DeviceInfo& d) {
+    if (g_testTvChipFactory) return g_testTvChipFactory(d);
+    return d.kind == DeviceInfo::Native && d.board == "rtlsdr" ? native::makeRtlTv(d) : nullptr;
 }
 
 std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {

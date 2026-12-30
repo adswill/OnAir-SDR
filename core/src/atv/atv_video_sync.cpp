@@ -277,7 +277,29 @@ void AtvVideo::Impl::normalPulse(double t0, double t1) {
     }
 }
 
+// 625 or 525 lines? The line period says it only when the line rate is right. The lines from one field sync to the next say it always: three
+// spacings in a row that belong to the other count change the format.
+void AtvVideo::Impl::fieldSpacing(double t_v) {
+    const double n = fsT > 0 ? (t_v - fsT) / P : 0;
+    fsT = t_v;
+    if (rast != 0 || prm.forceSys >= 0 || !fmtKnown) return;
+    const int other = fmt.lines == 625 ? 525 : 625;
+    if (std::fabs(n - 0.5 * fmt.lines) < 3.0) fsWrong = 0;
+    if (std::fabs(n - 0.5 * other) >= 3.0 || ++fsWrong < 3) return;
+    fsWrong = 0;
+    haveVsync = false; vsyncMiss = 0; curField = -1; fieldLines = 0; prevValid = false;
+    wholeFields = false; sameRun = altRun = 0;
+    restartColour();
+    colourKind = startColour();
+    chromaAvg.reset();
+    makeFormat(other);
+    char b[120];
+    snprintf(b, sizeof b, "analog TV: %d lines, counted between the field syncs (line period %.3f us)", other, P / spu);
+    doLog(b);
+}
+
 void AtvVideo::Impl::vsync(double t_v) {
+    fieldSpacing(t_v);
     // where does it fall on the line grid: on a line sync (first field) or half-way (second field)?
     const double d = (t_v - tNext) / P;
     const double fr = d - std::floor(d + 0.5);
@@ -290,6 +312,13 @@ void AtvVideo::Impl::vsync(double t_v) {
         if (std::fabs(dt - expect) > 3.0 && std::fabs(dt - 2 * expect) > 3.0 && std::fabs(dt - expect * 3) > 3.0) ok = vsyncMiss > 6;
     }
     if (!ok) return;
+    if (haveVsync && rast == 0) {
+        const double dt = (t_v - vsyncT) / P;
+        if (field != vsyncField) { altRun++; sameRun = 0; }
+        else if (std::fabs(dt - fmt.lines / 2.0) < 3.0) { sameRun++; altRun = 0; fieldH = 2 * (int)std::lround(dt); }
+        if (sameRun >= 3) wholeFields = true;
+        if (altRun >= 2) wholeFields = false;
+    }
     if (haveVsync) finishField();
     haveVsync = true; vsyncT = t_v; vsyncField = field; vsyncMiss = 0; vsyncCount++;
     curField = field; fieldLines = 0;
@@ -353,7 +382,8 @@ bool AtvVideo::Impl::analyseFold(const std::vector<float>& a, Acq& r) const {
         const double dP = cb / 400.0;
         double bestM = -1e30, bestP = 0;
         std::vector<double> m, pmaxv; std::vector<int> cnt;
-        for (double p = R.pMin; p <= R.pMax; p += dP) {
+        // (625 and 525 lines: near the standard line rates only. A wider search takes longer and finds more false periods in noise)
+        for (double p = g == 0 ? 62.8 : R.pMin, pe = g == 0 ? 64.9 : R.pMax; p <= pe; p += dP) {
             fold(d, cb, p, m, cnt);
             const int nb = (int)m.size();
             double pm = -1e30;
@@ -554,6 +584,7 @@ void AtvVideo::Impl::commit(const Acq& r) {
     lineQ.clear();
     acq.clear();
     pState = 0;
+    fsT = 0; fsWrong = 0; wholeFields = false; sameRun = altRun = 0;     // (left from before, they would count against the new signal)
     makeFormat(r.lines);
     if (pol < 0) positiveLevels();
     {
@@ -600,7 +631,9 @@ void AtvVideo::Impl::processLines() {
     if (vbiPending && vbiT + 14 * P + 30 <= (double)nAbs && lineGain() > 0) { captureVbi(); vbiPending = false; }
     // a field sync that did not come: after about a field and a half without one the vertical position is lost
     if (haveVsync && loopRunning && fmtKnown && (double)nAbs - vsyncT > (fmt.lines * 0.5 * 1.6) * P) {
-        vsyncMiss++; vsyncT += fmt.lines * 0.5 * P; vsyncH += fmt.lines; vsyncField ^= 1;     // keep counting: the next field is due
+        const int fh = wholeFields ? fieldH : fmt.lines;       // half lines in a field
+        vsyncMiss++; vsyncT += fh * 0.5 * P; vsyncH += fh;     // keep counting: the next field is due
+        if (!wholeFields) vsyncField ^= 1;
         // The slicer cuts the broad pulses of the field sync to pieces in noise (the line sync survives better): once a field sync is missed
         // and the sync is not far above the noise, the matched filters take over, which find them down to the lowest signals.
         if (!weakMode && vsyncMiss >= 2 && levelsValid && noiseVar > 0 && (Tr - Br) < 1.6 * std::sqrt(noiseVar)) {
@@ -767,7 +800,8 @@ void AtvVideo::Impl::processLine(const LineRec& r) {
         }
     }
     secamLineOk = false;
-    if ((F.lines == 625 || F.lines == 525) && wantColour && r.hadPulse && gainValid && haveVsync && (colourKind < 0 || colourKind == kAtvSecam)) secamLine(tL, havePicture);
+    if ((F.lines == 625 || F.lines == 525) && wantColour && r.hadPulse && gainValid && haveVsync && (colourKind < 0 || monoAuto || colourKind == kAtvSecam)) secamLine(tL, havePicture);
+    if (fmVideo && !emphUndone && r.hadPulse && !inVbi && colourKind < 0) measureShoot(tL);
     if (wantColour && r.hadPulse && gainValid && !inVbi && (F.lines == 625 || F.lines == 525 || F.ntsc)) burstAndColour(tL, havePicture);
     if (havePicture) {
         extractPicture(tL, row, field);

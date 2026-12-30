@@ -74,8 +74,6 @@ HdlcResult hdlcFrames(const Bits& d) {
     return r;
 }
 
-double rateOfTurn(int raw) { return onair_ais_rate_of_turn(raw); }
-int classOfMmsi(uint32_t mmsi, int type) { return onair_ais_class_of_mmsi(mmsi, type); }
 bool mmsiPlausible(uint32_t mmsi) { return onair_ais_mmsi_plausible(mmsi); }
 bool acceptableAis(const AisMsg& m, bool decoded) { return onair_ais_acceptable(m.type, m.valid, m.mmsi, decoded); }
 

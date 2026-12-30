@@ -44,11 +44,6 @@ void convolvePlane(const float* in, float* out, int w, int h, const std::vector<
     });
 }
 
-void boxPlane(const float* in, float* out, int w, int h, int r) {
-    std::vector<float> k((size_t)(2 * r + 1), 1.f / (2 * r + 1));
-    convolvePlane(in, out, w, h, k);
-}
-
 std::vector<float> lumaPlane(const ImageF& im) {
     const size_t n = (size_t)im.w * im.h;
     if (im.ch == 1) return std::vector<float>(im.d.begin(), im.d.begin() + (ptrdiff_t)n);
@@ -87,12 +82,6 @@ ImageF fromRgba(const uint8_t* rgba, int w, int h, bool forceGrey) {
     } else {
         for (int c = 0; c < 3; c++) { float* p = im.plane(c); for (size_t i = 0; i < n; i++) p[i] = rgba[i * 4 + (size_t)c] / 255.f; }
     }
-    return im;
-}
-
-ImageF fromGrey(const uint8_t* g, int w, int h) {
-    ImageF im(w, h, 1);
-    for (size_t i = 0; i < im.d.size(); i++) im.d[i] = g[i] / 255.f;
     return im;
 }
 
@@ -271,12 +260,6 @@ ImageF enhance(const ImageF& in, const Params& p, Report* rep, bool preview) {
     r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (rep) *rep = r;
     return im;
-}
-
-std::vector<uint8_t> enhanceRgba(const uint8_t* rgba, int w, int h, const Params& p, int& ow, int& oh, Report* rep, bool preview) {
-    ImageF out = enhance(fromRgba(rgba, w, h), p, rep, preview);
-    ow = out.w; oh = out.h;
-    return toRgba(out);
 }
 
 void splitView(const uint8_t* before, const uint8_t* after, int w, int h, float splitX, uint8_t* out) {

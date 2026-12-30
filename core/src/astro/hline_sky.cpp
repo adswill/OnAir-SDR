@@ -8,6 +8,7 @@
 //  Dynamical LSR: Schoenrich, Binney & Dehnen 2010, MNRAS 403, 1829: (U, V, W) = (11.1, 12.24, 7.25) km/s.
 //  Earth rotation speed 0.4651 km/s at the equator: omega = 7.2921159e-5 rad/s, a = 6378.137 km, flattening 1/298.257.
 #include "dect2/astro/hline.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 
@@ -17,8 +18,7 @@ namespace hl {
 
 namespace {
 constexpr double kD2R = M_PI / 180.0;
-double wrap360(double a) { a = std::fmod(a, 360.0); return a < 0 ? a + 360.0 : a; }
-double wrap180(double a) { a = wrap360(a); return a > 180 ? a - 360 : a; }
+double wrap180(double a) { a = dsp::wrap360(a); return a > 180 ? a - 360 : a; }
 struct V3 { double x, y, z; };
 V3 unit(const Eq& e) { const double a = e.raDeg * kD2R, d = e.decDeg * kD2R; return {std::cos(d) * std::cos(a), std::cos(d) * std::sin(a), std::sin(d)}; }
 double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -56,23 +56,23 @@ Utc fromJulianDate(double jd) {
 
 double gmstDeg(double jd) {
     const double T = (jd - 2451545.0) / 36525.0;
-    return wrap360(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T - T * T * T / 38710000.0);
+    return dsp::wrap360(280.46061837 + 360.98564736629 * (jd - 2451545.0) + 0.000387933 * T * T - T * T * T / 38710000.0);
 }
-double lmstDeg(double jd, double lon) { return wrap360(gmstDeg(jd) + lon); }
+double lmstDeg(double jd, double lon) { return dsp::wrap360(gmstDeg(jd) + lon); }
 
 Gal galacticFromJ2000(const Eq& e) {
     const double ag = 192.85948 * kD2R, dg = 27.12825 * kD2R, ln = 122.93192 * kD2R;
     const double a = e.raDeg * kD2R, d = e.decDeg * kD2R;
     const double sb = std::sin(d) * std::sin(dg) + std::cos(d) * std::cos(dg) * std::cos(a - ag);
     const double l = ln - std::atan2(std::cos(d) * std::sin(a - ag), std::sin(d) * std::cos(dg) - std::cos(d) * std::sin(dg) * std::cos(a - ag));
-    return {wrap360(l / kD2R), std::asin(std::clamp(sb, -1.0, 1.0)) / kD2R};
+    return {dsp::wrap360(l / kD2R), std::asin(std::clamp(sb, -1.0, 1.0)) / kD2R};
 }
 Eq j2000FromGalactic(const Gal& g) {
     const double ag = 192.85948 * kD2R, dg = 27.12825 * kD2R, ln = 122.93192 * kD2R;
     const double l = g.lDeg * kD2R, b = g.bDeg * kD2R;
     const double sd = std::sin(b) * std::sin(dg) + std::cos(b) * std::cos(dg) * std::cos(ln - l);
     const double a = ag + std::atan2(std::cos(b) * std::sin(ln - l), std::sin(b) * std::cos(dg) - std::cos(b) * std::sin(dg) * std::cos(ln - l));
-    return {wrap360(a / kD2R), std::asin(std::clamp(sd, -1.0, 1.0)) / kD2R};
+    return {dsp::wrap360(a / kD2R), std::asin(std::clamp(sd, -1.0, 1.0)) / kD2R};
 }
 
 Eq precessJ2000ToDate(const Eq& e, double jd) {
@@ -84,7 +84,7 @@ Eq precessJ2000ToDate(const Eq& e, double jd) {
     const double A = std::cos(d) * std::sin(a + zeta);
     const double B = std::cos(th) * std::cos(d) * std::cos(a + zeta) - std::sin(th) * std::sin(d);
     const double C = std::sin(th) * std::cos(d) * std::cos(a + zeta) + std::cos(th) * std::sin(d);
-    return {wrap360((std::atan2(A, B) + z) / kD2R), std::asin(std::clamp(C, -1.0, 1.0)) / kD2R};
+    return {dsp::wrap360((std::atan2(A, B) + z) / kD2R), std::asin(std::clamp(C, -1.0, 1.0)) / kD2R};
 }
 
 Hor horizontal(const Eq& e, double jd, double lat, double lon, bool refr) {
@@ -92,7 +92,7 @@ Hor horizontal(const Eq& e, double jd, double lat, double lon, bool refr) {
     const double A = std::atan2(std::sin(H), std::cos(H) * std::sin(phi) - std::tan(d) * std::cos(phi));
     double h = std::asin(std::clamp(std::sin(phi) * std::sin(d) + std::cos(phi) * std::cos(d) * std::cos(H), -1.0, 1.0)) / kD2R;
     if (refr && h > -1.0) h += (1.02 / std::tan((h + 10.3 / (h + 5.11)) * kD2R)) / 60.0;
-    return {wrap360(A / kD2R + 180.0), h};
+    return {dsp::wrap360(A / kD2R + 180.0), h};
 }
 
 // ---------------------------------------------------------------------------------------------------------------- Sun, Moon, Earth
@@ -117,7 +117,7 @@ SunInfo sunInfo(double jd) {
 }
 Eq eclToEq(double lonDeg, double latDeg, double epsDeg) {
     const double l = lonDeg * kD2R, b = latDeg * kD2R, e = epsDeg * kD2R;
-    return {wrap360(std::atan2(std::sin(l) * std::cos(e) - std::tan(b) * std::sin(e), std::cos(l)) / kD2R),
+    return {dsp::wrap360(std::atan2(std::sin(l) * std::cos(e) - std::tan(b) * std::sin(e), std::cos(l)) / kD2R),
             std::asin(std::clamp(std::sin(b) * std::cos(e) + std::cos(b) * std::sin(e) * std::sin(l), -1.0, 1.0)) / kD2R};
 }
 Eq moonEq(double jd, double* distKm) {
@@ -155,7 +155,7 @@ Eq solarApexJ2000(Lsr lsr, double* speed) {
     const V3 s{U * gx.x + V * gy.x + W * gz.x, U * gx.y + V * gy.y + W * gz.y, U * gx.z + V * gy.z + W * gz.z};
     const double sp = std::sqrt(dot(s, s));
     if (speed) *speed = sp;
-    return {wrap360(std::atan2(s.y, s.x) / kD2R), std::asin(s.z / sp) / kD2R};
+    return {dsp::wrap360(std::atan2(s.y, s.x) / kD2R), std::asin(s.z / sp) / kD2R};
 }
 
 ObserverVelocity observerVelocity(const Eq& src, double jd, double lat, double lon, Lsr lsr) {
@@ -175,19 +175,6 @@ ObserverVelocity observerVelocity(const Eq& src, double jd, double lat, double l
     o.sun = sp * dot(unit(precessJ2000ToDate(ap, jd)), u);
     o.total = o.rotation + o.orbit + o.sun;
     return o;
-}
-
-// -------------------------------------------------------------------------------------------------------------------- pointing
-const char* bodyName(Body b) {
-    switch (b) {
-    case Body::Galactic: return "Galactic position";
-    case Body::Sun: return "Sun";
-    case Body::Moon: return "Moon";
-    case Body::CasA: return "Cassiopeia A";
-    case Body::CygA: return "Cygnus A";
-    case Body::SgrA: return "Sagittarius A*";
-    default: return "Custom (RA / Dec)";
-    }
 }
 
 Eq bodyPosition(Body b, double jd, const Eq& target, double* dist) {

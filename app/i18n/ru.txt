@@ -2461,24 +2461,7 @@ Nothing is recorded while the silence gate holds the sound off.	Ничего н�
 Reset to the preset	Вернуть предустановку
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Автоматическое усиление
-AGC settings	Настройки АРУ
-Let AGC turn the amp on/off by itself	Разрешить АРУ самой включать и выключать усилитель
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	По умолчанию выключено. Пока это выключено, АРУ меняет только LNA и VGA и никогда не трогает усилитель: он остаётся таким, как вы его поставили. Усилитель - первый каскад, и сильные сигналы могут его повредить.
-This radio has no amp for the AGC to switch.	В этом радио нет усилителя, который АРУ могла бы переключать.
-The amp can fry itself on strong signals while on	Включённый усилитель может сгореть от сильных сигналов
-Aims for: %s	Цель: %s
-wide channel: ADC headroom	широкий канал: запас АЦП
-narrow channel: lowest noise, neighbours kept out	узкий канал: минимум шума, соседи отсечены
-pulsed signals: peaks decide	импульсные сигналы: решают пики
-strong stations: front end protected	сильные станции: вход защищён
 Now: %s	Сейчас: %s
-cut after an overload	снижено после перегрузки
-lowering the gain	усиление снижается
-raising the gain	усиление повышается
-strong neighbour: front gain limited	сильный сосед: усиление входа ограничено
-decoder locked: gain frozen	декодер захватил сигнал: усиление зафиксировано
-at the end of the gain range	край диапазона усиления
-holding the level	уровень удерживается
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	Тон CTCSS
 Choose a signal in the list.	Выберите сигнал в списке.
@@ -6943,7 +6926,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Частота, МГц
 Pages	Сообщения
 no pages yet	сообщений пока нет
-least attenuation: this radio sets its own level	наименьшее ослабление: этот приёмник сам задаёт уровень
 can be damaged by strong signals	может выйти из строя от сильных сигналов
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	Усилитель может сгореть от сильных сигналов, пока включён. Оставляйте его выключенным, если антенна не слабая или рядом нет мощных станций.
 IP datagrams	IP-датаграммы

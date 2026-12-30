@@ -47,7 +47,11 @@ int main() {
         static const size_t sizes[] = {16384, 4096, 65536, 7, 1000, 12345};
         size_t pos = 0, k = 0;
         while (pos < total) {
-            if (gate == 0 && pos >= total * 40 / 100) { gate = 1; while (gate == 1) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+            if (gate == 0 && pos >= total * 40 / 100) {
+                gate = 1;
+                // a few samples meanwhile: finished packets come out of feed(), so without any the wait never ends when the decoder is still behind here
+                while (gate == 1 && pos + 7 < total) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); rx.feed(&x[pos], 7); pos += 7; }
+            }
             const size_t n = std::min(sizes[k++ % 6], total - pos);
             rx.feed(&x[pos], n);
             pos += n;

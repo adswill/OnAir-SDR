@@ -5,6 +5,7 @@
 // Numbers are "uintvar" (7 bits per byte, most significant group first, high bit = more follows) and "ufloatvar" (an integer part
 // and a fraction, each a uintvar; the fraction is divided by 128 per byte it used).
 #include "dect2/dmr/dmr_lrrp.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 
@@ -126,10 +127,6 @@ void putUfloat(std::vector<uint8_t>& v, double x) {
     putVar(v, (uint32_t)std::lround((x - ip) * 128.0) & 0x7F);
 }
 
-void put32(std::vector<uint8_t>& v, uint32_t x) {
-    for (int s = 24; s >= 0; s -= 8) v.push_back((uint8_t)(x >> s));
-}
-
 uint16_t ipChecksum(const uint8_t* h, size_t n) {
     uint32_t sum = 0;
     for (size_t i = 0; i + 1 < n; i += 2) sum += ((uint32_t)h[i] << 8) | h[i + 1];
@@ -202,8 +199,8 @@ std::vector<uint8_t> dmrLrrpEncode(double lat, double lon, double radiusM, bool 
     std::vector<uint8_t> t;
     putRequestId(t, requestId);
     putVar(t, kTokCircle2d);
-    put32(t, (uint32_t)(int32_t)la);
-    put32(t, (uint32_t)(lo & 0xFFFFFFFFu));
+    endian::putBe32(t, (uint32_t)(int32_t)la);
+    endian::putBe32(t, (uint32_t)(lo & 0xFFFFFFFFu));
     putUfloat(t, radiusM);
     if (hasSpeed) { putVar(t, kTokSpeed); putUfloat(t, speedMs); }
     if (hasHeading) { putVar(t, kTokDirection); t.push_back((uint8_t)(std::lround(headingDeg / 2.0) & 0xFF)); }

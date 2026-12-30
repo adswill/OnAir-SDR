@@ -120,8 +120,6 @@ std::string addrText(const uint8_t a[6]) {
     return b;
 }
 
-static std::string hex(const uint8_t* d, size_t n) { return dect2::str::toHex(d, n); }
-
 static std::string uuid128(const uint8_t* d) {   // little-endian on the air
     char b[48];
     snprintf(b, sizeof b, "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X", d[15], d[14], d[13], d[12], d[11], d[10], d[9], d[8], d[7], d[6],
@@ -258,7 +256,7 @@ static void serviceData(Adv& o, int u, const uint8_t* d, size_t n) {
     if (u == 0x181A && pvvx(d, n, sens)) { addBeacon(o, sens); return; }
     if (u == 0xFEAA && n >= 1) {   // Eddystone
         if (d[0] == 0x00 && n >= 18) {
-            snprintf(b, sizeof b, "Eddystone UID %s / %s, %d dBm at 0 m", hex(d + 2, 10).c_str(), hex(d + 12, 6).c_str(), (int8_t)d[1]);
+            snprintf(b, sizeof b, "Eddystone UID %s / %s, %d dBm at 0 m", str::toHex(d + 2, 10).c_str(), str::toHex(d + 12, 6).c_str(), (int8_t)d[1]);
             addBeacon(o, b);
         } else if (d[0] == 0x10 && n >= 3) {
             snprintf(b, sizeof b, "Eddystone URL %s, %d dBm at 0 m", eddystoneUrl(d + 2, n - 2).c_str(), (int8_t)d[1]);
@@ -273,10 +271,10 @@ static void serviceData(Adv& o, int u, const uint8_t* d, size_t n) {
         } else if (d[0] == 0x30) addBeacon(o, "Eddystone EID");
         else addBeacon(o, "Eddystone");
     } else if (u == 0xFD6F && n >= 16) {   // exposure notification: a rolling proximity identifier, changed every 10 to 20 minutes
-        snprintf(b, sizeof b, "Exposure Notification, RPI %s", hex(d, 16).c_str());
+        snprintf(b, sizeof b, "Exposure Notification, RPI %s", str::toHex(d, 16).c_str());
         addBeacon(o, b);
     } else if (n > 0) {   // no decoder: the payload is shown as hex under its service name
-        addRaw(o, uuid16Label(u) + " data: " + hex(d, n));
+        addRaw(o, uuid16Label(u) + " data: " + str::toHex(d, n));
     }
 }
 
@@ -298,7 +296,7 @@ static void manufacturer(Adv& o, const uint8_t* d, size_t n) {
         } else if (const char* t = appleTypeName(d[2])) o.vendor = std::string("Apple: ") + t;
     }
     // no decoder for this payload: its layout is not confirmed from a published source, so the bytes are shown as hex under the vendor name
-    if (!decoded && !o.mfr.empty()) addRaw(o, o.vendor + " data: " + hex(d + 2, n - 2));
+    if (!decoded && !o.mfr.empty()) addRaw(o, o.vendor + " data: " + str::toHex(d + 2, n - 2));
 }
 
 static std::string adTypeLabel(int t) {
@@ -340,7 +338,7 @@ void parseAd(const uint8_t* d, size_t n, Adv& o) {
         case 0x16: if (m >= 2) { const int u = v[0] | v[1] << 8; bool have = false; for (auto& s : o.services) if (s == svc16(u)) have = true; if (!have) o.services.push_back(svc16(u)); serviceData(o, u, v + 2, m - 2); } break;
         case 0x19: if (m >= 2) o.appearance = v[0] | v[1] << 8; break;
         case 0x12: case 0x14: case 0x15: case 0x17: case 0x18: case 0x1A: case 0x1B: case 0x1F: case 0x20: case 0x21: case 0x24:
-            if (m >= 1) addRaw(o, adTypeLabel(type) + ": " + hex(v, m));   // layouts not confirmed: raw bytes under the field name
+            if (m >= 1) addRaw(o, adTypeLabel(type) + ": " + str::toHex(v, m));   // layouts not confirmed: raw bytes under the field name
             break;
         case 0xFF: manufacturer(o, v, m); break;
         default: break;

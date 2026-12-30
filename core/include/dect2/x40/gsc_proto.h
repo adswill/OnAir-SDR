@@ -23,11 +23,6 @@ inline uint32_t golayParity(uint32_t d) {
 }
 inline uint32_t golayWord(uint32_t d) { return ((d & 0xFFFu) << 11) | golayParity(d); }
 inline int golayTxBit(uint32_t cw, int k) { return (int)(k < 12 ? (cw >> (11 + k)) & 1u : (cw >> (k - 12)) & 1u); }
-inline uint32_t golayFromTx(const int* bits) {
-    uint32_t cw = 0;
-    for (int k = 0; k < 23; k++) if (bits[k]) cw |= k < 12 ? 1u << (11 + k) : 1u << (k - 12);
-    return cw;
-}
 constexpr uint32_t kAllOnes23 = 0x7FFFFFu;
 
 inline int rev7(int v) { int r = 0; for (int b = 0; b < 7; b++) if (v >> b & 1) r |= 1 << (6 - b); return r; }
@@ -63,7 +58,6 @@ inline bool codeOfWords(int w1Index, int w2, int& g, int& a) {
     return a <= 999;
 }
 inline int functionOf(bool inv1, bool inv2) { return inv1 ? (inv2 ? 4 : 3) : (inv2 ? 2 : 1); }
-inline int suffixOf(int function, bool data) { static const int d[4] = {5, 6, 7, 8}, t[4] = {9, 0, 3, 4}; return function >= 1 && function <= 4 ? (data ? d : t)[function - 1] : -1; }
 
 inline int numericValue(char c) {
     if (c >= '0' && c <= '9') return c - '0';

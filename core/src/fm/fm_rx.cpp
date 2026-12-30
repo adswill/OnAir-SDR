@@ -209,8 +209,11 @@ struct FmReceiver::Impl {
         }
         mpReset();
     }
+    int cmaTurn = 0;       // which of four samples it is while the equaliser only learns
     void cmaReset() { for (auto& w : cmaW) w = cf32(0, 0); cmaW[kCmaMain] = cf32(1, 0); for (auto& v : cmaX) v = cf32(0, 0); cmaPos = 0; cmaP = 0; }
-    cf32 cma(cf32 x) {
+    // learn 0: only the input's level, the history and the raw path; the output is not used and the taps rest. Otherwise the taps learn with that many
+    // times the step: while nothing uses the output one sample in four is enough to keep them ready
+    cf32 cma(cf32 x, int learn = 1) {
         cmaP = cmaP > 0 ? cmaP + (std::norm(x) - cmaP) * 0.002f : std::norm(x);
         if (cmaP <= 1e-20f) { cmaRawD = x; return x; }
         const float g = 1.f / std::sqrt(cmaP);
@@ -219,18 +222,22 @@ struct FmReceiver::Impl {
         cmaX[cmaPos] = cmaX[cmaPos + kCmaTaps] = x * g;
         const cf32* h = &cmaX[cmaPos];            // h[k]: the sample k steps back
         cmaRawD = h[kCmaMain];                    // the input as far back as the main tap: the raw path in step with the equalised one
+        if (!learn) return cmaRawD;
         // The complex products are written out (std::complex's operator* checks every product for NaN, which kept these two loops scalar and
         // made them most of the FM receiver's own cost): the same products, sums and order, one per statement (nothing fused), the same bits.
-        float yr = 0, yi = 0;
-        for (int k = 0; k < kCmaTaps; k++) {
-            const float a = cmaW[k].real(), b = cmaW[k].imag(), c = h[k].real(), d = h[k].imag();
+        // The sum runs in four parts, so that it vectorises too
+        static_assert(kCmaTaps % 4 == 0);
+        const float* wf = reinterpret_cast<const float*>(cmaW); const float* hf = reinterpret_cast<const float*>(h);
+        float sr[4] = {}, si[4] = {};
+        for (int k = 0; k < kCmaTaps; k += 4) for (int l = 0; l < 4; l++) {
+            const float a = wf[2 * (k + l)], b = wf[2 * (k + l) + 1], c = hf[2 * (k + l)], d = hf[2 * (k + l) + 1];
             const float ac = a * c, bd = b * d, ad = a * d, bc = b * c;
-            const float pr = ac - bd, pi = ad + bc;
-            yr += pr; yi += pi;
+            sr[l] += ac - bd; si[l] += ad + bc;
         }
+        const float yr = (sr[0] + sr[1]) + (sr[2] + sr[3]), yi = (si[0] + si[1]) + (si[2] + si[3]);
         const cf32 y(yr, yi);
         const float e = std::norm(y) - 1.f;
-        const cf32 ey = y * (2e-4f * e);
+        const cf32 ey = y * (2e-4f * (float)learn * e);
         const float er = ey.real(), ei = ey.imag();
         for (int k = 0; k < kCmaTaps; k++) {   // cmaW[k] -= ey * conj(h[k])
             const float c = h[k].real(), d = -h[k].imag();
@@ -578,7 +585,11 @@ struct FmReceiver::Impl {
             cf32 c = std::isfinite(cur[i].real()) && std::isfinite(cur[i].imag()) ? cur[i] : cf32(0, 0);
             dcCh += (c - dcCh) * dcChA;
             if (dcOn) c -= dcCh;
-            if (!analysis) c = cma(c);
+            int counts = 1;   // for how many samples this one stands in the level and envelope of the equalised signal
+            if (!analysis) {
+                if (!cmaUse && !audioCma) { cmaTurn = (cmaTurn + 1) & 3; counts = cmaTurn ? 0 : 4; }
+                c = cma(c, counts);
+            }
             else { cmaP = cmaP > 0 ? cmaP + (std::norm(c) - cmaP) * 0.002f : std::norm(c); cmaRawD = c; }
             const cf32 raw = cmaRawD;
             const cf32 pr = std::conj(prevRaw) * raw;
@@ -597,8 +608,7 @@ struct FmReceiver::Impl {
             } else freq[i] = (float)(fr / kDevHz);
             if (declickNow) dip[i] = std::norm(raw) < 0.3f * cmaP;
             prev = c; prevRaw = raw;
-            pwSum += std::norm(c);
-            envSum += std::sqrt(std::norm(c));   // not std::abs: on libstdc++ that is a hypotf call a sample (8% of fm_neighbour with the canceller's)
+            if (counts) { const float p2 = std::norm(c); pwSum += (float)counts * p2; envSum += (float)counts * std::sqrt(p2); }   // not std::abs: on libstdc++ that is a hypotf call a sample (8% of fm_neighbour with the canceller's)
         }
         if (declickNow) { clicks += declick(freq, dip, clickL, cn / fo); if (split) declick(freqR, dip, clickLR, cn / fo); }
         pwN += cn;
@@ -646,9 +656,10 @@ struct FmReceiver::Impl {
             sIn[i] = m;
             dIn[i] = (float)(2.0 * m * 2 * sn * cs);
             // RDS carrier: three times the pilot phase, or without a pilot (a mono station) a 57 kHz oscillator of its own
-            const double ph57 = rdsOwn ? nco57 : 3 * ph0;
+            // (the sine and cosine of three times an angle follow from those of the angle)
+            const double c57 = rdsOwn ? std::cos(nco57) : cs * (4 * cs * cs - 3), s57 = rdsOwn ? std::sin(nco57) : sn * (3 - 4 * sn * sn);
             const float mr = split ? mpxR[i] - (float)dc : m;
-            rIn[i] = cf32((float)(mr * std::cos(ph57)), (float)(-mr * std::sin(ph57)));
+            rIn[i] = cf32((float)(mr * c57), (float)(-mr * s57));
             nco57 += 2 * kPi * 57000.0 / fm;
             if (nco57 > 2 * kPi) nco57 -= 2 * kPi;
             mpxRing[ringPos] = mr;   // the SNR measure and the spectrum: the raw channel while split (the equaliser would hide noise from it)
@@ -899,7 +910,6 @@ void FmReceiver::setTone(int bassDb, int trebleDb, bool warm) {
     p_->toneTreble = std::max(-6, std::min(6, trebleDb));
     p_->toneWarm = warm;
 }
-void FmReceiver::setMono(bool on) { p_->forceMono = on; p_->stereoMode = on ? 1 : 0; }
 void FmReceiver::setStereoMode(int mode) { const int m = mode >= 0 && mode <= 2 ? mode : 0; p_->stereoMode = m; p_->forceMono = m == 1; }
 void FmReceiver::setAudioBandwidth(int hz) { p_->audioBwHz = hz <= 0 || hz >= 15000 ? 0 : std::max(2000, hz); }
 void FmReceiver::setSquelch(float snrDb) { p_->squelchDb = std::max(0.f, std::min(60.f, snrDb)); }
@@ -913,7 +923,6 @@ void FmReceiver::setChannelWidth(double hz) {
 }
 double FmReceiver::channelWidth() const { return 2 * p_->chanWant.load(); }
 void FmReceiver::setSilent(bool s) { p_->silent = s; }
-void FmReceiver::setRdsCorrection(int level) { p_->rds.setCorrection(level >= 1, level >= 2); }
 void FmReceiver::setRdsGroupTap(std::function<void(const uint16_t blocks[4], const uint8_t err[4])> cb) { p_->rds.setGroupTap(std::move(cb)); }
 void FmReceiver::setScaListen(int ch) { p_->subs.setScaListen(ch); }
 void FmReceiver::setAudioTap(std::function<void(const float*, const float*, size_t)> cb) { p_->tap = std::move(cb); }

@@ -517,7 +517,6 @@ const float* AudioCleanup::process(const float* in, int frames, float* scratch, 
         scratch[2 * i + 1] = d.inR[i] + m * (d.outR[i] - d.inR[i]);
     }
     gateOpen_.store(!s.gate || d.ch[0].gOpen, std::memory_order_relaxed);
-    nrGainDb_.store(s.nr ? d.ch[0].nrMean : 0.f, std::memory_order_relaxed);
     cfg_->statNrDb.store(s.nr ? d.ch[0].nrMean : 0.f, std::memory_order_relaxed);
     cfg_->statGateOpen.store(!s.gate || d.ch[0].gOpen, std::memory_order_relaxed);
     { float hz = 0; for (int t = 0; t < AutoNotch::S; t++) if (d.ch[0].an.slotHz(t) > 0) { hz = d.ch[0].an.slotHz(t); break; } cfg_->statNotchHz.store(hz, std::memory_order_relaxed); }
@@ -543,20 +542,6 @@ AudioCleanupSettings AudioCleanupConfig::get() const {
     s.level = level; s.levelTargetDb = levelTargetDb; s.levelAmount = levelAmount; s.levelHold = levelHold; s.gate = gate; s.gateOffsetDb = gateOffsetDb;
     s.voice = voice; s.voiceAmount = voiceAmount; s.deess = deess; s.deessAmount = deessAmount; s.recCleaned = recCleaned; s.skipSilence = skipSilence; s.subHp = subHp;
     return s;
-}
-
-const char* audioProfileName(AudioProfile p) {
-    switch (p) {
-        case AudioProfile::Off: return "Data (off)";
-        case AudioProfile::Generic: return "Generic";
-        case AudioProfile::AM: return "AM / airband";
-        case AudioProfile::NFM: return "NFM / VHF / UHF";
-        case AudioProfile::WFM: return "WFM broadcast";
-        case AudioProfile::SSB: return "SSB / HF";
-        case AudioProfile::CW: return "CW";
-        case AudioProfile::DigitalVoice: return "Digital voice";
-        default: return "";
-    }
 }
 
 AudioCleanupSettings audioCleanupPreset(AudioProfile p) {

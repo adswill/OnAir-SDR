@@ -33,7 +33,6 @@ struct AudioCleanupSettings {
 };
 
 enum class AudioProfile { Off = 0, Generic, AM, NFM, WFM, SSB, CW, DigitalVoice, Count };
-const char* audioProfileName(AudioProfile p);
 AudioCleanupSettings audioCleanupPreset(AudioProfile p);   // the defaults per kind of mode (master off: switched on by the user)
 
 class AudioCleanupConfig {
@@ -67,7 +66,6 @@ public:
     bool gateOpen() const { return gateOpen_.load(std::memory_order_relaxed); }   // false: the silence gate holds the sound off
     int latencySamples() const;                                                    // while on
     float autoNotchHz(int slot) const;                                             // for the UI: the frequency a slot is notching, 0 = idle
-    float nrGainDb() const { return nrGainDb_.load(std::memory_order_relaxed); }   // mean noise-reduction gain of the last frame (UI meter)
     void reset();
 
     struct Impl;
@@ -76,7 +74,6 @@ private:
     std::unique_ptr<Impl> p_;
     const AudioCleanupConfig* cfg_;
     std::atomic<bool> gateOpen_{true};
-    std::atomic<float> nrGainDb_{0.f};
 };
 
 }  // namespace dect2

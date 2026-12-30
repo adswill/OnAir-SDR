@@ -48,7 +48,6 @@ inline int typeData(uint16_t t) { return (t >> 1) & 3; }     // 1 data, 2 voice 
 inline int typeEnc(uint16_t t) { return (t >> 3) & 3; }      // 0 none, 1 scrambler, 2 AES, 3 other
 inline int typeEncSub(uint16_t t) { return (t >> 5) & 3; }   // without encryption: the META contents, 0 text, 1 GNSS, 2 extended callsign
 inline int typeCan(uint16_t t) { return (t >> 7) & 15; }
-inline bool typeSigned(uint16_t t) { return (t >> 11) & 1; }
 uint16_t makeType(bool stream, int data, int enc, int sub, int can);
 std::string typeText(uint16_t t);                           // "voice 3200", "voice + data 1600", "data", "packet"
 std::string encText(uint16_t t);                            // "" when clear, "AES-256", "scrambler 16-bit" ...
@@ -68,7 +67,6 @@ Gnss gnssUnpack(const uint8_t meta[14]);
 // Text: control byte (high nibble: blocks of the message, low nibble: this block), 13 bytes of text
 void textBlockPack(const std::string& msg, int block, uint8_t meta[14]);   // block 0..3 of the message (padded with spaces)
 int textBlockCount(const std::string& msg);                 // 1..4
-const char* stationText(int st);
 
 // Frame builders: the 368 type-4 bits (interleaved, not yet randomized), one bit per byte
 void buildLsf(const uint8_t lsf30[30], uint8_t bits[368]);

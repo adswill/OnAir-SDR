@@ -126,6 +126,18 @@ int main() {
         o.invertHz = 0;
         Run c = run(Invert, impair(genInvert(o), 0, 28, 0, 12));
         CHECK(c.st.state == 1 && c.st.cfoHz == 0 && c.st.mode.find("not inverted") != std::string::npos, "clear speech: state %d, %s, %s", c.st.state, c.st.mode.c_str(), params(c.st).c_str());
+        // other voices: a clear one is never taken for a scrambled one or the other way round, and nearly every one is judged
+        int sure = 0;
+        const int voices = lng ? 20 : 8;
+        for (int k = 0; k < voices * 2; k++) {
+            GenOpts w; w.seconds = 10; w.seed = (uint32_t)(20 + k / 2); w.invertHz = k & 1 ? 3000 : 0;
+            Run r = run(Invert, impair(genInvert(w), 0, 28, 0, 12));
+            const bool saysClear = r.st.mode.find("not inverted") != std::string::npos, saysInv = r.st.state == 2;
+            CHECK(!(k & 1 ? saysClear : saysInv), "voice %d %s: judged the wrong way: %s, %s", 20 + k / 2, k & 1 ? "inverted" : "clear", r.st.mode.c_str(), params(r.st).c_str());
+            sure += k & 1 ? saysInv : saysClear;
+        }
+        printf("%d voices, clear and inverted: %d of %d judged after 10 s\n", voices, sure, 2 * voices);
+        CHECK(sure * 10 >= voices * 2 * 9, "only %d of %d voices judged after 10 s", sure, 2 * voices);
         // noise sweep and a clock error
         o.invertHz = 3000;
         const double snrs[] = {28, 22, 16};

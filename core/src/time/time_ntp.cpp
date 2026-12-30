@@ -138,16 +138,14 @@ bool clockSyncRun(double offsetMs, std::string& message) {
 // ---------------------------------------------------------------- NTP packets
 namespace ntp {
 
-static void put32(uint8_t* p, uint32_t v) { dect2::endian::storeBe32(p, v); }
-static void put64(uint8_t* p, uint64_t v) { put32(p, (uint32_t)(v >> 32)); put32(p + 4, (uint32_t)v); }
-static uint32_t get32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-static uint64_t get64(const uint8_t* p) { return (uint64_t)get32(p) << 32 | get32(p + 4); }
+static void put64(uint8_t* p, uint64_t v) { endian::storeBe32(p, (uint32_t)(v >> 32)); endian::storeBe32(p + 4, (uint32_t)v); }
+static uint64_t get64(const uint8_t* p) { return (uint64_t)endian::loadBe32(p) << 32 | endian::loadBe32(p + 4); }
 
 bool parse(const uint8_t* b, size_t n, Packet& p) {
     if (n < kPacketLen) return false;
     p.li = b[0] >> 6; p.vn = b[0] >> 3 & 7; p.mode = b[0] & 7;
     p.stratum = b[1]; p.poll = (int8_t)b[2]; p.precision = (int8_t)b[3];
-    p.rootDelay = get32(b + 4); p.rootDispersion = get32(b + 8);
+    p.rootDelay = endian::loadBe32(b + 4); p.rootDispersion = endian::loadBe32(b + 8);
     memcpy(p.refId, b + 12, 4);
     p.reference = get64(b + 16); p.origin = get64(b + 24); p.receive = get64(b + 32); p.transmit = get64(b + 40);
     return true;
@@ -155,7 +153,7 @@ bool parse(const uint8_t* b, size_t n, Packet& p) {
 void serialize(const Packet& p, uint8_t* b) {
     b[0] = (uint8_t)((p.li & 3) << 6 | (p.vn & 7) << 3 | (p.mode & 7));
     b[1] = (uint8_t)p.stratum; b[2] = (uint8_t)(int8_t)p.poll; b[3] = (uint8_t)(int8_t)p.precision;
-    put32(b + 4, p.rootDelay); put32(b + 8, p.rootDispersion);
+    endian::storeBe32(b + 4, p.rootDelay); endian::storeBe32(b + 8, p.rootDispersion);
     memcpy(b + 12, p.refId, 4);
     put64(b + 16, p.reference); put64(b + 24, p.origin); put64(b + 32, p.receive); put64(b + 40, p.transmit);
 }

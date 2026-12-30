@@ -6,6 +6,7 @@
 #include "dect2/common/time_fmt.h"
 #include "../adsb/adsb_map.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ease/ease_ui.h"
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/session_list.h"
@@ -650,12 +651,10 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::AeroTelemetry& t = a.rx.aero;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     int sync = 0;
     for (const auto& c : t.channels) sync += c.state >= 2 ? 1 : 0;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : t.channels.empty() ? 0 : 1); flowNext(12 * gUi);
     lamp("Frames", !on ? 0 : t.state == 2 ? 1 : sync > 0 ? 2 : 0); flowNext(12 * gUi);
     lamp("Messages", !on ? 0 : t.messagesTotal > 0 ? 1 : t.blocksOk > 0 ? 2 : 0); flowNext(10 * gUi);
@@ -691,6 +690,7 @@ void decoder(App& a, bool&) {
         flowNext();
         ImGui::TextDisabled("%.1f dB", a.rx.aero.snrDb);
     }
+    flowEnd();
 }
 
 void synth(App& a, bool& changed) {

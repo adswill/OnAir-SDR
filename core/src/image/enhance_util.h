@@ -35,8 +35,6 @@ inline std::vector<float> gaussKernel(float sigma) {
 
 // separable convolution of one plane (edge clamped), out may not alias in
 void convolvePlane(const float* in, float* out, int w, int h, const std::vector<float>& k);
-// box mean of one plane, radius r (edge clamped)
-void boxPlane(const float* in, float* out, int w, int h, int r);
 // luma of the picture as one plane (the plane itself for grey)
 std::vector<float> lumaPlane(const ImageF& im);
 // applies a per-pixel luma remap: grey -> new value; colour -> R, G, B scaled by newY / oldY (hue kept), clamped

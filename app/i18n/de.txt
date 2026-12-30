@@ -2480,24 +2480,7 @@ Nothing is recorded while the silence gate holds the sound off.	Es wird nichts a
 Reset to the preset	Auf die Voreinstellung zurücksetzen
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Automatische Verstärkung
-AGC settings	AGC-Einstellungen
-Let AGC turn the amp on/off by itself	AGC darf den Verstärker selbst ein- und ausschalten
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Standardmäßig aus. Ist das aus, verstellt die AGC nur LNA und VGA und fasst den Verstärker nie an: er bleibt so, wie du ihn eingestellt hast. Der Verstärker ist die erste Stufe und kann durch starke Signale beschädigt werden.
-This radio has no amp for the AGC to switch.	Dieses Radio hat keinen Verstärker, den die AGC schalten könnte.
-The amp can fry itself on strong signals while on	Der Verstärker kann sich bei starken Signalen selbst zerstören, solange er an ist
-Aims for: %s	Ziel: %s
-wide channel: ADC headroom	breiter Kanal: ADC-Aussteuerungsreserve
-narrow channel: lowest noise, neighbours kept out	schmaler Kanal: wenig Rauschen, Nachbarn fernhalten
-pulsed signals: peaks decide	gepulste Signale: die Spitzen entscheiden
-strong stations: front end protected	starke Sender: Eingangsstufe geschützt
 Now: %s	Jetzt: %s
-cut after an overload	nach Übersteuerung gesenkt
-lowering the gain	Verstärkung wird gesenkt
-raising the gain	Verstärkung wird erhöht
-strong neighbour: front gain limited	starker Nachbar: Eingangsverstärkung begrenzt
-decoder locked: gain frozen	Decoder eingerastet: Verstärkung eingefroren
-at the end of the gain range	am Ende des Verstärkungsbereichs
-holding the level	Pegel wird gehalten
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	CTCSS-Ton
 Choose a signal in the list.	Wähle in der Liste ein Signal.
@@ -7799,7 +7782,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Frequenz MHz
 Pages	Seiten
 no pages yet	noch keine Seiten
-least attenuation: this radio sets its own level	geringste Dämpfung: dieser Empfänger setzt seinen Pegel selbst
 can be damaged by strong signals	kann durch starke Signale beschädigt werden
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	Der Verstärker kann sich bei starken Signalen selbst zerstören, solange er eingeschaltet ist. Lassen Sie ihn aus, außer die Antenne ist schwach und es gibt keine starken Signale in der Nähe.
 IP datagrams	IP-Datagramme

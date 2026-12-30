@@ -118,7 +118,7 @@ void tunerControls(App& a, bool& retune) {
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("One 20 MHz channel at a time. Wider networks beacon on their 20 MHz primary channel. 6 GHz: channels 5, 21, 37 ... (PSC) carry FILS discovery."));
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("hop##wfhop"), nullptr, true).x, 8 * gUi);
     if (ImGui::Checkbox(tr("hop##wfhop"), &S.hop)) save();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Step through the band's channels; dwell longer than 102.4 ms (the beacon interval)."));
     if (S.hop) {

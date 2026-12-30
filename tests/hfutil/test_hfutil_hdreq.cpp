@@ -39,6 +39,7 @@ struct Trial {
     double sec = 5;          // message length in seconds of user data
     unsigned seed = 1;
     bool eq = true;
+    double burstSec = -1;   // 43 ms of noise 10 dB over the signal from here
 };
 struct Result {
     size_t bits = 0, errs = 0, missedBytes = 0;
@@ -72,6 +73,12 @@ Result trial(const Trial& t) {
         for (size_t i = 0; i < x.size(); i++) { ph += 2 * M_PI * (t.driftHz * (double)i / 24000.0) / 24000.0; x[i] *= cf32((float)std::cos(ph), (float)std::sin(ph)); }
     }
     watterson::noise3k(x, t.snr, ps, 24000, t.seed + 100);
+    if (t.burstSec >= 0) {
+        const size_t i0 = (size_t)(t.burstSec * 24000), i1 = std::min(x.size(), i0 + 1030);
+        std::vector<cf32> nz(i1 - i0, cf32(0, 0));
+        watterson::noise3k(nz, -10, ps, 24000, t.seed + 500);
+        for (size_t i = i0; i < i1; i++) x[i] += nz[i - i0];
+    }
     hfu::HighRateRx rx;
     rx.setEqualizer(t.eq);
     std::string got;
@@ -141,6 +148,11 @@ int main() {
         check(on.ber() < 1e-3 && on.messages == 1, "3200 bit/s ITU-R Poor 15 dB with the equaliser");
         check(off.ber() > 0.05, "without the equaliser the ITU-R Poor channel does not decode");
     }
+    {   // the start is in a deep fade, and data before the next preamble looks like one: it must not be taken, or the whole message is lost
+        Trial t; t.bps = 3200; t.frames = 72; t.ch = Ch::Poor; t.snr = 15; t.sec = 3 * 8.64 - 1; t.seed = 2;
+        const Result r = report("poor, faded start", t);
+        check(r.ber() < 1e-2 && r.missedBytes > 0 && r.missedBytes < 4000, "joined at the next real preamble after a faded start");
+    }
     {
         Trial t; t.bps = 9600; t.frames = 9; t.ch = Ch::Poor; t.snr = 36; t.sec = 6; t.seed = 3;
         check(report("poor, 64QAM", t).ber() < 1e-2, "9600 bit/s ITU-R Poor 36 dB");
@@ -173,6 +185,17 @@ int main() {
         Trial t; t.bps = 9600; t.frames = 72; t.ch = Ch::Awgn; t.snr = 24; t.sweep = true; t.sec = 30; t.seed = 9;
         const Result r = report("C.6.4 Doppler sweep", t);
         check(!r.lost && r.ber() < 1e-4, "C.6.4: 3.5 Hz/s triangle sweep");
+    }
+
+    {   // a burst of noise right on the first reinserted preamble: its rate code is then read at random, and must not replace the rate in use
+        size_t e = 0, n = 0;
+        for (unsigned sd = 1; sd <= 12; sd++) {
+            Trial t; t.bps = 3200; t.frames = 72; t.ch = Ch::Awgn; t.snr = 24; t.seed = sd; t.sec = 2 * 8.64 - 1; t.burstSec = 0.3 + (184 + 103 + 72 * 287) / 2400.0;
+            const Result r = trial(t);
+            e += r.errs; n += r.bits;
+        }
+        printf("  noise burst on a reinserted preamble, 12 messages: BER %.2e\n", (double)e / (double)n);
+        check((double)e / (double)n < 1e-3, "a misread reinserted preamble changes nothing");
     }
 
     if (testLong()) {

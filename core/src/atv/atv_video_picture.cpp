@@ -145,6 +145,9 @@ void AtvVideo::Impl::extractPicture(double tL, int row, int field) {
     const int Dz = zdec;
     // does the subcarrier turn half a cycle in n lines?
     auto halfCycle = [&](int n) { const double c = fmt.fscHz / fmt.lineHz * n; return std::fabs(c - std::floor(c) - 0.5) < 0.06; };
+    // and in one line as it was measured? (consoles send 227.33 cycles a line, not 227.5)
+    const double cyc = mainLock.fsc * Pslow / fv;
+    const bool lineHalf = halfCycle(1) && std::fabs(cyc - std::floor(cyc) - 0.5) < 0.06;
     if (colourNow || secamNow) {
         const int nb = (int)bpf.size(), mb = nb / 2;
         bp.resize(len);
@@ -152,7 +155,7 @@ void AtvVideo::Impl::extractPicture(double tL, int row, int field) {
         desamp(rawv.data(), 1, bpf.data(), bp.data() + mb, (int)(len - (size_t)nb + 1), nb);
         // NTSC: the line comb takes the chrominance out, using the line one period back (read from the sample ring). Only where the subcarrier turns
         // half a cycle from line to line: not with the 4.43 and 3.58 MHz subcarriers of 625 lines, nor NTSC 4.43 on 525 lines
-        if (colourKind == kAtvNtsc && colourNow && halfCycle(1) && P > 0 && (double)sa - P - 8 >= 0) {
+        if (colourKind == kAtvNtsc && colourNow && lineHalf && P > 0 && (double)sa - P - 8 >= 0) {
             combPrev.resize(len); combC.resize(len);
             combPrevLine(rv.data(), kMask, (double)sa - P, len, combPrev.data());
             ntscCombChroma(rawv.data(), combPrev.data(), bp.data(), combC.data(), len);
@@ -262,7 +265,7 @@ void AtvVideo::Impl::extractPicture(double tL, int row, int field) {
     const float gsat = prm.saturation * scl;
     const float ch = std::cos((float)(prm.hueDeg * kPi / 180)), sh = std::sin((float)(prm.hueDeg * kPi / 180));
     const bool pal = F.pal, hue = prm.hueDeg != 0;
-    const float accGain = colourNow ? (float)std::min(3.0, std::max(0.33, 1.0 / std::max(0.05, burstEma))) : 1.f;
+    const float accGain = colourNow ? (float)std::min(8.0, std::max(0.12, 1.0 / std::max(0.05, burstEma))) : 1.f;
     const float invG = (float)(1.0 / g);
     // Sync compression (a transmitter or modulator that squeezes the sync pulses) makes the sync-referenced gain too high. The burst is as
     // high as the sync pulse in every system here (300 mV against 300 mV, 40 IRE against 40 IRE), so a burst that is much larger than that

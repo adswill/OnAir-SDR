@@ -392,8 +392,6 @@ void logTab(App&, const HlineIn&) {
 
 } // namespace
 
-void hlineLog(const std::string& s) { say(s); }
-
 void hlineTab(App& a, HlineTab t, const HlineIn& in) {
     load();
     switch (t) {

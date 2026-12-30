@@ -13,15 +13,14 @@
 #include <cstdlib>
 #include <map>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 
 namespace {
 using mj::Value;
 
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) { const size_t b = s.find_first_not_of(" \t\r\n"), e = s.find_last_not_of(" \t\r\n"); return b == std::string::npos ? "" : s.substr(b, e - b + 1); }
-std::string colKey(const std::string& s) { std::string o; for (char c : trim(s)) if (c != ' ' && c != '_' && c != '-' && c != '(' && c != ')') o += (char)tolower((unsigned char)c); return o; }
+std::string colKey(const std::string& s) { std::string o; for (char c : str::trimChars(s, " \t\r\n")) if (c != ' ' && c != '_' && c != '-' && c != '(' && c != ')') o += (char)tolower((unsigned char)c); return o; }
 std::string num(double v, int dec = 6) {
     char b[48];
     snprintf(b, sizeof b, "%.*f", dec, v);
@@ -78,8 +77,8 @@ struct Demod { const char* key; int sdrpp; const char* sharp; const char* chirp;
 const Demod kDemods[] = {{"nfm", 0, "NFM", "NFM"}, {"wfm", 1, "WFM", "WFM"}, {"am", 2, "AM", "AM"}, {"dsb", 3, "DSB", "DSB"}, {"usb", 4, "USB", "USB"},
                          {"cw", 5, "CW", "CW"}, {"lsb", 6, "LSB", "LSB"}, {"raw", 7, "RAW", "RAW"}, {"fm", 0, "NFM", "FM"}};
 const Demod* demodByKey(const std::string& k) { for (const Demod& d : kDemods) if (k == d.key) return &d; return nullptr; }
-std::string demodFromSharp(const std::string& s) { const std::string l = lower(trim(s)); for (const Demod& d : kDemods) if (l == lower(d.sharp)) return d.key; return l.empty() ? "" : l; }
-std::string demodFromChirp(const std::string& s) { const std::string l = lower(trim(s)); for (const Demod& d : kDemods) if (l == lower(d.chirp)) return d.key; return l; }
+std::string demodFromSharp(const std::string& s) { const std::string l = str::lower(str::trimChars(s, " \t\r\n")); for (const Demod& d : kDemods) if (l == str::lower(d.sharp)) return d.key; return l.empty() ? "" : l; }
+std::string demodFromChirp(const std::string& s) { const std::string l = str::lower(str::trimChars(s, " \t\r\n")); for (const Demod& d : kDemods) if (l == str::lower(d.chirp)) return d.key; return l; }
 std::string demodOf(const Memory& m) {
     auto it = m.options.find("demod");
     if (it != m.options.end() && !it->second.empty()) return it->second;
@@ -96,7 +95,7 @@ void setDemod(Memory& m, const std::string& key) {
 
 uint64_t hzFromMhzText(const std::string& s, bool& ok) {
     char* e = nullptr;
-    std::string x = trim(s);
+    std::string x = str::trimChars(s, " \t\r\n");
     for (char& c : x) if (c == ',') c = '.';
     const double d = strtod(x.c_str(), &e);
     ok = e != x.c_str() && d > 0 && d < 1e7;
@@ -181,14 +180,14 @@ void parseSharp(const std::string& text, std::vector<Memory>& out, MemoryLoadRep
     size_t n = 0;
     for (const auto& e : root->all("MemoryEntry")) {
         n++;
-        auto get = [&](const char* k) { auto c = e->first(k); return c ? trim(c->text) : std::string(); };
+        auto get = [&](const char* k) { auto c = e->first(k); return c ? str::trimChars(c->text, " \t\r\n") : std::string(); };
         const std::string f = get("Frequency");
         char* end = nullptr;
         const double hz = strtod(f.c_str(), &end);
         if (f.empty() || end == f.c_str() || !(hz >= 1)) { rep.skipped++; rep.log.push_back("skipped SDR# entry " + std::to_string(n) + ": no frequency"); continue; }
         Memory m; m.freqHz = (uint64_t)(hz + 0.5); m.name = get("Name"); m.group = get("GroupName"); m.notes = get("Notes");
         if (m.group.empty()) m.group = defGroup;
-        const std::string fav = lower(get("IsFavourite"));
+        const std::string fav = str::lower(get("IsFavourite"));
         m.favourite = fav == "true" || fav == "1";
         const double bw = atof(get("FilterBandwidth").c_str());
         if (bw > 0) m.bandwidthHz = bw;
@@ -244,7 +243,7 @@ void parseSdrCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadRe
         else if (const std::string* f2 = at(r, {"frequencymhz", "freqmhz", "mhz"})) m.freqHz = hzFromMhzText(*f2, ok);
         else if (const std::string* f3 = at(r, {"frequency", "freq"})) ok = memoryParseFreq(*f3, m.freqHz);
         if (!ok) { rep.skipped++; rep.log.push_back("skipped CSV line " + std::to_string(ri + 1) + ": no frequency"); continue; }
-        auto s = [&](std::initializer_list<const char*> n) { const std::string* p = at(r, n); return p ? trim(*p) : std::string(); };
+        auto s = [&](std::initializer_list<const char*> n) { const std::string* p = at(r, n); return p ? str::trimChars(*p, " \t\r\n") : std::string(); };
         m.name = s({"name", "label", "title"});
         m.group = s({"group", "groupname", "list", "category"});
         if (m.group.empty()) m.group = defGroup;
@@ -266,7 +265,7 @@ void parseChirp(const std::string& text, std::vector<Memory>& out, MemoryLoadRep
     if (rows.empty()) return;
     std::map<std::string, size_t> col;
     for (size_t i = 0; i < rows[0].size(); i++) col.emplace(colKey(rows[0][i]), i);
-    auto cell = [&](const std::vector<std::string>& r, const char* k) { auto it = col.find(k); return it != col.end() && it->second < r.size() ? trim(r[it->second]) : std::string(); };
+    auto cell = [&](const std::vector<std::string>& r, const char* k) { auto it = col.find(k); return it != col.end() && it->second < r.size() ? str::trimChars(r[it->second], " \t\r\n") : std::string(); };
     for (size_t ri = 1; ri < rows.size(); ri++) {
         const auto& r = rows[ri];
         bool ok = false;
@@ -452,11 +451,11 @@ ImportResult applyImport(MemoryBank& bank, const ImportPreview& p, MergeRule rul
                     while (a <= m.tags.size()) {
                         size_t b = m.tags.find(',', a);
                         if (b == std::string::npos) b = m.tags.size();
-                        const std::string t = trim(m.tags.substr(a, b - a));
-                        const std::string have = "," + lower(joined) + ",";
+                        const std::string t = str::trimChars(m.tags.substr(a, b - a), " \t\r\n");
+                        const std::string have = "," + str::lower(joined) + ",";
                         std::string flat;
                         for (char c : have) if (c != ' ') flat += c;
-                        if (!t.empty() && flat.find("," + lower(t) + ",") == std::string::npos) joined += (joined.empty() ? "" : ", ") + t;
+                        if (!t.empty() && flat.find("," + str::lower(t) + ",") == std::string::npos) joined += (joined.empty() ? "" : ", ") + t;
                         a = b + 1;
                     }
                     n.tags = joined;

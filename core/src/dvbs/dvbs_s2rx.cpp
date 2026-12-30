@@ -1736,7 +1736,6 @@ bool S2Rx::takePilotEqUpdate(float wr[9], float wi[9]) {
     p_->pilEqReady = false;
     return true;
 }
-double S2Rx::phaseRms() const { std::lock_guard<std::mutex> lk(p_->statMu); return p_->phaseSnap; }
 bool S2Rx::carrierLocked() const { std::lock_guard<std::mutex> lk(p_->statMu); return p_->lockSnap; }
 
 } // namespace dvbs

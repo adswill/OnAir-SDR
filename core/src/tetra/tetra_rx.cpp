@@ -842,8 +842,6 @@ std::vector<std::vector<cf32>> tetra::channelizeMany(const cf32* x, size_t n, do
 
 namespace {
 
-int64_t wallNow() { return dect2::unixNow(); }
-
 using Carrier = tetra::CarrierPeak;
 
 } // namespace
@@ -921,7 +919,7 @@ struct TetraReceiver::Impl {
     }
 
     void event(const std::string& s, double sec) {
-        TetraEvent e; e.wallTime = wallNow(); e.sec = sec; e.text = s;
+        TetraEvent e; e.wallTime = unixNow(); e.sec = sec; e.text = s;
         tel.events.insert(tel.events.begin(), e);
         if (tel.events.size() > kTetraLogMax) tel.events.resize(kTetraLogMax);
         if (log) log("tetra: " + s);
@@ -1006,11 +1004,11 @@ struct TetraReceiver::Impl {
             if (voice && carWant > 0 && std::fabs((center > 0 ? center : 0.0) + c.off - carWant) > 12.5e3) voice = false;   // another carrier was chosen
             if (voice && tnWant >= 1 && tnWant <= 4) voiceTn = tnWant;   // the chosen timeslot only (the TETRA "listen to" row)
             else if (voice) {   // otherwise the listener's slot rule (tetra_slots.h); the encryption gate in decodeCarrier still decides what is decoded
-                const int want = tetra::pickSlot(slotSelect(), known, (double)wallNow());
+                const int want = tetra::pickSlot(slotSelect(), known, (double)unixNow());
                 if (want == tetra::kFollowNothing) voice = false; else if (want > 0) voiceTn = want;
             }
             tetra::FrameBuffer buf;
-            tetra::CarrierDecode d = tetra::decodeCarrier(s.data(), s.size(), kMcc, kMnc, kCc, voice ? &buf : nullptr, &callTrackers[key], (double)wallNow(), voiceTn,
+            tetra::CarrierDecode d = tetra::decodeCarrier(s.data(), s.size(), kMcc, kMnc, kCc, voice ? &buf : nullptr, &callTrackers[key], (double)unixNow(), voiceTn,
                                                           voice ? &timelines[key] : nullptr);
             if (voice) {
                 // a chosen timeslot is reported as passed even when it was quiet: the carrier is followed only while its voice is clear
@@ -1132,12 +1130,12 @@ struct TetraReceiver::Impl {
         if (!t) {
             tel.cells.push_back(TetraCell());
             t = &tel.cells.back();
-            t->firstWall = wallNow();
+            t->firstWall = unixNow();
         }
         t->freqHz = freq;
         if (!t->hasSysinfo || !t->isMain) t->nominalHz = freq;
         t->levelDb = cr.powerDb; t->snrDb = d.snrDb;
-        t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+        t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
         t->bschOk += (uint64_t)d.syncs;
         t->blocksOk += (uint64_t)d.blocksOk; t->blocksBad += (uint64_t)d.blocksBad;
         t->p8Slots += (uint64_t)d.p8Slots; t->p8BlocksOk += (uint64_t)d.p8BlocksOk;
@@ -1145,7 +1143,7 @@ struct TetraReceiver::Impl {
         recentBlocks.push_back({sec, freq, (uint64_t)d.blocksOk, (uint64_t)d.blocksBad});
         for (int i = 0; i < 4; i++) if (d.tsUsage[i] >= 0) t->tsUsage[i] = d.tsUsage[i];
         for (int i = 0; i < 4; i++) {
-            tetra::updateSlot(t->slots[i], d.slot[i], (double)wallNow());
+            tetra::updateSlot(t->slots[i], d.slot[i], (double)unixNow());
             if (d.slot[i] == tetra::SlotState::Voice) { t->slots[i].talkgroup = d.slotTg[i]; t->slots[i].issi = d.slotIssi[i]; }
             else if (d.slot[i] == tetra::SlotState::Encrypted || d.slot[i] == tetra::SlotState::Unknown) t->slots[i].talkgroup = t->slots[i].issi = 0;   // an encrypted call keeps no IDs
         }

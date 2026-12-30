@@ -74,7 +74,6 @@ public:
     // appends the decimated samples of x to out
     void run(const cf32* x, size_t n, std::vector<cf32>& out);
     static int halfbandTaps();            // the length of the half-band filter
-    static const float* halfbandCoefs();  // its odd taps h[1], h[3], ... (the centre is 0.5)
 private:
     double fs_ = 0, w_ = 0, ph_ = 0;
     int R_ = 1, H_ = 0, cnt_ = 0, shift_ = 0;

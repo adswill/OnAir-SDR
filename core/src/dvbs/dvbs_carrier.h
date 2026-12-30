@@ -17,9 +17,8 @@ struct QpskEstimate {
 // z: timing recovered symbols of unit mean power. n is rounded down to a power of two (at most 16384)
 QpskEstimate qpskEstimate(const cf32* z, size_t n);
 
-// the original libm sine, cosine and tanh in the PLL instead of the fast ones (for the test that compares the two; process wide)
-void qpskPllReferenceMath(bool on);
-void dvbsReferencePath(bool on);                         // the whole DVB-S chain as before the speed-up: libm PLL, scalar paths
+// the whole DVB-S chain as before the speed-up: libm PLL, scalar paths (for the test that compares the two; process wide)
+void dvbsReferencePath(bool on);
 bool dvbsReferencePath();
 
 class QpskPll {
@@ -34,6 +33,9 @@ public:
 private:
     void processReference(const cf32* z, size_t n, cf32* out);   // the loop one symbol at a time with libm
     void processAvx2(const cf32* z, size_t n, cf32* out);
+    bool advance(float error, int m);
+    void updateLevels();
+    void updateMoments(double m2, double m4, double c4, size_t n);
     double theta_ = 0, omega_ = 0, kp_ = 0, ki_ = 0;
     float lock_ = 0, snrDb_ = 0;
     float sigma2_ = 0.1f, amp_ = dect2::math::k1OverSqrt2f;

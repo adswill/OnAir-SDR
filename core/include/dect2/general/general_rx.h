@@ -57,7 +57,6 @@ double generalChannelRate(int demod, double widthHz, double srcRateHz = 0);
 double generalClampWidth(int demod, double hz);
 // The channel filter relative to the channel frequency: [-w/2, w/2] for NFM / WFM / AM / CW / DSB / RAW / CW-L, [300, 300 + w] USB, [-300 - w, -300] LSB
 void generalFilterEdges(int demod, double widthHz, double& loHz, double& hiHz);
-double generalDefaultDeemphUs(int demod);           // WFM 50 us, the others off (0)
 
 class GeneralReceiver {
 public:
@@ -110,7 +109,6 @@ public:
     // Neural noise remover (RNNoise, speech only), after the audio filters: on/off and a dry/wet strength 0..1. Off by default; delays the audio
     // by about 20 ms while on. For NFM, WFM and AM voice; it damages SSB data, CW and music.
     void setNoiseRemover(bool on, float strength);
-    float noiseRemoverVad() const;                   // speech probability of the last 10 ms (0 while off)
     // 4.9 WFM stereo and RDS (needs an input of 500 ksps or more; below that WFM stays mono): mono forces the old mono sound (the pilot lamp and
     // the station name keep working); the stereo path off (tests) turns the FmReceiver route off altogether. The tap gets the speaker's L/R at 48 kHz.
     void setWfmMono(bool on);

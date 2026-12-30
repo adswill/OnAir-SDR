@@ -19,15 +19,9 @@ const double kS2[29] = {
     5.50, 6.62, 7.91, 9.35, 10.69, 10.98,                                // 8PSK 3/5 2/3 3/4 5/6 8/9 9/10
     8.97, 10.21, 11.03, 11.61, 12.89, 13.13,                             // 16APSK 2/3 3/4 4/5 5/6 8/9 9/10
     12.73, 13.64, 14.28, 15.69, 16.05};                                  // 32APSK 3/4 4/5 5/6 8/9 9/10
-const char* kS2Name[29] = {"dummy",
-    "QPSK 1/4", "QPSK 1/3", "QPSK 2/5", "QPSK 1/2", "QPSK 3/5", "QPSK 2/3", "QPSK 3/4", "QPSK 4/5", "QPSK 5/6", "QPSK 8/9", "QPSK 9/10",
-    "8PSK 3/5", "8PSK 2/3", "8PSK 3/4", "8PSK 5/6", "8PSK 8/9", "8PSK 9/10",
-    "16APSK 2/3", "16APSK 3/4", "16APSK 4/5", "16APSK 5/6", "16APSK 8/9", "16APSK 9/10",
-    "32APSK 3/4", "32APSK 4/5", "32APSK 5/6", "32APSK 8/9", "32APSK 9/10"};
 }
 
 double s2QefEsN0(int m) { return m >= 1 && m <= 28 ? kS2[m] : std::numeric_limits<double>::quiet_NaN(); }
-const char* s2ModcodName(int m) { return m >= 1 && m <= 28 ? kS2Name[m] : "?"; }
 
 double s1QefEsN0(int num, int den) {
     double eb;

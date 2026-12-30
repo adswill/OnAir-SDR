@@ -4,6 +4,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/export/exporters.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -18,7 +19,6 @@ namespace dect2::xport {
 void Table::add(std::vector<std::string> r, double t) { rows.push_back(std::move(r)); epoch.push_back(t); }
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 bool isNumber(const std::string& s) {
     if (s.empty() || s.size() > 24) return false;
@@ -327,7 +327,7 @@ const char* formatMime(Format f) {
 Format formatFromPath(const std::string& p, Format def) {
     const size_t d = p.rfind('.');
     if (d == std::string::npos) return def;
-    const std::string e = lower(p.substr(d));
+    const std::string e = str::lower(p.substr(d));
     if (e == ".adi" || e == ".adif") return Format::Adif;
     if (e == ".kml") return Format::Kml;
     if (e == ".gpx") return Format::Gpx;

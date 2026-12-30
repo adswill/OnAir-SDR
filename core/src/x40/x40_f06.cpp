@@ -4,6 +4,7 @@
 // FSK200/1000 (F06 figure groups and F06a files): 200 Bd synchronous, 1000 Hz shift, 288-bit blocks, as in the priyom.org protocol pages.
 // The unpublished parity code is not used; the CRC repairs a single bit.
 #include "x40_fsk2.h"
+#include "dect2/common/bits.h"
 #include <cstdint>
 #include <map>
 
@@ -22,8 +23,6 @@ uint16_t crcX25(const uint8_t* p, size_t n) {
     }
     return (uint16_t)~c;
 }
-
-int ones(uint32_t v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
 
 // 144 sent bits: four words, taken four bits at a time in turn -> 18 bytes
 void deinterleave(const uint8_t* bits, uint8_t* out18) {
@@ -130,7 +129,7 @@ private:
         }
         reg_ = (reg_ << 1) | (b ? 1u : 0u);
         if (need_ == 0 && count_ >= 32) {
-            const int e = ones(reg_ ^ kSync);
+            const int e = bits::popcount32(reg_ ^ kSync);
             if (e <= 3 || e >= 29) {
                 reversed_ = e >= 29; syncErrors_ = std::min(e, 32 - e); need_ = kBody; body_.clear();
                 at_ = count_;
@@ -165,7 +164,7 @@ private:
         // the block number carries no CRC: directly after another block it must be one more
         bool borrowed = false;
         if (lastAt_ >= 0 && std::labs(at_ - lastAt_ - kBlock) <= 2) {
-            const int want = lastIdx_ + 1, diff = ones((uint32_t)(index ^ want));
+            const int want = lastIdx_ + 1, diff = bits::popcount32((uint32_t)(index ^ want));
             if (index != want && diff <= 2) { index = want; borrowed = true; }
         }
         lastSync_ = count_; lastAt_ = at_; lastIdx_ = index;

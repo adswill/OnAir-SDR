@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 #include "dect2/ham/ham_wsjtx_udp.h"
+#include "dect2/common/endian.h"
 #include "../net/netcompat.h"
 #include <cstring>
 #include <string>
@@ -11,28 +12,26 @@
 namespace dect2::ham::wsjtx {
 namespace {
 void u8(std::vector<uint8_t>& o, uint8_t v) { o.push_back(v); }
-void u32(std::vector<uint8_t>& o, uint32_t v) { for (int s = 24; s >= 0; s -= 8) o.push_back((uint8_t)(v >> s)); }
-void u64(std::vector<uint8_t>& o, uint64_t v) { for (int s = 56; s >= 0; s -= 8) o.push_back((uint8_t)(v >> s)); }
-void f64(std::vector<uint8_t>& o, double v) { uint64_t b; std::memcpy(&b, &v, 8); u64(o, b); }
-void qstr(std::vector<uint8_t>& o, const std::string& s) { u32(o, (uint32_t)s.size()); o.insert(o.end(), s.begin(), s.end()); }   // QString as utf8: length + bytes
-void header(std::vector<uint8_t>& o, MsgType t, const std::string& id) { u32(o, kMagic); u32(o, kSchema); u32(o, t); qstr(o, id); }
+void f64(std::vector<uint8_t>& o, double v) { uint64_t b; std::memcpy(&b, &v, 8); endian::putBe64(o, b); }
+void qstr(std::vector<uint8_t>& o, const std::string& s) { endian::putBe32(o, (uint32_t)s.size()); o.insert(o.end(), s.begin(), s.end()); }   // QString as utf8: length + bytes
+void header(std::vector<uint8_t>& o, MsgType t, const std::string& id) { endian::putBe32(o, kMagic); endian::putBe32(o, kSchema); endian::putBe32(o, t); qstr(o, id); }
 }  // namespace
 
 std::vector<uint8_t> encodeHeartbeat(const std::string& id, const std::string& version, const std::string& revision) {
-    std::vector<uint8_t> o; header(o, Heartbeat, id); u32(o, kSchema); qstr(o, version); qstr(o, revision); return o;
+    std::vector<uint8_t> o; header(o, Heartbeat, id); endian::putBe32(o, kSchema); qstr(o, version); qstr(o, revision); return o;
 }
 std::vector<uint8_t> encodeDecode(const std::string& id, const DecodeMsg& m) {
     std::vector<uint8_t> o; header(o, Decode, id);
-    u8(o, m.isNew); u32(o, m.msSinceMidnight); u32(o, (uint32_t)(int32_t)m.snr); f64(o, m.dt); u32(o, m.df);
+    u8(o, m.isNew); endian::putBe32(o, m.msSinceMidnight); endian::putBe32(o, (uint32_t)(int32_t)m.snr); f64(o, m.dt); endian::putBe32(o, m.df);
     qstr(o, m.mode); qstr(o, m.text); u8(o, m.lowConfidence); u8(o, m.offAir);
     return o;
 }
 std::vector<uint8_t> encodeStatus(const std::string& id, const StatusMsg& m) {
     std::vector<uint8_t> o; header(o, Status, id);
-    u64(o, m.dialHz); qstr(o, m.mode); qstr(o, ""); qstr(o, ""); qstr(o, m.mode);   // dial, mode, DX call, report, Tx mode
-    u8(o, 0); u8(o, 0); u8(o, m.decoding); u32(o, m.rxDf); u32(o, m.rxDf);          // Tx enabled, transmitting, decoding, Rx DF, Tx DF
+    endian::putBe64(o, m.dialHz); qstr(o, m.mode); qstr(o, ""); qstr(o, ""); qstr(o, m.mode);   // dial, mode, DX call, report, Tx mode
+    u8(o, 0); u8(o, 0); u8(o, m.decoding); endian::putBe32(o, m.rxDf); endian::putBe32(o, m.rxDf);          // Tx enabled, transmitting, decoding, Rx DF, Tx DF
     qstr(o, m.deCall); qstr(o, m.deGrid); qstr(o, "");                               // DE call, DE grid, DX grid
-    u8(o, 0); qstr(o, ""); u8(o, m.mode == "FT4"); u8(o, 0); u32(o, 20); u32(o, m.trPeriod); qstr(o, "OnAir"); qstr(o, "");   // watchdog, sub-mode, fast mode, special op, tolerance, T/R period, config name, Tx message
+    u8(o, 0); qstr(o, ""); u8(o, m.mode == "FT4"); u8(o, 0); endian::putBe32(o, 20); endian::putBe32(o, m.trPeriod); qstr(o, "OnAir"); qstr(o, "");   // watchdog, sub-mode, fast mode, special op, tolerance, T/R period, config name, Tx message
     return o;
 }
 std::string modeChar(const std::string& n) { return n == "FT8" ? "~" : n == "FT4" ? "+" : ""; }

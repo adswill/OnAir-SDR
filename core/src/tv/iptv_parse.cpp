@@ -10,6 +10,7 @@
 #include <ctime>
 #include <set>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2::iptv {
 
@@ -19,7 +20,6 @@ std::string trim(const std::string& s) {
     while (b > a && (unsigned char)s[b - 1] <= ' ') b--;
     return s.substr(a, b - a);
 }
-static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 static bool startsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
 static bool istarts(const std::string& s, const char* p) { size_t n = strlen(p); if (s.size() < n) return false; for (size_t i = 0; i < n; i++) if (std::tolower((unsigned char)s[i]) != p[i]) return false; return true; }
 
@@ -29,7 +29,7 @@ Url parseUrl(const std::string& in) {
     const std::string s = trim(in);
     const size_t se = s.find("://");
     if (se == std::string::npos || se == 0) return u;
-    u.scheme = lower(s.substr(0, se));
+    u.scheme = str::lower(s.substr(0, se));
     for (char c : u.scheme) if (!(std::isalnum((unsigned char)c) || c == '+' || c == '-' || c == '.')) return u;
     size_t i = se + 3;
     size_t pe = s.find_first_of("/?#", i);
@@ -132,7 +132,7 @@ std::string redactUrl(const std::string& s) {
             std::string kv = tail.substr(i, j - i);
             const size_t eq = kv.find('=');
             if (eq != std::string::npos) {
-                const std::string k = lower(kv.substr(0, eq));
+                const std::string k = str::lower(kv.substr(0, eq));
                 if (k.find("token") != std::string::npos || k.find("key") != std::string::npos || k.find("pass") != std::string::npos ||
                     k.find("sig") != std::string::npos || k.find("auth") != std::string::npos || k == "pw" || k == "pwd" || k.find("secret") != std::string::npos)
                     kv = kv.substr(0, eq + 1) + "***";
@@ -164,7 +164,7 @@ static std::vector<std::pair<std::string, std::string>> parseAttrs(const std::st
             if (k < n && s[k] == ',') { commaPos = k; return out; }
             i = k; continue;
         }
-        std::string key = lower(s.substr(i, k - i));
+        std::string key = str::lower(s.substr(i, k - i));
         i = k + 1;
         std::string val;
         if (i < n && (s[i] == '"' || s[i] == '\'' || (unsigned char)s[i] == 0xE2)) {
@@ -196,7 +196,7 @@ std::string channelKey(const Channel& c) {
 }
 
 static void setHeader(Channel& c, const std::string& k, const std::string& v) {
-    const std::string lk = lower(k);
+    const std::string lk = str::lower(k);
     if (lk == "user-agent") c.userAgent = v;
     else if (lk == "referer" || lk == "referrer") c.referer = v;
     else c.headers.emplace_back(k, v);
@@ -258,7 +258,7 @@ Playlist parseM3u(const std::string& textIn, const std::string& base) {
                 const std::string kv = line.substr(11);
                 const size_t eq = kv.find('=');
                 if (eq != std::string::npos && have) {
-                    std::string k = lower(trim(kv.substr(0, eq))), v = trim(kv.substr(eq + 1));
+                    std::string k = str::lower(trim(kv.substr(0, eq))), v = trim(kv.substr(eq + 1));
                     if (k == "http-user-agent") cur.userAgent = v;
                     else if (k == "http-referrer" || k == "http-referer") cur.referer = v;
                     else if (startsWith(k, "http-")) setHeader(cur, k.substr(5), v);
@@ -279,7 +279,7 @@ Playlist parseM3u(const std::string& textIn, const std::string& base) {
                     }
                 }
             } else if (istarts(line, "#kodiprop:")) {
-                const std::string l = lower(line);
+                const std::string l = str::lower(line);
                 if (have && (l.find("license_type") != std::string::npos || l.find("license_key") != std::string::npos || l.find("widevine") != std::string::npos ||
                              l.find("playready") != std::string::npos || l.find("clearkey") != std::string::npos)) cur.drm = true;
             }
@@ -467,8 +467,8 @@ const Programme* guideNow(const Guide& g, const Channel& c, int64_t now, const P
     if (!v) find(c.tvgName);
     if (!v) find(c.name);
     if (!v && !g.names.empty()) {
-        const std::string ln = lower(c.name);
-        for (auto& kv : g.names) if (lower(kv.second) == ln) { find(kv.first); break; }
+        const std::string ln = str::lower(c.name);
+        for (auto& kv : g.names) if (str::lower(kv.second) == ln) { find(kv.first); break; }
     }
     if (!v) return nullptr;
     auto it = std::upper_bound(v->begin(), v->end(), now, [](int64_t t, const Programme& p) { return t < p.start; });

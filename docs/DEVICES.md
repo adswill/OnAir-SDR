@@ -34,8 +34,9 @@ Sticks with another id: report the `lsusb` line. Needs a user test on the DVB-T2
 The original SDRplay RSP1 (USB id 1df7:2500, also its clones) is a Mirics MSi2500 USB bridge with an MSi001 tuner. OnAir drives it itself
 (`core/src/source/mirics_usb.cpp`), on Android straight over USB (no RSP-TCP, no SDRplay API, which does not exist for Android) and on Linux,
 macOS and Windows through libusb. TV sticks with the same two chips are listed too: Hauppauge WinTV 133559 LF (2040:d300), AverMedia A859
-(07ca:8591), IO-DATA GV-TV100 (04bb:0537), Logitec LDT-1S310U/J (0511:0037). The RSP1A, RSP1B, RSP2, RSPduo and RSPdx are other chips and
-stay with the SDRplay API.
+(07ca:8591), IO-DATA GV-TV100 (04bb:0537), Logitec LDT-1S310U/J (0511:0037). The RSP1A id (1df7:3000) is listed for the many RSP1A clones;
+a real RSP1A's extra filters and bias tee are not switched, so on a computer the SDRplay API is the better choice for it. The RSP1B, RSP2,
+RSPduo and RSPdx stay with the SDRplay API.
 
 **Untested on hardware.** The driver was written from libmirisdr's register descriptions without an RSP1 on the desk; its register maths and
 sample unpacking are unit-tested (`tests/source/test_mirics.cpp`), the radio itself is not. The radio list shows "(untested on hardware)"
@@ -51,6 +52,16 @@ until a user confirms it works.
 - Desktop: when the SDRplay API lists the RSP1, its entry is used and this driver's entry is hidden (the API's service holds the radio).
   Linux: the kernel's msi2500 module is detached when the radio is opened. Windows: the radio needs the WinUSB driver (Zadig) for this driver.
 - Android: needs an APK built with `LIBUSB_SRC` (android/docs/USB.md), like the HackRF.
+
+## HackRF with a PortaPack (H1 to H4M, Mayhem firmware)
+
+With its own menu on the screen a PortaPack is not a radio for the computer (USB id 1d50:6018, a serial port). OnAir recognises it and shows
+**Switch to HackRF mode** under the radio list; on Android tap it in the USB radio list. It then comes back as an ordinary HackRF One and works in
+every mode, receive and transmit. Doing it by hand: tap **HackRF** in the PortaPack's own menu. To get its menu back, press its reset button.
+
+- Use a USB cable that carries data, not a charging cable.
+- Linux: the udev rules of the .deb (or `install-udev-rules.sh`) give you the serial port too.
+- If nothing happens, the firmware may be too old for the command: use the HackRF button on its screen.
 
 ## HackRF baseband filter
 HackRF One / Pro: Advanced > Baseband filter. Auto (default) follows the sample rate (about half of it, wider for a wide channel, the mode's own narrow filter when running at the mode's rate); or pick one of 1.75, 2.5, 3.5, 5, 5.5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 24, 28 MHz. The choice applies at once and is not limited by the sample rate.

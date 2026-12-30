@@ -7,6 +7,7 @@
 #include "dect2/fastscan/record.h"
 #include "dect2/common/threadpool.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/source/iq_record.h"
 #include <algorithm>
@@ -25,7 +26,6 @@ double bessel0(double x) {
     return s;
 }
 int ilog2(int n) { int l = 0; while ((1 << l) < n) l++; return l; }
-double nowSteady() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }  // namespace
 
 // ---------------------------------------------------------------- filterbank
@@ -301,7 +301,7 @@ void RecorderBank::feed(const cf32* x, size_t n) {
     std::lock_guard<std::mutex> g(m_);
     if (rate_ <= 0 || n == 0) return;
     if (recs_.empty()) { bank_.reset(); elapsed_ += (double)n / rate_; return; }
-    const double t0 = nowSteady();
+    const double t0 = steadyNowSec();
     bank_.process(x, n, [&](uint64_t, const float* re, const float* im) {
         for (auto& r : recs_) r->in.push_back(cf32(re[r->tap.bin()], im[r->tap.bin()]));
     });
@@ -316,7 +316,7 @@ void RecorderBank::feed(const cf32* x, size_t n) {
     if (recs_.size() >= 8) ThreadPool::shared().parallelFor(recs_.size(), job);
     else for (size_t i = 0; i < recs_.size(); i++) job(i);
     elapsed_ += (double)n / rate_;
-    guard_.update(nowSteady() - t0, (double)n / rate_, (int)recs_.size());
+    guard_.update(steadyNowSec() - t0, (double)n / rate_, (int)recs_.size());
     // over the cap (the guard backed off) or past the length limit: the newest go first / the long ones end
     for (size_t i = recs_.size(); i-- > 0;) {
         const bool tooLong = elapsed_ - recs_[i]->startedSec >= s_.maxSecPerRecording;

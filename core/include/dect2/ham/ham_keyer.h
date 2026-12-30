@@ -19,7 +19,6 @@
 namespace dect2::ham {
 
 enum class KeyerMode { Straight, IambicA, IambicB, Ultimatic, Bug };
-const char* keyerModeName(KeyerMode m);
 
 struct KeyerCfg {
     KeyerMode mode = KeyerMode::IambicB;

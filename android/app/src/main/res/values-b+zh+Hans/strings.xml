@@ -409,6 +409,8 @@
     <string name="usb_status_denied">未获允许：点击可再次询问</string>
     <string name="usb_status_failed">无法打开：点击重试</string>
     <string name="usb_status_no_driver">此版本不提供</string>
+    <string name="usb_status_portapack">点击将其切换为 HackRF 模式</string>
+    <string name="usb_status_switching">正在切换到 HackRF 模式</string>
     <string name="usb_up_to_rate">最高 %1$s Msps</string>
     <string name="usb_bias_tee">偏置馈电</string>
     <string name="usb_power_high">%1$s 约消耗 %2$d mA。许多手机通过 OTG 提供的电流低于此值：如果电台断开或数据流停止，请使用带电源的 USB 集线器或自带电源的 OTG Y 型线。</string>
@@ -419,6 +421,9 @@
     <string name="usb_msg_core_refused">电台已打开，但 OnAir SDR 的驱动无法使用它。请拔下后重新插入；如果再次发生，请分享日志。</string>
     <string name="usb_msg_no_driver">已识别 %1$s，但此版本的 OnAir SDR 尚无它的驱动（请参阅帮助中的 USB 说明）。</string>
     <string name="usb_msg_unplugged">电台已拔出（或断电）。请检查线缆和 OTG 转接头；耗电较大的电台建议使用带电源的 USB 集线器。</string>
+    <string name="usb_msg_portapack">PortaPack 正运行在自身界面上。在此点击可将其切换为 HackRF 模式，之后 OnAir SDR 即可将其作为电台使用。</string>
+    <string name="usb_msg_switching">正在切换到 HackRF 模式。Android 会再次询问是否允许 OnAir SDR 使用该电台。如果没有反应，请在 PortaPack 自身的屏幕上点击 HackRF。</string>
+    <string name="usb_msg_not_switched">PortaPack 未切换。请在它自身的屏幕上点击 HackRF。</string>
     <string name="usb_not_ready">电台尚未就绪：请点击它并允许 OnAir SDR 使用。</string>
     <string name="usb_no_host_problem">此手机不支持 USB 主机（USB OTG）：请改用网络电台。</string>
     <string name="usb_no_radio_plugged">未插入 USB 电台。请通过 USB OTG 转接头（USB-C 或 micro-USB 转 USB-A）连接。</string>

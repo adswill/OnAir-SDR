@@ -87,7 +87,6 @@ public:
     bool failed() const { return st_ == State::Failed; }
     const std::string& error() const { return err_; }
     const std::string& remoteSid() const { return remoteSid_; }
-    const std::string& challengeSeen() const { return challengeSeen_; }
     bool loginOk() const { return loginOk_; }       // gateway: the ;PR answer matched (or none was required)
     bool gzipAgreed() const;                        // both SIDs carry "G" (our Config::gzip on): gzip proposals may be used
     // transfer progress of the message being received

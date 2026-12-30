@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/audio/clip_ring.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -11,7 +12,6 @@
 namespace dect2 {
 
 namespace {
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }
 
 struct AudioClipRing::Impl {
@@ -57,7 +57,7 @@ void AudioClipRing::push(const void* src, const float* stereo, int frames, int r
     Impl& s = *p_;
     s.inPush.fetch_add(1, std::memory_order_acq_rel);
     if (!on_.load(std::memory_order_acquire) || frames <= 0 || rate <= 0) { s.inPush.fetch_sub(1, std::memory_order_release); return; }
-    const int64_t now = nowMs();
+    const int64_t now = steadyNowMs();
     const void* o = s.owner.load(std::memory_order_relaxed);
     bool mine = o == src;
     if (!mine) {

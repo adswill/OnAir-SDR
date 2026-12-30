@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Channel scanner: steps through a frequency range, rejects empty channels from the spectrum, then tries to lock a
-// DVB-T2 signal (P1 -> L1) and optionally reads the service list.
+// Channel scanner. It first looks at every channel for 20 ms (its power, and which standard repeats itself there), then decodes the channels
+// it could name, strongest first, looks at the others twice more, and ends with a patient visit to everything that showed any sign.
+// The decisions are in scan_steps.h.
 #pragma once
 #include "engine.h"
 #include <atomic>
@@ -73,9 +74,17 @@ struct ScanGuide {
     double seconds = 0;            // how long the service list and the guide took
 };
 
+// A channel of the running scan for the scan tab: it is listed as soon as its signal is seen, and its services follow.
+enum class ScanState { Unseen, Signal, Named, Decoding, NamesPending, Doubtful, Final };
+struct ScanRow {
+    ScanState state = ScanState::Unseen;
+    ScanResult result;
+};
+
 struct ScanProgress {
     bool running = false;
-    int index = 0, total = 0;
+    int index = 0, total = 0;      // the work done, in channels
+    int found = 0, final = 0;      // channels with a signal of the scanned standard, and how many of them are finished
     double currentMHz = 0;
     std::string phase;
 };
@@ -89,7 +98,8 @@ public:
     bool start(const DeviceInfo& dev, const ScanConfig& cfg, std::string& err);
     void stop();
     ScanProgress progress() const;
-    std::vector<ScanResult> results() const;
+    std::vector<ScanResult> results() const;      // the finished channels, in the order of frequency
+    std::vector<ScanRow> rows() const;            // every channel of this scan with its state (empty when the results were restored)
     std::vector<ScanGuide> guides() const;        // ATSC 3.0 multiplexes of this scan, in the order found
     void setResults(std::vector<ScanResult> r);   // restore persisted scan results (not while a scan runs)
     static std::vector<double> channels(const ScanConfig& cfg);
@@ -97,8 +107,10 @@ public:
 private:
     void run();
     bool sleepOrCancel(double seconds);
+    void publish(size_t i, ScanState st, const ScanResult& r);
     mutable std::mutex mu_;
     std::vector<ScanResult> results_;
+    std::vector<ScanRow> rows_;
     std::vector<ScanGuide> guides_;
     ScanProgress prog_;
     ScanConfig cfg_;

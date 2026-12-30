@@ -1118,7 +1118,7 @@ void settingsPanel(App& a) {
 
 void modelPopups() {
     if (U.askModel) { ImGui::OpenPopup("##txdlask"); }
-    if (ImGui::BeginPopupModal("##txdlask", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal("##txdlask", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) {
         if (U.askModel) {
             ImGui::PushTextWrapPos(480 * gUi);
             ImGui::Text(tr("Download the speech model %s (%d MB)?"), U.askModel->id, U.askModel->mib);
@@ -1137,7 +1137,7 @@ void modelPopups() {
         ImGui::EndPopup();
     }
     if (U.askDelete) { ImGui::OpenPopup("##txdel"); U.askDelete = false; }
-    if (ImGui::BeginPopupModal("##txdel", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal("##txdel", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted(tr("Delete all saved transcripts? This cannot be undone."));
         if (ImGui::Button(tr("Delete all"), fitButton(tr("Delete all"), 140 * gUi))) { gStore.clear(); U.ver = ~0ull; ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
@@ -1415,7 +1415,6 @@ std::string exportNow(App& a, int rx, bool vtt) {
 
 bool captionsActive() { load(); return C.cap && backendReady(); }
 bool captionsWanted(int standard) { load(); return C.cap && C.capModes.count(standard) && dect2::captionStandardEligible(standard); }
-bool captionsIsTv(int standard) { return isTvStandard(standard); }
 bool captionsShowBroadcast() { load(); return dect2::showBroadcastSubs((dect2::CaptionSource)C.capSource); }
 
 void captionText(ImDrawList* dl, ImVec2 p0, ImVec2 size, const std::string& text) {
@@ -1475,11 +1474,12 @@ void captionsWindow(App& a) {
     if (!open) { C.capModes.erase(std_); save(); }
 }
 
+bool captionsOffered(App& a) { return dect2::captionStandardEligible(a.rx.standard); }
+
 void captionsControls(App& a) {
     load();
     const int std_ = a.rx.standard;
     if (!dect2::captionStandardEligible(std_)) return;
-    flowNext();
     bool on = C.cap && C.capModes.count(std_);
     if (ImGui::Checkbox(tr("auto captions"), &on)) {
         if (on) { C.capModes.insert(std_); C.cap = true; } else C.capModes.erase(std_);
@@ -1488,7 +1488,7 @@ void captionsControls(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Captions made on your computer from the speech you hear, with the offline speech model (Decode > Transcripts > Settings). Nothing is sent anywhere."));
     if (isTvStandard(std_) && on) {
         flowNext();
-        ImGui::SetNextItemWidth(230 * gUi);
+        ImGui::SetNextItemWidth(std::min(230 * gUi, std::max(90 * gUi, ImGui::GetContentRegionAvail().x)));
         const char* names[] = {tr("Station's own subtitles"), tr("Generated from speech"), tr("Both"), tr("Generated where the station has none")};
         if (ImGui::BeginCombo("##capsrc", names[C.capSource])) {
             for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], i == C.capSource)) { C.capSource = i; save(); }

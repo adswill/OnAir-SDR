@@ -26,8 +26,6 @@ constexpr double kSym = 6912.0 / 12000.0, kBaud = 12000.0 / 6912.0;
 constexpr double kRate = 4096.0 / (6912.0 / 12000.0);   // 7111.1 Hz: a symbol is 4096 samples
 constexpr int kN = 4096, kHop = 1024;
 
-inline int parity32(uint32_t x) { return dect2::bits::parity((uint32_t)x); }
-
 const std::vector<int>& interleaveTable() {   // j0[i]: the position of coded bit i after interleaving
     static const std::vector<int> j0 = [] {
         std::vector<int> t;
@@ -48,8 +46,8 @@ void convEncode32(const uint8_t* d, int nbits, uint8_t* out) {
     for (int i = 0; i < nbits + 31; i++) {
         const int bit = i < nbits ? (d[i / 8] >> (7 - i % 8)) & 1 : 0;
         reg = (reg << 1) | (uint32_t)bit;
-        out[2 * i] = (uint8_t)parity32(reg & kPoly1);
-        out[2 * i + 1] = (uint8_t)parity32(reg & kPoly2);
+        out[2 * i] = (uint8_t)bits::parity32(reg & kPoly1);
+        out[2 * i + 1] = (uint8_t)bits::parity32(reg & kPoly2);
     }
 }
 
@@ -66,7 +64,7 @@ bool fano32(const float* llr, int nData, uint8_t* d, long maxCycles) {
     struct Node { uint32_t enc; int gamma; int tm[2]; int i; };
     std::vector<Node> nodes((size_t)kBits + 1);
     auto branch = [&](int k, uint32_t state) {
-        return m[(size_t)(2 * k)][(size_t)parity32(state & kPoly1)] + m[(size_t)(2 * k + 1)][(size_t)parity32(state & kPoly2)];
+        return m[(size_t)(2 * k)][(size_t)bits::parity32(state & kPoly1)] + m[(size_t)(2 * k + 1)][(size_t)bits::parity32(state & kPoly2)];
     };
     auto fill = [&](int k) {
         Node& n = nodes[(size_t)k];

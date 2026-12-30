@@ -83,6 +83,8 @@ private fun statusText(r: UsbRadio): String = when (r.status) {
     UsbRadioStatus.DENIED -> stringResource(R.string.usb_status_denied)
     UsbRadioStatus.FAILED -> stringResource(R.string.usb_status_failed)
     UsbRadioStatus.NO_DRIVER -> stringResource(R.string.usb_status_no_driver)
+    UsbRadioStatus.PORTAPACK -> stringResource(R.string.usb_status_portapack)
+    UsbRadioStatus.SWITCHING -> stringResource(R.string.usb_status_switching)
 }
 
 /** "24 - 1766 MHz · up to 2.4 Msps · bias tee" from the driver's report, else from the catalog. */

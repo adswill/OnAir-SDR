@@ -138,7 +138,7 @@ const std::map<std::string, Bind>& binds() {
         NB("traceColor", a.traceColor); NB("holdColor", a.holdColor); NB("specSmoothTrace", a.specSmoothTrace); NB("specAxisLabels", a.specAxisLabels);
         NB("specLabelSize", a.specLabelSize); NB("specSmoothZoom", a.specSmoothZoom); NB("specWheelAction", a.specWheelAction); NB("wfFloorBelow", a.wf.autoBelow); NB("wfFloorSpan", a.wf.autoSpan);
         SW_PF("specDefLo", -110); SW_PF("specDefHi", -30); SW_PF("dbKeyStep", 5);
-        SW_NBA("agcOn", a.agcOn, if (a.agcOn) agcReset(a));
+        SW_NBA("agcOn", a.agcOn, (void)0);
         SW_FB("dcRemove", a.engine.iqFix().dc.load(), a.engine.iqFix().dc = on); SW_FB("iqCorrect", a.engine.iqFix().iq.load(), a.engine.iqFix().iq = on);
         SW_FB("offsetTune", a.engine.autoOffset(), a.engine.setAutoOffset(on)); SW_FB("spurNotch", a.engine.spurNotch(), a.engine.setSpurNotch(on));
         SW_FB("smoothGaps", a.engine.player().conceal(), a.engine.player().setConceal(on));

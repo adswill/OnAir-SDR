@@ -4,6 +4,7 @@
 // Lockheed Martin LMS6 at 1680 MHz (Sippican MK2A telemetry): UART 8N1 at 9616 baud, CRC-16, GPS subframe 0x245254.
 // Facts from rs1729/RS mk2a/mk2a_lms1680.c and mk2a.txt (field offsets, scales, checksum); implementation is our own.
 #include "dect2/sonde/sonde_bits.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,7 +16,7 @@ namespace dect2 {
 namespace {
 
 constexpr double kBaud = 9616.0;
-constexpr double kB60 = 11930464.0 / 90.0;   // 2^32 / 360
+constexpr double kB60 = 4294967296.0 / 360.0;   // a turn is 2^32: rs1729's 0xB60B60
 constexpr int kOfs = 2;                       // frame[2] = subframe type (0x54 GPS, 0x4D met/config)
 constexpr int kPosId = kOfs + 2;
 constexpr int kPosFrame = kOfs + 4;
@@ -50,10 +51,6 @@ inline int32_t be24s(const uint8_t* p) {
     return v;
 }
 
-inline void putBe16(uint8_t* p, uint16_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
-inline void putBe32(uint8_t* p, uint32_t v) {
-    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
-}
 inline void putBe24(uint8_t* p, int32_t v) {
     p[0] = (uint8_t)((v >> 16) & 0xFF); p[1] = (uint8_t)((v >> 8) & 0xFF); p[2] = (uint8_t)(v & 0xFF);
 }
@@ -76,16 +73,18 @@ void uartBits(std::vector<uint8_t>& out, uint8_t b) {
     out.push_back(1);
 }
 
+// The frame ends in its CRC and the 0xCA of the next preamble may follow. The CRC can end in 0xCA itself, so every length from the shortest on is tried.
+bool checkedLength(const uint8_t* f, size_t n, size_t least) {
+    size_t len = n;
+    while (len > 2 && f[len - 1] == 0xCA) len--;
+    for (len = std::max(len, least); len <= n; len++)
+        if (lms6Crc16(f, (int)len - 2) == (uint16_t)((f[len - 2] << 8) | f[len - 1])) return true;
+    return false;
+}
+
 bool parseGpsSubframe(const uint8_t* f, size_t n, SondeFix& o, uint32_t& fullId) {
     if (n < (size_t)kPosVu + 6 || f[0] != 0x24 || f[kOfs] != 0x54) return false;
-    size_t flen = n;
-    while (flen > 2 && f[flen - 1] == 0xCA) flen--;
-    if (flen < 40) return false;
-    int crclen = (int)flen - 2;
-    const uint16_t got = (uint16_t)((f[crclen] << 8) | f[crclen + 1]);
-    if (got != lms6Crc16(f, crclen)) {
-        if (got != lms6Crc16(f, crclen + 1) && got != lms6Crc16(f, (int)flen)) return false;
-    }
+    if (!checkedLength(f, n, 40)) return false;
     o.type = "LMS6";
     o.subtype = "LMS6-1680";
     o.crcOk = true;
@@ -128,12 +127,7 @@ bool parseGpsSubframe(const uint8_t* f, size_t n, SondeFix& o, uint32_t& fullId)
 
 bool parseMetSubframe(const uint8_t* f, size_t n, uint32_t& fullId) {
     if (n < (size_t)kPosFullId + 4 || f[0] != 0x24 || f[kOfs] != 0x4D) return false;
-    size_t flen = n;
-    while (flen > 2 && f[flen - 1] == 0xCA) flen--;
-    if (flen < 12) return false;
-    const int crclen = (int)flen - 2;
-    const uint16_t got = (uint16_t)((f[crclen] << 8) | f[crclen + 1]);
-    if (got != lms6Crc16(f, crclen)) return false;
+    if (!checkedLength(f, n, 12)) return false;
     if (f[kPosId] == f[kPosFullId] && f[kPosId + 1] == f[kPosFullId + 1]) {
         fullId = ((uint32_t)f[kPosFullId + 2] << 24) | ((uint32_t)f[kPosFullId + 3] << 16) | ((uint32_t)f[kPosId] << 8) | f[kPosId + 1];
     }
@@ -208,14 +202,14 @@ std::vector<uint8_t> lms6GpsFrameBytes(const SondeTruth& t) {
     const uint32_t id = idFromSerial(t.serial);
     f[kPosId] = (uint8_t)(id >> 8);
     f[kPosId + 1] = (uint8_t)id;
-    putBe16(f.data() + kPosFrame, (uint16_t)(t.frame & 0xFFFF));
+    endian::storeBe16(f.data() + kPosFrame, (uint16_t)(t.frame & 0xFFFF));
     const int day = 3;
     const int secInWeek = day * 86400 + ((int)std::fmod(t.unixTime, 86400.0));
     const uint32_t towMs = (uint32_t)(secInWeek * 1000 + (int)std::fmod(t.unixTime * 1000.0, 1000.0));
-    putBe32(f.data() + kPosTow, towMs);
-    putBe32(f.data() + kPosLat, (uint32_t)(int32_t)std::llround(t.lat * kB60));
-    putBe32(f.data() + kPosLon, (uint32_t)(int32_t)std::llround(t.lon * kB60));
-    putBe32(f.data() + kPosAlt, (uint32_t)(int32_t)std::llround(t.altM * 1000.0));
+    endian::storeBe32(f.data() + kPosTow, towMs);
+    endian::storeBe32(f.data() + kPosLat, (uint32_t)(int32_t)std::llround(t.lat * kB60));
+    endian::storeBe32(f.data() + kPosLon, (uint32_t)(int32_t)std::llround(t.lon * kB60));
+    endian::storeBe32(f.data() + kPosAlt, (uint32_t)(int32_t)std::llround(t.altM * 1000.0));
     const double hd = t.headingDeg * M_PI / 180.0;
     putBe24(f.data() + kPosVe, (int32_t)std::llround(t.hSpeed * std::sin(hd) * 1000.0));
     putBe24(f.data() + kPosVn, (int32_t)std::llround(t.hSpeed * std::cos(hd) * 1000.0));

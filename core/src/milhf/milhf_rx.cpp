@@ -3,6 +3,7 @@
 
 // Military / government HF waveform identifier (see milhf_rx.h). Clean-room: written from the published physical-layer parameters only.
 #include "dect2/milhf/milhf_rx.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -63,12 +64,6 @@ std::vector<double> boxSmooth(const std::vector<double>& v, int half) {
         o[i] = s / (double)(b - a + 1);
     }
     return o;
-}
-
-double medianOf(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    return v[v.size() / 2];
 }
 
 double closeTo(double x, double target, double tol) { return std::max(0.0, 1.0 - std::fabs(x - target) / tol); }
@@ -155,7 +150,7 @@ Result analyze(const float* x, size_t n, double fs) {
             for (int j = -3; j <= 3 && isMax; j++) if (j && P3[k + j] > P3[k]) isMax = false;
             if (!isMax) continue;
             std::vector<double> win(P3.begin() + (k - W), P3.begin() + (k + W + 1));
-            const double med = std::max(medianOf(win), 1e-20);
+            const double med = std::max(dsp::upperMedian(win), 1e-20);
             const double db = 10 * std::log10(P3[k] / med);
             const double hz = k * bin3;
             if (db >= 15.0 && db > f.carrierDb) { f.carrierDb = db; f.carrierHz = hz; }
@@ -248,7 +243,7 @@ Result analyze(const float* x, size_t n, double fs) {
         double pkv = 0;
         for (int k = pk - 1; k <= pk + 1; k++) pkv += pe[k];
         pkv /= 3.0;
-        const double med = std::max(medianOf(win), 1e-30);
+        const double med = std::max(dsp::upperMedian(win), 1e-30);
         f.baudDb = 10 * std::log10(pkv / med);
         if (f.baudDb >= 10.0) {
             const double d = pe[pk - 1] - 2 * pe[pk] + pe[pk + 1];
@@ -262,7 +257,7 @@ Result analyze(const float* x, size_t n, double fs) {
             int sp = sa;
             for (int k = sa; k < sb; k++) if (pe[k] > pe[sp]) sp = k;
             std::vector<double> ref(pe.begin() + sa, pe.begin() + (int)(200.0 / binN));
-            const double rm = std::max(medianOf(ref), 1e-30);
+            const double rm = std::max(dsp::upperMedian(ref), 1e-30);
             const double db = 10 * std::log10(pe[sp] / rm);
             if (db >= 12.0) { f.envModDb = db; f.envModHz = sp * binN; }
         }
@@ -333,7 +328,7 @@ Result analyze(const float* x, size_t n, double fs) {
         const size_t Lmax = std::min<size_t>(2048, K / 4);
         std::vector<double> mag;
         for (size_t L = 8; L <= Lmax; L++) mag.push_back(std::abs(S[L]));
-        const double mmed = std::max(medianOf(mag), 1e-30);
+        const double mmed = std::max(dsp::upperMedian(mag), 1e-30);
         double mx = 0;
         for (double v : mag) mx = std::max(mx, v);
         if (r0 > 0 && mx / r0 >= 0.08 && mx >= 5.0 * mmed) {

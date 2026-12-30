@@ -85,8 +85,7 @@ int squareX(int64_t n) {   // left edge of the square: there and back in 75 pict
 constexpr int kSquareY = 64;   // the square fills macroblock row 4
 
 // ---------------------------------------------------------------- MPEG-4 Systems descriptors (ISO/IEC 14496-1)
-void put16(std::vector<uint8_t>& v, unsigned x) { dect2::endian::putBe16(v, x); }
-void put32(std::vector<uint8_t>& v, uint32_t x) { put16(v, x >> 16); put16(v, x & 0xFFFF); }
+void put32(std::vector<uint8_t>& v, uint32_t x) { endian::putBe16(v, x >> 16); endian::putBe16(v, x & 0xFFFF); }
 std::vector<uint8_t> descr(int tag, const std::vector<uint8_t>& body) {
     std::vector<uint8_t> d{(uint8_t)tag};
     const size_t n = body.size();
@@ -102,21 +101,21 @@ std::vector<uint8_t> slConfig(int instantBitrateLength) {
     b.push_back(33); b.push_back(33);     // timeStampLength, OCRLength
     b.push_back(0);                       // AU_Length
     b.push_back((uint8_t)instantBitrateLength);
-    put16(b, 0x0003);                     // degradationPriorityLength 0, AU_seqNumLength 0, packetSeqNumLength 0, reserved 11
+    endian::putBe16(b, 0x0003);                     // degradationPriorityLength 0, AU_seqNumLength 0, packetSeqNumLength 0, reserved 11
     return descr(0x06, b);
 }
 std::vector<uint8_t> decConfig(int oti, int streamType, uint32_t bufferSize, uint32_t maxBr, uint32_t avgBr, const std::vector<uint8_t>& dsi) {
     std::vector<uint8_t> b{(uint8_t)oti, (uint8_t)((streamType << 2) | 1)};
-    b.push_back((uint8_t)(bufferSize >> 16)); put16(b, bufferSize & 0xFFFF);
+    b.push_back((uint8_t)(bufferSize >> 16)); endian::putBe16(b, bufferSize & 0xFFFF);
     put32(b, maxBr); put32(b, avgBr);
     if (!dsi.empty()) { const auto d = descr(0x05, dsi); b.insert(b.end(), d.begin(), d.end()); }
     return descr(0x04, b);
 }
 std::vector<uint8_t> esDescr(int esId, int ocrEsId, int prio, const std::vector<uint8_t>& dec, const std::vector<uint8_t>& sl) {
     std::vector<uint8_t> b;
-    put16(b, (unsigned)esId);
+    endian::putBe16(b, (unsigned)esId);
     b.push_back((uint8_t)((ocrEsId >= 0 ? 0x20 : 0) | prio));   // no stream dependence, no URL, OCR stream flag, priority
-    if (ocrEsId >= 0) put16(b, (unsigned)ocrEsId);
+    if (ocrEsId >= 0) endian::putBe16(b, (unsigned)ocrEsId);
     b.insert(b.end(), dec.begin(), dec.end());
     b.insert(b.end(), sl.begin(), sl.end());
     return descr(0x03, b);
@@ -158,7 +157,7 @@ std::vector<uint8_t> slPes(const std::vector<uint8_t>& sl, const uint8_t* au, si
 // ISO_IEC_14496_section (13818-1 clause 2.12) with one SL packet, behind a pointer field
 std::vector<uint8_t> section14496(int tableId, int esId, const std::vector<uint8_t>& slPacket) {
     std::vector<uint8_t> s{(uint8_t)tableId, 0, 0};
-    put16(s, (unsigned)esId);
+    endian::putBe16(s, (unsigned)esId);
     s.push_back(0xC1); s.push_back(0); s.push_back(0);   // version 0, current, section 0 of 0
     s.insert(s.end(), slPacket.begin(), slPacket.end());
     const size_t len = s.size() - 3 + 4;
@@ -169,7 +168,7 @@ std::vector<uint8_t> section14496(int tableId, int esId, const std::vector<uint8
 }
 std::vector<uint8_t> psiSection(int tableId, int ext, const std::vector<uint8_t>& body) {
     std::vector<uint8_t> s{(uint8_t)tableId, 0, 0};
-    put16(s, (unsigned)ext);
+    endian::putBe16(s, (unsigned)ext);
     s.push_back(0xC1); s.push_back(0); s.push_back(0);
     s.insert(s.end(), body.begin(), body.end());
     const size_t len = s.size() - 3 + 4;
@@ -370,7 +369,7 @@ struct Source::Impl {
         std::vector<uint8_t> iod;
         {
             std::vector<uint8_t> b;
-            put16(b, (1u << 6) | 0x0F);                      // ObjectDescriptorID 1, no URL, no inline profiles, reserved
+            endian::putBe16(b, (1u << 6) | 0x0F);                      // ObjectDescriptorID 1, no URL, no inline profiles, reserved
             b.push_back(0x01); b.push_back(0x0C);            // OD and scene profile levels (TS 102 428 table 1)
             b.push_back(0xFE); b.push_back(0xFE);            // audio and visual: not specified
             b.push_back(0x04);                               // graphics profile level
@@ -382,12 +381,12 @@ struct Source::Impl {
         }
         {   // the object descriptors: the video (OD 20, ES 201, its clock from the audio stream) and the audio (OD 10, ES 101), annex A.2.2
             std::vector<uint8_t> v, a;
-            put16(v, ((unsigned)kOdVideo << 6) | 0x1F);
+            endian::putBe16(v, ((unsigned)kOdVideo << 6) | 0x1F);
             const auto ev = esDescr(kEsVideo, audio ? kEsAudio : -1, 4, decConfig(0x21, 0x04, 60000, 768000, 160000, {}), sl);   // parameter sets in the stream
             v.insert(v.end(), ev.begin(), ev.end());
             std::vector<uint8_t> cmds = descr(0x01, v);
             if (audio) {
-                put16(a, ((unsigned)kOdAudio << 6) | 0x1F);
+                endian::putBe16(a, ((unsigned)kOdAudio << 6) | 0x1F);
                 const auto ea = esDescr(kEsAudio, -1, 5, decConfig(0x40, 0x05, 6144, 64000, 48000, asc), slA);
                 a.insert(a.end(), ea.begin(), ea.end());
                 const auto da = descr(0x01, a);
@@ -397,14 +396,14 @@ struct Source::Impl {
         }
         {   // PMT: the IOD descriptor, then BIFS and OD in sections, video and audio as SL-packetized PES, each with its SL descriptor (ES_ID)
             std::vector<uint8_t> b;
-            put16(b, 0xE000 | (unsigned)(audio ? kPidAudio : kPidVideo));   // PCR PID
+            endian::putBe16(b, 0xE000 | (unsigned)(audio ? kPidAudio : kPidVideo));   // PCR PID
             std::vector<uint8_t> info{0x1D, (uint8_t)(iod.size() + 2), 0x10, 0x01};   // IOD_descriptor: scope 0x10 (this program), label 1
             info.insert(info.end(), iod.begin(), iod.end());
-            put16(b, 0xF000 | (unsigned)info.size());
+            endian::putBe16(b, 0xF000 | (unsigned)info.size());
             b.insert(b.end(), info.begin(), info.end());
             auto es = [&](int type, int pid, int esId) {
-                b.push_back((uint8_t)type); put16(b, 0xE000 | (unsigned)pid); put16(b, 0xF000 | 4);
-                b.push_back(0x1E); b.push_back(2); put16(b, (unsigned)esId);   // SL_descriptor
+                b.push_back((uint8_t)type); endian::putBe16(b, 0xE000 | (unsigned)pid); endian::putBe16(b, 0xF000 | 4);
+                b.push_back(0x1E); b.push_back(2); endian::putBe16(b, (unsigned)esId);   // SL_descriptor
             };
             es(0x13, kPidBifs, kEsBifs);
             es(0x13, kPidOd, kEsOd);
@@ -543,8 +542,6 @@ Source::~Source() = default;
 bool Source::ok() const { return p_->ok; }
 int Source::packetsPerLoop() const { return p_->P; }
 bool Source::hasAudio() const { return p_->audio; }
-const std::vector<std::vector<uint8_t>>& Source::videoAccessUnits() const { return p_->video; }
-const std::vector<std::vector<uint8_t>>& Source::audioAccessUnits() const { return p_->aac; }
 const std::vector<uint8_t>& Source::audioSpecificConfig() const { return p_->asc; }
 void Source::tsPacket(int64_t k, uint8_t out[188]) { p_->packet(k, out); }
 

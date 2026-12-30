@@ -1,13 +1,13 @@
 // SBAS screens: the satellites that are tracked with the message types each has sent, the message viewer, the fast corrections of a satellite with their UDRE,
 // the ionospheric grid summary, and the GEO navigation message, time offset and almanac. Receive only: the corrections are shown, never applied to a position.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "dect2/gnss/gnss_tel.h"
 #include "dect2/sbas/sbas_engine.h"
 #include "dect2/sbas/sbas_msg.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -22,13 +22,6 @@ struct State {
 State S;
 
 bool live(const App& a) { return a.rx.standard == 151; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(150 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 const char* serviceOf(int prn) {
     const char* s = dect2::sbasServiceOfPrn(prn);
@@ -242,39 +235,39 @@ void navView(App& a, const dect2::SbasTelemetry& t) {
         const auto& n = g->nav;
         const double r = std::sqrt(n.pos[0] * n.pos[0] + n.pos[1] * n.pos[1] + n.pos[2] * n.pos[2]);
         const double lon = std::atan2(n.pos[1], n.pos[0]) * 180.0 / 3.14159265358979;
-        kvRow(a, N_("position (ECEF)"), "%.1f  %.1f  %.1f m", n.pos[0], n.pos[1], n.pos[2]);
-        kvRow(a, N_("radius, longitude"), "%.1f km, %.2f deg (the satellite's place over the equator)", r / 1000.0, lon);
-        kvRow(a, "velocity", "%.4f  %.4f  %.4f m/s", n.vel[0], n.vel[1], n.vel[2]);
-        kvRow(a, N_("acceleration"), "%.7f  %.7f  %.7f m/s2", n.acc[0], n.acc[1], n.acc[2]);
-        kvRow(a, "clock", "af0 %.3e s, af1 %.3e s/s", n.af0, n.af1);
-        kvRow(a, "reference", "t0 %.0f s of the day, IODN %d, URA index %d", n.t0S, n.iodn, n.ura);
+        kvRowWide(a, N_("position (ECEF)"), "%.1f  %.1f  %.1f m", n.pos[0], n.pos[1], n.pos[2]);
+        kvRowWide(a, N_("radius, longitude"), "%.1f km, %.2f deg (the satellite's place over the equator)", r / 1000.0, lon);
+        kvRowWide(a, "velocity", "%.4f  %.4f  %.4f m/s", n.vel[0], n.vel[1], n.vel[2]);
+        kvRowWide(a, N_("acceleration"), "%.7f  %.7f  %.7f m/s2", n.acc[0], n.acc[1], n.acc[2]);
+        kvRowWide(a, "clock", "af0 %.3e s, af1 %.3e s/s", n.af0, n.af1);
+        kvRowWide(a, "reference", "t0 %.0f s of the day, IODN %d, URA index %d", n.t0S, n.iodn, n.ura);
     } else ImGui::TextDisabled(tr("not received yet"));
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Time offset (type 12)"));
     if (g->utc.valid) {
         const auto& u = g->utc;
-        kvRow(a, "GPS time", "week %d (10 bit), time of week %d s", u.wn, u.tow);
-        kvRow(a, N_("leap seconds"), "%d, next %d at week %d day %d", u.dtLS, u.dtLSF, u.wnLSF, u.dn);
-        kvRow(a, N_("UTC offset"), "A0 %.3e s, A1 %.3e s/s, reference time %d s, week %d", u.a0, u.a1, u.tUtc, u.wnT);
-        kvRow(a, N_("UTC standard"), "identifier %d%s", u.utcId, u.glonass ? ", GLONASS offset flagged" : "");
+        kvRowWide(a, "GPS time", "week %d (10 bit), time of week %d s", u.wn, u.tow);
+        kvRowWide(a, N_("leap seconds"), "%d, next %d at week %d day %d", u.dtLS, u.dtLSF, u.wnLSF, u.dn);
+        kvRowWide(a, N_("UTC offset"), "A0 %.3e s, A1 %.3e s/s, reference time %d s, week %d", u.a0, u.a1, u.tUtc, u.wnT);
+        kvRowWide(a, N_("UTC standard"), "identifier %d%s", u.utcId, u.glonass ? ", GLONASS offset flagged" : "");
     } else ImGui::TextDisabled(tr("not received yet"));
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("GEO almanac (type 17)"));
     if (!g->almanac.empty()) {
-        for (const auto& e : g->almanac) kvRow(a, ("PRN " + std::to_string(e.prn)).c_str(), "health 0x%02X, position %.0f  %.0f  %.0f m", e.health, e.pos[0], e.pos[1], e.pos[2]);
+        for (const auto& e : g->almanac) kvRowWide(a, ("PRN " + std::to_string(e.prn)).c_str(), "health 0x%02X, position %.0f  %.0f  %.0f m", e.health, e.pos[0], e.pos[1], e.pos[2]);
     } else ImGui::TextDisabled(tr("not received yet"));
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Degradation parameters (type 10, the raw fields)"));
     if (g->deg.valid) {
         const auto& d = g->deg;
-        kvRow(a, N_("fast / long term"), "Brrc %d, Cltc_lsb %d, Cltc_v1 %d, Iltc_v1 %d, Cltc_v0 %d, Iltc_v0 %d", d.brrc, d.cltcLsb, d.cltcV1, d.iltcV1, d.cltcV0, d.iltcV0);
-        kvRow(a, N_("GEO / ionosphere"), "Cgeo_lsb %d, Cgeo_v %d, Igeo %d, Cer %d, Ciono_step %d, Iiono %d, Ciono_ramp %d, RSS %d / %d", d.cgeoLsb, d.cgeoV, d.igeo, d.cer, d.cionoStep, d.iiono, d.cionoRamp, d.rssUdre, d.rssIono);
+        kvRowWide(a, N_("fast / long term"), "Brrc %d, Cltc_lsb %d, Cltc_v1 %d, Iltc_v1 %d, Cltc_v0 %d, Iltc_v0 %d", d.brrc, d.cltcLsb, d.cltcV1, d.iltcV1, d.cltcV0, d.iltcV0);
+        kvRowWide(a, N_("GEO / ionosphere"), "Cgeo_lsb %d, Cgeo_v %d, Igeo %d, Cer %d, Ciono_step %d, Iiono %d, Ciono_ramp %d, RSS %d / %d", d.cgeoLsb, d.cgeoV, d.igeo, d.cer, d.cionoStep, d.iiono, d.cionoRamp, d.rssUdre, d.rssIono);
     } else ImGui::TextDisabled(tr("not received yet"));
     ImGui::Spacing();
     ImGui::TextUnformatted(tr("Long-term corrections (types 24 and 25)"));
     if (!g->longTerm.empty()) {
         for (const auto& l : g->longTerm)
-            kvRow(a, dect2::sbas::Network::slotName(*g, l.slot - 1).c_str(), "IODE %d, dx %.3f dy %.3f dz %.3f m, af0 %.3e s%s", l.iode, l.dpos[0], l.dpos[1], l.dpos[2], l.daf0, l.velocity ? " (with velocity terms)" : "");
+            kvRowWide(a, dect2::sbas::Network::slotName(*g, l.slot - 1).c_str(), "IODE %d, dx %.3f dy %.3f dz %.3f m, af0 %.3e s%s", l.iode, l.dpos[0], l.dpos[1], l.dpos[2], l.daf0, l.velocity ? " (with velocity terms)" : "");
     } else ImGui::TextDisabled(tr("none yet"));
 }
 
@@ -314,13 +307,13 @@ void list(App& a) {
 void receiver(App& a) {
     if (!live(a)) { notLive(a); return; }
     const dect2::SbasTelemetry& t = a.rx.sbas;
-    kvRow(a, "state", "%s", dect2::sbasSummary(t).c_str());
-    kvRow(a, "messages", "%llu with a good CRC, %llu missed", (unsigned long long)t.total, (unsigned long long)t.blocksBad);
-    kvRow(a, "input", "%.3f Msps, centre %.3f MHz, level %.1f dBFS", t.inputRate / 1e6, t.centerMhz, t.levelDbfs);
-    kvRow(a, "frequency error", "%+.0f Hz (the radio's)", t.cfoHz);
-    kvRow(a, "signal time", "%.0f s", t.signalSecs);
-    if (t.searching) kvRow(a, "search", "PRN %d, %.0f %% of round %u", t.searchPrn, t.searchProgress * 100.f, t.searchRounds);
-    if (!t.status.empty()) kvRow(a, "status", "%s", t.status.c_str());
+    kvRowWide(a, "state", "%s", dect2::sbasSummary(t).c_str());
+    kvRowWide(a, "messages", "%llu with a good CRC, %llu missed", (unsigned long long)t.total, (unsigned long long)t.blocksBad);
+    kvRowWide(a, "input", "%.3f Msps, centre %.3f MHz, level %.1f dBFS", t.inputRate / 1e6, t.centerMhz, t.levelDbfs);
+    kvRowWide(a, "frequency error", "%+.0f Hz (the radio's)", t.cfoHz);
+    kvRowWide(a, "signal time", "%.0f s", t.signalSecs);
+    if (t.searching) kvRowWide(a, "search", "PRN %d, %.0f %% of round %u", t.searchPrn, t.searchProgress * 100.f, t.searchRounds);
+    if (!t.status.empty()) kvRowWide(a, "status", "%s", t.status.c_str());
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled(tr("SBAS L1 is the 1575.42 MHz signal of the geostationary augmentation satellites (the C/A code of the GPS family, 250 bit/s messages with a rate 1/2 code and a 24 bit CRC). "
@@ -342,16 +335,11 @@ void synth(App& a, bool&) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    const bool on = live(a);
+    statusIqLamp(a);
     lamp("Satellite", !on ? 0 : a.rx.sbas.sats.empty() ? 0 : 1); flowNext(10 * gUi);
     lamp("Messages", !on ? 0 : a.rx.sbas.total > 0 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::sbasSummary(a.rx.sbas).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::sbasSummary(a.rx.sbas); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

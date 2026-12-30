@@ -113,7 +113,6 @@ public:
     // products, newest first (at most maxProducts are kept)
     std::vector<std::shared_ptr<Product>> products() const;
     void adopt(std::vector<std::shared_ptr<Product>> v);   // products from the results file (newest first): they replace the list
-    void setMaxProducts(size_t n);
     // 0 GOES / Elektro-L (HRIT as CGMS), 1 GK-2A (KMA xRIT: JPEG 2000 pictures, DES, headers 7 / 128 of the KMA kind). Before the first frame.
     void setDialect(int d);
     // DES keys by key number (GK-2A); a file with a key number that is not here stays encrypted and says so

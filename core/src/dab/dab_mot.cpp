@@ -69,8 +69,6 @@ const char* motContentTypeName(int type, int sub) {
     return names.insert(s).first->c_str();
 }
 
-bool motIsText(const MotObject& o) { return o.contentType == 1; }
-
 void MotDecoder::reset() {
     objs_.clear(); order_.clear(); dir_ = Dir(); dirList_.clear(); dirEntries_.clear();
 }

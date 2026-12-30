@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -116,7 +117,6 @@ struct Vdl4Receiver::Impl {
         for (int i = 0; i < kFirLen; i++) { const double t = i - kFirHalf; taps[i] = std::exp(-0.5 * t * t / (sg * sg)); sum += taps[i]; }
         for (double& t : taps) t /= sum;
     }
-    static double wrapPi(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
     void rebuildCh() {
         ch.clear();
         rebuild = false;
@@ -228,14 +228,14 @@ struct Vdl4Receiver::Impl {
             const double th = std::atan2(ci, cr);
             double score = 0;
             for (int j = 0; j < kVdl4SyncBits; j++) {
-                const double v = wrapPi(c.line[(size_t)(e - (long)kOsr * j)] - th);
+                const double v = dsp::wrapPi(c.line[(size_t)(e - (long)kOsr * j)] - th);
                 score += kVdl4SyncPattern[kVdl4SyncBits - 1 - j] ? v : -v;
             }
-            for (int j = 0; j < kVdl4RampBits; j++) score += wrapPi(c.line[(size_t)(e - (long)kOsr * (kVdl4SyncBits + j))] - th);
+            for (int j = 0; j < kVdl4RampBits; j++) score += dsp::wrapPi(c.line[(size_t)(e - (long)kOsr * (kVdl4SyncBits + j))] - th);
             if (score > best) { best = score; centre = e; thr = th; }
         }
         for (long k = centre + kOsr; k < (long)c.line.size() && (int)burst.size() < kVdl4DataStartBit + kBurstBits; k += kOsr)
-            burst.push_back(wrapPi(c.line[(size_t)k] - thr) > 0 ? 1 : 0);
+            burst.push_back(dsp::wrapPi(c.line[(size_t)k] - thr) > 0 ? 1 : 0);
         std::vector<uint8_t> data;
         if (vdl4BurstDataBits(burst, data)) {
             for (const auto& fr : vdl4HdlcFrames(data)) onFrame(c, fr, snr, 10.f * std::log10(std::max(pwr, 1e-12f)), c.offHz);
@@ -283,7 +283,7 @@ struct Vdl4Receiver::Impl {
             for (int j = 0; j < kVdl4SyncBits + 4 && err <= kSyncErr; j++) {
                 const uint8_t want = j < kVdl4SyncBits ? kVdl4SyncPattern[kVdl4SyncBits - 1 - j] : 1;
                 const size_t k = (size_t)(n - 1 - half - (long)kOsr * j);
-                err += (wrapPi(sumAt(c, (long)k) - th) > 0 ? 1 : 0) != want;
+                err += (dsp::wrapPi(sumAt(c, (long)k) - th) > 0 ? 1 : 0) != want;
             }
             if (c.lockLeft == 0 && err <= kSyncErr && chp > 2.5f * c.floor) {   // squelch: noise alone must not start a lock
                 c.lockLeft = 5 * kOsr; c.bestErr = 99; }

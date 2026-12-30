@@ -9,6 +9,7 @@
 // 4. Level steps: the power in 1 ms blocks against the median of the last 50 ms; a step of 1 dB or more that stays for 5 ms (an AGC or gain change, a switched attenuator, a relay).
 // Each event is a row with its time; totals are kept. A real signal that jumps in phase (a PSK transmitter) can look like a drop: the tone must be steady. Receive only.
 #include "x40_dsp.h"
+#include "dect2/dsp/scalar_math.h"
 #include <deque>
 
 namespace dect2::x40 {
@@ -88,11 +89,10 @@ private:
             // a step: the phase jumped within the last few samples; wait for it to settle, then read the size from the change of the slow phase
             stepDelay_ = 0; pendingStep_ = true; stepT_ = t; stepFrom_ = lpPh_; stepSlope_ = slope_;
         }
-        if (pendingStep_) { if (++stepDelay_ >= 200) { pendingStep_ = false; sinceStep_ = 0; const double jump = wrapPi(phase - (stepFrom_ + stepSlope_ * (stepDelay_ + 1))); const double perSample = dph_; double n = jump / perSample; n = std::fabs(perSample) > 1e-9 ? n : 0.0;
+        if (pendingStep_) { if (++stepDelay_ >= 200) { pendingStep_ = false; sinceStep_ = 0; const double jump = dsp::wrapPi(phase - (stepFrom_ + stepSlope_ * (stepDelay_ + 1))); const double perSample = dph_; double n = jump / perSample; n = std::fabs(perSample) > 1e-9 ? n : 0.0;
                 const int cnt = (int)std::lround(std::fabs(n)); const bool lost = n < 0;     // a lost sample advances the reference less than the tone: the measured phase steps backwards... sign checked in the test
                 if (cnt >= 1 || std::fabs(jump) > 0.5) { if (n > 0) { nDrop_++; out->row("Dropped samples", fmt("%.4f s", stepT_), fmt("about %d sample(s) missing (phase step %+.2f rad of a tone at %+.1f Hz; known up to whole turns)", cnt, jump, toneHz_), 0.f); } else { nRep_++; out->row("Repeated samples", fmt("%.4f s", stepT_), fmt("about %d sample(s) repeated (phase step %+.2f rad of a tone at %+.1f Hz)", cnt, jump, toneHz_), 0.f); } (void)lost; lpPh_ = phase; slope_ = stepSlope_; out->bad(); } else { lpPh_ = phase; slope_ = stepSlope_; } } }
     }
-    static double wrapPi(double d) { while (d > kPi) d -= 2 * kPi; while (d < -kPi) d += 2 * kPi; return d; }
     double fs_ = 1, toneHz_ = 0, ph_ = 0, prevPh_ = 0, dph_ = 0, pAcc_ = 0, pendT_ = 0, pendBase_ = 0, pendSum_ = 0, lpPh_ = 0, lastPh_ = 0, stepT_ = 0, stepFrom_ = 0, slope_ = 0, stepSlope_ = 0, lastRow_ = 0, tDecide_ = 0.5, tonePow_ = 0; long nIn_ = 0; int nDrop_ = 0, nRep_ = 0, nZero_ = 0, nBlkRep_ = 0, nStep_ = 0, zeroRun_ = 0, nP_ = 0, pendN_ = 0, nTrack_ = 0, sinceStep_ = 0, stepDelay_ = 0;
     bool haveTone_ = false, haveBlk_ = false, pending_ = false, have_ = false, wasZero_ = false, started_ = false, pendingStep_ = false; cf32 acc_{0, 0};
     std::vector<cf32> buf_, blk_, prevBlk_; std::deque<double> pHist_, resid_;

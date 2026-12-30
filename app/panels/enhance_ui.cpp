@@ -235,7 +235,7 @@ bool Enhancer::controls(const char* id) {
     bool ch = false;
     if (ImGui::Checkbox(tr("Enhance"), &on_)) { ch = true; viewDirty_ = true; if (on_ && doneGen_ != gen_) start(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Shows the picture enhanced. The picture as received is always kept and saved as it is"));
-    ImGui::SameLine();
+    flowNext();
     ImGui::BeginDisabled(!on_);
     ImGui::SetNextItemWidth(120 * gUi);
     std::string cur = tr(kPresetNames[preset_]);
@@ -247,7 +247,7 @@ bool Enhancer::controls(const char* id) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::SmallButton("...")) ImGui::OpenPopup("##enhset");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Enhancement settings"));
     if (ImGui::BeginPopup("##enhset")) {
@@ -258,15 +258,15 @@ bool Enhancer::controls(const char* id) {
                                 rep_.repaired, rep_.impulses, rep_.ms);
         ImGui::EndPopup();
     }
-    ImGui::SameLine();
+    flowNext();
     ImGui::SetNextItemWidth(90 * gUi);
     if (ImGui::SliderFloat("##split", &split_, 0.f, 1.f, split_ <= 0.f ? tr("after") : tr("before | after"))) { viewDirty_ = true; ch = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Before and after: the part left of the line is the picture as received"));
-    ImGui::SameLine();
+    flowNext();
     ImGui::SmallButton(tr("Hold to compare"));
     const bool held = ImGui::IsItemActive();
     if (held != hold_) { hold_ = held; ch = true; }
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::SmallButton(tr("Save enhanced PNG..."))) {
         if (enh_.empty()) msg_ = "nothing enhanced yet";
         else {
@@ -275,11 +275,12 @@ bool Enhancer::controls(const char* id) {
         }
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Checkbox(tr("Apply to all new images"), &autoNew_)) savePrefs();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %s", source_.c_str(), tr("new pictures start enhanced, and the gallery keeps an enhanced copy next to each one"));
-    if (busy() && on_) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("enhancing...")); }
-    else if (!msg_.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(msg_.c_str())); }
+    if (busy() && on_) { flowNext(); ImGui::TextDisabled("%s", tr("enhancing...")); }
+    else if (!msg_.empty()) { flowNext(); ImGui::TextDisabled("%s", tr(msg_.c_str())); }
+    flowEnd();
     ImGui::PopID();
     if (ch) viewDirty_ = true;
     return ch;

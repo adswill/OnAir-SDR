@@ -3,6 +3,7 @@
 
 #include "dect2/marine/marine_mmsi.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -135,7 +136,6 @@ std::vector<std::string> splitRow(const std::string& line, char d) {
     r.push_back(trimS(cur));
     return r;
 }
-std::string lowerS(std::string v) { for (char& c : v) c = (char)tolower((unsigned char)c); return v; }
 bool numberOf(const std::string& s, double& v) {
     if (s.empty()) return false;
     char* e = nullptr;
@@ -251,7 +251,7 @@ struct Cols { int mmsi = -1, name = -1, call = -1, type = -1, country = -1, stat
 // header words (lower case, letters and digits only) to the role of the column they name
 bool headerRole(const std::string& raw, int& role) {
     std::string h;
-    for (char c : lowerS(raw)) if (isalnum((unsigned char)c)) h += c;
+    for (char c : str::lower(raw)) if (isalnum((unsigned char)c)) h += c;
     static const struct { const char* w; int r; } t[] = {
         {"mmsi", 0}, {"mmsinumber", 0}, {"mmsino", 0}, {"dscid", 0}, {"dscnumber", 0}, {"id", 0}, {"identity", 0},
         {"name", 1}, {"shipname", 1}, {"vessel", 1}, {"vesselname", 1}, {"shipsname", 1}, {"nameofship", 1},

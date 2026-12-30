@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 #include "dect2/common/evict_oldest.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 
@@ -120,7 +121,6 @@ public:
         if ((int)v.size() > n) v.resize(n);
         return v;
     }
-    const std::array<uint64_t, 24>& hourOfDay() const { return hourOfDay_; }
     std::vector<MeshCensusNode> nodes() const {
         std::vector<MeshCensusNode> v; for (const auto& [k, n] : nodes_) v.push_back(n);
         std::sort(v.begin(), v.end(), [](const MeshCensusNode& a, const MeshCensusNode& b) { return a.airtimeSec > b.airtimeSec; });
@@ -130,7 +130,7 @@ public:
     uint64_t packets() const { return packets_; }
     double totalAirtime() const { return totalAir_; }
 
-    static bool isRouter(const std::string& r) { const std::string u = upperS(r); return u.find("ROUTER") != std::string::npos || u.find("REPEATER") != std::string::npos; }
+    static bool isRouter(const std::string& r) { const std::string u = str::upper(r); return u.find("ROUTER") != std::string::npos || u.find("REPEATER") != std::string::npos; }
 
 private:
     std::map<std::string, MeshCensusNode> nodes_;
@@ -144,7 +144,6 @@ private:
     std::map<std::string, uint64_t> types_;
     uint64_t packets_ = 0; double totalAir_ = 0, lastBusyCheck_ = 0; bool busy_ = false;
     static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); for (auto& c : s) if (c == '_') c = ' '; return s; }
-    static std::string upperS(std::string s) { for (auto& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 };
 
 } // namespace dect2

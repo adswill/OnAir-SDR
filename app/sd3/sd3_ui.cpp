@@ -1,13 +1,13 @@
 // Screens of the SatDump tier 3 links (families 290 - 299, 510 and 913, one receiver class): the satellite table, the picture (GRB, GVAR and sensor data), the frame log, and the receiver state.
 // docs/SATDUMP-TIER3-3.8.md.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/sd3/sd3_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -34,13 +34,6 @@ State gS[kSd3NumProfiles];
 const WxImage* activeImage(const Sd3Telemetry& t, int sel) { return sel == 1 && t.image2 ? t.image2.get() : t.image.get(); }
 
 bool live(const App& a, int P) { return a.engine.running() && a.rx.standard == kSd3Families[P] + 1; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string abiName(const Sd3Telemetry& t) { for (const auto& p : t.products) if (p.key == t.selectedProduct) return p.name; return "?"; }
 

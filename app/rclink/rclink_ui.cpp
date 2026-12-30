@@ -4,6 +4,7 @@
 // RC and mesh link screens: the links heard (Reticulum destinations, ExpressLRS links, MAVLink systems, FrSky and FlySky transmitters), their frames, and a map of
 // the MAVLink positions. Receive only. Encrypted or bound payload stays structure only; the ExpressLRS binding phrase is typed here, kept in memory and never saved.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "../adsb/adsb_map.h"
 #include "rc_chart.h"
@@ -181,10 +182,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Burst"), !on ? 0 : a.rx.rclink.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Frame"), !on ? 0 : a.rx.rclink.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

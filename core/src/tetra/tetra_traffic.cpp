@@ -53,8 +53,6 @@ int crc7(const uint8_t* c, int n) {
     return rem;
 }
 
-std::atomic<uint64_t> gOk{0}, gCrcBad{0};
-
 } // namespace
 
 void encodeTchS(const uint8_t* A, const uint8_t* B, uint8_t* type4) {
@@ -135,8 +133,7 @@ std::vector<uint8_t> decodeTchS(const uint8_t* type4, size_t n, bool* crcOk) {
     for (int mm = 0; mm < 7; mm++) { if (t2[kParityAt + mm] != ((f >> mm) & 1)) ok = false; all ^= (f >> mm) & 1; }
     if (t2[kParityAt + 7] != (uint8_t)all) ok = false;
     if (crcOk) *crcOk = ok;
-    if (!ok) { gCrcBad++; return {}; }
-    gOk++;
+    if (!ok) return {};
     std::vector<uint8_t> out(2 * (size_t)kTchSFrameBits, 0);
     for (int p = 0; p < 137; p++) {
         out[(size_t)(kT5[p] - 1)] = t2[2 * p] & 1;
@@ -150,8 +147,5 @@ const uint8_t* tchSBitOrder() { return kT5; }
 TrafficFrameDecoder makeTrafficFrameDecoder() {
     return [](const uint8_t* bits, size_t n) { return decodeTchS(bits, n, nullptr); };
 }
-
-uint64_t tchSBurstsOk() { return gOk.load(); }
-uint64_t tchSBurstsCrcFailed() { return gCrcBad.load(); }
 
 } // namespace dect2::tetra

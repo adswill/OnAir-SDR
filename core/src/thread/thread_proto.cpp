@@ -3,6 +3,7 @@
 
 // Thread frame layers above 802.15.4 (see thread_proto.h).
 #include "dect2/thread/thread_proto.h"
+#include "dect2/common/str.h"
 #include <cstdio>
 #include <cstring>
 #include "dect2/mesh/mesh_crypto.h"
@@ -34,11 +35,6 @@ const char* serviceOfPort(int p) {
 }
 
 namespace {
-std::string hexBytes(const uint8_t* p, size_t n) {
-    std::string s; char b[4];
-    for (size_t i = 0; i < n; i++) { snprintf(b, sizeof b, "%02X", p[i]); if (i) s += ':'; s += b; }
-    return s;
-}
 const char* coapType(int t) { static const char* n[] = {"CON", "NON", "ACK", "RST"}; return n[t & 3]; }
 std::string coapCode(int c) {
     char b[24]; const int cl = c >> 5, d = c & 31;
@@ -81,7 +77,7 @@ Frame analyse(const zigbee::Frame& zf, const uint8_t* psdu, size_t n) {
             for (int i = 0; i < 16 && q[2 + i]; i++) nm[i] = (q[2 + i] >= 32 && q[2 + i] < 127) ? (char)q[2 + i] : '?';
             t.networkName = nm;
             for (int i = 0; i < 8; i++) t.extPan = t.extPan << 8 | q[18 + i];
-            snprintf(b, sizeof b, "Thread beacon, network \"%s\", ext PAN %s, version %d%s", nm, hexBytes(q + 18, 8).c_str(), t.version,
+            snprintf(b, sizeof b, "Thread beacon, network \"%s\", ext PAN %s, version %d%s", nm, str::toHex(q + 18, 8, true, ':').c_str(), t.version,
                      zf.assocPermit ? ", joining open" : "");
             t.info = b;
             return t;
@@ -150,8 +146,8 @@ Frame analyse(const zigbee::Frame& zf, const uint8_t* psdu, size_t n) {
         if (hlim == 0) i += 1;
         auto addr = [&](size_t len, const char* tag, std::string& out) {
             if (i + len > pl) { i = pl + 1; return; }
-            if (len == 16) out = std::string(tag) + " " + hexBytes(p + i, 16);
-            else if (len) out = std::string(tag) + " (inline " + std::to_string(len) + " bytes " + hexBytes(p + i, len) + ")";
+            if (len == 16) out = std::string(tag) + " " + str::toHex(p + i, 16, true, ':');
+            else if (len) out = std::string(tag) + " (inline " + std::to_string(len) + " bytes " + str::toHex(p + i, len, true, ':') + ")";
             i += len;
         };
         std::string src, dst;

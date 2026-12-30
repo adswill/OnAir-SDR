@@ -141,14 +141,6 @@ double rrc(double t) {
 
 double chipRate(double hostSymbolRate) { return hostSymbolRate >= 512e3 ? 224e3 : 112e3; }
 
-double psdBelowHostDb(double hostSymbolRate) {   // table 6
-    if (hostSymbolRate < 2048e3) return 27.5;
-    if (hostSymbolRate < 4096e3) return 24.5;
-    if (hostSymbolRate < 8192e3) return 21.5;
-    if (hostSymbolRate < 16384e3) return 18.5;
-    return 17.5;
-}
-
 const std::vector<uint8_t>& chipSequence() {
     static const std::vector<uint8_t> seq = [] {
         std::vector<uint8_t> c(kChips);

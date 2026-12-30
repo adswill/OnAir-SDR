@@ -182,7 +182,6 @@ public:
     // ---- the session store (docs/MODE-EXPERIENCE.md, 2.2a). Every call is also handed to the store as a Session when it opens, now and then
     // while it runs, and when it ends: only a queue push, never SQLite or file work under this monitor's mutex. The store's key is (mode, receiver).
     void setSessionReceiver(uint16_t receiver);   // the receiver instance this monitor serves (a wide capture or a second SDR has its own monitor)
-    uint16_t sessionReceiver() const;
     void setSessionStore(sess::SessionStore* store);   // nullptr: the program's store (sess::global()); tests pass their own, and reset it before it is destroyed
 
     // ---- tests: the clocks (seconds) and the end of idle calls

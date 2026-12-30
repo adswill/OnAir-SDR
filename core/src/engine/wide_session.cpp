@@ -4,6 +4,7 @@
 // Wide multi-signal decode: see wide_session.h.
 #include "dect2/engine/wide_session.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/autodet/autodet.h"
 #include "dect2/channels/freq_db.h"
 #include "dect2/channels/tvchan.h"
@@ -59,8 +60,6 @@ constexpr int kTvIdBase = 1000000;
 constexpr int kMaxIdentifying = 6;
 constexpr double kTvZoneMarginHz = 500000.0;   // narrow carriers are not searched this close to a TV slot
 constexpr double kKnownTolHz = 7000.0;
-
-double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 bool bankKind(WsKind k) { return wsKindStdMode(k) != 0; }
 bool vfoKind(WsKind k) { return k == WsKind::Am || k == WsKind::Nfm; }
@@ -788,22 +787,22 @@ struct WideSession::Impl {
 
     void feed(const cf32* x, size_t n) {
         if (!n || cfg.spanRate <= 0) return;
-        const double t0 = nowSec();
+        const double t0 = steadyNowSec();
         const double dt = (double)n / cfg.spanRate;
         clock += dt;
         if (tvPossible) scan.feed(x, n);
         if (cfg.narrow) finder.feed(x, n);
         feedIdent(x, n);
         for (auto& [m, v] : followNow) if (!v.empty()) {
-            const double b0 = nowSec();
+            const double b0 = steadyNowSec();
             wm.feed(m, x, n);
-            winBank[m] += nowSec() - b0;
+            winBank[m] += steadyNowSec() - b0;
         }
-        if (!vfoNow.empty()) { const double b0 = nowSec(); vfo.feed(x, n); winVfo += nowSec() - b0; }
-        if (spanFeed[0]) { const double b0 = nowSec(); tetra.feed(x, n); winSpan[0] += nowSec() - b0; }
-        if (spanFeed[1]) { const double b0 = nowSec(); inm.feed(x, n); winSpan[1] += nowSec() - b0; }
+        if (!vfoNow.empty()) { const double b0 = steadyNowSec(); vfo.feed(x, n); winVfo += steadyNowSec() - b0; }
+        if (spanFeed[0]) { const double b0 = steadyNowSec(); tetra.feed(x, n); winSpan[0] += steadyNowSec() - b0; }
+        if (spanFeed[1]) { const double b0 = steadyNowSec(); inm.feed(x, n); winSpan[1] += steadyNowSec() - b0; }
         for (int g = 0; g < 2; g++) if (mtv[g] && !allowedNow[g].empty()) mtv[g]->feed(x, n);
-        winWork += nowSec() - t0; winData += dt;
+        winWork += steadyNowSec() - t0; winData += dt;
         if (winData >= 1.0) {
             loadAnalysis = winWork / winData; vfoLoad = winVfo / winData;
             for (int i = 0; i < 200; i++) { bankLoad[i] = winBank[i] / winData; winBank[i] = 0; }
@@ -859,10 +858,6 @@ void WideSession::setVoiceAudioFocus(int mode, int entryId) {
     p_->hunterFocusEntry.store(entryId, std::memory_order_relaxed);
 }
 void WideSession::setAudioSink(VfoBank::Sink s) { std::lock_guard<std::mutex> lk(p_->sinkMu); p_->sink = std::move(s); }
-bool WideSession::vfoStatusOf(int id, VfoStatus& s) const {
-    for (const VfoStatus& v : p_->vfo.status()) if (v.id == id) { s = v; return true; }
-    return false;
-}
 int WideSession::identCount() const { return p_->identStarted.load(); }
 
 } // namespace dect2

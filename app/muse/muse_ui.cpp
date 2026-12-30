@@ -4,6 +4,7 @@
 // MUSE Hi-Vision screens: the picture (16:9, the analogue TV video view), the lock, line and frame figures, and the receiver
 // details. The receiver (MuseReceiver) makes the pictures; the telemetry carries the numbers.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/muse/muse_rx.h"
 #include "dect2/muse/muse_tel.h"
 #include "ui/kit/theme_tokens.h"
@@ -119,9 +120,7 @@ void tab(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::MuseTelemetry& t = a.rx.muse;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Line sync", !on ? 0 : t.state >= 1 ? (t.syncQuality > 0.9f ? 1 : 2) : 0); flowNext(12 * gUi);
     lamp("Frame lock", !on ? 0 : t.state == 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("Picture", !on ? 0 : t.dataValid ? 1 : 2); flowNext(10 * gUi);

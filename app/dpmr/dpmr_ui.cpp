@@ -7,6 +7,7 @@
 #include "dect2/common/time_fmt.h"
 #include "dect2/dpmr/dpmr_slow.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/session_list.h"
@@ -20,7 +21,6 @@
 #include "dect2/nxdn/nxdn_ambe.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -50,13 +50,6 @@ std::string clock(int64_t t) {
 
 const char* kindOf(const dect2::DpmrCall& c) { return c.kind == 1 ? "status" : c.kind == 2 ? "message" : c.kind == 3 ? "packet" : "voice"; }
 std::string ccText(int cc) { return cc < 0 ? std::string("?") : std::to_string(cc); }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void voiceLine() {
     ImGui::AlignTextToFramePadding();
@@ -183,7 +176,7 @@ void tuner(App& a, bool& retune) {
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("PMR446 digital channels (6.25 kHz): 446.103125 to 446.196875 MHz. Licensed dPMR channels: type the frequency."));
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("scan all 16")).x, 8 * gUi);
     if (ImGui::Checkbox(tr("scan all 16"), &S.scan)) { plat::prefs().setB("dpmrScan", S.scan); plat::prefs().flush(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Step through the 16 PMR446 channels (half a second each) and stay where a call is heard.\nTune to a PMR446 channel first: all 16 fit in the captured band."));
 }
@@ -279,17 +272,12 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Sync", !on ? 0 : a.rx.dpmr.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("On air", !on ? 0 : a.rx.dpmr.state == 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::dpmrSummary(a.rx.dpmr).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::dpmrSummary(a.rx.dpmr); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

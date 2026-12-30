@@ -5,6 +5,7 @@
 // so the same rules serve the screens and the tests. A filter never changes what the receiver finds, only what is listed.
 #pragma once
 #include "dect2/cell/cell_tel.h"
+#include "dect2/common/str.h"
 #include "dect2/nr/nr_tel.h"
 #include <algorithm>
 #include <cctype>
@@ -35,8 +36,6 @@ inline std::vector<int> parseBandList(const std::string& s) {
     return v;
 }
 
-inline std::string lowerText(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
-
 // The searchable text of a cell: every PLMN ("310-410", "313-100"), the operator, the eNB, TAC, cell id and PCI.
 inline std::string cellSearchText(const CellTower& c) {
     std::string s;
@@ -44,7 +43,7 @@ inline std::string cellSearchText(const CellTower& c) {
     s += c.op + " ";
     if (c.hasSib1) s += "enb " + std::to_string(c.enb) + " tac " + std::to_string(c.tac) + " id " + std::to_string(c.cellId) + " ";
     s += "pci " + std::to_string(c.pci);
-    return lowerText(s);
+    return str::lower(s);
 }
 
 inline bool cellPasses(const CellTower& c, const CellFilter& f) {
@@ -55,7 +54,7 @@ inline bool cellPasses(const CellTower& c, const CellFilter& f) {
     if (f.confirmedBandOnly && !c.bandConfirmed) return false;
     if (f.identifiedOnly && !c.hasSib1) return false;
     if (f.hideBarred && c.barred) return false;
-    if (!f.text.empty() && cellSearchText(c).find(lowerText(f.text)) == std::string::npos) return false;
+    if (!f.text.empty() && cellSearchText(c).find(str::lower(f.text)) == std::string::npos) return false;
     return true;
 }
 

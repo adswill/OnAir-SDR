@@ -14,6 +14,7 @@ pub mod fuzz;
 mod r82xx;
 pub mod rtl;
 pub mod transfer;
+pub mod tv;
 
 #[allow(unsafe_code)]
 pub mod ffi;

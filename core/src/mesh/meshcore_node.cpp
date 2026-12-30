@@ -1,5 +1,6 @@
 // MeshCore node: see meshcore_node.h. Each step names the firmware function it follows (meshcore-dev/MeshCore, MIT licence).
 #include "dect2/mesh/meshcore_node.h"
+#include "dect2/common/endian.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <algorithm>
 #include <cmath>
@@ -17,8 +18,6 @@ using namespace meshcrypto;
 
 namespace {
 
-void put32(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; i++) v.push_back((uint8_t)(x >> (8 * i))); }
-uint32_t get32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 // the firmware's test client key pair (LocalIdentity::validatePrivateKey)
 const uint8_t kTestPrv[64] = {0x70, 0x65, 0xe1, 0x8f, 0xd9, 0xfa, 0xbb, 0x70, 0xc1, 0xed, 0x90, 0xdc, 0xa1, 0x99, 0x07, 0xde,
@@ -253,8 +252,8 @@ std::vector<uint8_t> encodeAdvertData(const AdvertData& a) {
     o.push_back((uint8_t)(a.type & 0x0F));
     if (a.hasPos) {
         o[0] |= 0x10;
-        put32(o, (uint32_t)(int32_t)std::lround(a.lat * 1e6));
-        put32(o, (uint32_t)(int32_t)std::lround(a.lon * 1e6));
+        endian::putLe32(o, (uint32_t)(int32_t)std::lround(a.lat * 1e6));
+        endian::putLe32(o, (uint32_t)(int32_t)std::lround(a.lon * 1e6));
     }
     if (a.feat1) { o[0] |= 0x20; o.push_back((uint8_t)a.feat1); o.push_back((uint8_t)(a.feat1 >> 8)); }
     if (a.feat2) { o[0] |= 0x40; o.push_back((uint8_t)a.feat2); o.push_back((uint8_t)(a.feat2 >> 8)); }
@@ -274,7 +273,7 @@ bool parseAdvertData(const uint8_t* p, size_t n, AdvertData& out) {
     if (f & 0x10) {
         if (i + 8 > n) return false;
         out.hasPos = true;
-        out.lat = (int32_t)get32(p + i) / 1e6; out.lon = (int32_t)get32(p + i + 4) / 1e6;
+        out.lat = (int32_t)endian::loadLe32(p + i) / 1e6; out.lon = (int32_t)endian::loadLe32(p + i + 4) / 1e6;
         i += 8;
     }
     if (f & 0x20) { if (i + 2 > n) return false; out.feat1 = (uint16_t)(p[i] | p[i + 1] << 8); i += 2; }
@@ -293,14 +292,14 @@ bool parseAdvertData(const uint8_t* p, size_t n, AdvertData& out) {
 Packet buildAdvert(const Identity& id, uint32_t t, const AdvertData& app) {
     const std::vector<uint8_t> ad = encodeAdvertData(app);
     std::vector<uint8_t> msg(id.pub, id.pub + 32);
-    put32(msg, t);
+    endian::putLe32(msg, t);
     msg.insert(msg.end(), ad.begin(), ad.end());
     uint8_t sig[64];
     ed25519SignPrivate(id.prv, id.pub, msg.data(), msg.size(), sig);
     Packet p;
     p.header = (uint8_t)(TAdvert << 2);
     p.payload.assign(id.pub, id.pub + 32);
-    put32(p.payload, t);
+    endian::putLe32(p.payload, t);
     p.payload.insert(p.payload.end(), sig, sig + 64);
     p.payload.insert(p.payload.end(), ad.begin(), ad.end());
     return p;
@@ -311,7 +310,7 @@ bool buildText(const Identity& self, const uint8_t destPub[32], const uint8_t se
     std::string text = textIn.substr(0, utf8Prefix(textIn, kMaxText));
     if (attempt > 3 && text.size() > kMaxText - 2) text.resize(utf8Prefix(text, kMaxText - 2));
     std::vector<uint8_t> d;
-    put32(d, t);
+    endian::putLe32(d, t);
     d.push_back((uint8_t)(attempt & 3));                        // TXT_TYPE_PLAIN << 2 | attempt
     d.insert(d.end(), text.begin(), text.end());
     {   // BaseChatMesh::composeMsgPacket: SHA-256 of timestamp, flags and text, then the sender's public key
@@ -320,7 +319,7 @@ bool buildText(const Identity& self, const uint8_t destPub[32], const uint8_t se
         h.update(self.pub, 32);
         uint8_t dg[32];
         h.final(dg);
-        expectedAck = get32(dg);
+        expectedAck = endian::loadLe32(dg);
     }
     if (attempt > 3) { d.push_back(0); d.push_back((uint8_t)attempt); }
     if (d.size() + 2 + 15 > kMaxPayload) return false;
@@ -339,7 +338,7 @@ Packet buildGroupText(const Channel& c, uint32_t t, const std::string& sender, c
     std::string text = textIn;
     if (prefix.size() + text.size() > kMaxText) text.resize(utf8Prefix(text, prefix.size() < kMaxText ? kMaxText - prefix.size() : 0));
     std::vector<uint8_t> d;
-    put32(d, t);
+    endian::putLe32(d, t);
     d.push_back(0);
     d.insert(d.end(), prefix.begin(), prefix.end());
     d.insert(d.end(), text.begin(), text.end());
@@ -624,7 +623,7 @@ void Node::tick(double now) {
 }
 
 void Node::onAckValue(const uint8_t* ack, double now) {
-    const uint32_t a = get32(ack);
+    const uint32_t a = endian::loadLe32(ack);
     for (size_t i = 0; i < pend_.size(); i++) {
         const PendingText& t = pend_[i];
         if (std::find(t.acks.begin(), t.acks.end(), a) == t.acks.end()) continue;
@@ -654,13 +653,13 @@ void Node::onAdvert(Packet& p, double now) {
     if (std::memcmp(pub, id_.pub, 32) == 0) return;              // our own advert
     if (wasSeen(p)) return;
     markSeen(p);
-    const uint32_t ts = get32(p.payload.data() + 32);
+    const uint32_t ts = endian::loadLe32(p.payload.data() + 32);
     const uint8_t* sig = p.payload.data() + 36;
     size_t adl = p.payload.size() - 100;
     if (adl > kMaxAdvertData) adl = kMaxAdvertData;
     const uint8_t* ad = p.payload.data() + 100;
     std::vector<uint8_t> msg(pub, pub + 32);
-    put32(msg, ts);
+    endian::putLe32(msg, ts);
     msg.insert(msg.end(), ad, ad + adl);
     if (!ed25519Verify(sig, msg.data(), msg.size(), pub)) { if (log) log("MeshCore: an advert with a bad signature was ignored"); return; }
     AdvertData a;
@@ -704,7 +703,7 @@ void Node::onGroup(Packet& p, double now) {
             const size_t z = s.find('\0');
             if (z != std::string::npos) s.resize(z);
             Message m;
-            m.kind = Message::Group; m.peer = ch.name; m.senderTime = get32(d.data());
+            m.kind = Message::Group; m.peer = ch.name; m.senderTime = endian::loadLe32(d.data());
             m.at = unixClock ? unixClock() : (double)std::time(nullptr);
             const size_t col = s.find(": ");
             if (col != std::string::npos) { m.from = s.substr(0, col); m.text = s.substr(col + 2); } else m.text = s;
@@ -751,7 +750,7 @@ void Node::onPeer(Packet& p, double now) {
                     queue(r, now + 0.5, 1, "path to " + from.name);
                 }
             } else if (p.type() == TTxtMsg && d.size() > 5) {
-                const uint32_t ts = get32(d.data());
+                const uint32_t ts = endian::loadLe32(d.data());
                 const int flags = d[4] >> 2;
                 size_t tl = 0;
                 while (5 + tl < d.size() && d[5 + tl] != 0) tl++;

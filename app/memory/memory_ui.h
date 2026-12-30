@@ -19,7 +19,6 @@ std::string memoryTitle(const dect2::Memory& m);
 std::string freqReadout(uint64_t hz);
 
 // memory_lists_ui.cpp: the import preview, Export as, "My lists" and the quick-tune bar's model
-dect2::ListSet& memoryLists();
 bool memoryListEnabled(const std::string& group);   // false: the list of that group is switched off
 void importButton(dect2::MemoryBank& b);
 void exportAs(dect2::MemoryBank& b);

@@ -105,7 +105,6 @@ public:
         branch_ = 0;
     }
     int lmax() const { return lmax_; }
-    size_t memoryBytes() const { size_t s = 0; for (auto& f : fifo_) s += f.size() * sizeof(T); return s; }
     void setBranch(int b) { branch_ = b % kBranches; }
     int branch() const { return branch_; }
     // One IU in, one IU out (in and out may be the same buffer)

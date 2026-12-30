@@ -110,10 +110,6 @@ struct Ac4Descriptor {
 };
 Ac4Descriptor parseAc4Descriptor(const uint8_t* body, size_t n);
 
-// What the receiver knows about the AC-4 sound of the ATSC 3.0 service (set by the remuxer from the init segment, read by the UI)
-void ac4NoteDsi(const Ac4DsiInfo& d);
-Ac4DsiInfo ac4LastDsi();
-
 // ---- what the player sends to the sound device ------------------------------------------------------------------------------------
 // User settings (Settings > Audio). Read by the player whenever it opens a sound track.
 struct DolbyOutputConfig {

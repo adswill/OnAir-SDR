@@ -267,7 +267,7 @@ struct BtscRx::Impl {
         const float sy = sf / (float)kSapDev;
         sapOut.push(sy);
         const float sapX = sap ? compSap.expand(sapOut.out()) : 0.f;
-        const float L = (float)(dm + x) * 0.5f, R = (float)(dm - x) * 0.5f;
+        const float L = (float)(dm + x), R = (float)(dm - x);   // 25 kHz of main channel is full scale in both, as in the mono sound
         lpOut1.push(wantSap && sap ? sapX : L); lpOut2.push(wantSap && sap ? sapX : R);
         const float o1 = lpOut1.out(), o2 = lpOut2.out();
         outPos += 1.0;
@@ -309,10 +309,10 @@ struct BtscTx::Impl {
         for (size_t i = 0; i < n; i++) {
             if (sub == 0) {
                 const double L = c.level * std::sin(2 * kPi * c.toneLHz * t), R = c.level * std::sin(2 * kPi * c.toneRHz * t);
-                const double m = L + R;
+                const double m = 0.5 * (L + R);     // two full channels are 25 kHz
                 // pre-emphasis 75 us (the inverse of the receiver's one-pole de-emphasis)
                 main0 = (m - (1 - preA) * prevX) / preA; prevX = m;
-                y = c.stereo ? comp.compress((float)(L - R)) : 0.f;
+                y = c.stereo ? comp.compress((float)(0.5 * (L - R))) : 0.f;
                 sapY = c.sap ? compSap.compress((float)(c.level * std::sin(2 * kPi * c.sapHz * t))) : 0.f;
             }
             if (++sub >= step) sub = 0;

@@ -14,11 +14,10 @@ namespace marine {
 namespace {
 using dect2::math::kPi;
 
-double bessel0(double x) { return dect2::window::besselI0(x, 40, 1e-12); }
 double kaiser(double t, double halfLen, double beta) {
     const double r = t / halfLen;
     if (std::fabs(r) >= 1.0) return 0.0;
-    return bessel0(beta * std::sqrt(1.0 - r * r)) / bessel0(beta);
+    return window::besselI0(beta * std::sqrt(1.0 - r * r), 40, 1e-12) / window::besselI0(beta, 40, 1e-12);
 }
 double sinc(double x) { return std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x); }
 
@@ -289,11 +288,6 @@ double Spectrum::noisePerBin() const {
     for (int k = -span; k <= span; k++) v.push_back(avg_[(size_t)((k + kN) % kN)]);
     std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end());
     return (double)v[v.size() / 2] * 1.05 + 1e-30;
-}
-
-double Spectrum::freqPower(double hz) const {
-    const int k = (int)std::lround(hz / binHz());
-    return avg_[(size_t)(((k % kN) + kN) % kN)];
 }
 
 Spectrum::Fsk Spectrum::findFsk(double shiftHz, double searchHz) const {

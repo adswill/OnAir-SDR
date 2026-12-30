@@ -98,7 +98,6 @@ struct Def {
     Scope scope = Scope::Global;
     Binding alt = Binding();   // a second key for the same action (Keypad + next to =, Alt+Enter next to F11)
     uint8_t flags = 0;
-    bool plotOnly() const { return scope == Scope::Plot; }
 };
 
 inline const Def* defs() {

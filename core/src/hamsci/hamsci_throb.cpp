@@ -54,8 +54,6 @@ const char* throbName(int v) {
     static const char* n[6] = {"Throb1", "Throb2", "Throb4", "ThrobX1", "ThrobX2", "ThrobX4"};
     return v >= 0 && v < 6 ? n[v] : "?";
 }
-double throbSymbolSec(int v) { return v >= 0 && v < 6 ? kVar[v].sym : 0; }
-double throbToneSpacing(int v) { return v >= 0 && v < 6 ? kVar[v].sp : 0; }
 
 std::vector<float> throbGenerate(const std::string& text, int variant, double fs, double centreHz, double amp, int preambleSymbols) {
     const Var& v = kVar[std::clamp(variant, 0, 5)];

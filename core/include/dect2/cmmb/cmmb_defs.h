@@ -102,7 +102,6 @@ TxInfo decodeTxInfo(const bool bits[16]);
 // (13) holds: for even n, m = 8p+1 (p = 0..191) or m = 8p+3 (p = 192..383); for odd n, m = 8p+5 or
 // m = 8p+7 over the same ranges. Every other carrier is a data carrier.
 bool isScatteredPilot(int symbolInSlot, int validIndex);
-int scatteredPilotIndex(int symbolInSlot, int validIndex);   // -1 when it is not a pilot
 
 // ---------------------------------------------------------------------------------------------------
 // 4.3.2.1 and Annex A: the transmitter identification signal.
@@ -112,7 +111,6 @@ int scatteredPilotIndex(int symbolInSlot, int validIndex);   // -1 when it is no
 // The 191 bits are spread over 256 carriers: X_ID(i) = 1 - 2 * TxID(i-1) for 1 <= i <= 95, 0 for i = 0
 // and 96 <= i <= 159, and 1 - 2 * TxID(i-65) for 160 <= i <= 255 (3).
 const std::vector<uint8_t>& txIdSequence(int index);       // 191 bits, 8 MHz
-const std::vector<uint8_t>& txIdSequence2M(int index);     // 37 bits, 2 MHz
 
 // ---------------------------------------------------------------------------------------------------
 // 4.3.2.2: the sync signal. The pseudo random sequence PN_b(k) comes from an eleven stage shift
@@ -147,13 +145,12 @@ int bitInterleaverCols();                                  // Ib = 360
 // The normative tables, generated into cmmb_ldpc_tables.cpp and cmmb_txid_tables.cpp by
 // tools/dev/gen_cmmb_tables.py from the PDF of the standard.
 //
-// Annex C: COL_ORDER, the bit mapping vector of the codeword. Annex D: the parity-check matrix H,
-// six ones per row for the rate 1/2 code (4608 rows) and twelve for the rate 3/4 code (2304 rows).
-// Both have a column weight of three.
+// Annex C: COL_ORDER, the bit mapping vector of the codeword. Annex D: the first rows of the
+// parity-check matrix H, from which ldpcCheckRow() below makes all of them.
 extern const uint16_t kColOrderHalf[9216];
 extern const uint16_t kColOrderThreeQuarters[9216];
-extern const uint16_t kH1[4608][6];
-extern const uint16_t kH3q[2304][12];
+extern const uint16_t kFirstCheckRowsHalf[18][6];
+extern const uint16_t kFirstCheckRowsThreeQuarters[9][12];
 // Annex A: the transmitter identification sequences, packed most significant bit first.
 extern const uint64_t kTxIdTable8M[256][3];
 extern const uint64_t kTxIdTable2M[256];
@@ -175,6 +172,9 @@ int constellationSize(Modulation m);
 enum class LdpcRate { Half = 0, ThreeQuarters = 1 };
 constexpr int kLdpcLength = 9216;          // N of Table 3
 inline int ldpcInfoBits(LdpcRate r) { return r == LdpcRate::Half ? 4608 : 6912; }
+// Annex D, the parity-check matrix H: the columns of a row that hold a 1, in rising order. Six per row
+// for the rate 1/2 code (4608 rows), twelve for the rate 3/4 code (2304 rows); every column has three.
+const uint16_t* ldpcCheckRow(LdpcRate rate, int row);
 
 // ---------------------------------------------------------------------------------------------------
 // The RS codes of 5.1: RS(240,K) with K = 240, 224, 192 or 176, shortened from RS(255,M) with M = K+15,

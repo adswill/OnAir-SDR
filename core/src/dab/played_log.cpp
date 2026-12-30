@@ -4,6 +4,7 @@
 // FM / DAB played list: see played_log.h.
 #include "dect2/dab/played_log.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -20,7 +21,6 @@ std::string trim(const std::string& s) {
     while (b > a && (unsigned char)s[b - 1] <= ' ') b--;
     return s.substr(a, b - a);
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::string iso(int64_t t) {
     const time_t tt = (time_t)t;
     struct tm g;
@@ -73,11 +73,11 @@ bool PlayedLog::note(const std::string& source, const std::string& station0, dou
     for (auto it = items_.rbegin(); it != items_.rend() && it - items_.rbegin() < 50; ++it)
         if (it->source == source && it->station == station) { last = &*it; break; }
     if (last) {
-        const bool same = lower(last->artist) == lower(artist) && lower(last->title) == lower(title);
+        const bool same = str::lower(last->artist) == str::lower(artist) && str::lower(last->title) == str::lower(title);
         if (same && utc - last->lastUtc <= kSameSongSec) { last->lastUtc = std::max(last->lastUtc, utc); return false; }
         // a tag that arrives after the other one, within a minute: the same song, completed
         const bool fills = utc - last->utc <= 60 &&
-                           ((last->artist.empty() && lower(last->title) == lower(title) && !artist.empty()) || (last->title.empty() && lower(last->artist) == lower(artist) && !title.empty()));
+                           ((last->artist.empty() && str::lower(last->title) == str::lower(title) && !artist.empty()) || (last->title.empty() && str::lower(last->artist) == str::lower(artist) && !title.empty()));
         if (fills) { last->artist = artist; last->title = title; last->lastUtc = utc; return false; }
         // an older song again later is a new entry; a one-field entry the station replaced at once is overwritten
         if (utc - last->utc <= 10 && (last->artist.empty() || last->title.empty())) { last->artist = artist; last->title = title; last->lastUtc = utc; return false; }
@@ -95,12 +95,12 @@ void PlayedLog::add(const PlayedItem& p) {
 
 std::vector<PlayedItem> PlayedLog::find(const std::string& query, size_t max) const {
     std::vector<std::string> words;
-    std::stringstream ss(lower(query));
+    std::stringstream ss(str::lower(query));
     std::string w;
     while (ss >> w) words.push_back(w);
     std::vector<PlayedItem> out;
     for (auto it = items_.rbegin(); it != items_.rend() && out.size() < max; ++it) {
-        const std::string h = lower(it->station + "\n" + it->artist + "\n" + it->title);
+        const std::string h = str::lower(it->station + "\n" + it->artist + "\n" + it->title);
         bool ok = true;
         for (const auto& x : words) if (h.find(x) == std::string::npos) ok = false;
         if (ok) out.push_back(*it);

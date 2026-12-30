@@ -90,10 +90,6 @@ int samplingHzOf(int i) {
     static const int hz[] = {0, 8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000, 384000};
     return i >= 1 && i <= 13 ? hz[i] : 0;
 }
-const char* samplingName(int i) {
-    static const char* const n[] = {"?", "8 kHz", "11.025 kHz", "16 kHz", "22.05 kHz", "24 kHz", "32 kHz", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz", "192 kHz", "384 kHz"};
-    return i >= 1 && i <= 13 ? n[i] : n[0];
-}
 
 namespace {
 template <class F> void ltv(const uint8_t* d, size_t n, F f) {   // length, type, value

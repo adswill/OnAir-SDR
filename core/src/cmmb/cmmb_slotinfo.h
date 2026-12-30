@@ -44,7 +44,7 @@ inline bool slotTxInfo(const cf32* carriers, TxInfo& out) {
     const Geometry& g = geometry();
     const std::vector<int>& pos = txInfoPilotPositions();
     if (pos.size() < 64) return false;
-    const NearestScattered& near = nearestScattered();
+    const NearestScattered& scat = nearestScattered();
     double acc[16] = {0.0};
     for (int s = 0; s < g.symbols; s++) {
         const cf32* c = carriers + (size_t)s * (size_t)g.validCarriers;
@@ -52,7 +52,7 @@ inline bool slotTxInfo(const cf32* carriers, TxInfo& out) {
         for (int b = 0; b < 16; b++) {
             for (int k = 0; k < 4; k++) {
                 const int m = pos[(size_t)(b * 4 + k)];
-                const cf32 gain = c[(size_t)near.pos[par][m]];
+                const cf32 gain = c[(size_t)scat.pos[par][m]];
                 const float mag2 = std::norm(gain);
                 if (mag2 < 1e-12f) continue;
                 const cf32 val = c[(size_t)m] * std::conj(gain);
@@ -85,27 +85,6 @@ inline cf32 slotGain(const cf32* carriers) {
     }
     if (!n) return cf32(1.0f, 0.0f);
     return acc / (float)n;
-}
-
-// The noise variance from the scattered pilots (5.5.2): they carry 1 + 0j, so the spread of their
-// values around that point is the noise power of one carrier, in the scale of the constellation.
-inline float slotNoiseVariance(const cf32* carriers, cf32 gain) {
-    const Geometry& g = geometry();
-    if (std::abs(gain) < 1e-12f) return 1.0f;
-    const cf32 inv = cf32(gain.real() / std::norm(gain), -gain.imag() / std::norm(gain));
-    double acc = 0;
-    int n = 0;
-    for (int s = 0; s < g.symbols; s++) {
-        const cf32* c = carriers + (size_t)s * (size_t)g.validCarriers;
-        for (int i = 0; i < g.validCarriers; i++) {
-            if (!isScatteredPilot(s, i)) continue;
-            const cf32 v = c[i] * inv;
-            const float dr = v.real() - 1.0f, di = v.imag();
-            acc += (double)dr * dr + (double)di * di;
-            n++;
-        }
-    }
-    return n > 0 ? (float)(acc / (double)n) : 1.0f;
 }
 
 } // namespace dect2::cmmb

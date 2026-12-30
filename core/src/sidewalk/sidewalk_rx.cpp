@@ -3,6 +3,7 @@
 
 // Sidewalk receiver and test signal (see sidewalk_rx.h).
 #include "dect2/sidewalk/sidewalk_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/sidewalk/sidewalk.h"
 #include "dect2/sidewalk/sidewalk_tel.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -21,7 +22,6 @@ using cfs = std::complex<float>;
 constexpr double kChRate = 200000.0;
 // the rate the receiver works at: the highest multiple of the channel spacing the radio's rate holds
 double gridRate(double r) { return std::floor(r / kChRate + 1e-6) * kChRate; }
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 }
 
 struct SidewalkReceiver::Impl {
@@ -57,7 +57,7 @@ struct SidewalkReceiver::Impl {
             else for (int k = -(int)(half / kChRate); k <= (int)(half / kChRate); k++) { offs.push_back(k * kChRate); ids.push_back(-1); }
         }
         per.assign(offs.size(), 0); buf.clear(); bufStart = 0; nIn = 0; nextProc = 0.35 * r; seen.clear(); secPow = 0; secN = 0;
-        t0 = nowUtc(); changed = true;
+        t0 = systemNowSec(); changed = true;
         std::function<void(const std::string&)> cb; { std::lock_guard<std::mutex> lk(mu); cb = log; }
         if (cb && inRate > 0) cb(running ? "Sidewalk: 50 kbit/s GFSK frames on the 200 kHz channels in the capture" : "Sidewalk: the sample rate is too low (400 kHz or more)");
     }

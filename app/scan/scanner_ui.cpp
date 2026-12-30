@@ -371,6 +371,3 @@ void scannerControl(App& a, int what) {
     else if (what == 2) { if (S.m.lockout(now)) tuneTo(a, S.m.target()); }
 }
 const std::vector<std::pair<double, double>>& scannerSkipList() { load(); return S.m.skipHz; }
-void scannerTuning(float squelchDb, double hangSec, double holdMaxSec, double prioritySec) {
-    S.thrDb = squelchDb; S.m.hangSec = hangSec; S.m.holdMaxSec = holdMaxSec; S.m.prioritySec = prioritySec;
-}

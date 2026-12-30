@@ -126,8 +126,7 @@ overload. Optimise once and Safe start never switch it.
   general form `autogainRun(AgRadioIo&, ...)` takes any radio behind `AgRadioIo`.
 * **Scanner**: *optimise the gain on every signal found* (`ScanConfig::autoGain`): a quick Optimise once (3x speed, 0.5 s measurements,
   at most 12 s) on each occupied channel before it is decoded; `ScanResult::gainDb` holds it; the next channel starts from it.
-* **First-run wizard** (and automations): `autogainRun(App&, how)` (1 Auto, 2 Optimise once, 3 Safe start), `autogainBusy`,
-  `autogainResult`.
+* **First-run wizard** (and automations): `autogainRun(App&, how)` (1 Auto, 2 Optimise once, 3 Safe start).
 * **Web server / remote API** (read-only): `/status` carries `"autogain"`: mode, phase, radio, target, gain, per-stage dB, meters
   (headroom, peak, rms, crest, clipped %, floor, margin, channel SNR, overload, intermodulation), advice and the last changes.
 

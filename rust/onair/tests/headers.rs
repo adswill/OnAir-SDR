@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 const MODULES: &[&str] = &[
-    "proto", "adsb", "acars", "same", "pager", "ax25", "dmr", "p25", "nxdn", "dstar", "tetra", "vdl2", "hfdl", "mesh", "wisun", "uat",
+    "proto", "adsb", "acars", "same", "pager", "ax25", "dmr", "p25", "nxdn", "dstar", "tetra", "vdl2", "hfdl", "mesh", "wisun",
     "ts", "dvbsi", "dab", "drm", "files", "net", "engine", "fec", "usb", "ring", "kris", "kaws",
 ];
 

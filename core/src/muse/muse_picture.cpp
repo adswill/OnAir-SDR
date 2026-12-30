@@ -88,9 +88,19 @@ FrameCheck restoreLevels(float* frame) {
     return r;
 }
 
-PictureDecoder::PictureDecoder()
-    : luma_(kFieldRows * kLumaN), chroma_(kFieldRows * kChromaN), grid_(kFieldRows * kGridW), pad_(kPadW * kPadH),
-      motion_(kFieldRows * kLumaN), planeY_(kPicW * kPicH), planeR_(kPicW * kPicH), planeB_(kPicW * kPicH) {}
+PictureDecoder::PictureDecoder() = default;
+
+// The 17 MB of a picture's planes are taken with the first frame: every receiver of the program has this decoder, and nearly none sees MUSE
+void PictureDecoder::allocate() {
+    luma_.resize(kFieldRows * kLumaN);
+    chroma_.resize(kFieldRows * kChromaN);
+    grid_.resize(kFieldRows * kGridW);
+    pad_.resize(kPadW * kPadH);
+    motion_.resize(kFieldRows * kLumaN);
+    planeY_.resize(kPicW * kPicH);
+    planeR_.resize(kPicW * kPicH);
+    planeB_.resize(kPicW * kPicH);
+}
 
 void PictureDecoder::reset() {
     for (auto& p : past_)
@@ -98,6 +108,7 @@ void PictureDecoder::reset() {
 }
 
 void PictureDecoder::decode(const float* frame, const Control control[2], uint8_t* rgba) {
+    if (planeB_.empty()) allocate();
     static const std::vector<Tap> taps = diamondTaps();
     for (int f = 0; f < 2; f++) {
         const Control& ctl = control[f];

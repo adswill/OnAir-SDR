@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/ease/repeaters.h"
+#include "dect2/common/str.h"
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
 #include <cctype>
@@ -31,18 +32,6 @@ std::vector<std::string> splitCsv(const std::string& line) {
     return out;
 }
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-
 int findCol(const std::map<std::string, int>& h, std::initializer_list<const char*> names) {
     for (const char* n : names) { auto it = h.find(n); if (it != h.end()) return it->second; }
     return -1;
@@ -63,11 +52,11 @@ std::vector<Repeater> parseRepeaterCsv(const std::string& text, int& skipped, st
         std::string line = text.substr(pos, e - pos);
         pos = e + 1;
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (trim(line).empty()) continue;
+        if (str::trimSpace(line).empty()) continue;
         if (!haveHeader) {
             if (line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
             auto cols = splitCsv(line);
-            for (int i = 0; i < (int)cols.size(); i++) h[lower(trim(cols[i]))] = i;
+            for (int i = 0; i < (int)cols.size(); i++) h[str::lower(str::trimSpace(cols[i]))] = i;
             cf = findCol(h, {"output freq", "output frequency", "output", "frequency", "freq", "rx", "rx freq", "tx freq"});
             cla = findCol(h, {"latitude", "lat"});
             clo = findCol(h, {"longitude", "long", "lon", "lng"});
@@ -81,7 +70,7 @@ std::vector<Repeater> parseRepeaterCsv(const std::string& text, int& skipped, st
             continue;
         }
         const auto c = splitCsv(line);
-        auto cell = [&](int i) { return i >= 0 && i < (int)c.size() ? trim(c[(size_t)i]) : std::string(); };
+        auto cell = [&](int i) { return i >= 0 && i < (int)c.size() ? str::trimSpace(c[(size_t)i]) : std::string(); };
         Repeater r;
         r.mhz = std::atof(cell(cf).c_str());
         if (r.mhz > 1e5) r.mhz /= 1e6;               // a list in Hz
@@ -105,7 +94,7 @@ std::vector<Repeater> parseRepeaterCsv(const std::string& text, int& skipped, st
 bool repeaterMatchesMode(const Repeater& r, const std::string& mode) {
     if (r.mode.empty()) return true;
     std::string m;
-    for (char c : lower(r.mode)) if (std::isalnum((unsigned char)c)) m += c;
+    for (char c : str::lower(r.mode)) if (std::isalnum((unsigned char)c)) m += c;
     auto has = [&](const char* s) { return m.find(s) != std::string::npos; };
     if (mode == "DMR") return has("dmr") || has("mototrbo");
     if (mode == "D-STAR") return has("dstar");

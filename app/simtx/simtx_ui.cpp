@@ -309,9 +309,6 @@ void transmittersPopup(App& a) {
 
 } // namespace
 
-bool simtxOn() { return st().on; }
-std::vector<dect2::simtx::TxMark> simtxMarks() { return st().on ? st().poll.marks() : std::vector<dect2::simtx::TxMark>{}; }
-
 void simtxSwitch(App& a, float rowH) {
     State& s = st();
     if (s.on) {

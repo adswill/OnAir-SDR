@@ -4,6 +4,7 @@
 // Amazon Sidewalk screens (receive only): the frame headers heard (time, channel, kind, addresses, sequence, length), the beacons and the events. Payloads are encrypted.
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
@@ -23,7 +24,7 @@ bool live(const App& a) { return a.rx.standard == 906; }   // the engine reports
 
 void presets(App& a) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("Sidewalk: payloads are encrypted, headers only. 900 MHz band, 200 kHz channels, all heard at once"));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Sidewalk: payloads are encrypted, headers only. 900 MHz band, 200 kHz channels, all heard at once")); ImGui::PopTextWrapPos(); }
     flowNext(8 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##swclr", tr("Clear"));
     if (ImGui::Button(cl)) a.engine.sidewalk().clearResults();
@@ -140,10 +141,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Packets"), !on ? 0 : a.rx.sidewalk.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

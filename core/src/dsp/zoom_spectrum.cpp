@@ -139,7 +139,6 @@ const HbTaps& hbTaps() { static const HbTaps t; return t; }
 }  // namespace
 
 int ZoomDecimator::halfbandTaps() { return 2 * kHbL + 1; }
-const float* ZoomDecimator::halfbandCoefs() { return hbTaps().h; }
 
 void ZoomDecimator::setup(double fs, double offsetHz, int cic, int halfbands) {
     fs_ = fs;

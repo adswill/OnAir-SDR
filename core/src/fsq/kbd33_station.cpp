@@ -3,6 +3,7 @@
 
 // FSQ / IFKP engine side (see kbd33_station.h).
 #include "dect2/fsq/kbd33_station.h"
+#include "dect2/common/str.h"
 #include "dect2/cw/cw_morse.h"
 #include "dect2/marine/marine_dsp.h"
 #include "../audio/ham_listen.h"
@@ -44,7 +45,6 @@ struct Decim {
 
 const char kTriggers[] = " !#$%&'()*+,-.;<=>?@[\\]^_{|}~";
 
-std::string upper(std::string s) { for (char& c : s) c = (char)toupper((unsigned char)c); return s; }
 bool isCall(const std::string& w) { return w.size() >= 3 && w.size() <= 20 && cw::isCallsign(w); }
 }
 
@@ -84,7 +84,7 @@ Kbd33Msg fsqParseLine(const std::string& line, const std::string& myCall) {
         bool word = true;
         for (char c : call) if (!(isalnum((unsigned char)c) || c == '/')) word = false;
         if (word && isCall(call)) {
-            m.from = upper(call);
+            m.from = str::upper(call);
             body = body.substr(colon + 1);
             if (body.size() >= 2 && isxdigit((unsigned char)body[0]) && isxdigit((unsigned char)body[1])) {
                 std::string h = body.substr(0, 2);
@@ -104,7 +104,7 @@ Kbd33Msg fsqParseLine(const std::string& line, const std::string& myCall) {
     std::string lw = w;
     for (char& c : lw) c = (char)tolower((unsigned char)c);
     if (!w.empty() && (lw == "allcall" || lw == "cqcqcq" || isCall(w))) {
-        m.to = lw == "allcall" ? "allcall" : lw == "cqcqcq" ? "cqcqcq" : upper(w);
+        m.to = lw == "allcall" ? "allcall" : lw == "cqcqcq" ? "cqcqcq" : str::upper(w);
         m.trigger = (e < body.size() && strchr(kTriggers, body[e])) ? body[e] : ' ';
         m.text = body.substr(std::min(body.size(), e + 1));
     } else {
@@ -112,7 +112,7 @@ Kbd33Msg fsqParseLine(const std::string& line, const std::string& myCall) {
     }
     while (!m.text.empty() && m.text.front() == ' ') m.text.erase(0, 1);
     while (!m.text.empty() && m.text.back() == ' ') m.text.pop_back();
-    const std::string me = upper(myCall);
+    const std::string me = str::upper(myCall);
     m.toMe = !me.empty() && (m.to == me || m.to == "allcall" || m.to == "cqcqcq");
     return m;
 }

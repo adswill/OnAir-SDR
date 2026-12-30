@@ -503,27 +503,6 @@ bool Atsc3Receiver::selectService(int id) {
     return routeStarted_;
 }
 
-bool Atsc3Receiver::selectServiceIfNone(int id) {
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        if (selected_ >= 0) return routeStarted_;   // the receiver chose one itself from the signaling while the caller looked: do not restart its route
-        selected_ = id;
-        relearnLocked("another service was chosen");
-        routeStarted_ = false;
-        route_.reset();
-        servicePlps_.clear();
-        mmtp_.reset();
-        remuxIds_.clear();
-        lastInit_.clear();
-        // under mu_ with the clearing above, so that data read under mu_ before this carries the old number and the remux drops it (the remux
-        // takes no lock of the receiver); the old service's components leave the output and their demuxer threads end, and the output starts again
-        remuxGen_ = remux_.newService();
-    }
-    startRoute();
-    std::lock_guard<std::mutex> lk(mu_);
-    return routeStarted_;
-}
-
 void Atsc3Receiver::startRoute() {
     std::lock_guard<std::mutex> lk(mu_);
     if (routeStarted_) return;

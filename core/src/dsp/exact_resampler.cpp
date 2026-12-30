@@ -21,11 +21,10 @@
 namespace dect2 {
 
 namespace {
-double besselI0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
 
 // Kaiser window value of the tap at distance x (|x| < half): the same expression as ever
 inline double winAt(double x, int half, double beta, double i0b) {
-    return std::fabs(x) < half ? besselI0(beta * std::sqrt(1.0 - (x / half) * (x / half))) / i0b : 0.0;
+    return std::fabs(x) < half ? window::besselI0(beta * std::sqrt(1.0 - (x / half) * (x / half))) / i0b : 0.0;
 }
 
 #ifdef DECT2_ER_AVX2
@@ -68,7 +67,7 @@ void windowRow(const double* x, int n, int half, double beta, double i0b, double
 std::vector<float> buildBank(double down, int half, int taps, int stride, int phases) {
     const double fc = 0.5 * down * 0.97;
     std::vector<float> bank((size_t)(phases + 1) * (size_t)stride, 0.f);
-    const double beta = 8.0, i0b = besselI0(beta);
+    const double beta = 8.0, i0b = window::besselI0(beta);
     std::vector<double> x((size_t)taps), w((size_t)taps), t((size_t)taps), u((size_t)taps);
     for (int p = 0; p <= phases / 2; p++) {
         const double tau = (double)p / phases;

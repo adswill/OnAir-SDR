@@ -4,6 +4,7 @@
 // polarities) -> soft symbols of the frame -> LDPC -> CRC-16.
 #include "dect2/ssdv/wenet.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -15,8 +16,6 @@ namespace {
 
 constexpr int kUartUwBits = 40, kRawUwBits = 32;
 constexpr int kUartBodySyms = kBodyBytes * 10, kRawBodySyms = kBodyBytes * 8;
-
-int pop64(uint64_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
 
 struct Cap {
     bool inv = false;
@@ -185,7 +184,7 @@ struct Demod::Impl {
         }
         c.sr = (c.sr << 1) | (soft > 0 ? 1u : 0u);
         if (c.holdoff > 0) { c.holdoff--; return; }
-        const int e = pop64((c.sr ^ c.uwVal) & c.uwMask);
+        const int e = bits::popcount64((c.sr ^ c.uwVal) & c.uwMask);
         int pol = 0;
         if (e <= c.uwTol) pol = 1; else if (c.uwBits - e <= c.uwTol) pol = 2;
         if (!pol) return;

@@ -13,7 +13,6 @@ constexpr int kFrameBits = 244, kUwBits = 22, kHalf = 111, kData = 69, kParity =
 constexpr double kOffsetHz = 220.0;
 
 double chipRate(double hostSymbolRate);
-double psdBelowHostDb(double hostSymbolRate);
 const std::vector<uint8_t>& chipSequence();
 
 uint8_t checkDigits(uint64_t guid);

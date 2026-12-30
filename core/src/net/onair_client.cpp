@@ -8,6 +8,7 @@
 #include "ws_client.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/endian.h"
 #include "dect2/net/api_policy.h"
 #include "dect2/net/net_proto.h"
 #include <algorithm>
@@ -21,14 +22,13 @@ namespace dect2 {
 
 namespace onairc {
 
-static uint32_t le32(const unsigned char* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static float leF(const unsigned char* p) { const uint32_t u = le32(p); float f; std::memcpy(&f, &u, 4); return f; }
+static float leF(const unsigned char* p) { const uint32_t u = endian::loadLe32(p); float f; std::memcpy(&f, &u, 4); return f; }
 
 bool parseSpectrum(const unsigned char* p, size_t n, SpecFrame& out) {
     if (n < 21 || p[0] != 0x01) return false;
     const float c = leF(p + 5), r = leF(p + 9), lo = leF(p + 13), hi = leF(p + 17);
     if (!std::isfinite(c) || !std::isfinite(r) || !std::isfinite(lo) || !std::isfinite(hi) || r <= 0 || !(hi > lo)) return false;
-    out.seq = le32(p + 1);
+    out.seq = endian::loadLe32(p + 1);
     out.centreHz = c; out.rateHz = r;
     const size_t bins = n - 21;
     out.dbfs.resize(bins);

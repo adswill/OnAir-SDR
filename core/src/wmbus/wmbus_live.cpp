@@ -6,6 +6,8 @@
 #include "dect2/voicekeys/voice_keys.h"
 #include "dect2/wmbus/wmbus_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -19,8 +21,6 @@ namespace {
 using dect2::math::kPi;
 using namespace wmbus;
 
-int64_t wallSec() { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-int pop64(uint64_t x) { int n = 0; while (x) { x &= x - 1; n++; } return n; }
 
 struct Biquad {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
@@ -206,7 +206,7 @@ struct WmbusLiveReceiver::Impl {
                 if (k.key.size() == 16 && decryptFrame(f, k.key.data())) break;
         }
         const Phy ph = ch.tc ? (fb ? Phy::C1B : (ch.coding == Coding::ThreeOfSix ? Phy::T1 : Phy::C1A)) : ch.phy;
-        const int64_t now = wallSec();
+        const int64_t now = unixNow();
         WmbusFrameLog lg;
         lg.wallTime = now; lg.phy = (int)ph; lg.channel = c.index; lg.rssiDb = ch.rssi; lg.crcOk = ok;
         lg.hex = f.hex();
@@ -316,16 +316,16 @@ struct WmbusLiveReceiver::Impl {
             if (ch.seen < 48) return;
             const PhySpec& sp = phySpec(ch.tc ? Phy::T1 : ch.phy);
             const uint64_t w = ch.sh & 0xFFFF;
-            int e = pop64(w ^ sp.sync), ei = pop64((~w & 0xFFFF) ^ sp.sync);
+            int e = bits::popcount64(w ^ sp.sync), ei = bits::popcount64((~w & 0xFFFF) ^ sp.sync);
             bool nB = false;   // mode N format B (Wize): its own sync word
             if (!ch.tc && (ch.phy == Phy::N1 || ch.phy == Phy::N24) && e > 1 && ei > 1) {
-                e = pop64(w ^ kSyncNFormatB); ei = pop64((~w & 0xFFFF) ^ kSyncNFormatB); nB = true;
+                e = bits::popcount64(w ^ kSyncNFormatB); ei = bits::popcount64((~w & 0xFFFF) ^ kSyncNFormatB); nB = true;
             }
             if (e > 1 && ei > 1) return;
             const bool inv = ei < e;
             uint64_t pre = (ch.sh >> 16) & 0xFFFFFFFFull;
             if (inv) pre = ~pre & 0xFFFFFFFFull;
-            if (pop64((pre ^ (pre >> 1)) & 0x7FFFFFFFull) < 26) return;
+            if (bits::popcount64((pre ^ (pre >> 1)) & 0x7FFFFFFFull) < 26) return;
             if (!c.def.wide) {   // 12.5 kHz neighbours overlap: the strongest of them owns the signal
                 for (const auto& o : chans) if (&o != &c && !o.def.wide && std::fabs(o.def.freqHz - c.def.freqHz) < 15e3 && o.pFast > 1.5 * c.pFast) return;
             }

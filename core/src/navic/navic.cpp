@@ -3,6 +3,7 @@
 
 // NavIC L5 SPS receiver (see navic.h).
 #include "dect2/navic/navic.h"
+#include "dect2/common/bits.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/gnss/gnss_msg.h"
 #include <algorithm>
@@ -35,7 +36,6 @@ constexpr uint8_t kSync[16] = {1, 1, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0}; 
 
 // Rate 1/2, K = 7, G1 = 171, G2 = 133 (octal), the 292 bits end in six tail zeros
 constexpr uint8_t kPar171 = 0171, kPar133 = 0133;
-inline int parity(unsigned v) { return __builtin_parity(v); }
 
 void viterbi(const float* soft, int nBits, uint8_t* out) {
     const int S = 64;
@@ -48,7 +48,7 @@ void viterbi(const float* soft, int nBits, uint8_t* out) {
             if (cost[(size_t)s] > 1e29f) continue;
             for (int b = 0; b < 2; b++) {
                 const unsigned reg = (unsigned)((b << 6) | s);
-                const int c1 = parity(reg & kPar171), c2 = parity(reg & kPar133);
+                const int c1 = bits::parity32(reg & kPar171), c2 = bits::parity32(reg & kPar133);
                 const float d = (c1 ? soft[2 * n] : -soft[2 * n]) + (c2 ? soft[2 * n + 1] : -soft[2 * n + 1]);
                 const int ns = (reg >> 1) & 63;
                 const float v = cost[(size_t)s] + d;
@@ -99,8 +99,8 @@ void navicEncodeSubframe(const uint8_t* bits, uint8_t* sym) {
     unsigned st = 0;
     for (int i = 0; i < kNavicBits; i++) {
         const unsigned reg = ((unsigned)bits[i] << 6) | st;
-        coded[2 * i] = (uint8_t)parity(reg & kPar171);
-        coded[2 * i + 1] = (uint8_t)parity(reg & kPar133);
+        coded[2 * i] = (uint8_t)bits::parity32(reg & kPar171);
+        coded[2 * i + 1] = (uint8_t)bits::parity32(reg & kPar133);
         st = (reg >> 1) & 63;
     }
     // Table 9: written in columns (73 x 8), read in rows

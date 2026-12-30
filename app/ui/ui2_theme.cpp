@@ -180,8 +180,8 @@ static void applyUiThemeBase(App& a) {
     c[ImGuiCol_FrameBg] = T.frame; c[ImGuiCol_FrameBgHovered] = mixc(T.frame, T.bright, 0.08f); c[ImGuiCol_FrameBgActive] = mixc(T.frame, T.accent, 0.25f);
     c[ImGuiCol_Button] = T.button; c[ImGuiCol_ButtonHovered] = hov; c[ImGuiCol_ButtonActive] = T.select;
     c[ImGuiCol_Header] = T.select; c[ImGuiCol_HeaderHovered] = fade(T.bright, 0.08f); c[ImGuiCol_HeaderActive] = T.select;
-    c[ImGuiCol_Tab] = T.rail; c[ImGuiCol_TabHovered] = hov; c[ImGuiCol_TabSelected] = T.head; c[ImGuiCol_TabSelectedOverline] = T.accent;   // the selected tab: lighter, a blue line above it
-    c[ImGuiCol_TabDimmed] = T.rail; c[ImGuiCol_TabDimmedSelected] = T.head; c[ImGuiCol_TabDimmedSelectedOverline] = T.accent;
+    c[ImGuiCol_Tab] = fade(T.bright, 0.f); c[ImGuiCol_TabHovered] = fade(T.bright, 0.07f); c[ImGuiCol_TabSelected] = fade(T.bright, 0.f); c[ImGuiCol_TabSelectedOverline] = T.accent;   // the selected tab: its name bright, a blue line under it
+    c[ImGuiCol_TabDimmed] = fade(T.bright, 0.f); c[ImGuiCol_TabDimmedSelected] = fade(T.bright, 0.f); c[ImGuiCol_TabDimmedSelectedOverline] = T.accent;
     c[ImGuiCol_SliderGrab] = mixc(T.frame, T.dim, 0.7f);   // darker than the value text drawn over it ("0.00 kHz" read as "0.00|kHz" with a bright one)
     c[ImGuiCol_SliderGrabActive] = T.accent; c[ImGuiCol_CheckMark] = T.accent;
     c[ImGuiCol_NavCursor] = T.accent;   // the keyboard focus ring

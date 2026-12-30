@@ -5,6 +5,7 @@
 // grey), Save PNG and New picture; the frequency presets and the variant; the receiver's state, the packets heard and the constellation.
 // The tab and the empty-state text say what the mode needs: a dish and a fast radio.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "dect2/hrpt/hrpt_rx.h"
@@ -12,7 +13,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -52,13 +52,6 @@ void loadState() {
 }
 
 bool live(const App& a) { return a.engine.running() && a.rx.standard == 65; }   // the engine reports its standard code minus one
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void composeLine(const HrptLine* l, int view, uint32_t* px) {
     if (!l) { for (int i = 0; i < kHrptWidth; i++) px[i] = 0xFF000000u; return; }
@@ -209,18 +202,13 @@ void panels(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     const HrptTelemetry& t = a.rx.hrpt;
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : t.state >= 3 ? 1 : t.state == 2 ? 2 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::hrptSummary(t).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::hrptSummary(t); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

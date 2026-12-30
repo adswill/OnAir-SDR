@@ -87,17 +87,6 @@ std::vector<City> parseCities(const std::string& csv) {
     return v;
 }
 
-std::vector<Country> parseCountries(const std::string& csv) {
-    std::vector<Country> v;
-    bool first = true;
-    for (const auto& r : csvParse(csv)) {
-        if (first) { first = false; if (!r.empty() && r[0] == "iso2") continue; }
-        if (r.size() < 2) continue;
-        v.push_back({r[0], r[1]});
-    }
-    return v;
-}
-
 void merge(std::vector<Row>& db, const std::string& city, const std::vector<Row>& in, const std::string& date) {
     std::vector<Row> uniq;   // one entry per channel of this submission, the best SNR
     for (const auto& r : in) {

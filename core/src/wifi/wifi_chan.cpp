@@ -132,12 +132,6 @@ int operatingClassBand(int oc) {
     return -1;
 }
 
-// Centre of the BSS's channel from CCFS0 (a channel number whose frequency is the centre of the 40 / 80 / 160 MHz segment); 20 MHz: the primary.
-double bssCentreMhz(int band, int ccfs0, int primary) {
-    const double f = ccfs0 > 0 ? bandChannelMhz(band, ccfs0) : 0;
-    return f > 0 ? f : bandChannelMhz(band, primary);
-}
-
 // The wider channel containing a primary (see wifi_chan.h).
 int blockCentreChannel(int band, int p, int w) {
     if (w <= 20) return p;

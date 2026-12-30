@@ -19,15 +19,5 @@ GrantEvent grantFromTrunk(const trunk::Grant& t) {
     return g;
 }
 
-GrantEvent grantFromNxdn(const nxdn::Msg& m, const ChannelPlan& plan) {
-    GrantEvent g;
-    g.proto = Proto::Nxdn;
-    g.tg = m.dst; g.src = m.src; g.channel = m.channel;
-    g.freqHz = plan.channelHz(m.channel);
-    g.group = m.callType != 4;
-    g.encrypted = m.cipher != 0;
-    return g;
-}
-
 } // namespace tpool
 } // namespace dect2

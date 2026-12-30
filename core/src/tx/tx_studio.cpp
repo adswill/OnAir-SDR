@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <thread>
 #include "dect2/common/u8file.h"
+#include "dect2/common/endian.h"
 
 namespace dect2 {
 
@@ -211,8 +212,7 @@ std::string onairFields(const StudioWriteInfo& in, const StudioSignal& s, Studio
 
 bool put(FILE* f, const void* p, size_t n) { return fwrite(p, 1, n, f) == n; }
 
-void le16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-void le32(uint8_t* p, uint32_t v) { le16(p, v & 0xffff); le16(p + 2, v >> 16); }
+void le32(uint8_t* p, uint32_t v) { endian::storeLe16(p, v & 0xffff); endian::storeLe16(p + 2, v >> 16); }
 
 } // namespace
 
@@ -237,13 +237,13 @@ bool studioWrite(const std::string& base, const StudioSignal& s, StudioFormat f,
         const double sc = 32767.0 * (pk > 1.0 ? 1.0 / pk : 1.0);
         uint8_t h[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0};
         const uint32_t rate = (uint32_t)std::lround(s.rateHz);
-        le32(h + 4, (uint32_t)(36 + n * 2)); le32(h + 24, rate); le32(h + 28, rate * 2); le16(h + 32, 2); le16(h + 34, 16);
+        le32(h + 4, (uint32_t)(36 + n * 2)); le32(h + 24, rate); le32(h + 28, rate * 2); endian::storeLe16(h + 32, 2); endian::storeLe16(h + 34, 16);
         memcpy(h + 36, "data", 4); le32(h + 40, (uint32_t)(n * 2));
         ok = put(fp, h, 44);
         for (size_t i = 0; ok && i < n; i += chunk) {
             const size_t m = std::min(chunk, n - i);
             buf.resize(m * 2);
-            for (size_t k = 0; k < m; k++) le16(&buf[k * 2], (uint16_t)(int16_t)std::lround(clampi(s.iq[i + k].real() * sc, -32768, 32767)));
+            for (size_t k = 0; k < m; k++) endian::storeLe16(&buf[k * 2], (uint16_t)(int16_t)std::lround(clampi(s.iq[i + k].real() * sc, -32768, 32767)));
             ok = put(fp, buf.data(), buf.size());
         }
     } else {
@@ -268,8 +268,8 @@ bool studioWrite(const std::string& base, const StudioSignal& s, StudioFormat f,
             case StudioFormat::Cs16:
                 buf.resize(m * 4);
                 for (size_t k = 0; k < m; k++) {
-                    le16(&buf[4 * k], (uint16_t)(int16_t)std::lround(clampi(32767.0 * x[k].real(), -32767, 32767)));
-                    le16(&buf[4 * k + 2], (uint16_t)(int16_t)std::lround(clampi(32767.0 * x[k].imag(), -32767, 32767)));
+                    endian::storeLe16(&buf[4 * k], (uint16_t)(int16_t)std::lround(clampi(32767.0 * x[k].real(), -32767, 32767)));
+                    endian::storeLe16(&buf[4 * k + 2], (uint16_t)(int16_t)std::lround(clampi(32767.0 * x[k].imag(), -32767, 32767)));
                 }
                 break;
             default:   // cf32, SigMF cf32_le (little-endian hosts: a copy)

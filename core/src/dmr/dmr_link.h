@@ -31,7 +31,6 @@ public:
     // a voice callback for a later vocoder: slot, burst position 0..5 (A..F), 216 bits VS(215)..VS(0)
     std::function<void(int, int, const Bits&)> onVoiceBurst;
     // inside onVoiceBurst: the reliability (0..255) of each of the 216 bits just delivered, from the soft symbols (for the soft vocoder frame FEC)
-    uint64_t equalisedBursts() const { return eqBursts_; }   // bursts the symbol equaliser opened (it only works when the eye is closed)
     const uint8_t* voiceReliability() const { return voiceRel_; }
     // Burst timing for the transmitter's slot sync (dmr_slot_sync.h): the centre (seconds of nowSec()) of a burst, its family (0 base station,
     // 1 mobile, 2 direct), its slot (1 or 2 from a clean CACH TC, 0 not known) and the CACH access type (1 busy, 0 idle, -1 none). Base-station
@@ -164,7 +163,6 @@ private:
     };
     Outcome decodeData(Track& t, const Bits& burst, const float* z, int sync, int cc, int dt);
     uint8_t voiceRel_[216] = {};
-    uint64_t eqBursts_ = 0;
     voice::HeardIds heard_;   // radio and group IDs heard on this channel: repairs a voice header whose Reed-Solomon check failed
     void voiceBurst(Track& t, int pos, const Bits& burst, int lcss, const Bits& emb32, bool hadSync, const float* z);
     void miStep(Track& t, int pos);

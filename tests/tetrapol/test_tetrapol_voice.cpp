@@ -10,6 +10,7 @@
 #include "dect2/tetrapol/tetrapol_rx.h"
 #include "dect2/tetrapol/tetrapol_tel.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
+#include <regex>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -134,6 +135,13 @@ int main() {
             const uint64_t lateRefused = r.t.calls.size() > 1 && r.t.calls.back().verdict == 0 ? r.t.calls.back().voiceFrames : 0;
             CHECK(r.t.voiceRefused <= lateRefused && r.t.calls.size() >= 2 && r.t.calls[r.t.calls.size() - 2].verdict == 1, "clear verdict");
         }
+    {   // signalling inside a clear call (#1048): the sound keeps the call's own time, so the output never runs dry
+        Seen s;
+        const Run r = run(4, 0, 0, 8.5, std::make_unique<FakeCodec>(&s));
+        const long filled = (long)(r.pcm / 160) - s.frames;
+        printf("  signalling in a call: codec %d pcm %zu filled %ld\n", s.frames, r.pcm, filled);
+        CHECK(s.frames >= kTetrapolTestVoiceFrames && filled >= 4 && filled % 4 == 0, "%ld frames filled in, 4 missing in each call", filled);
+    }
     // encrypted call and a call without key reference: nothing reaches the codec
     for (int scene : {2, 3}) {
         Seen s;
@@ -196,7 +204,11 @@ int main() {
         printf("  tone plug-in: %zu wav, %zu whole, %ju bytes, decoded %llu\n", wavs, wholeWavs, bytes, (unsigned long long)r.t.voiceDecoded);
         CHECK(wholeWavs == 1 && wavs <= 2, "one WAV of the whole call (%zu files, %zu whole)", wavs, wholeWavs);
         CHECK(head.size() == 16 && head[2] == 8000 && head[6] == -8000, "the tone is in the WAV");
-        for (const auto& e : fs::directory_iterator(dir / "rec", ec)) CHECK(e.path().filename().string().find("1234") == std::string::npos, "an id in a file name");
+        // the name holds the date, the time and the number of the call, nothing else ("1234" alone cannot be looked for: at 21:23:47 it is in the time)
+        for (const auto& e : fs::directory_iterator(dir / "rec", ec)) {
+            const std::string nm = e.path().filename().string();
+            CHECK(std::regex_match(nm, std::regex("tetrapol_call_[0-9]{8}-[0-9]{6}_[0-9]{1,2}\\.wav")), "an id in a file name: %s", nm.c_str());
+        }
         fs::remove_all(dir, ec);
     }
 #else

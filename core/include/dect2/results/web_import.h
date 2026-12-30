@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The reader of the panel JSON that web_schema.h writes (5.4): the desktop app as a client of onair-server fills its own RxTelemetry, and
-// so its own screens, from the server's results. core/src/results/web_import_gen.cpp is generated with the writer by tools/gen_web_schema.py
-// (one rd() per struct, the same member names); the templates here read numbers, text and every container. A member type no template
+// so its own screens, from the server's results. A struct is read with the field table it is written with
+// (core/src/results/web_fields.h); the templates here read numbers, text and every container. A member type no template
 // reads (a const member, a function) is left as it is: rd(..., long) below.
 #pragma once
 #include <array>
@@ -48,7 +48,7 @@ bool panelImport(const std::string& json, RxTelemetry& rx);
 // A "data:image/png;base64,..." picture as the exporter writes it (8-bit grey or RGB, stored deflate blocks) back to its pixels
 bool decodeImageUrl(const std::string& url, std::vector<uint8_t>& px, int& w, int& h);
 
-// generated (web_import_gen.cpp)
+// with the tables of web_schema_gen.cpp
 void rdTop(const JN& j, RxTelemetry& rx);
 bool rdMode(const JN& j, int standard, RxTelemetry& rx);
 

@@ -31,10 +31,7 @@ int idx(const char* alpha, char c) {
     return p ? (int)(p - alpha) : -1;
 }
 
-uint64_t getBits(const uint8_t* b, int pos, int n) { return bits::getMsb(b, (size_t)pos, n); }
 void setBits(uint8_t* b, int pos, int n, uint64_t v) { bits::putMsb(b, (size_t)pos, v, n); }
-
-std::string trim(const std::string& s) { return dect2::str::trimChars(s, " "); }
 
 std::vector<std::string> split(const std::string& s) {
     std::vector<std::string> out;
@@ -117,7 +114,7 @@ std::string unpack28(uint32_t n, const CallHash* hash) {
             uint32_t m = n - 1003;
             char c[5] = {};
             for (int k = 3; k >= 0; k--) { c[k] = kA4[m % 27]; m /= 27; }
-            const std::string s = trim(c);
+            const std::string s = str::trimChars(c, " ");
             if (s.empty()) return "";
             return "CQ " + s;
         }
@@ -134,7 +131,7 @@ std::string unpack28(uint32_t n, const CallHash* hash) {
     c[1] = kA2[n % 36]; n /= 36;
     if (n >= 37) return "";
     c[0] = kA1[n];
-    std::string s = trim(c);
+    std::string s = str::trimChars(c, " ");
     if (s.size() >= 4 && s.compare(0, 3, "3D0") == 0) s = "3DA0" + s.substr(3);
     else if (s.size() >= 2 && s[0] == 'Q' && isalpha((unsigned char)s[1])) s = "3X" + s.substr(1);
     if (s.empty() || s.find(' ') != std::string::npos) return "";
@@ -404,8 +401,8 @@ bool pack77(const std::string& text, uint8_t* b) {
 }
 
 std::string unpack77(const uint8_t* b, CallHash* hash) {
-    const int i3 = (int)getBits(b, 74, 3);
-    const int n3 = (int)getBits(b, 71, 3);
+    const int i3 = (int)bits::getMsb(b, 74, 3);
+    const int n3 = (int)bits::getMsb(b, 71, 3);
     bool any = false;
     for (int i = 0; i < 77; i++) any |= b[i] != 0;
     if (!any) return "";
@@ -416,9 +413,9 @@ std::string unpack77(const uint8_t* b, CallHash* hash) {
         hash->add(c);
     };
     if (i3 == 1 || i3 == 2) {
-        const uint32_t na = (uint32_t)getBits(b, 0, 28), nb = (uint32_t)getBits(b, 29, 28);
+        const uint32_t na = (uint32_t)bits::getMsb(b, 0, 28), nb = (uint32_t)bits::getMsb(b, 29, 28);
         const int ipa = b[28], ipb = b[57], ir = b[58];
-        const uint32_t g = (uint32_t)getBits(b, 59, 15);
+        const uint32_t g = (uint32_t)bits::getMsb(b, 59, 15);
         std::string ca = unpack28(na, hash), cb = unpack28(nb, hash);
         if (ca.empty() || cb.empty() || isToken(cb)) return "";
         const char* suf = i3 == 1 ? "/R" : "/P";
@@ -447,21 +444,21 @@ std::string unpack77(const uint8_t* b, CallHash* hash) {
         Big v = bitsToBig(b);
         char c[14] = {};
         for (int k = 12; k >= 0; k--) c[k] = kA42[v.divMod(42)];
-        const std::string s = trim(c);
+        const std::string s = str::trimChars(c, " ");
         return s;
     }
     if (i3 == 0 && n3 == 1) {
-        const std::string c1 = unpack28((uint32_t)getBits(b, 0, 28), hash), c2 = unpack28((uint32_t)getBits(b, 28, 28), hash);
+        const std::string c1 = unpack28((uint32_t)bits::getMsb(b, 0, 28), hash), c2 = unpack28((uint32_t)bits::getMsb(b, 28, 28), hash);
         if (c1.empty() || c2.empty() || isToken(c1) || isToken(c2)) return "";
-        const std::string h = unpackHashed((uint32_t)getBits(b, 56, 10), 10, hash);
-        const int rpt = 2 * (int)getBits(b, 66, 5) - 30;
+        const std::string h = unpackHashed((uint32_t)bits::getMsb(b, 56, 10), 10, hash);
+        const int rpt = 2 * (int)bits::getMsb(b, 66, 5) - 30;
         learn(c1); learn(c2);
         return c1 + " RR73; " + c2 + " " + h + " " + report(rpt);
     }
     if (i3 == 0 && (n3 == 3 || n3 == 4)) {
-        const std::string c1 = unpack28((uint32_t)getBits(b, 0, 28), hash), c2 = unpack28((uint32_t)getBits(b, 28, 28), hash);
+        const std::string c1 = unpack28((uint32_t)bits::getMsb(b, 0, 28), hash), c2 = unpack28((uint32_t)bits::getMsb(b, 28, 28), hash);
         if (c1.empty() || c2.empty() || isToken(c2)) return "";
-        const int ir = b[56], intx = (int)getBits(b, 57, 4), ncl = (int)getBits(b, 61, 3), isec = (int)getBits(b, 64, 7);
+        const int ir = b[56], intx = (int)bits::getMsb(b, 57, 4), ncl = (int)bits::getMsb(b, 61, 3), isec = (int)bits::getMsb(b, 64, 7);
         if (isec < 1 || isec > 86) return "";
         const int ntx = intx + (n3 == 3 ? 1 : 17);
         char x[16];
@@ -479,9 +476,9 @@ std::string unpack77(const uint8_t* b, CallHash* hash) {
     }
     if (i3 == 3) {
         const int itu = b[0];
-        const std::string c1 = unpack28((uint32_t)getBits(b, 1, 28), hash), c2 = unpack28((uint32_t)getBits(b, 29, 28), hash);
+        const std::string c1 = unpack28((uint32_t)bits::getMsb(b, 1, 28), hash), c2 = unpack28((uint32_t)bits::getMsb(b, 29, 28), hash);
         if (c1.empty() || c2.empty() || isToken(c2)) return "";
-        const int ir = b[57], irpt = (int)getBits(b, 58, 3), nexch = (int)getBits(b, 61, 13);
+        const int ir = b[57], irpt = (int)bits::getMsb(b, 58, 3), nexch = (int)bits::getMsb(b, 61, 13);
         std::string ex;
         if (nexch > 8000) {
             if (nexch - 8000 > 171) return "";
@@ -495,12 +492,12 @@ std::string unpack77(const uint8_t* b, CallHash* hash) {
         return std::string(itu ? "TU; " : "") + c1 + " " + c2 + (ir ? " R " : " ") + r + " " + ex;
     }
     if (i3 == 4) {
-        const uint32_t h12 = (uint32_t)getBits(b, 0, 12);
-        uint64_t n58 = getBits(b, 12, 58);
-        const int iflip = b[70], nrpt = (int)getBits(b, 71, 2), icq = b[73];
+        const uint32_t h12 = (uint32_t)bits::getMsb(b, 0, 12);
+        uint64_t n58 = bits::getMsb(b, 12, 58);
+        const int iflip = b[70], nrpt = (int)bits::getMsb(b, 71, 2), icq = b[73];
         char c[12] = {};
         for (int k = 10; k >= 0; k--) { c[k] = kA38[n58 % 38]; n58 /= 38; }
-        const std::string plain = trim(c);
+        const std::string plain = str::trimChars(c, " ");
         if (plain.empty()) return "";
         if (hash) hash->add(plain);
         if (icq) return "CQ " + plain;
@@ -512,10 +509,10 @@ std::string unpack77(const uint8_t* b, CallHash* hash) {
         return out;
     }
     if (i3 == 5) {
-        const std::string c1 = unpackHashed((uint32_t)getBits(b, 0, 12), 12, hash);
-        const std::string c2 = unpackHashed((uint32_t)getBits(b, 12, 22), 22, hash);
-        const int ir = b[34], irpt = (int)getBits(b, 35, 3), ser = (int)getBits(b, 38, 11);
-        uint32_t g6 = (uint32_t)getBits(b, 49, 25);
+        const std::string c1 = unpackHashed((uint32_t)bits::getMsb(b, 0, 12), 12, hash);
+        const std::string c2 = unpackHashed((uint32_t)bits::getMsb(b, 12, 22), 22, hash);
+        const int ir = b[34], irpt = (int)bits::getMsb(b, 35, 3), ser = (int)bits::getMsb(b, 38, 11);
+        uint32_t g6 = (uint32_t)bits::getMsb(b, 49, 25);
         if (g6 > 18662399) return "";
         char gr[7];
         gr[5] = (char)('A' + g6 % 24); g6 /= 24;

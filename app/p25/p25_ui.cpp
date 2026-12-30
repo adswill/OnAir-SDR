@@ -10,6 +10,7 @@
 #include "dect2/common/time_fmt.h"
 #include "ui/kit/export.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ui/voice_why_ui.h"
 #include "dect2/voice/voice_why_modes.h"
 #include "ui/kit/mode_frame.h"
@@ -38,7 +39,6 @@
 #include <fstream>
 #include <sstream>
 #include <algorithm>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -137,13 +137,6 @@ std::string cryptoOf(const dect2::P25Call& c) {
     if (c.algId != dect2::p25::kAlgClear) snprintf(b, sizeof b, "encrypted, %s (0x%02X), key %d", dect2::p25::algName(c.algId), c.algId, c.keyId);
     else snprintf(b, sizeof b, "encrypted");
     return b;
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 void voiceLine() {
@@ -954,18 +947,13 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Sync", !on ? 0 : a.rx.p25.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Control", !on ? 0 : a.rx.p25.control ? 1 : 0); flowNext(10 * gUi);
     lamp("On air", !on ? 0 : a.rx.p25.state == 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::p25Summary(a.rx.p25).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::p25Summary(a.rx.p25); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

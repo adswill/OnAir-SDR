@@ -770,7 +770,7 @@ void receiver(App& a) {
     ImGui::Text("%s", dect2::tetraSummary(t).c_str());
     ImGui::Text(tr("%llu blocks searched, %llu signalling blocks decoded, %llu failed"), (unsigned long long)t.blocks, (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad);
     ImGui::Text(tr("input %.2f Msps, %.1f dBFS"), t.inputRate / 1e6, t.levelDb);
-    ImGui::TextDisabled(tr("pi/4-DQPSK 18 ksym/s, 25 kHz channels; %.1f MHz of the band at a time: raise the sample rate and bandwidth (Advanced > Custom) or use Scan for a wider span"), t.inputRate / 1e6 * a.tetraSearchPct / 100.0);
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("pi/4-DQPSK 18 ksym/s, 25 kHz channels; %.1f MHz of the band at a time: raise the sample rate and bandwidth (Advanced > Custom) or use Scan for a wider span"), t.inputRate / 1e6 * a.tetraSearchPct / 100.0); ImGui::PopTextWrapPos(); }
 }
 
 void status(App& a) {
@@ -816,6 +816,7 @@ void meters(const App& a, std::vector<ModeMeter>& out) {
     const dect2::TetraTelemetry& t = a.rx.tetra;
     float snr = t.snrDb;
     for (const auto& c : t.cells) if (t.timeSec - c.lastSec < 30 && std::fabs(c.freqHz - a.freqMhz * 1e6) < 12.5e3) snr = c.snrDb;
+    if (snr > -50) snr = std::max(snr, 0.f);   // a carrier too weak to measure reads 0, not a negative figure
     out.push_back({"SNR  dB", "%.1f", snr, 0, 40, !t.dataValid || snr < -50 ? 0 : snr >= 15 ? 1 : snr >= 8 ? 2 : 3});
     out.push_back({"LEVEL  dBFS", "%.1f", t.levelDb, -100, 0, 0});
 }

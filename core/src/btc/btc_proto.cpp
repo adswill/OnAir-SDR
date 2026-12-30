@@ -3,6 +3,7 @@
 
 // Bluetooth Classic discovery: see btc_proto.h. The sync word generator matrix and the packet unpacking follow libbtbb (GPL-2.0-or-later).
 #include "dect2/btc/btc_proto.h"
+#include "dect2/common/bits.h"
 #include "dect2/wifi/wifi_proto.h"   // the OUI table (core/src/wifi/wifi_oui.cpp), shared with the Wi-Fi scanner
 #include <cstdio>
 
@@ -19,8 +20,6 @@ constexpr uint64_t kMatrix[24] = {
     0x000020014e1a9b55ULL, 0x0000100265b5d37eULL, 0x0000080132dae9bfULL, 0x000004025bd5ea0bULL, 0x00000203ef526bd1ULL, 0x000001033511ab3cULL,
     0x000000819a88d59eULL, 0x00000040cd446acfULL, 0x00000022a41aabb3ULL, 0x0000001390b5cb0dULL, 0x0000000b0ae27b52ULL, 0x0000000585713da9ULL};
 constexpr uint16_t kFec23[10] = {0x2c01, 0x5802, 0x1c04, 0x3808, 0x7010, 0x4c20, 0x3440, 0x6880, 0x7d00, 0x5600};
-
-int pop64(uint64_t v) { return __builtin_popcountll(v); }
 
 uint64_t host64(const uint8_t* b, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v |= (uint64_t)(b[i] & 1) << i; return v; }
 
@@ -113,9 +112,9 @@ bool findAccessCode(const uint8_t* bits, size_t n, size_t start, int maxErr, AcH
         if ((bits[p] ^ bits[p + 1]) != 1 || (bits[p + 1] ^ bits[p + 2]) != 1 || (bits[p + 2] ^ bits[p + 3]) != 1) continue;
         const uint64_t w = host64(s, 64);
         const int top = (int)(w >> 57);
-        if (pop64((uint64_t)(top ^ 0x58)) > 1 && pop64((uint64_t)(top ^ 0x27)) > 1) continue;   // Barker + LAP MSB: 1011000 (MSB 0) or 0100111 (MSB 1)
+        if (bits::popcount64((uint64_t)(top ^ 0x58)) > 1 && bits::popcount64((uint64_t)(top ^ 0x27)) > 1) continue;   // Barker + LAP MSB: 1011000 (MSB 0) or 0100111 (MSB 1)
         const uint32_t lap = (uint32_t)((w >> 34) & 0xFFFFFF);
-        const int e = pop64(w ^ syncWord(lap));
+        const int e = bits::popcount64(w ^ syncWord(lap));
         if (e > maxErr) continue;
         hit.pos = p; hit.lap = lap; hit.errors = e;
         hit.trailer = p + 72 <= n && (bits[p + 68] ^ s[63]) == 1 && (bits[p + 68] ^ bits[p + 69]) == 1 && (bits[p + 69] ^ bits[p + 70]) == 1 && (bits[p + 70] ^ bits[p + 71]) == 1;

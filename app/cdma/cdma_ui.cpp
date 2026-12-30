@@ -12,9 +12,11 @@ namespace {
 bool live(const App& a) { return a.rx.standard == 661; }   // the engine reports its standard code minus one
 
 void tab(App& a) {
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("Base stations heard in this 1.25 MHz channel by their pilot, with the system identity and time from their Sync Channel."));
+    ImGui::PopTextWrapPos();
     char cl[40]; snprintf(cl, sizeof cl, "%s##cdma", tr("Clear"));
-    ImGui::SameLine(); if (ImGui::Button(cl)) a.engine.cdma().clearResults();
+    sameLineIf(ImGui::CalcTextSize(cl, nullptr, true).x + 2 * ImGui::GetStyle().FramePadding.x); if (ImGui::Button(cl)) a.engine.cdma().clearResults();
     if (!live(a)) { ImGui::TextDisabled("%s", tr("Start the receiver with this mode selected.")); return; }
     const CdmaTelemetry& t = a.rx.cdma;
     if (t.bandClass >= 0) ImGui::Text(tr("Band class %d"), t.bandClass);

@@ -50,7 +50,7 @@ private:
     uint64_t base_ = 0, total_ = 0;     // sample index of buf_[0]; samples seen
     std::vector<float> noise_;          // recent frame band powers
     struct Run { bool on = false; size_t start = 0, scan = 0; int below = 0; } run_;
-    double thr_ = 6.0, level_ = -120;
+    double thr_ = 4.0, level_ = -120;
     int nBursts_ = 0;
     std::vector<Fsk441Burst> out_;
 };
@@ -81,7 +81,6 @@ struct Jt6mBlock {
     std::string averaged;      // the folded message, one period from an unknown start ('_' where unclear)
 };
 int jt6mCharIndex(char c);                                  // -1 when the character is not in the set
-char jt6mChar(int i);
 double jt6mToneHz(int n);                                   // -1 = sync, 0 .. 42 data
 std::string jt6mMessage(const std::string& msg);            // what is sent: upper case, one trailing space, even length
 std::vector<float> jt6mGenerate(const std::string& msg, double fs, double seconds, double offsetHz = 0, double amp = 0.5, double startSec = 0,
@@ -144,7 +143,7 @@ private:
 };
 
 // ------------------------------------------------------------------------------------------------------------------ PI4
-// 4-FSK, 146 symbols of 185.76 ms (2048 samples at 11025 Hz), tone spacing 5.383 Hz, 8 characters of a 38-character set in 42 bits, rate 1/2 K=32
+// 4-FSK, 146 symbols of 1/6 s (2000 samples at 12000 Hz), tone spacing 234.375 Hz (40 * 12000 / 2048), tone 0 at 682.8125 Hz of audio, 8 characters of a 38-character set in 42 bits, rate 1/2 K=32
 // convolutional code, bit-reversal interleaver, a fixed sync vector in the low bit of the tone number.
 struct Pi4Result {
     std::string text;
@@ -158,12 +157,14 @@ bool pi4Pack(const std::string& msg, uint8_t bits42[6]);          // upper-cases
 std::string pi4Unpack(const uint8_t bits42[6]);
 bool pi4Decode(const float* x, size_t n, double fs, Pi4Result& out, double fLoHz = 400, double fHiHz = 2600);
 constexpr int kPi4Symbols = 146;
-constexpr double kPi4SymbolSec = 2048.0 / 11025.0;
+constexpr double kPi4SymbolSec = 2000.0 / 12000.0;
+constexpr double kPi4Spacing = 40 * 12000.0 / 2048.0;
+constexpr double kPi4Tone0 = 682.8125;
 class Pi4Decoder {
 public:
     explicit Pi4Decoder(double fs = kAudioRate);
     void reset();
-    void feed(const float* x, size_t n);      // decodes whenever 32 s are there (the transmission is 27.1 s long, slots 30 s)
+    void feed(const float* x, size_t n);      // decodes whenever 32 s are there (the transmission is 24.3 s long, from the full minute)
     std::vector<Pi4Result> take();
     double levelDb() const { return level_; }
 private:
@@ -179,8 +180,6 @@ private:
 // Throb1 / 2 / 4 (9 tones, one or two tones per symbol, 45 characters with a shift symbol) and ThrobX1 / 2 / 4 (11 tones, 55 symbols, idle and space alternate).
 enum ThrobVariant { Throb1 = 0, Throb2, Throb4, ThrobX1, ThrobX2, ThrobX4, kThrobVariants };
 const char* throbName(int v);
-double throbSymbolSec(int v);          // 1.024, 0.512, 0.256 s
-double throbToneSpacing(int v);        // 8, 8, 16, 7.8125, 7.8125, 15.625 Hz
 std::vector<float> throbGenerate(const std::string& text, int variant, double fs, double centreHz, double amp = 0.5, int preambleSymbols = 4);
 struct ThrobResult {
     std::string text;
@@ -232,7 +231,6 @@ public:
     void setCentreHz(double hz) { centre_ = hz; auto_ = false; reset(); }   // manual: the window centre in audio Hz
     void setAutoCentre(bool on) { auto_ = on; }
     void setDotSec(double s) { dotFixed_ = s; }                          // 0 = automatic
-    void setSpanHz(double hz) { spanHz_ = hz; reset(); }               // width of the window (default 12 Hz)
     void setDfcwReverse(bool on) { dfcwRev_ = on; }
     void feed(const float* x, size_t n);
     const QrssTelemetryCore& state() const { return st_; }
@@ -258,8 +256,6 @@ private:
 };
 // Offline helpers used by the tests and the generator
 std::vector<float> qrssGenerate(const std::string& text, double dotSec, double fs, double toneHz, bool dfcw, double shiftHz = 2.0, double amp = 0.2, double leadSec = 0);
-// Reads the keyed tone from a decimated power track: element length (seconds) and text. Used by the grabber.
-bool qrssReadTrack(const std::vector<float>& level, const std::vector<float>& freq, double frameSec, bool dfcw, bool dfcwRev, double dotFixed, double& dotSec, std::string& text);
 
 // ------------------------------------------------------------------------------------------------------------------ SuperSID (VLF stations)
 struct SidStation { const char* call; double kHz; const char* where; double lat, lon; };

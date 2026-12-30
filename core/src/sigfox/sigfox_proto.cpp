@@ -1,6 +1,7 @@
 // Sigfox uplink frame layer (see sigfox_proto.h). Tables from the public Sigfox radio specification (EP-SPECS Rev. 1.3, 2019): Table 3-1
 // (length indicator, payload, authentication and container sizes), Table 3-2 (convolution codes), Table 3-3 (frame types), section 2 (zones).
 #include "dect2/sigfox/sigfox_proto.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -26,8 +27,6 @@ const Zone kZones[] = {
     {"RC6", 865.200, 866.300, 100, "India"},
 };
 
-int popcount16(unsigned v) { int n = 0; for (; v; v &= v - 1) n++; return n; }
-
 void put(std::vector<uint8_t>& b, uint64_t v, int n) { for (int i = n - 1; i >= 0; i--) b.push_back((uint8_t)((v >> i) & 1)); }
 }  // namespace
 
@@ -37,7 +36,7 @@ const FrameType* frameTypeOf(uint16_t ft, int maxErrors) {
     const FrameType* best = nullptr;
     int bestD = 99, ties = 0;
     for (const FrameType& f : kFt) {
-        const int d = popcount16((unsigned)(f.ft ^ ft) & 0x1FFF);
+        const int d = bits::popcount32((unsigned)(f.ft ^ ft) & 0x1FFF);
         if (d < bestD) { bestD = d; best = &f; ties = 0; } else if (d == bestD) ties++;
     }
     if (bestD > maxErrors || ties) return nullptr;

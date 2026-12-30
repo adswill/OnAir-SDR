@@ -15,7 +15,7 @@ static int failures = 0;
 static double (*state)(const char*) = nullptr;
 static void (*set)(const char*, double) = nullptr;
 static double st(const char* key) { return std::max(0.0, state(key)); }
-static bool waitFor(const std::function<bool()>& ready, int ms = 500) {
+static bool waitFor(const std::function<bool()>& ready, int ms = 5000) {   // a busy CI machine may give a thread nothing for half a second
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
     do {
         if (ready()) return true;

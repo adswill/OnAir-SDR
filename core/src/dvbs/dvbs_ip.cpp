@@ -3,6 +3,7 @@
 
 #include "dect2/dvbs/dvbs_ip.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -14,7 +15,6 @@ namespace {
 
 unsigned be16(const uint8_t* p) { return (unsigned)p[0] << 8 | p[1]; }
 void put16(Bytes& b, unsigned v) { b.push_back((uint8_t)(v >> 8)); b.push_back((uint8_t)v); }
-void set16(uint8_t* p, unsigned v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 void put32(Bytes& b, uint32_t v) { put16(b, v >> 16); put16(b, v & 0xFFFF); }
 void append(Bytes& b, const uint8_t* p, size_t n) { b.insert(b.end(), p, p + n); }
 
@@ -221,7 +221,7 @@ Bytes buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uin
     put16(d, 0);
     append(d, src, 4);
     append(d, dst, 4);
-    set16(&d[10], inetChecksum(d.data(), 20));
+    endian::storeBe16(&d[10], inetChecksum(d.data(), 20));
     put16(d, sport);
     put16(d, dport);
     put16(d, (unsigned)(8 + payload.size()));
@@ -229,7 +229,7 @@ Bytes buildUdpV4(const uint8_t src[4], const uint8_t dst[4], uint16_t sport, uin
     d.insert(d.end(), payload.begin(), payload.end());
     if (withUdpChecksum) {
         const uint16_t c = udpSum(d.data(), d.data() + 20, d.size() - 20);
-        set16(&d[26], c ? c : 0xFFFF);
+        endian::storeBe16(&d[26], c ? c : 0xFFFF);
     }
     return d;
 }
@@ -243,10 +243,10 @@ std::vector<Bytes> fragmentIpv4(const Bytes& d, size_t mtu) {
         const size_t n = std::min(step, body - at);
         Bytes f(d.begin(), d.begin() + (long)head);
         append(f, d.data() + head + at, n);
-        set16(&f[2], (unsigned)f.size());
-        set16(&f[6], (unsigned)(at / 8) | (at + n < body ? 0x2000u : 0u));
-        set16(&f[10], 0);
-        set16(&f[10], inetChecksum(f.data(), head));
+        endian::storeBe16(&f[2], (unsigned)f.size());
+        endian::storeBe16(&f[6], (unsigned)(at / 8) | (at + n < body ? 0x2000u : 0u));
+        endian::storeBe16(&f[10], 0);
+        endian::storeBe16(&f[10], inetChecksum(f.data(), head));
         out.push_back(std::move(f));
     }
     return out;
@@ -280,10 +280,10 @@ bool Reassembler::push(const uint8_t* ip, const IpInfo& info, Bytes& out) {
     append(out, d->body.data(), d->length);
     open_.erase(d);
     if (out.size() > 65535) { dropped++; return false; }
-    set16(&out[2], (unsigned)out.size());
-    set16(&out[6], be16(&out[6]) & 0x4000);
-    set16(&out[10], 0);
-    set16(&out[10], inetChecksum(out.data(), (size_t)(out[0] & 15) * 4));
+    endian::storeBe16(&out[2], (unsigned)out.size());
+    endian::storeBe16(&out[6], be16(&out[6]) & 0x4000);
+    endian::storeBe16(&out[10], 0);
+    endian::storeBe16(&out[10], inetChecksum(out.data(), (size_t)(out[0] & 15) * 4));
     reassembled++;
     return true;
 }

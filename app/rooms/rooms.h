@@ -11,5 +11,4 @@ void roomsMenu(App& a, bool menu);                                   // Server m
 void roomsPopups(App& a);                                            // the consent window; keeps the mode and frequency of the room current
 void roomsFeedRow(const std::vector<float>& dbfs, float minDb, float maxDb);   // every spectrum frame; about one waterfall line a second is kept
 void roomsFeedText(const std::string& redactedText);                 // decoded text (already redacted); kept only when the room shares text
-bool roomsLive();
 void roomsShutdown();                                                // stops the room (tells the server) and joins the thread

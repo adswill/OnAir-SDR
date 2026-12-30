@@ -118,8 +118,6 @@ uint32_t tempColour(double kelvin, double lo, double hi) {
 
 } // namespace
 
-double avhrrPlanckRadiance(double t, double vc) { return planck(t, vc); }
-
 double avhrrTemperature(const AvhrrCal& cal, int y, int ch, int c) {
     if (y < 0 || y >= (int)cal.lines.size() || ch < 0 || ch > 2) return 0;
     const AvhrrCal::Line& l = cal.lines[(size_t)y];
@@ -140,15 +138,6 @@ double avhrrTemperature(const AvhrrCal& cal, int y, int ch, int c) {
     if (nE <= 0) return 0;
     const double te = invPlanck(nE, sp.vc);
     return (te - sp.A) / sp.B;
-}
-
-std::vector<std::string> productNames(int profile) {
-    switch (profile) {
-    case kXbNpp: case kXbJpss2: return {"Natural colour", "True colour (M5, M4, M3)", "Dust (uncalibrated)", "Fog (uncalibrated)"};
-    case kXbAquaAura: case kXbTerra: return {"Natural colour", "True colour (1, 4, 3)", "Airmass (uncalibrated)", "Dust (uncalibrated)", "Fog (uncalibrated)"};
-    case kXbMetopDump: return {"Natural colour", "Cloud-top temperature", "Sea surface temperature", "Fire"};
-    default: return {};
-    }
 }
 
 std::vector<XbProduct> makeProducts(const Store& s, int profile, const AvhrrCal* cal, int maxWidth) {

@@ -115,13 +115,13 @@ void TsDemux::noteIds(int tsid, int onid) {
     prev.tsid = tsid_; prev.onid = onid_;
     cur.tsid = tsid; cur.onid = onid;
     if (isDifferentMux(prev, cur)) {   // only the service state: the section being parsed lives in sec_ and must stay
-        psip_ = psip::State(); services_.clear(); pmtToService_.clear(); caSources_.clear(); epg_.clear(); epgExt_.clear(); network_.clear(); si_.resetTextCountry();
+        psip_ = psip::State(); services_.clear(); pmtToService_.clear(); caSources_.clear(); epg_.clear(); epgExt_.clear(); network_.clear(); si_.resetTextCountry(); tables_ = TableWatch();
     }
     tsid_ = tsid;
     if (onid > 0) onid_ = onid;
 }
 
-void TsDemux::markLoss() { for (auto& kv : pids_) kv.second.resync = true; for (auto& kv : sec_) kv.second.active = false; }
+void TsDemux::markLoss() { lossAt_ = streamClock_; for (auto& kv : pids_) kv.second.resync = true; for (auto& kv : sec_) kv.second.active = false; }
 
 void TsDemux::feed(const uint8_t* p) {
     tsp::PacketHeader hd;
@@ -130,10 +130,11 @@ void TsDemux::feed(const uint8_t* p) {
     const bool tei = hd.tei, pusi = hd.pusi;
     const int scr = hd.scr, afc = hd.afc, cc = hd.cc;
     total_++; totalWin_++;
+    if (firstAt_ < 0) firstAt_ = lossAt_ = streamClock_;
     PidState& st = pids_[pid];
     st.packets++; st.bytesWin += 188;
     if (pid == 0x1FFF) { nulls_++; nullWin_++; return; }
-    if (tei) { tei_++; st.tei++; return; }
+    if (tei) { lossAt_ = streamClock_; tei_++; st.tei++; return; }
     // (only packets with a payload: the adaptation field is never scrambled, and a PCR-only packet of a scrambled stream may say 00)
     if (afc & 1) {
         if (scr) st.scrWin++; else st.clrWin++;
@@ -141,7 +142,7 @@ void TsDemux::feed(const uint8_t* p) {
         st.scrambled = st.scrWin > st.clrWin;
     }
     if (afc & 1) {
-        if (!st.resync && st.lastCc >= 0 && cc != ((st.lastCc + 1) & 15) && !(cc == st.lastCc && afc == 2)) { st.ccErrors++; ccErr_++; }
+        if (!st.resync && st.lastCc >= 0 && cc != ((st.lastCc + 1) & 15) && !(cc == st.lastCc && afc == 2)) { st.ccErrors++; ccErr_++; lossAt_ = streamClock_; }
         st.lastCc = cc;
         st.resync = false;
     } else if (afc == 2) st.resync = false;
@@ -207,6 +208,8 @@ void TsDemux::section(int pid, const uint8_t* s, int len) {
     else if (pid == 0x1FFB && tid == 0xCD) psip::parseStt(s, len, psip_);
     else if (psip_.eitPids.count(pid) && tid == 0xCB) psipEit(s, len);
     else if (psip_.ettPids.count(pid) && tid == 0xCC) psipEtt(s, len);
+    // after the parsers: a section of another multiplex has emptied the watch by then, and counts as the first of the new one
+    if ((tid == 0x00 && pid == 0) || (tid == 0x02 && pmtToService_.count(pid)) || (tid == 0x42 && pid == 0x11) || ((tid == 0xC8 || tid == 0xC9) && pid == 0x1FFB)) tables_.section(s, len);
 }
 
 // ATSC A/65 virtual channel table: names and channel numbers, shown like DVB services (name, number in the provider line).
@@ -448,6 +451,10 @@ TsSnapshot TsDemux::snapshot() const {
     sn.networkName = network_; sn.utc = utc_; sn.onid = onid_; sn.tsid = tsid_;
     sn.totalPackets = total_; sn.nullPackets = nulls_; sn.teiPackets = tei_; sn.ccErrors = ccErr_;
     sn.muxKbps = muxKbps_; sn.nullKbps = nullKbps_;
+    sn.tables = tables_.state();
+    if (firstAt_ >= 0) { sn.tables.seconds = streamClock_ - firstAt_; sn.tables.cleanSeconds = streamClock_ - lossAt_; }
+    // ISDB-T one-seg without a PAT: the service came from the PMT on its fixed PID, and there is no list of programmes to compare with
+    if (!sn.tables.pat && tables_.anyPmt()) { sn.tables.pmt = true; for (auto& kv : services_) sn.tables.pmt = sn.tables.pmt && kv.second.pmtPid >= 0x1FC8 && kv.second.pmtPid <= 0x1FCF; }
     sn.utcNow = tdtUnix_ ? tdtUnix_ + (int64_t)(streamClock_ - tdtAt_) : 0;
     { auto ci = dsmcc_.info(); if (!ci.empty()) sn.carousels = std::make_shared<const std::vector<DsmccCarouselInfo>>(std::move(ci)); TsDataSnapshot ds = data_.snapshot(); if (!ds.empty()) sn.data = std::make_shared<const TsDataSnapshot>(std::move(ds)); }
     if (rcs_.active()) sn.rcs = std::make_shared<const RcsView>(rcs_.view());

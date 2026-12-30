@@ -71,14 +71,12 @@ public:
     bool start(const Config& c);              // false if already running or host or mountpoint is empty; the connection is made on a thread
     void stop();                              // closes the connection and joins the thread (may take up to the connect timeout while connecting)
     void setPosition(double latDeg, double lonDeg, double altM);   // enables GGA upload
-    void clearPosition();
     State state() const { return state_.load(); }
     std::string status() const;               // a sentence for the interface ("Connected to ...", or the error with its code); never holds the password
     uint64_t bytesReceived() const { return bytes_.load(); }
     uint64_t ggaSent() const { return gga_.load(); }
     void take(std::vector<rtcm::Message>& out);           // decoded messages since the last call
     void setRawSink(std::function<void(const uint8_t*, size_t)> f);   // the raw RTCM bytes as they arrive (to forward or record), called on the client's thread
-    rtcm::Stats decoderStats() const;
 private:
     void run(Config c);
     void setStatus(State s, const std::string& text);

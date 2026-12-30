@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // CIS HF modes receiver and engine test signal (see cishf_rx.h).
+#include "../dsp/hf_audio12k.h"
 #include "dect2/cishf/cishf_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/cishf/cishf_dsp.h"
 #include "dect2/cishf/cishf_tel.h"
 #include "dect2/marine/marine_dsp.h"
@@ -16,43 +18,8 @@
 namespace dect2 {
 
 namespace {
-constexpr double kPi = 3.14159265358979323846;
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
-// 24 kHz -> 12 kHz complex: windowed-sinc low-pass at 5.6 kHz, every second output
-class Half {
-public:
-    Half() {
-        const int c = kTaps / 2;
-        double s = 0;
-        for (int i = 0; i < kTaps; i++) {
-            const double t = i - c, fc = 5600.0 / 24000.0;
-            const double v = t == 0 ? 2 * fc : std::sin(2 * kPi * fc * t) / (kPi * t);
-            h_[i] = (float)(v * (0.42 - 0.5 * std::cos(2 * kPi * i / (kTaps - 1)) + 0.08 * std::cos(4 * kPi * i / (kTaps - 1))));
-            s += h_[i];
-        }
-        for (float& v : h_) v = (float)(v / s);
-        reset();
-    }
-    void reset() { std::fill(std::begin(d_), std::end(d_), cf32(0, 0)); w_ = 0; odd_ = false; }
-    void process(const std::vector<cf32>& in, std::vector<cf32>& out) {
-        for (const cf32& x : in) {
-            d_[w_] = d_[w_ + kTaps] = x;
-            w_ = (w_ + 1) % kTaps;
-            odd_ = !odd_;
-            if (!odd_) continue;
-            cf32 acc(0, 0);
-            for (int i = 0; i < kTaps; i++) acc += d_[w_ + i] * h_[i];
-            out.push_back(acc);
-        }
-    }
-private:
-    static constexpr int kTaps = 63;
-    float h_[kTaps];
-    cf32 d_[2 * kTaps];
-    int w_ = 0;
-    bool odd_ = false;
-};
+using hf12k::Half;
 }  // namespace
 
 struct CisHfReceiver::Impl {
@@ -105,7 +72,7 @@ struct CisHfReceiver::Impl {
         });
         if (fb > 0 || fs > 0) dec->setForced(fb, fs);
         nIn = 0; n12 = 0; nextReport = 0; secPow = 0; secN = 0; levelDb = -200;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         changed = true;
         if (cb && curRate > 0) {
@@ -214,9 +181,9 @@ ModeTuning cisHfTuning(int kind) {
 
 // ---------------------------------------------------------------- engine test signal
 namespace {
-class CisSynth : public ModeSynth {
+class CisSynth : public hf12k::LoopSynth {
 public:
-    CisSynth(int kind, const SynthConfig& s, double rate) : rate_(rate) {
+    CisSynth(int kind, const SynthConfig& s, double rate) : LoopSynth(rate) {
         cishf::GenOpts o;
         o.seed = 11;
         o.leadSec = 0.5; o.tailSec = 0.5;
@@ -248,40 +215,8 @@ public:
         case cishf::C128: o.variant = 0; o.symbols = 600; x = cishf::genOfdm(cishf::C128, o); break;
         default: o.symbols = 3000 * 20; x = cishf::genCis3000(o); break;
         }
-        sig_ = cishf::impair(x, s.cfoHz, s.snrDb > 0 ? s.snrDb : 30, s.sroPpm, 7);
-        step_ = cishf::kRate / rate_;
-        rot_ = cf32(1, 0);
-        const double w = -2 * kPi * 20000.0 / rate_;   // the dial sits 20 kHz below the radio's centre
-        rotStep_ = cf32((float)std::cos(w), (float)std::sin(w));
+        start(cishf::impair(x, s.cfoHz, s.snrDb > 0 ? s.snrDb : 30, s.sroPpm, 7), cishf::kRate);
     }
-    double sampleRate() const override { return rate_; }
-    void generate(cf32* out, size_t n) override {
-        const size_t L = sig_.size();
-        if (!L) { std::fill(out, out + n, cf32(0, 0)); return; }
-        for (size_t i = 0; i < n; i++) {
-            // 12-tap windowed-sinc interpolation of the 12 kHz signal (the signal is narrower than 6 kHz, so the images are small)
-            const double fl = std::floor(pos_);
-            const double fr = pos_ - fl;
-            const long b = (long)fl;
-            cf32 acc(0, 0);
-            for (int k = -5; k <= 6; k++) {
-                const double t = k - fr;
-                const double sinc = std::fabs(t) < 1e-9 ? 1.0 : std::sin(kPi * t) / (kPi * t);
-                const double win = 0.5 + 0.5 * std::cos(kPi * t / 6.5);
-                acc += sig_[(size_t)(((b + k) % (long)L + (long)L) % (long)L)] * (float)(sinc * win);
-            }
-            out[i] = acc * rot_ * 0.5f;
-            rot_ *= rotStep_;
-            if ((++cnt_ & 1023) == 0) rot_ /= std::abs(rot_);
-            pos_ += step_;
-            if (pos_ >= (double)L) pos_ -= (double)L;
-        }
-    }
-private:
-    double rate_, step_ = 0, pos_ = 0;
-    std::vector<cf32> sig_;
-    cf32 rot_, rotStep_;
-    uint32_t cnt_ = 0;
 };
 }  // namespace
 

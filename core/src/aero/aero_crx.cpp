@@ -61,6 +61,5 @@ double AeroCReceiver::carrierHz() const { return p_->offset + (p_->dem ? p_->dem
 float AeroCReceiver::ebn0Db() const { return p_->dem ? p_->dem->ebn0Db() : 0.f; }
 uint64_t AeroCReceiver::frames() const { return p_->nFrames; }
 uint64_t AeroCReceiver::samplesFed() const { return p_->fed; }
-uint64_t AeroCReceiver::lastFrameSample() const { return p_->lastFrame; }
 
 } // namespace dect2

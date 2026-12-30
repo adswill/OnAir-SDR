@@ -4,6 +4,7 @@
 // Marine VHF channel plan: see marinevhf_channels.h. The table is data/bandplans/marine_vhf_channels.csv, compiled in through the generated
 // marinevhf_data.inc (CMakeLists.txt).
 #include "dect2/marinevhf/marinevhf_channels.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -22,8 +23,6 @@ namespace {
 const char* const kCodes[kRegionCount] = {"INT", "EUR", "BAL", "USA", "CAN"};
 const char* const kNames[kRegionCount] = {"International (ITU)", "Europe", "Baltic Sea", "USA", "Canada"};
 
-std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string upper(std::string s) { for (auto& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 
 std::vector<std::string> splitSemi(const std::string& line) {
     std::vector<std::string> f;
@@ -77,7 +76,7 @@ const char* regionCode(Region r) { return (unsigned)r < kRegionCount ? kCodes[r]
 const char* regionName(Region r) { return (unsigned)r < kRegionCount ? kNames[r] : ""; }
 
 bool parseRegion(const std::string& code, Region& r) {
-    const std::string u = upper(code);
+    const std::string u = str::upper(code);
     for (int i = 0; i < kRegionCount; i++) if (u == kCodes[i]) { r = (Region)i; return true; }
     return false;
 }
@@ -107,7 +106,7 @@ const Channel* findChannel(Region r, int number, char suffix) {
 }
 
 const Channel* findLabel(Region r, const std::string& text) {
-    std::string t = lower(text);
+    std::string t = str::lower(text);
     // drop words like "vhf", "ch", "ch.", "channel" and spaces
     std::string s;
     for (size_t i = 0; i < t.size();) {
@@ -185,7 +184,7 @@ const Channel* stepChannel(Region r, const Channel* cur, int dir) {
 
 int channelFromDscText(const std::string& text) {
     // the first run of digits that follows "ch" (or the first run at all)
-    const std::string t = lower(text);
+    const std::string t = str::lower(text);
     if (t.find("mf/hf") != std::string::npos || t.find("khz") != std::string::npos || t.find("mhz") != std::string::npos) return 0;   // not a VHF channel
     size_t p = t.find("ch");
     if (p == std::string::npos) p = 0;

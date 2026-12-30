@@ -1,5 +1,6 @@
 // Multi-band monitor (see hfdig_multiband.h).
 #include "dect2/hfdig/hfdig_multiband.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/hfdig/hfdig_wide.h"
 #include "hfdig_chan.h"
 #include <algorithm>
@@ -109,8 +110,6 @@ struct HfdigMultiBand::Impl {
     double (*clock)() = nullptr;
     explicit Impl(HfdigFtx& m) : main(m) {}
 
-    static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
     void build() {
         bands.clear(); bandIds.clear(); active.clear(); notCovered.clear();
         std::map<int, std::vector<MbSel>> perBand;
@@ -189,14 +188,13 @@ void HfdigMultiBand::configure(double rate, double centre, const std::vector<MbS
 void HfdigMultiBand::feed(const cf32* x, size_t n) {
     Impl& m = *p_;
     if ((m.bands.empty() && !m.useBank) || m.rate <= 0 || n == 0) return;
-    const double t0 = m.clock ? m.clock() : Impl::now();
+    const double t0 = m.clock ? m.clock() : steadyNowSec();
     if (m.useBank) m.bank.feed(x, n, [&](int ch, const cf32* y, size_t k) { m.shared->feedChannel(ch, y, k); });
     for (auto& b : m.bands) b->feed(x, n);
-    const double t1 = m.clock ? m.clock() : Impl::now();
+    const double t1 = m.clock ? m.clock() : steadyNowSec();
     m.step(t1 - t0, (double)n / m.rate);
 }
 
-void HfdigMultiBand::setLoadClock(double (*clock)()) { p_->clock = clock; }
 void HfdigMultiBand::testForceLoad(double busy, double block) { p_->step(busy, block); }
 
 MbStatus HfdigMultiBand::status() const {

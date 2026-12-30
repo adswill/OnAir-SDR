@@ -56,7 +56,7 @@ inline constexpr UsbId kUsbIds[] = {
     {0x04b4, 0x00f1, "RX-888 MkII"}, {0x04b4, 0x00f3, "RX-888 MkII (bootloader)"},
 
     // SDRplay RSP1 and its clones (Mirics MSi2500 + MSi001), and the DVB-T sticks that carry the same chips
-    {0x1df7, 0x2500, "SDRplay RSP1 / Mirics MSi2500"},
+    {0x1df7, 0x2500, "SDRplay RSP1 / Mirics MSi2500"}, {0x1df7, 0x3000, "SDRplay RSP1A / clone"},
     {0x2040, 0xd300, "Hauppauge WinTV 133559 LF"},
     {0x07ca, 0x8591, "AverMedia A859 Pure DVBT"},
     {0x04bb, 0x0537, "IO-DATA GV-TV100"},

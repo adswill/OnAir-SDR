@@ -21,7 +21,6 @@ bool setText(const std::string& key, const std::string& v);         // a text or
 std::string text(const std::string& key);
 bool setParam(const std::string& key, double value);                // a number row of the chosen mode's table (tx_params.h); false: not a row of it
 double param(const std::string& key, double def = 0);
-void setFrequencyMhz(double mhz);                                   // the transmit frequency (unlinks it from the receiver)
 double frequencyMhz();
 
 TxState state();
@@ -29,9 +28,6 @@ bool arm(App& a);                                                   // step 1 (a
 bool transmit(App& a);                                              // step 2: only when armed (or a test / IQ file); the panel opens the radio next frame
 void stop(App& a, const char* why = "by the user");                 // stops, cancels a schedule, disarms
 
-void drawFlow(App& a);                                              // the state line and ARM / TRANSMIT / STOP
-void drawWhatToSend(App& a);                                        // the Simple rows of the chosen mode
 void drawAdvanced(App& a);                                          // the Advanced rows in their groups (and presets)
-void drawPreview(App& a);                                           // spectrum, levels, occupied bandwidth, the log
 
 } // namespace txapi

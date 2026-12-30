@@ -36,7 +36,6 @@ public:
     bool ready() const { return rate_ >= 2e6 - 1; }
     double timeSec() const { return rate_ > 0 ? (double)samples_ / rate_ : 0; }
     double noiseDbfs() const;
-    bool noiseReady() const { return noiseReady_; }
     uint64_t candidates() const { return candidates_; }
     uint64_t accepted() const { return accepted_; }
     uint64_t rejectedShape() const { return rejShape_; }

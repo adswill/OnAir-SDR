@@ -31,7 +31,7 @@ namespace dect2 {
 struct HfdigReceiver::Impl {
     std::mutex mu;                         // guards the members up to pub
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> audioTapSet, speechTapSet;
+    std::function<void(const float*, size_t)> audioTapSet;
     double rate = 0;                       // from configure()
     double offsetHz = 0;                   // setSignalOffset()
     HfdigTelemetry pub;                    // the published report
@@ -62,7 +62,7 @@ struct HfdigReceiver::Impl {
     HfdigDecoder* decoders[6] = {rtty.get(), sstv.get(), freedv.get(), ftx.get(), hamdrm.get(), kbd.get()};
     std::atomic<int> decMask{31};
     std::atomic<int> demodSet{HfDemodUsb}; // setDemod()          // setDecoders(): which of the six run
-    std::function<void(const float*, size_t)> audioTap, speechTap;
+    std::function<void(const float*, size_t)> audioTap;
     std::atomic<bool> wideReq{false}, wideChanged{false};
     std::atomic<double> wideSpan{250000}, dialHz{0};
     std::unique_ptr<HfdigWide> wide;
@@ -150,7 +150,6 @@ struct HfdigReceiver::Impl {
     }
 
     void playSpeech(const float* x, size_t n) {
-        if (speechTap) speechTap(x, n);
         if (silent.load() || n == 0) return;
         pcm.clear();
         up.process(x, n, pcm);
@@ -267,7 +266,7 @@ bool HfdigReceiver::loadResults(const std::string& blob) {
 
 void HfdigReceiver::feed(const cf32* x, size_t n) {
     Impl& m = *p_;
-    if (m.tapsReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.audioTap = m.audioTapSet; m.speechTap = m.speechTapSet; }
+    if (m.tapsReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.audioTap = m.audioTapSet; }
     if (m.resetReq.exchange(false)) { m.offsetReq = false; m.resetState(); }
     m.takeRequests();
     if (m.wideChanged.exchange(false)) m.resetState();
@@ -315,7 +314,6 @@ void HfdigReceiver::setListen(bool on) { p_->listen.on = on; }
 bool HfdigReceiver::listening() const { return p_->listen.on.load(); }
 void HfdigReceiver::setListenTap(std::function<void(const float* x, size_t n)> cb) { p_->listen.setTap(std::move(cb)); }
 void HfdigReceiver::setAudioTap(std::function<void(const float* x, size_t n)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->audioTapSet = std::move(cb); p_->tapsReq = true; }
-void HfdigReceiver::setSpeechTap(std::function<void(const float* x, size_t n)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->speechTapSet = std::move(cb); p_->tapsReq = true; }
 
 void HfdigReceiver::setWide(bool on, double spanHz) {
     p_->wideSpan = std::max(1000.0, std::min(wideSpanCapHz(), spanHz));

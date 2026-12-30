@@ -15,6 +15,7 @@
 #include <complex>
 #include <cstring>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -28,7 +29,6 @@ double kaiserW(double x, double beta) {   // x in [-1, 1]
     if (std::fabs(x) >= 1) return 0;
     return atvdsp::besselI0(beta * std::sqrt(1 - x * x)) / atvdsp::besselI0(beta);
 }
-double sinc(double x) { return std::fabs(x) < 1e-12 ? 1.0 : std::sin(kPi * x) / (kPi * x); }
 
 // raised-cosine weight 0..1 over n steps
 float rc(int i, int n) { return 0.5f - 0.5f * (float)std::cos(kPi * (i + 0.5) / n); }
@@ -46,7 +46,7 @@ public:
         for (int p = 0; p < 2; p++) {
             double s = 0;
             for (int t = 0; t < kTaps; t++) {
-                const double tau = t - (kTaps / 2 - 1) - 0.5 * p, v = 2 * fc * sinc(2 * fc * tau) * kaiserW(tau / (kTaps / 2 + 0.5), 7.0);
+                const double tau = t - (kTaps / 2 - 1) - 0.5 * p, v = 2 * fc * dsp::sinc(2 * fc * tau) * kaiserW(tau / (kTaps / 2 + 0.5), 7.0);
                 h_[(size_t)(p * kTaps + t)] = (float)v; s += v;
             }
             for (int t = 0; t < kTaps; t++) h_[(size_t)(p * kTaps + t)] = (float)(h_[(size_t)(p * kTaps + t)] / s);
@@ -499,7 +499,7 @@ struct MacGenerator::Impl {
     std::vector<float> halfBandTaps() const {   // the sample half way between two (windowed sinc, one side)
         std::vector<float> h(kUpH);
         double s = 0;
-        for (int k = 0; k < kUpH; k++) { const double tau = k + 0.5; h[(size_t)k] = (float)(sinc(tau * 0.92) * 0.92 * kaiserW(tau / (kUpH + 0.5), 6.0)); s += 2 * h[(size_t)k]; }
+        for (int k = 0; k < kUpH; k++) { const double tau = k + 0.5; h[(size_t)k] = (float)(dsp::sinc(tau * 0.92) * 0.92 * kaiserW(tau / (kUpH + 0.5), 6.0)); s += 2 * h[(size_t)k]; }
         for (float& v : h) v = (float)(v / s);
         return h;
     }
@@ -510,7 +510,7 @@ struct MacGenerator::Impl {
             const double fr = (double)p / P;
             double s = 0;
             for (int t = 0; t < 2 * L; t++) {
-                const double tau = (t - (L - 1)) - fr, v = 2 * fcN * sinc(2 * fcN * tau) * kaiserW(tau / L, 7.0);
+                const double tau = (t - (L - 1)) - fr, v = 2 * fcN * dsp::sinc(2 * fcN * tau) * kaiserW(tau / L, 7.0);
                 tab[(size_t)p * 2 * L + t] = (float)v; s += v;
             }
             for (int t = 0; t < 2 * L; t++) tab[(size_t)p * 2 * L + t] = (float)(tab[(size_t)p * 2 * L + t] / s);

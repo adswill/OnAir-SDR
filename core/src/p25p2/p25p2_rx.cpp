@@ -2,16 +2,14 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // P25 Phase 2 receiver (see p25p2_rx.h; the protocol layout is in p25p2_proto.h and is this program's own reading of public descriptions).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/p25p2/p25p2_rx.h"
 #include "dect2/dsp/fftutil.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/p25p2/p25p2_proto.h"
 #include "dect2/p25/p25_proto.h"
 #include "dect2/p25p2/p25p2_tel.h"
 #include "dect2/nxdn/nxdn_ambe.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <atomic>
@@ -39,16 +37,14 @@ constexpr size_t kMaxEvents = 200;
 float wrapPi(float a) { while (a > (float)kPi) a -= (float)(2 * kPi); while (a < -(float)kPi) a += (float)(2 * kPi); return a; }
 } // namespace
 
-struct P25p2Receiver::Impl {
+struct P25p2Receiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("p25") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0;
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::function<void(int, const uint8_t*, bool)> vtapSet, vtap;
     std::atomic<bool> tapReq{false};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
     std::atomic<int> listen{0};
     P25p2Telemetry pub, tel;
 
@@ -58,69 +54,18 @@ struct P25p2Receiver::Impl {
     double sigSec() const { return rate > 0 ? (double)nIn / rate : 0; }
 
     // ------------------------------------------------------------ front end: mix, CIC, windowed-sinc to 48 kHz (complex)
-    int D = 1;
-    double fd = 0, inv = 1;
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
-    Cic3 cic;                        // the decimator of the front end
-    int decCount = 0;
-    std::vector<cf32> dbuf;
-    int64_t dN = 0;
-    double rp = 0, rstep = 0;
-    int M = 0, nPh = 64;
-    std::vector<float> fir;
+    voice::ChannelFront front;
+    std::vector<float> fir;          // the channel filter
 
     void initFront() {
-        D = std::max(1, (int)std::floor(rate / 100000.0));
-        fd = rate > 0 ? rate / D : 0;
-        inv = 1.0 / ((double)D * D * D);
-        lo = 1; loCount = 0; afcHz = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-        cic.reset();
-        decCount = 0;
-        dbuf.assign(8192, cf32(0, 0)); dN = 0;
-        rstep = fd / kFs;
-        M = std::max(8, (int)std::ceil(8.0 * fd / 6000.0 / 2));
-        fir.assign((size_t)nPh * 2 * M, 0.f);
-        const double fc = std::min(0.45, 7000.0 / std::max(1.0, fd));
-        for (int ph = 0; ph < nPh; ph++) {
-            const double frac = (double)ph / nPh;
-            double sum = 0;
-            for (int k = 0; k < 2 * M; k++) {
-                const double t = (double)(k - M + 1) - frac;
-                const double x = 2 * fc * t;
-                const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                fir[(size_t)ph * 2 * M + k] = (float)v;
-                sum += v;
-            }
-            for (int k = 0; k < 2 * M; k++) fir[(size_t)ph * 2 * M + k] /= (float)sum;
-        }
-        rp = M + 2;
+        afcHz = 0;
+        front.start(rate, offset, 8.0, 6000.0);
+        front.design(fir, std::min(0.45, 7000.0 / std::max(1.0, front.midRate())));
     }
 
     void input(std::complex<double> x) {
-        const std::complex<double> v = x * lo;
-        lo *= loStep;
-        if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-        cic.integrate(v);
-        if (++decCount >= D) {
-            decCount = 0;
-            const std::complex<double> c = cic.comb();   // D^3 times the mean of the window; inv takes the gain out
-            dbuf[(size_t)(dN & 8191)] = cf32((float)(c.real() * inv), (float)(c.imag() * inv));
-            dN++;
-            while (dN > (int64_t)std::floor(rp) + M) {
-                const int64_t base = (int64_t)std::floor(rp);
-                const int ph = std::min(nPh - 1, (int)std::lround((rp - (double)base) * nPh));
-                const float* h = &fir[(size_t)ph * 2 * M];
-                cf32 acc(0, 0);
-                const int64_t i0 = base - M + 1;
-                for (int k = 0; k < 2 * M; k++) acc += dbuf[(size_t)((i0 + k) & 8191)] * h[k];
-                rp += rstep;
-                sample(acc);
-            }
-        }
+        cf32 z;
+        if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { sample(front.apply(fir, first, phase)); });
     }
 
     // ------------------------------------------------------------ symbol filter, parallel differential demodulators, sync search
@@ -211,7 +156,7 @@ struct P25p2Receiver::Impl {
     void moveLo(double hz) {
         if (std::fabs(afcHz + hz) > kMaxAfcHz) return;
         afcHz += hz;
-        loStep = std::polar(1.0, -2 * kPi * (offset + afcHz) / rate);
+        front.tune(offset + afcHz);
     }
     void recentre() {   // the whole carrier offset (cfoStep) moves into the front end
         const double hz = cfoStep * p25p2::kSymbolRate / (2 * kPi);
@@ -608,9 +553,6 @@ struct P25p2Receiver::Impl {
     // ------------------------------------------------------------ slots and voice
     double lastGood = -10;
     std::unique_ptr<NxdnAmbe> ambe[2];
-    std::vector<float> aud8, pcmOut;
-    Up6 up;                                 // 8 kHz voice to 48 kHz
-    std::unique_ptr<AudioOut> audioOut;
 
     static constexpr int kEssWaitFrames = 54;   // three superframes of voice on one slot (18 frames each): an ESS comes every superframe
     struct Frame { char fr[4][24]; };
@@ -709,8 +651,6 @@ struct P25p2Receiver::Impl {
     struct Hint { int src = -1, dst = -1; bool group = true; double carrierHz = 0; };
     Hint hint[2], hintSet[2];               // what the control channel's grant said about the call on each slot
     bool hintReq = false;
-    voice::CallInfo playing;
-    voice::Monitor* activeMonitor() { return silent.load() ? nullptr : &voice::monitor("p25"); }
     voice::Verdict offer(int ci, bool encrypted) {
         voice::Monitor* mon = activeMonitor();
         if (!mon) return voice::Verdict::Play;
@@ -752,25 +692,6 @@ struct P25p2Receiver::Impl {
         tel.voiceDecoded++;
         c.voice = true;
         if (aud8.size() >= 1600) flushAudio();
-    }
-
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the recording of the call, when it is on
-        if (mon && !silent.load()) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });   // left and right
-            }
-            voice::ensureOutput(audioOut, *mon);
-            audioOut->setVolume(volume.load() * mon->volume());
-            audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
     }
 
     // One burst of 180 dibits, as received. The slot of the superframe is a guess until an I-ISCH has said where the lock is.

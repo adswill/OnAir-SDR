@@ -15,8 +15,6 @@ namespace dect2 {
 namespace atsc3 {
 
 namespace {
-uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-void put32(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putBe32(v, x); }
 }
 
 bool parseRoutePacket(const uint8_t* d, size_t n, LctPacket& p) {
@@ -73,14 +71,14 @@ bool parseRoutePacket(const uint8_t* d, size_t n, LctPacket& p) {
                 int flags = (d[pos + 2] << 8) | d[pos + 3];
                 int at = pos + 4;
                 if ((flags & 0xC000) == 0xC000) {   // SCT-High and SCT-Low flags (RFC 5651)
-                    if (at + 8 <= pos + words * 4) { p.sct = ((uint64_t)be32(d + at) << 32) | be32(d + at + 4); p.hasSct = true; }
+                    if (at + 8 <= pos + words * 4) { p.sct = ((uint64_t)endian::loadBe32(d + at) << 32) | endian::loadBe32(d + at + 4); p.hasSct = true; }
                 }
             }
             pos += words * 4;
         }
     }
     if (n < (size_t)hdrLen + 4) { p.startOffset = 0; return true; }   // no FEC payload id and no payload: a data-less packet
-    p.startOffset = be32(d + hdrLen);
+    p.startOffset = endian::loadBe32(d + hdrLen);
     p.payload.assign(d + hdrLen + 4, d + n);
     return true;
 }
@@ -94,18 +92,18 @@ std::vector<uint8_t> makeRoutePacket(const LctPacket& p, bool withToL) {
     }
     if (p.hasSct) {   // EXT_TIME with SCT high and low
         ext.push_back(2); ext.push_back(3); ext.push_back(0xC0); ext.push_back(0x00);
-        put32(ext, (uint32_t)(p.sct >> 32)); put32(ext, (uint32_t)p.sct);
+        endian::putBe32(ext, (uint32_t)(p.sct >> 32)); endian::putBe32(ext, (uint32_t)p.sct);
     }
     const int hdrLen = 4 + 4 + 4 + 4 + (int)ext.size();   // fixed part, CCI, TSI, TOI, extensions
     v.push_back((uint8_t)(p.version << 4 | 0 << 2 | p.psi));
     v.push_back((uint8_t)(1 << 7 | 1 << 5 | (p.closeSession ? 2 : 0) | (p.closeObject ? 1 : 0)));   // S = 1, O = 01, H = 0
     v.push_back((uint8_t)(hdrLen / 4));
     v.push_back((uint8_t)p.codePoint);
-    put32(v, 0);
-    put32(v, p.tsi);
-    put32(v, p.toi);
+    endian::putBe32(v, 0);
+    endian::putBe32(v, p.tsi);
+    endian::putBe32(v, p.toi);
     v.insert(v.end(), ext.begin(), ext.end());
-    put32(v, p.startOffset);
+    endian::putBe32(v, p.startOffset);
     v.insert(v.end(), p.payload.begin(), p.payload.end());
     return v;
 }
@@ -117,8 +115,8 @@ bool wholeBoxes(const std::vector<uint8_t>& d, size_t n) {
     if (n < 8) return false;
     while (pos < n) {
         if (pos + 8 > n) return false;
-        uint64_t size = be32(d.data() + pos);
-        if (size == 1) { if (pos + 16 > n) return false; size = ((uint64_t)be32(d.data() + pos + 8) << 32) | be32(d.data() + pos + 12); }
+        uint64_t size = endian::loadBe32(d.data() + pos);
+        if (size == 1) { if (pos + 16 > n) return false; size = ((uint64_t)endian::loadBe32(d.data() + pos + 8) << 32) | endian::loadBe32(d.data() + pos + 12); }
         else if (size == 0) return true;   // to the end of the file
         if (size < 8 || pos + size > n) return false;
         pos += (size_t)size;
@@ -193,8 +191,6 @@ void RouteReceiver::push(const LctPacket& p, std::vector<RouteObject>& done) {
 
 namespace {
 
-std::string lower(std::string s) { return dect2::str::lower(std::move(s)); }
-std::string trim(const std::string& s) { return dect2::str::trimChars(s, " \t\r\n"); }
 
 void parseHeaders(const std::string& block, std::map<std::string, std::string>& h) {
     size_t pos = 0;
@@ -203,10 +199,10 @@ void parseHeaders(const std::string& block, std::map<std::string, std::string>& 
         size_t e = block.find('\n', pos);
         std::string line = block.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty() && (line[0] == ' ' || line[0] == '\t') && !cur.empty()) h[cur] += " " + trim(line);
+        if (!line.empty() && (line[0] == ' ' || line[0] == '\t') && !cur.empty()) h[cur] += " " + str::trimChars(line, " \t\r\n");
         else {
             size_t c = line.find(':');
-            if (c != std::string::npos) { cur = lower(trim(line.substr(0, c))); h[cur] = trim(line.substr(c + 1)); }
+            if (c != std::string::npos) { cur = str::lower(str::trimChars(line.substr(0, c), " \t\r\n")); h[cur] = str::trimChars(line.substr(c + 1), " \t\r\n"); }
         }
         if (e == std::string::npos) break;
         pos = e + 1;
@@ -228,17 +224,17 @@ std::vector<MimePart> parseMultipart(const std::vector<uint8_t>& doc) {
     if (s.compare(0, 2, "--") == 0) {   // no header block: the document starts with its first delimiter line
         size_t le = s.find('\n');
         if (le == std::string::npos) return parts;
-        boundary = trim(s.substr(2, le - 2));
+        boundary = str::trimChars(s.substr(2, le - 2), " \t\r\n");
         from = 0;
     } else {
         parseHeaders(s.substr(0, hend), top);
         auto ct = top.find("content-type");
-        if (ct == top.end() || lower(ct->second).find("multipart/") != 0) return parts;
-        size_t bp = lower(ct->second).find("boundary=");
+        if (ct == top.end() || str::lower(ct->second).find("multipart/") != 0) return parts;
+        size_t bp = str::lower(ct->second).find("boundary=");
         if (bp == std::string::npos) return parts;
-        boundary = trim(ct->second.substr(bp + 9));
+        boundary = str::trimChars(ct->second.substr(bp + 9), " \t\r\n");
         if (!boundary.empty() && boundary[0] == '"') { size_t q = boundary.find('"', 1); boundary = boundary.substr(1, q == std::string::npos ? std::string::npos : q - 1); }
-        else { size_t q = boundary.find(';'); if (q != std::string::npos) boundary = trim(boundary.substr(0, q)); }
+        else { size_t q = boundary.find(';'); if (q != std::string::npos) boundary = str::trimChars(boundary.substr(0, q), " \t\r\n"); }
     }
     if (boundary.empty()) return parts;
     const std::string delim = "--" + boundary;
@@ -349,9 +345,9 @@ void slsDocuments(std::vector<uint8_t> data, int depth, std::vector<std::string>
     auto parts = parseMultipart(data);
     if (parts.empty()) { docs.emplace_back(data.begin(), data.end()); return; }
     for (auto& p : parts) {
-        const std::string ct = p.headers.count("content-type") ? lower(p.headers["content-type"]) : "";
+        const std::string ct = p.headers.count("content-type") ? str::lower(p.headers["content-type"]) : "";
         std::vector<uint8_t> body = std::move(p.body);
-        const bool gz = (p.headers.count("content-encoding") && lower(p.headers["content-encoding"]).find("gzip") != std::string::npos) || isGzip(body);
+        const bool gz = (p.headers.count("content-encoding") && str::lower(p.headers["content-encoding"]).find("gzip") != std::string::npos) || isGzip(body);
         if (gz) { std::vector<uint8_t> plain; if (gunzip(body.data(), body.size(), plain)) body.swap(plain); }
         if (ct.compare(0, 10, "multipart/") == 0) {   // a package inside (the signed content of multipart/signed): give it its header back
             const std::string h = "Content-Type: " + p.headers["content-type"] + "\r\n\r\n";

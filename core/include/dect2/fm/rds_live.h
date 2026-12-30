@@ -53,10 +53,8 @@ public:
     // The command port: UDP and TCP on this number (0 = off). Listens on 127.0.0.1 unless lan; with lan a token is needed (an empty token is refused).
     // A token set: each UDP datagram starts with "<token>;" and a TCP session sends "AUTH=<token>" first. Returns false with err when it cannot listen.
     bool listen(int port, bool lan, const std::string& token, std::string& err);
-    int listeningPort() const;                // 0 = off
     // Watch a text file: its first line is the radio text whenever it changes (polled twice a second). Empty path = off.
     void watchFile(const std::string& path);
-    std::string watchedFile() const;
 
 private:
     struct Impl;

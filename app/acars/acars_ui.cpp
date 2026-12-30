@@ -12,6 +12,7 @@
 #include "../adsb/adsb_map.h"
 #include "../adsb/ac_card.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "map/pos_predict.h"
 #include "map/derived_kin.h"
 #include "state/results_export.h"
@@ -652,12 +653,10 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::AcarsTelemetry& t = a.rx.acars;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     int act = 0;
     for (const auto& c : t.channels) act += c.active ? 1 : 0;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : act > 0 ? 1 : 0); flowNext(12 * gUi);
     lamp("Messages", !on ? 0 : t.state == 2 ? 1 : t.blocksOk > 0 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

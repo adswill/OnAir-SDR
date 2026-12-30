@@ -4,6 +4,7 @@
 // The numbers come from docs/cmmb-chain.md (the frame in samples at 10 MHz) and from cmmb_defs.h (the
 // tables): the sync waveform, the scrambler and the carrier map are taken from there, not rebuilt here.
 #include "dect2/cmmb/cmmb_ofdm.h"
+#include "cmmb_slotinfo.h"
 
 #include "dect2/dsp/resampler.h"
 
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <complex>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -53,7 +55,6 @@ constexpr int kToothSpan = 10;
 // equalised carriers to the constellation goes from 0.255 to 0.28 with 768 taps and to 0.49 with 64).
 // The reason is the hole in the middle of the band: the impulse response is the one of the channel
 // spread by the kernel of the hole, so the taps around the peak do not carry the channel alone.
-constexpr int kTdTaps = 0;
 // How many samples before the end of a slot the buffer is cut (see the end of FrontEnd::process).
 constexpr int kSlotMargin = 96;
 
@@ -629,6 +630,7 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
     double pilotScore = 0.0;
     std::vector<double> turn((size_t)N, 0.0);
     double advanceDeg = 0.0;
+    int winShift = 0;   // samples the transform's window is moved against the end of the cyclic prefix of the path the beacon was found on
     auto searchSlot = [&]() -> bool {
         double cfoHz = 0;
         bool found = searchBeacon(*st.sync, st.ptr(), st.avail(), slotStart, cfoHz);
@@ -680,8 +682,8 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
             deRotateSlot(st, slotStart, slotLen, cfoFinal);
             for (int s = 0; s < N; s++) {
                 const int bodyAt = slotStart + g.firstSymbol + g.ofdmGi + g.ofdmCp + g.ofdmStep * s;
-                if (bodyAt + kFftSize > (int)st.rot.size()) break;
-                descrambleSymbol(st, st.rot.data() + bodyAt, s, st.scramblerOption, &symbols[(size_t)s * (size_t)V]);
+                if (bodyAt + winShift + kFftSize > (int)st.rot.size()) break;
+                descrambleSymbol(st, st.rot.data() + bodyAt + winShift, s, st.scramblerOption, &symbols[(size_t)s * (size_t)V]);
             }
             // the advance of the phase from one symbol to the one of the same parity before it, over every
             // pair of symbols of the slot
@@ -693,10 +695,8 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
                 for (int i = 0; i < V; i++) {
                     if (!isScatteredPilot(s, i)) continue;
                     const cf32 a = cur[i], b = prev[i];
-                    const float n2 = std::norm(b);
-                    if (n2 < 1e-12f) continue;
-                    const cf32 r = mul(a, std::conj(b)) * (1.0f / n2);   // the ratio of the two pilots
-                    acc += r;
+                    const cf32 r = mul(a, std::conj(b));   // the turn between the two pilots, weighted by their strength: one in a notch of the
+                    acc += r;                               // channel is mostly noise
                     mag += (double)std::abs(r);
                 }
             }
@@ -785,186 +785,217 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
         st.tracked = false;
     }
 
-    // ---- the channel of the slot: the scattered pilots with the turn of the symbol taken off,
-    // averaged over the symbols of the slot. The turn of a symbol is the phase of the carrier offset
-    // at the position of the symbol, so only its change from one symbol to the next (the carrier
-    // offset) is taken off; what is left is the channel itself. The ramp of the timing is a phase on
-    // every carrier, so it is in the pilots, so it is in the channel estimate, and dividing the data
-    // carriers by that estimate takes it off. The pilots of the two parities interleave, so the channel
-    // is known every four carriers.
-    std::vector<cf32> channel((size_t)V, cf32(0, 0));
-    std::vector<int> channelN((size_t)V, 0);
-    std::vector<double> pilotE((size_t)V, 0.0);   // the energy of the pilots of the carrier
-    {
+    // ---- the channel, symbol by symbol.
+    //
+    // The scattered pilots stand on every fourth carrier over two symbols, so they tell delays up to 1024 samples apart, twice the cyclic prefix.
+    // 1. The impulse response of the slot shows every path. The beacon is found on the strongest one, but another can arrive before it: the
+    //    window then goes where the least power falls outside the cyclic prefix, and the slot is transformed again.
+    // 2. In time every pilot carrier is averaged over the symbols around the one wanted, over as many as the movement of the channel allows
+    //    (each choice is measured by how well it predicts a pilot that was left out), with a straight line at the ends of the slot.
+    // 3. Between the pilots a Wiener filter over the delays that were found.
+    const auto freqOf = [V](int i) { return i < V / 2 ? i + 1 : i - V; };   // the order of 5.7: the upper half of the band comes first
+    std::vector<int> pilotCar;                 // the pilot carriers in the order of frequency; parity: the symbols they come in
+    std::vector<char> pilotPar;
+    for (int h = 1; h >= 0; h--)
+        for (int i = h ? V / 2 : 0; i < (h ? V : V / 2); i++) {
+            if (isScatteredPilot(0, i)) { pilotCar.push_back(i); pilotPar.push_back(0); }
+            else if (isScatteredPilot(1, i)) { pilotCar.push_back(i); pilotPar.push_back(1); }
+        }
+    const int P = (int)pilotCar.size();
+    // pilots of symbol s with its turn taken off
+    std::vector<cf32> pv((size_t)N * (size_t)P);
+    std::vector<cf32> back((size_t)N);
+    auto gatherPilots = [&] {
         double meanTurn = 0;
-        for (int s = 0; s < N; s++) meanTurn += turn[(size_t)s];
+        for (double v : turn) meanTurn += v;
         meanTurn /= (double)N;
         for (int s = 0; s < N; s++) {
-            const cf32* car = &symbols[(size_t)s * (size_t)V];
-            const cf32 rot((float)std::cos(-(turn[(size_t)s] - meanTurn)), (float)std::sin(-(turn[(size_t)s] - meanTurn)));
-            for (int i = 0; i < V; i++) {
-                if (!isScatteredPilot(s, i)) continue;
-                const cf32 p = mul(car[i], rot);
-                channel[(size_t)i] += p;
-                pilotE[(size_t)i] += (double)std::norm(p);
-                channelN[(size_t)i]++;
-            }
+            const double a = -(turn[(size_t)s] - meanTurn);
+            back[(size_t)s] = cf32((float)std::cos(a), (float)std::sin(a));
+            for (int j = 0; j < P; j++)
+                pv[(size_t)s * (size_t)P + (size_t)j] = pilotPar[(size_t)j] == (s & 1) ? mul(symbols[(size_t)s * (size_t)V + (size_t)pilotCar[(size_t)j]], back[(size_t)s]) : cf32(0, 0);
         }
-    }
-    for (int i = 0; i < V; i++)
-        if (channelN[(size_t)i]) channel[(size_t)i] *= 1.0f / (float)channelN[(size_t)i];
-    // the channel at the carriers that carry no pilot: the magnitude and the phase (unwrapped over
-    // the band) are interpolated between the two pilots around them
-    {
-        std::vector<int> known;
-        for (int i = 0; i < V; i++) if (channelN[(size_t)i]) known.push_back(i);
-        if (known.size() >= 2) {
-            std::vector<double> ph(known.size());
-            for (size_t k = 0; k < known.size(); k++) ph[k] = std::arg(channel[(size_t)known[k]]);
-            for (size_t k = 1; k < known.size(); k++) {
-                double d = ph[k] - ph[k - 1];
-                while (d > kPi) d -= 2.0 * kPi;
-                while (d < -kPi) d += 2.0 * kPi;
-                ph[k] = ph[k - 1] + d;
-            }
-            size_t k = 0;
-            for (int i = 0; i < V; i++) {
-                while (k + 1 < known.size() && known[k + 1] <= i) k++;
-                if (channelN[(size_t)i] || k + 1 >= known.size()) continue;
-                const int a = known[k], b = known[k + 1];
-                const double t = (double)(i - a) / (double)(b - a);
-                const double mag = std::abs(channel[(size_t)a]) * (1.0 - t) + std::abs(channel[(size_t)b]) * t;
-                const double p = ph[k] * (1.0 - t) + ph[k + 1] * t;
-                channel[(size_t)i] = cf32((float)(mag * std::cos(p)), (float)(mag * std::sin(p)));
-            }
+    };
+    // Weights of the symbols j = s - w .. s + w of one parity for the value at s: a straight line fitted to them; `skip`: a symbol left out
+    auto lineWeights = [&](int s, int w, int parity, int skip, double* wt) {
+        double n = 0, m = 0, xx = 0;
+        const int a = std::max(0, s - w), b = std::min(N - 1, s + w);
+        for (int j = a; j <= b; j++) if ((j & 1) == parity && j != skip) { n++; m += j; }
+        for (int j = 0; j < N; j++) wt[j] = 0;
+        if (n < 1) return 0;
+        m /= n;
+        for (int j = a; j <= b; j++) if ((j & 1) == parity && j != skip) xx += (j - m) * (j - m);
+        for (int j = a; j <= b; j++) if ((j & 1) == parity && j != skip) wt[j] = 1 / n + (xx > 0 ? (s - m) * (j - m) / xx : 0);
+        return (int)n;
+    };
+    double noiseVar = 1e-12, pathMid = 0, pathHalf = 256, chanPow = 0;
+    double before = 0; int first = -512, tried = -512;   // the noise before the window was moved; the delay the period of 1024 samples begins with
+    int reach = N;                             // symbols on each side that the average in time takes
+    for (int look = 0; look < 3; look++) {
+        gatherPilots();
+        // the noise of one pilot: the second difference of three of the same carrier, two symbols apart (a moving channel hardly enters it)
+        double e = 0, pw = 0; long ne = 0;
+        for (int s = 0; s + 4 < N; s++) for (int j = 0; j < P; j++) if (pilotPar[(size_t)j] == (s & 1)) {
+            const cf32 a = pv[(size_t)s * P + j], b = pv[(size_t)(s + 2) * P + j], c = pv[(size_t)(s + 4) * P + j];
+            e += std::norm(a - 2.f * b + c); pw += std::norm(b); ne++;
         }
-    }
-    // ---- the channel in the time domain.
-    //
-    // The pilots are every fourth carrier, so what is known between them is an interpolation, and an
-    // interpolation is wrong where the channel bends - and the channel of a link bends in its deep
-    // fades. A channel of a link is a few paths, so its impulse response is short, and the time domain
-    // says more about it than the interpolation does.
-    //
-    // The N_V carriers of 5.7 are one evenly spaced sequence of 3076 known values. In the transform of
-    // (19) they sit with the virtual bins of 5.7 between them, so a transform over those positions is
-    // the response of the channel convolved with the kernel of the 1020 empty bins, and no truncation
-    // of it is the channel. The carriers are therefore put on a grid of their own, one position each:
-    // that is only a relabelling of the index, it does not touch the values. The guard interval of
-    // 4.3.4 bounds the spread of the delays the receiver has to represent - 51.2 us, 512 taps of the
-    // grid - so the taps outside it carry nothing and are left out.
-    {
-        if (kTdTaps > 0) {
-            std::vector<cf32> grid((size_t)kFftSize, cf32(0, 0));
-            std::vector<cf32> h((size_t)kFftSize, cf32(0, 0));
-            for (int i = 0; i < V; i++) grid[(size_t)i] = channel[(size_t)i];
-            st.fft.inverse(grid.data(), h.data());
-            int peak = 0;
-            double best = 0;
-            for (int i = 0; i < kFftSize; i++) {
-                const double m = (double)std::norm(h[(size_t)i]);
-                if (m > best) { best = m; peak = i; }
+        noiseVar = std::max(1e-12, e / (6.0 * (double)std::max(1L, ne)));
+        chanPow = std::max(1e-12, pw / (double)std::max(1L, ne) - noiseVar);
+        // A path more than a prefix late looks like an early one, and one as early looks late. Where the window was moved for the wrong one of the two
+        // it takes more of the neighbouring symbol in, not less, and that is measured as noise: the window goes back.
+        if (look == 1) {
+            const bool worse = tried == first ? noiseVar > 1.02 * before : noiseVar > 0.98 * before;
+            if (worse) { first = tried == first ? -64 : -512; winShift = 0; refineSlot(false); removeClockDrift(); continue; }
+            if (tried != first) first = tried - winShift;   // (delays count from the window)
+        }
+        // how far the average may reach
+        double least = 1e300;
+        std::vector<double> wt((size_t)N);
+        for (int w : {53, 20, 12, 8, 5, 3}) {
+            double err = 0; long n = 0;
+            for (int s = 2; s < N - 2; s += 5) {
+                if (!lineWeights(s, w, s & 1, s, wt.data())) continue;
+                for (int j = 0; j < P; j += 3) if (pilotPar[(size_t)j] == (s & 1)) {
+                    cf32 q(0, 0);
+                    for (int u = std::max(0, s - w); u <= std::min(N - 1, s + w); u++) if (wt[(size_t)u] != 0) q += pv[(size_t)u * P + j] * (float)wt[(size_t)u];
+                    err += std::norm(q - pv[(size_t)s * P + j]); n++;
+                }
             }
+            if (n && err / (double)n < least * 0.995) { least = err / (double)n; reach = w; }
+        }
+        // the impulse response, in five stretches of the slot so that a moving channel does not cancel in the sum
+        std::vector<double> pdp((size_t)1024, 0.0);
+        std::vector<cf32> grid((size_t)kFftSize), resp((size_t)kFftSize);
+        for (int part = 0; part < 5; part++) {
             std::fill(grid.begin(), grid.end(), cf32(0, 0));
-            for (int i = 0; i < kTdTaps; i++) {
-                int j = peak - kTdTaps / 2 + i;
-                if (j < 0) j += kFftSize;
-                if (j >= kFftSize) j -= kFftSize;
-                grid[(size_t)j] = h[(size_t)j];
+            const int a = part * N / 5, b = (part + 1) * N / 5;
+            for (int j = 0; j < P; j++) {
+                cf32 q(0, 0); int n = 0;
+                for (int s = a; s < b; s++) if (pilotPar[(size_t)j] == (s & 1)) { q += pv[(size_t)s * P + j]; n++; }
+                const float win = 0.5f - 0.5f * (float)std::cos(2 * kPi * (j + 0.5) / P);
+                const int f = freqOf(pilotCar[(size_t)j]);
+                if (n) grid[(size_t)((f + kFftSize) % kFftSize)] = q * (win / (float)n);
             }
-            st.fft.forward(grid.data(), h.data());
-            for (int i = 0; i < V; i++) channel[(size_t)i] = h[(size_t)i];
+            st.fft.inverse(grid.data(), resp.data());
+            for (int d = -512; d < 512; d++) pdp[(size_t)(d + 512)] += (double)std::norm(resp[(size_t)((d + kFftSize) % kFftSize)]);
+        }
+        const auto from512 = [&](int f) { std::rotate(pdp.begin(), pdp.begin() + ((f + 1536) & 1023), pdp.end()); };   // the period from -512 on -> from f on
+        from512(first);
+        std::vector<double> sorted(pdp);
+        std::nth_element(sorted.begin(), sorted.begin() + 256, sorted.end());
+        double top = 0; for (double v : pdp) top = std::max(top, v);
+        const double thr = std::max(4.0 * sorted[256], top * 1e-3);
+        double lo = 0, hi = 0, tot = 0; bool any = false;
+        for (int d = 0; d < 1024; d++) if (pdp[(size_t)d] > thr) { if (!any) lo = d + first; hi = d + first; any = true; tot += pdp[(size_t)d]; }
+        if (!any || top < 12.0 * sorted[256]) { pathMid = 0; pathHalf = 480; break; }
+        pathMid = 0.5 * (lo + hi); pathHalf = std::min(500.0, 0.5 * (hi - lo) + 8);
+        if (look) break;
+        before = noiseVar;
+        // a path of delay d is clean when it lies from 0 to the length of the prefix behind the window's end of it
+        const auto cost = [&](int q) { double c = 0; for (int d = 0; d < 1024; d++) if (pdp[(size_t)d] > thr) { const int r = d + tried - q; c += r < 0 ? -r * pdp[(size_t)d] : r > g.ofdmCp ? (r - g.ofdmCp) * pdp[(size_t)d] : 0; } return c; };
+        const auto goTo = [&](int& q, double& best) {
+            int at = 0; best = 1e300;
+            for (int x = tried - g.ofdmCp; x <= tried + 1023; x++) { const double c = cost(x); if (c < best) { best = c; at = x; } }
+            int a = at, b = at;
+            while (a > tried - g.ofdmCp && cost(a - 1) <= best + tot * 0.3) a--;
+            while (b < tried + 1023 && cost(b + 1) <= best + tot * 0.3) b++;
+            q = b - (int)std::min(0.5 * (b - a), 32.0);
+        };
+        int q = 0; double best = 0;
+        goTo(q, best);
+        if (cost(0) <= best + tot * 0.5) {
+            // nothing to gain, unless the late paths are early ones: tried when the noise is as large as the neighbouring symbol would make it
+            double isi = 0;
+            for (int d = 512 + 64; d < 1024; d++) if (pdp[(size_t)d] > thr) isi += pdp[(size_t)d] / tot * (1024 - (d - 512)) * 2.0 / kFftSize;
+            if (isi < 0.003 || noiseVar < 0.5 * isi * chanPow) break;
+            tried = -960;
+            from512(tried);
+            goTo(q, best);
+        }
+        winShift = q;
+        refineSlot(false);
+        removeClockDrift();
+    }
+    // the Wiener filter from the nearest pilots to a carrier; the arrangement repeats along the band, so few are different
+    constexpr int kTap = 14;
+    struct Filter { int first = 0; cf32 w[kTap]; float err = 1; };
+    std::vector<Filter> filt((size_t)V);
+    double gain[2] = {1, 1};                   // the noise left by the average in time (the worst symbol is not far from the middle one)
+    {
+        std::vector<double> wt((size_t)N);
+        for (int c = 0; c < 2; c++) { lineWeights(N / 2, reach, c, -1, wt.data()); gain[c] = 0; for (double v : wt) gain[c] += v * v; }
+        const double ridge = std::max(1e-5, noiseVar * 0.5 * (gain[0] + gain[1]) / chanPow), width = 2.0 * pathHalf / kFftSize;
+        auto sinc = [&](double x) { const double y = kPi * x * width; return std::fabs(y) < 1e-9 ? 1.0 : std::sin(y) / y; };
+        struct Known { int rel[kTap]; double w[kTap]; double err; };
+        std::vector<Known> known;
+        int j = 0;
+        for (int h = 1; h >= 0; h--) for (int i = h ? V / 2 : 0; i < (h ? V : V / 2); i++) {
+            const int f = freqOf(i);
+            while (j + kTap < P && std::abs(freqOf(pilotCar[(size_t)(j + kTap)]) - f) < std::abs(freqOf(pilotCar[(size_t)j]) - f)) j++;
+            Known q;
+            for (int k = 0; k < kTap; k++) q.rel[k] = freqOf(pilotCar[(size_t)(j + k)]) - f;
+            const Known* hit = nullptr;
+            for (size_t k = known.size(); k-- > 0 && !hit;) if (!std::memcmp(known[k].rel, q.rel, sizeof q.rel)) hit = &known[k];
+            if (!hit) {
+                double A[kTap][kTap + 1];
+                for (int a = 0; a < kTap; a++) { for (int b = 0; b < kTap; b++) A[a][b] = sinc(q.rel[a] - q.rel[b]) + (a == b ? ridge : 0); A[a][kTap] = sinc(q.rel[a]); }
+                for (int c = 0; c < kTap; c++) {
+                    int piv = c; for (int a = c + 1; a < kTap; a++) if (std::fabs(A[a][c]) > std::fabs(A[piv][c])) piv = a;
+                    for (int b = 0; b <= kTap; b++) std::swap(A[c][b], A[piv][b]);
+                    for (int a = 0; a < kTap; a++) if (a != c) { const double m = A[a][c] / A[c][c]; for (int b = c; b <= kTap; b++) A[a][b] -= m * A[c][b]; }
+                }
+                q.err = 1;
+                for (int c = 0; c < kTap; c++) { q.w[c] = A[c][kTap] / A[c][c]; q.err -= q.w[c] * sinc(q.rel[c]); }
+                known.push_back(q); hit = &known.back();
+            }
+            Filter& F = filt[(size_t)i];
+            F.first = j; F.err = (float)std::max(0.0, hit->err);
+            for (int k = 0; k < kTap; k++) {   // the filter is built around the middle of the delays
+                const double a = 2 * kPi * hit->rel[k] * pathMid / kFftSize;
+                F.w[k] = cf32((float)(hit->w[k] * std::cos(a)), (float)(hit->w[k] * std::sin(a)));
+            }
+        }
+    }
+    std::vector<cf32> chan((size_t)N * (size_t)V);   // the channel as it stands in `symbols`: with the turn of the symbol
+    {
+        std::vector<double> wt[2] = {std::vector<double>((size_t)N), std::vector<double>((size_t)N)};
+        std::vector<cf32> hp((size_t)P);
+        for (int s = 0; s < N; s++) {
+            for (int c = 0; c < 2; c++) lineWeights(s, reach, c, -1, wt[c].data());
+            std::fill(hp.begin(), hp.end(), cf32(0, 0));
+            for (int u = std::max(0, s - reach); u <= std::min(N - 1, s + reach); u++) {
+                const float w = (float)wt[u & 1][(size_t)u]; const cf32* p = &pv[(size_t)u * (size_t)P];
+                for (int j = 0; j < P; j++) hp[(size_t)j] += p[j] * w;   // (zero where the pilot belongs to the other symbols)
+            }
+            const cf32 fwd = std::conj(back[(size_t)s]);
+            cf32* o = &chan[(size_t)s * (size_t)V];
+            for (int i = 0; i < V; i++) {
+                const Filter& F = filt[(size_t)i]; cf32 q(0, 0);
+                for (int k = 0; k < kTap; k++) q += mul(hp[(size_t)(F.first + k)], F.w[k]);
+                o[i] = mul(q, fwd);
+            }
         }
     }
 
-    // the data carriers are divided by the channel; the pilots stay as they are (the receiver reads
-    // them for the indication information and for the gain)
+    // the data carriers are divided by the channel; the pilots stay as they are. The noise of an equalised carrier is the receiver's noise and the
+    // error of the estimate divided by the power of the channel there: a carrier in a deep fade is as unsure as it deserves.
     {
-        double meanTurn = 0;
-        for (int s = 0; s < N; s++) meanTurn += turn[(size_t)s];
-        meanTurn /= (double)N;
+        const size_t payload = (size_t)g.payloadCarriers;
+        CarrierNoise& cn = carrierNoise();
+        cn.scale.assign(payload, 0.f);
+        size_t p = 0;
         for (int s = 0; s < N; s++) {
             cf32* car = &symbols[(size_t)s * (size_t)V];
-            // the residual turn of the symbol is taken off the data carriers as well: the channel
-            // estimate was built with it, so without it the data would keep it
-            const cf32 rot((float)std::cos(-(turn[(size_t)s] - meanTurn)), (float)std::sin(-(turn[(size_t)s] - meanTurn)));
+            const cf32* h = &chan[(size_t)s * (size_t)V];
             for (int i = 0; i < V; i++) {
                 if (continuous[(size_t)i] || isScatteredPilot(s, i)) continue;
-                const cf32 h = channel[(size_t)i];
-                const float n2 = std::norm(h);
-                if (n2 < 1e-12f) continue;
-                car[i] = mul(mul(car[i], rot), cf32(h.real() / n2, -h.imag() / n2));
+                const float n2 = std::norm(h[i]);
+                if (n2 > 1e-12f) car[i] = mul(car[i], cf32(h[i].real() / n2, -h[i].imag() / n2));
+                if (p < payload) cn.scale[p++] = n2 > 1e-12f ? (float)(n2 / (noiseVar + chanPow * filt[(size_t)i].err)) : 0.f;   // no channel: its soft bits are worth nothing
             }
         }
-    }
-
-    // ---- the noise of the equalised carriers, carrier by carrier.
-    //
-    // The noise of the receiver is the same on every carrier, but the noise of an equalised carrier is
-    // the noise of the receiver divided by the square of the magnitude of the channel: the carriers of
-    // a deep fade carry much less than the strong ones. One noise variance over the whole band would
-    // make the receiver believe them all the same, and the soft bits of the carriers of the fades
-    // would then be far too sure of themselves.
-    //
-    // The noise of the receiver is measured on the pilots: they carry the channel and nothing else, so
-    // their spread over the symbols of the slot is the noise. The error of the channel estimate is
-    // added to it: the carriers between the pilots are divided by an estimate and not by the channel
-    // itself, and that error is amplified by the same division.
-    {
-        double sig2 = 0;
-        int nCar = 0;
-        for (int i = 0; i < V; i++) {
-            if (!channelN[(size_t)i]) continue;
-            const double n = (double)channelN[(size_t)i];
-            const double var = pilotE[(size_t)i] / n - (double)std::norm(channel[(size_t)i]);
-            if (var <= 0) continue;
-            sig2 += var;
-            nCar++;
-        }
-        sig2 = nCar ? sig2 / (double)nCar : 0.0;
-
-        // the error of the channel estimate: the second difference of the channel over the pilots tells
-        // how much the channel bends between two of them, and a linear interpolation is off by a
-        // twelfth of that
-        double est2 = 0;
-        {
-            std::vector<int> known;
-            for (int i = 0; i < V; i++) if (channelN[(size_t)i]) known.push_back(i);
-            double acc = 0;
-            int n = 0;
-            for (size_t k = 1; k + 1 < known.size(); k++) {
-                const cf32 d = channel[(size_t)known[k - 1]] - channel[(size_t)known[k]] * 2.0f +
-                               channel[(size_t)known[k + 1]];
-                acc += (double)std::norm(d);
-                n++;
-            }
-            if (n > 0) est2 = acc / (double)n / 64.0;
-            // the noise of the pilots is in the second difference as well
-            const double np = nCar ? (double)channelN[(size_t)known[0]] : 1.0;
-            est2 = std::max(0.0, est2 - 6.0 * sig2 / (np * 64.0));
-        }
-
-        // the carriers of the payload, in the order of 5.5.3: the data carriers of every symbol, the
-        // pilots left out
-        const size_t payload = (size_t)g.payloadCarriers;
-        std::vector<double> noise((size_t)payload, 0.0);
-        size_t p = 0;
-        for (int s = 0; s < N && p < payload; s++) {
-            for (int i = 0; i < V && p < payload; i++) {
-                if (continuous[(size_t)i]) continue;
-                if (isScatteredPilot(s, i)) continue;
-                const double h2 = (double)std::norm(channel[(size_t)i]);
-                // a carrier without a channel estimate carries nothing: its soft bits are worth nothing
-                noise[p] = h2 > 1e-12 ? (sig2 + est2) / h2 : 0.0;
-                p++;
-            }
-        }
-        CarrierNoise& cn = carrierNoise();
-        cn.scale.assign(p, 0.f);
-        for (size_t k = 0; k < p; k++) cn.scale[k] = (float)(noise[k] > 0.0 ? 1.0 / noise[k] : 0.0);
         cn.count = p;
     }
-
 
     // ---- the transmission indication information (5.5.1, Table 6): sixteen bits, four pilots each.
     // The scattered pilots carry 1+0j, so their value is the channel: the pilots are derotated with it
@@ -973,43 +1004,22 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
     {
         const std::vector<int>& txInfo = txInfoPilotPositions();
         double acc[16] = {0.0};
-        int agree[16] = {0};
-        for (int s = 0; s < N; s++) {
-            const cf32* car = &symbols[(size_t)s * (size_t)V];
-            // the scattered pilots of this symbol and the channel they carry
-            int spIdx[512];
-            cf32 spGain[512];
-            int nsp = 0;
-            for (int i = 0; i < V && nsp < 512; i++)
-                if (isScatteredPilot(s, i)) { spIdx[nsp] = i; spGain[nsp] = car[i]; nsp++; }
-            if (nsp < 2) continue;
-            for (int b = 0; b < 16; b++) {
-                int votes = 0;
+        for (int s = 0; s < N; s++)
+            for (int b = 0; b < 16; b++)
                 for (int k = 0; k < 4; k++) {
-                    const int m = txInfo[(size_t)(b * 4 + k)];
-                    // the channel at m: the two scattered pilots around it
-                    const auto it = std::lower_bound(spIdx, spIdx + nsp, m);
-                    int i1 = -1, i2 = -1;
-                    if (it != spIdx + nsp && *it == m) { i1 = i2 = (int)(it - spIdx); }
-                    else {
-                        if (it != spIdx) i1 = (int)(it - spIdx) - 1;
-                        if (it != spIdx + nsp) i2 = (int)(it - spIdx);
-                    }
-                    if (i1 < 0 || i2 < 0) continue;
-                    const cf32 g0 = spGain[i1], g1 = spGain[i2];
-                    const cf32 gain = (g0 + g1) * 0.5f;
-                    const float mag2 = std::norm(gain);
-                    if (mag2 < 1e-12f) continue;
-                    const cf32 val = mul(car[m], std::conj(gain));
-                    const float re = val.real() / mag2;
-                    acc[b] += (double)re;
-                    if (re < 0) votes++;
+                    const size_t m = (size_t)s * (size_t)V + (size_t)txInfo[(size_t)(b * 4 + k)];
+                    acc[b] += (double)mul(symbols[m], std::conj(chan[m])).real();   // (the channel of this very symbol, its turn included)
                 }
-                if (votes == 0 || votes == 4) agree[b]++;
-            }
-        }
         for (int b = 0; b < 16; b++) pilotBits[(size_t)b] = acc[b] < 0.0 ? 1 : 0;
-        (void)agree;
+        // The chain reads these pilots again (slotTxInfo), against the nearest scattered pilot, which up to two carriers away already differs by most of a
+        // turn under a long echo. They are handed over as they would stand beside that pilot: with the turn and the strength of the channel's
+        // estimate taken off and those of the scattered pilot put on.
+        const NearestScattered& near = nearestScattered();
+        for (int s = 0; s < N; s++)
+            for (int m : txInfo) {
+                cf32& c = symbols[(size_t)s * (size_t)V + (size_t)m];
+                c = mul(mul(c, std::conj(chan[(size_t)s * (size_t)V + (size_t)m])), symbols[(size_t)s * (size_t)V + (size_t)near.pos[s & 1][m]]) * (float)(1.0 / chanPow);
+            }
 
         // The CMMB_TRACE environment variable turns on the diagnostic of the front end. For every slot
         // it prints the position of the slot, the carrier offset, the sixteen bits of the transmission

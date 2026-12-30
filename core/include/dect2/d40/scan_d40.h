@@ -61,7 +61,6 @@ public:
     }
     int sweepsAt(double hz, int hour) const { auto i = c_.find(cell(hz)); return i == c_.end() ? 0 : i->second.sweeps[hour]; }
     int sweepsAny(double hz) const { auto i = c_.find(cell(hz)); if (i == c_.end()) return 0; int s = 0; for (int h = 0; h < 24; h++) s += i->second.sweeps[h]; return s; }
-    int seenAny(double hz) const { auto i = c_.find(cell(hz)); if (i == c_.end()) return 0; int s = 0; for (int h = 0; h < 24; h++) s += i->second.seen[h]; return s; }
     std::vector<int> busyHours(double hz, double minOcc = 0.3) const { std::vector<int> r; for (int h = 0; h < 24; h++) { const double o = occupancy(hz, h); if (o >= minOcc) r.push_back(h); } return r; }
     // one text line per cell: "cell sweeps0..23 seen0..23"; load() merges into what is there (days add up)
     std::string save() const {

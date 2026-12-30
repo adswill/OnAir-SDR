@@ -148,11 +148,11 @@ struct TetraDmoReceiver::Impl {
         tel.lastSrc = m.src; tel.lastDest = m.dest; tel.lastMni = m.mni;
         const bool setup = t == (int)Dm::Setup || t == (int)Dm::SetupPres;
         if (setup || t == (int)Dm::ConnectAck || t == (int)Dm::Occupied) {
+            startCall(m);                                     // first: a new call ends the one before, which forgets the colour code and the set-up below
             dcc = dccInit(m.mni, m.src); dccValid = true;
             curSrc = m.src; curDest = m.dest; curMni = m.mni;
             if (setup) { setupKnown = true; e2e = m.e2eEncrypted; curGroup = m.groupCall; clearKnown = aiState == 0 && !m.e2eEncrypted; }
             else if (!setupKnown) clearKnown = false;         // an occupied message says the channel is in use, but not how: the speech stays undecoded until a set-up is heard
-            startCall(m);
         } else if (t == (int)Dm::Release || t == (int)Dm::TxCeased) {
             endCall();
         }

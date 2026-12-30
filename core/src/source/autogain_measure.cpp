@@ -5,6 +5,7 @@
 // wants. See docs/AUTOGAIN.md.
 #include <string>
 #include "dect2/source/autogain.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/airband/airband_gain.h"
 #include <algorithm>
 #include <cmath>
@@ -13,7 +14,6 @@ namespace dect2::ag {
 
 namespace {
 double lin10(double db) { return std::pow(10.0, db / 10.0); }
-double db10(double x) { return 10.0 * std::log10(std::max(x, 1e-30)); }
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ ADC
@@ -34,7 +34,7 @@ BlockStats measureBlock(const std::complex<float>* iq, size_t n, float clipLevel
         hist[std::min(255, (int)(im * 256.f))]++;
     }
     b.peak = std::min(1.0, pk);
-    b.rmsDbfs = db10(p / (double)n);
+    b.rmsDbfs = dsp::powerDb(p / (double)n);
     b.clipFraction = (double)clipped / (double)n;
     const double want = 0.999 * 2.0 * (double)n;
     double cum = 0;
@@ -94,13 +94,13 @@ FloorEstimate estimateFloor(const std::vector<float>& dbfs, double rateHz, doubl
         if (d <= 0.4 * chanBwHz || (narrowAtDc && d <= 0.5 * chanBwHz + binHz)) { inSum += p; inN++; }
         else if (d >= std::max(0.75 * chanBwHz, half + 3 * binHz)) { outside.push_back(v); outSum += p; strongest = std::max<double>(strongest, v); }
     }
-    e.spanDbfs = db10(all / 1.5);
-    if (inN) e.chanDbfs = db10(inSum / (double)inN);
+    e.spanDbfs = dsp::powerDb(all / 1.5);
+    if (inN) e.chanDbfs = dsp::powerDb(inSum / (double)inN);
     if (outside.size() >= 16) {
         std::sort(outside.begin(), outside.end());
         const size_t q = outside.size() / 4;   // the median of the quietest half
         e.floorDbfs = outside[q];
-        e.oobDbfs = db10(outSum / 1.5);
+        e.oobDbfs = dsp::powerDb(outSum / 1.5);
         e.strongestDbfs = strongest;
         e.valid = true;
     } else if (inN >= 16) {   // the channel fills the capture: the quietest tenth of it as the floor (a pessimistic SNR)
@@ -113,7 +113,7 @@ FloorEstimate estimateFloor(const std::vector<float>& dbfs, double rateHz, doubl
     if (e.valid) {
         e.snrDb = e.chanDbfs - e.floorDbfs;
         // the ADC's quantisation noise per bin: full-scale sine SNR 6.02 b + 1.76 dB spread over n bins (Hann: +1.76 dB)
-        const double qPerBin = -(6.02 * adcBits + 1.76) - db10((double)n) + 1.76;
+        const double qPerBin = -(6.02 * adcBits + 1.76) - dsp::powerDb((double)n) + 1.76;
         e.adcMarginDb = e.floorDbfs - qPerBin;
     }
     return e;
@@ -148,7 +148,7 @@ ImdReport imdCompare(const std::vector<float>& lo, const std::vector<float>& hi,
     double pLo = 0, pHi = 0;
     for (size_t i = 0; i < n; i++) {
         if (i < 3 || i + 3 >= n || (i > n / 2 - 3 && i < n / 2 + 3)) continue;   // the edges and the DC spike
-        const double h = db10(sm(hi, i)), l = db10(sm(lo, i));
+        const double h = dsp::powerDb(sm(hi, i)), l = dsp::powerDb(sm(lo, i));
         const double pick = counted ? (nLo * l + nHi * (h - dg)) / (double)(nLo + nHi) : l;   // weighted by what each spectrum averages: its scatter does not lean the slope
         if (pick >= floorLo + 10) { pLo += lin10(lo[i]); pHi += lin10(hi[i]); }
         const double rise = h - l;
@@ -168,7 +168,7 @@ ImdReport imdCompare(const std::vector<float>& lo, const std::vector<float>& hi,
     int groups = 0;
     for (size_t k = 0; k < r.bins.size(); k++) if (k == 0 || r.bins[k] > r.bins[k - 1] + 3) groups++;
     r.spurs = std::min(r.spurs + r.appeared, groups);
-    r.slopeDbPerDb = pLo > 0 ? (db10(pHi) - db10(pLo)) / dg : 1.0;
+    r.slopeDbPerDb = pLo > 0 ? (dsp::powerDb(pHi) - dsp::powerDb(pLo)) / dg : 1.0;
     r.compressed = pLo > 0 && r.slopeDbPerDb < 0.6;
     if (r.sceneChanged) { r.spurs = 0; r.appeared = 0; r.bins.clear(); r.worstExcessDb = 0; r.compressed = false; }   // no verdict on the front end
     r.overload = r.spurs >= 1 || r.compressed;

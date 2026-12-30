@@ -8,6 +8,7 @@
 #include "dect2/marine/marine_dsp.h"
 #include "../audio/ham_listen.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -26,10 +27,6 @@ constexpr size_t kMeasureSec = 16;            // the stretch measured
 constexpr double kEverySec = 2.0;
 constexpr size_t kFftLen = 640;               // 80 ms: the waterfall rows
 constexpr double kHoldSec = 12.0;
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 } // namespace
 
@@ -139,7 +136,7 @@ struct RoshfReceiver::Impl {
         if (d.valid && d.ros) {
             ok++;
             cur = d; curAt = t; curValid = true;
-            const int64_t utc = wallNow();
+            const int64_t utc = unixNow();
             if (!events.empty() && events.front().subId == d.subId && t - events.front().timeSec < 30.0) {
                 RoshfEvent& e = events.front();
                 e.utc = utc; e.timeSec = t; e.score = d.score; e.weak = d.weak; e.loHz = d.loHz; e.hiHz = d.hiHz; e.spacingHz = d.spacingHz; e.baud = d.baud; e.why = d.why;

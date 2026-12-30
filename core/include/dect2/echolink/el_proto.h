@@ -84,7 +84,6 @@ struct Station {
     StationKind kind = StationKind::User;
 };
 StationKind stationKind(const std::string& call);
-const char* stationKindName(StationKind k);    // "Station", "Link", "Repeater", "Conference"
 
 // Reads the "s" answer as it arrives, in any chunk sizes. done() after "+++"; failed() on a malformed answer.
 class StationListParser {

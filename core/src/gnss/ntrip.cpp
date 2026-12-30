@@ -4,6 +4,7 @@
 // NTRIP client, see dect2/gnss/ntrip.h. Message texts never contain the password.
 #include "dect2/gnss/ntrip.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "../net/tcp_client.h"
 #include <algorithm>
 #include <chrono>
@@ -16,7 +17,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double secsSince(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::vector<std::string> splitSemi(const std::string& l) {
     std::vector<std::string> o; size_t a = 0;
     while (true) { const size_t b = l.find(';', a); if (b == std::string::npos) { o.push_back(l.substr(a)); break; } o.push_back(l.substr(a, b - a)); a = b + 1; }
@@ -84,7 +84,7 @@ int parseHead(const std::string& b, Head& h) {
     if (b.compare(0, 5, "ERROR") == 0) {
         const size_t e = b.find("\r\n");
         if (e == std::string::npos) { if (b.size() > 16384) { h.notNtrip = true; return 1; } return 0; }
-        h.refused = lower(b).find("password") != std::string::npos || lower(b).find("unauthor") != std::string::npos;
+        h.refused = str::lower(b).find("password") != std::string::npos || str::lower(b).find("unauthor") != std::string::npos;
         h.statusLine = b.substr(0, e); h.consumed = e + 2;
         return 1;
     }
@@ -97,7 +97,7 @@ int parseHead(const std::string& b, Head& h) {
         const int code = h.statusLine.size() > 9 ? atoi(h.statusLine.c_str() + 9) : 0;
         h.ok = code == 200;
         h.refused = code == 401 || code == 403;
-        const std::string hd = lower(b.substr(0, e));
+        const std::string hd = str::lower(b.substr(0, e));
         h.chunked = hd.find("transfer-encoding: chunked") != std::string::npos;
         h.sourceTable = hd.find("gnss/sourcetable") != std::string::npos;
         return 1;
@@ -283,12 +283,10 @@ void Client::stop() {
 }
 
 void Client::setPosition(double lat, double lon, double alt) { std::lock_guard<std::mutex> lk(mu_); lat_ = lat; lon_ = lon; alt_ = alt; havePos_ = true; }
-void Client::clearPosition() { std::lock_guard<std::mutex> lk(mu_); havePos_ = false; }
 std::string Client::status() const { std::lock_guard<std::mutex> lk(mu_); return status_; }
 void Client::setStatus(State s, const std::string& t) { { std::lock_guard<std::mutex> lk(mu_); status_ = t; } state_ = s; }
 void Client::take(std::vector<rtcm::Message>& out) { std::lock_guard<std::mutex> lk(mu_); for (auto& m : pending_) out.push_back(std::move(m)); pending_.clear(); }
 void Client::setRawSink(std::function<void(const uint8_t*, size_t)> f) { std::lock_guard<std::mutex> lk(mu_); sink_ = std::move(f); }
-rtcm::Stats Client::decoderStats() const { std::lock_guard<std::mutex> lk(mu_); return dec_.stats(); }
 
 void Client::run(Config c) {
     std::string why;

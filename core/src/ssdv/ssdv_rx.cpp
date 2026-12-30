@@ -1,5 +1,6 @@
 // SSDV receiver, see ssdv_rx.h
 #include "dect2/common/incognito.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/ssdv/ssdv_rx.h"
 #include "dect2/ssdv/wenet_tel.h"
 #include "dect2/ssdv/ssdv_proto.h"
@@ -23,10 +24,6 @@ namespace dect2 {
 namespace {
 
 using pktdemod::kMidRate;
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 int pop16(unsigned v) { int n = 0; for (v &= 0xFFFF; v; v &= v - 1) n++; return n; }
 
@@ -146,7 +143,7 @@ struct SsdvReceiver::Impl {
     }
 
     void accept(int baud, bool async, bool inverted, bool isWenet, float snr, std::array<uint8_t, ssdv::kPktSize>& pkt, int rsErr, const ssdv::Info& in) {
-        const int64_t utc = wallNow();
+        const int64_t utc = unixNow();
         ok++;
         if (rsErr > 0) corrected++;
         lastGoodSec = now(); lastBaud = baud; lastAsync = async; lastWenet = isWenet;

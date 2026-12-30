@@ -36,7 +36,6 @@ const char* verdictName(int v);   // "no signal", "unsure", "likely", "sure"
 // ---------------------------------------------------------------------------------------------------------------------------- TV
 enum TvStd { TvUnknown = 0, TvDvbt, TvDvbt2, TvDvbc, TvDvbs, TvIsdbt, TvAtsc, TvAtsc3, TvDtmb, TvAnalog, TvCount };
 const char* tvStdName(int s);     // "DVB-T", "DVB-T2", ... ("DVB-S/S2" for TvDvbs: the receiver tells S from S2 by itself)
-int tvEngineStd(int s);           // the engine standard that receives it (Engine::setStandard): 2, 1, 42, 8, 6, 3, 5, 9, 10; -1 none
 int tvAppFamily(int s);           // the app's mode family (mode_table.cpp): 0 DVB, 1 ATSC, 3 ATSC 3.0, 4 ISDB-T, 6 DVB-S/S2, 7 DTMB, 8 analog TV, 40 DVB-C
 
 struct TvParams {
@@ -87,7 +86,6 @@ std::string tvSummary(const TvResult& r);   // the headline as plain words, Engl
 enum VoiceSys { VoiceUnknown = 0, VoiceDmr, VoiceP25, VoiceP25p2, VoiceNxdn48, VoiceNxdn96, VoiceDstar, VoiceDpmr, VoiceYsf, VoiceTetra, VoiceM17,
                 VoiceAnalogFm, VoiceCount };
 const char* voiceSysName(int s);  // "DMR", "P25 Phase 1", ... "Analogue FM"
-const char* voiceModeId(int s);   // the ModeTuning id of the receiver: "dmr", "p25", "p25p2", "nxdn", "dstar", "dpmr", "fusion", "tetra", "m17", "general"
 int voiceAppFamily(int s);        // the app's mode family: 9 DMR, 50 P25, 180 P25 Phase 2, 38 NXDN, 33 D-STAR, 45 dPMR, 128 Fusion, 46 TETRA, 31 M17, 55 general
 
 struct VoiceSignal {

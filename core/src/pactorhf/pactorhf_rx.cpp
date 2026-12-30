@@ -3,6 +3,7 @@
 
 // PACTOR-II / -III / -IV receiver (see pactorhf_rx.h).
 #include "dect2/pactorhf/pactorhf_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/pactorhf/pactorhf_dsp.h"
 #include "dect2/pactorhf/pactorhf_frame.h"
 #include "dect2/pactorhf/pactorhf_tel.h"
@@ -23,7 +24,6 @@ namespace dect2 {
 namespace {
 constexpr double kFs = 8000;
 constexpr size_t kBufSec = 40;
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 }
 
 struct PactorHfReceiver::Impl {
@@ -100,7 +100,7 @@ struct PactorHfReceiver::Impl {
         std::fill(buf.begin(), buf.end(), 0.f);
         wr = 0; na = 0; secPow = 0; secN = 0;
         nIn = 0; nextReport = 0; nextAnalysis = analysisEvery * kFs;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         {
             std::lock_guard<std::mutex> lk(mu);
             pub.inputRate = curRate; haveLast = false; lastVariant = -1; lastCarriers = -1;

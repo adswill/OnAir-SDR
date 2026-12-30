@@ -122,6 +122,10 @@ int main() {
         CHECK(appsOn(0x0304) == std::vector<int>({0x21, 0x22}), "both sections of the AIT, in section order");
         feed(d, 0x0304, aitSection(4, 0, 0, 0x23), cc);
         CHECK(appsOn(0x0304) == std::vector<int>({0x23}), "a new version replaces the sections of the old one");
+        std::vector<uint8_t> none = {0x74, 0, 0, 0x00, 0x10, 0xC1 | 5 << 1, 0, 0};
+        loop(none, {}); loop(none, {});
+        feed(d, 0x0304, section(none), cc);
+        CHECK(appsOn(0x0304).empty(), "an AIT without applications withdraws the ones before it");
     }
     const std::vector<uint8_t> sps = {0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28}, aud = {0, 0, 1, 0x09, 0xF0}, slice = {0, 0, 1, 0x41, 0x9A};
     CHECK(!strcmp(mhegAssetKind(sps.data(), sps.size()), "H.264 I-frame") && !strcmp(mhegAssetKind(aud.data(), aud.size()), "H.264 I-frame") && !strcmp(mhegAssetKind(slice.data(), slice.size()), "binary"), "H.264 stills by their first NAL unit");

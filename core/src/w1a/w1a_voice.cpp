@@ -160,7 +160,9 @@ private:
         const double cc = fit(0, 450, 2700);
         double best = -2, bestFc = 0;
         for (double fc = 2700; fc <= 3700; fc += 25) { const double c = fit(fc, 450, 2700); if (c > best) { best = c; bestFc = fc; } }
-        const bool clear = cc >= 0.45 && cc > best + 0.1;
+        // best is the largest of 41 fits, so it comes close to cc on some clear voices (0.05 below it was seen in 80 runs of 40 voices), while a scrambled voice
+        // keeps cc at least 0.4 below best: clear needs no margin, inverted does
+        const bool clear = cc >= 0.45 && cc > best;
         const bool inv = best >= 0.45 && best > cc + 0.1;
         if (inv) {
             double eb = -2, ef = bestFc;

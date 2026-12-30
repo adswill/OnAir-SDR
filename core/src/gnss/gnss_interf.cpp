@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -20,12 +21,6 @@ constexpr size_t kMaxHistory = 900, kMaxEvents = 200, kMaxSpikes = 16;
 constexpr size_t kAnalyse = 4096;            // samples of each block that go through the spectra (the pulse detector sees all of them)
 
 int log2of(int n) { int l = 0; while ((1 << l) < n) l++; return l; }
-double medianOf(std::vector<double> v) {
-    if (v.empty()) return 0;
-    const size_t m = v.size() / 2;
-    std::nth_element(v.begin(), v.begin() + (long)m, v.end());
-    return v[m];
-}
 std::string fmt(const char* f, double a, double b = 0, double c = 0) {
     char buf[160];
     snprintf(buf, sizeof buf, f, a, b, c);
@@ -212,7 +207,7 @@ void GnssInterfMonitor::endSecond() {
     double mean = 0, lmean = 0;
     for (int k = 0; k < N; k++) if (usable(k)) { u.push_back(P[(size_t)k]); mean += P[(size_t)k]; lmean += std::log(P[(size_t)k]); }
     mean /= (double)u.size(); lmean /= (double)u.size();
-    const double floor = medianOf(u);
+    const double floor = dsp::upperMedian(u);
     r_.valid = true;
     r_.spanHz = rate_;
     r_.spectrum.resize((size_t)N);
@@ -253,7 +248,7 @@ void GnssInterfMonitor::endSecond() {
     r_.chirpRateHzPerUs = 0;
     if (!deltas_.empty()) {
         std::vector<double> d(deltas_.begin(), deltas_.end());
-        r_.chirpRateHzPerUs = (float)(medianOf(d) * (rate_ / kShortN) / (kShortN / rate_) * 1e-6);
+        r_.chirpRateHzPerUs = (float)(dsp::upperMedian(d) * (rate_ / kShortN) / (kShortN / rate_) * 1e-6);
     }
     const bool sweptPulses = pulseMulti_ >= 10 && std::max(pulseSweptUp_, pulseSweptDown_) >= 0.8 * pulseMulti_;
     const bool chirp = r_.chirpScore >= 0.4f || sweptPulses;
@@ -279,7 +274,7 @@ void GnssInterfMonitor::endSecond() {
     if (learning) {
         learnFloors_.push_back((float)r_.noiseDb);
         std::vector<double> lf(learnFloors_.begin(), learnFloors_.end());
-        baseline_ = medianOf(lf);
+        baseline_ = dsp::upperMedian(lf);
         r_.baselineDb = (float)baseline_;
         r_.riseDb = 0;
     } else {

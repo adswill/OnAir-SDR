@@ -13,10 +13,6 @@ namespace dect2::rid {
 
 namespace {
 
-uint16_t get16(const uint8_t* p) { return (uint16_t)dect2::endian::loadLe16(p); }
-uint32_t get32(const uint8_t* p) { return (uint32_t)dect2::endian::loadLe32(p); }
-void put16(uint8_t* p, unsigned v) { dect2::endian::storeLe16(p, v); }
-void put32(uint8_t* p, uint32_t v) { dect2::endian::storeLe32(p, v); }
 
 double altDec(uint16_t v) { return v * 0.5 - 1000; }
 uint16_t altEnc(double a) {
@@ -60,13 +56,13 @@ bool decodeMessage(const uint8_t* m, Message& o, size_t n) {
         const int8_t vs = (int8_t)m[4];
         o.vspeedValid = vs != 126;   // 63 m/s: unknown
         o.vspeed = o.vspeedValid ? vs * 0.5 : 0;
-        const int32_t la = (int32_t)get32(m + 5), lo = (int32_t)get32(m + 9);
+        const int32_t la = (int32_t)endian::loadLe32(m + 5), lo = (int32_t)endian::loadLe32(m + 9);
         o.lat = la * 1e-7; o.lon = lo * 1e-7;
         o.posValid = (la != 0 || lo != 0) && std::fabs(o.lat) <= 90 && std::fabs(o.lon) <= 180;
-        o.altBaro = altDec(get16(m + 13)); o.altGeo = altDec(get16(m + 15)); o.height = altDec(get16(m + 17));
+        o.altBaro = altDec(endian::loadLe16(m + 13)); o.altGeo = altDec(endian::loadLe16(m + 15)); o.height = altDec(endian::loadLe16(m + 17));
         o.horizAcc = m[19] & 15; o.vertAcc = m[19] >> 4;
         o.speedAcc = m[20] & 15; o.baroAcc = m[20] >> 4;
-        const uint16_t ts = get16(m + 21);
+        const uint16_t ts = endian::loadLe16(m + 21);
         o.timestamp = ts == 0xFFFF || ts > 36000 ? -1 : ts;
         o.tsAcc = m[23] & 15;
         return true;
@@ -74,7 +70,7 @@ bool decodeMessage(const uint8_t* m, Message& o, size_t n) {
     case Auth:
         o.authType = m[1] >> 4; o.page = m[1] & 15;
         if (o.page == 0) {
-            o.lastPage = m[2] & 15; o.authLength = m[3]; o.authTime = get32(m + 4);
+            o.lastPage = m[2] & 15; o.authLength = m[3]; o.authTime = endian::loadLe32(m + 4);
             o.authData.assign(m + 8, m + 25);
         } else o.authData.assign(m + 2, m + 25);
         return true;
@@ -84,14 +80,14 @@ bool decodeMessage(const uint8_t* m, Message& o, size_t n) {
         return true;
     case System: {
         o.opLocType = m[1] & 3; o.classType = (m[1] >> 2) & 7;
-        const int32_t la = (int32_t)get32(m + 2), lo = (int32_t)get32(m + 6);
+        const int32_t la = (int32_t)endian::loadLe32(m + 2), lo = (int32_t)endian::loadLe32(m + 6);
         o.opLat = la * 1e-7; o.opLon = lo * 1e-7;
         o.opValid = (la != 0 || lo != 0) && std::fabs(o.opLat) <= 90 && std::fabs(o.opLon) <= 180;
-        o.areaCount = get16(m + 10); o.areaRadius = m[12] * 10;
-        o.areaCeiling = altDec(get16(m + 13)); o.areaFloor = altDec(get16(m + 15));
+        o.areaCount = endian::loadLe16(m + 10); o.areaRadius = m[12] * 10;
+        o.areaCeiling = altDec(endian::loadLe16(m + 13)); o.areaFloor = altDec(endian::loadLe16(m + 15));
         o.category = m[17] >> 4; o.uaClass = m[17] & 15;
-        o.opAlt = altDec(get16(m + 18));
-        o.sysTime = get32(m + 20);
+        o.opAlt = altDec(endian::loadLe16(m + 18));
+        o.sysTime = endian::loadLe32(m + 20);
         return true;
     }
     case OperatorId:
@@ -143,19 +139,19 @@ void encodeMessage(const Message& m, uint8_t o[kMsgSize]) {
         o[2] = (uint8_t)(ew ? dir - 180 : dir);
         o[3] = sp;
         o[4] = (uint8_t)(int8_t)(m.vspeedValid ? std::max(-62.0, std::min(62.0, m.vspeed)) / 0.5 : 126);
-        put32(o + 5, (uint32_t)(m.posValid ? degEnc(m.lat) : 0));
-        put32(o + 9, (uint32_t)(m.posValid ? degEnc(m.lon) : 0));
-        put16(o + 13, altEnc(m.altBaro)); put16(o + 15, altEnc(m.altGeo)); put16(o + 17, altEnc(m.height));
+        endian::storeLe32(o + 5, (uint32_t)(m.posValid ? degEnc(m.lat) : 0));
+        endian::storeLe32(o + 9, (uint32_t)(m.posValid ? degEnc(m.lon) : 0));
+        endian::storeLe16(o + 13, altEnc(m.altBaro)); endian::storeLe16(o + 15, altEnc(m.altGeo)); endian::storeLe16(o + 17, altEnc(m.height));
         o[19] = (uint8_t)((m.vertAcc & 15) << 4 | (m.horizAcc & 15));
         o[20] = (uint8_t)((m.baroAcc & 15) << 4 | (m.speedAcc & 15));
-        put16(o + 21, m.timestamp < 0 ? 0xFFFF : (unsigned)m.timestamp);
+        endian::storeLe16(o + 21, m.timestamp < 0 ? 0xFFFF : (unsigned)m.timestamp);
         o[23] = (uint8_t)(m.tsAcc & 15);
         break;
     }
     case Auth:
         o[1] = (uint8_t)((m.authType & 15) << 4 | (m.page & 15));
         if (m.page == 0) {
-            o[2] = (uint8_t)m.lastPage; o[3] = (uint8_t)m.authLength; put32(o + 4, m.authTime);
+            o[2] = (uint8_t)m.lastPage; o[3] = (uint8_t)m.authLength; endian::storeLe32(o + 4, m.authTime);
             for (size_t i = 0; i < 17 && i < m.authData.size(); i++) o[8 + i] = m.authData[i];
         } else for (size_t i = 0; i < 23 && i < m.authData.size(); i++) o[2 + i] = m.authData[i];
         break;
@@ -165,13 +161,13 @@ void encodeMessage(const Message& m, uint8_t o[kMsgSize]) {
         break;
     case System:
         o[1] = (uint8_t)((m.classType & 7) << 2 | (m.opLocType & 3));
-        put32(o + 2, (uint32_t)(m.opValid ? degEnc(m.opLat) : 0));
-        put32(o + 6, (uint32_t)(m.opValid ? degEnc(m.opLon) : 0));
-        put16(o + 10, (unsigned)m.areaCount); o[12] = (uint8_t)std::min(255, m.areaRadius / 10);
-        put16(o + 13, altEnc(m.areaCeiling)); put16(o + 15, altEnc(m.areaFloor));
+        endian::storeLe32(o + 2, (uint32_t)(m.opValid ? degEnc(m.opLat) : 0));
+        endian::storeLe32(o + 6, (uint32_t)(m.opValid ? degEnc(m.opLon) : 0));
+        endian::storeLe16(o + 10, (unsigned)m.areaCount); o[12] = (uint8_t)std::min(255, m.areaRadius / 10);
+        endian::storeLe16(o + 13, altEnc(m.areaCeiling)); endian::storeLe16(o + 15, altEnc(m.areaFloor));
         o[17] = (uint8_t)((m.category & 15) << 4 | (m.uaClass & 15));
-        put16(o + 18, altEnc(m.opAlt));
-        put32(o + 20, m.sysTime);
+        endian::storeLe16(o + 18, altEnc(m.opAlt));
+        endian::storeLe32(o + 20, m.sysTime);
         break;
     case OperatorId:
         o[1] = (uint8_t)m.opIdType;
@@ -194,7 +190,7 @@ bool fromBleAdvData(const uint8_t* ad, size_t n, int& counter, std::vector<Messa
         if (len == 0 || i + 1 + len > n) break;
         const uint8_t* d = ad + i + 1;
         // service data, 16-bit UUID: 0x16, UUID (LE), app code, counter, the message (or, in an extended packet, a pack)
-        if (d[0] == 0x16 && len >= 5 + (size_t)kMsgSize && get16(d + 1) == kBleUuid && d[3] == kAppCode) {
+        if (d[0] == 0x16 && len >= 5 + (size_t)kMsgSize && endian::loadLe16(d + 1) == kBleUuid && d[3] == kAppCode) {
             counter = d[4];
             if (decodeBlock(d + 5, len - 5, out) > 0) any = true;
         }

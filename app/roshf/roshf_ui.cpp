@@ -6,6 +6,7 @@
 // named, its text is not decoded ("partial, needs a public spec", docs/ROS.md and docs/roshf.md).
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/roshf/roshf_rx.h"
@@ -196,10 +197,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Signal"), !on ? 0 : a.rx.roshf.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("ROS", !on ? 0 : a.rx.roshf.state == 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

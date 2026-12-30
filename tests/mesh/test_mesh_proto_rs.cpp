@@ -201,5 +201,7 @@ int main() {
     // recorded again 2026-11-10: Meshtastic waypoints, air quality, power telemetry, alert, range test, paxcounter, store and forward and map report ports are now read (was 0x06855ab108a90207, 0xa47f503349624973)
     // re-recorded 2026-11-30 (4.9): Meshtastic direct messages with the own PKI key, NodeInfo public keys, sensors, MapReport and NodeInfo fields, reactions and return route are read
     // (the portable digest was b650e749c52f82de, the macOS one 5ed7149fbc2ab3f6)
-    return golden::checkDual("mesh_proto_rs", dig, 0xc1c3a91c77672730ull, 0xcc74c3782e1765f2ull, !getenv("ONAIR_DIFF_ITERS"));
+    // re-recorded 2026-12-28 (5.8): the presets LiteFast, LiteSlow, NarrowFast and NarrowSlow are known by name (#1027). With the two files of that
+    // change as they were before it, the old values come back (was 0xc1c3a91c77672730, portable 0xcc74c3782e1765f2)
+    return golden::checkDual("mesh_proto_rs", dig, 0x01b0ba31b85012efull, 0xec17e8df965cc0fdull, !getenv("ONAIR_DIFF_ITERS"));
 }

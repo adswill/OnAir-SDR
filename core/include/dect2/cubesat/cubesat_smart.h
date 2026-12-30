@@ -113,7 +113,6 @@ public:
     void setSettings(const SmartSettings& s);
     SmartSettings settings() const;
     // Time for the pass planner: wall clock (default), or, for a file, a fixed start time that advances with the samples (unix seconds)
-    void setSimTime(double startUnix);
     void setWallClock(bool on);
     // The satellite knowledge: TLEs (a CelesTrak text file merged over the built-in snapshot) and the user's own transmitters. Any thread.
     size_t addTleText(const std::string& text);
@@ -122,7 +121,6 @@ public:
     std::vector<PlannedPass> upcoming(double nowUnix, double hours, double minElDeg, size_t max) const;
     std::vector<TxEntry> transmitters() const;
     size_t satelliteCount() const;
-    double tleNewestEpochUnix() const;
     bool look(int norad, double unixSec, Look& l) const;
     void reset();
     void clearPackets();

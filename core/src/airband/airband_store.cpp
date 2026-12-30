@@ -3,6 +3,7 @@
 
 // The airband channel list as text for the settings file: see airband_store.h.
 #include "dect2/airband/airband_store.h"
+#include "dect2/common/str.h"
 #include <cstdio>
 #include <cmath>
 #include <cstdlib>
@@ -27,17 +28,6 @@ std::string unesc(const std::string& s) {
         else o += s[i];
     }
     return o;
-}
-std::vector<std::string> split(const std::string& s, char sep) {
-    std::vector<std::string> v;
-    size_t p = 0;
-    while (p <= s.size()) {
-        size_t e = s.find(sep, p);
-        if (e == std::string::npos) e = s.size();
-        v.push_back(s.substr(p, e - p));
-        p = e + 1;
-    }
-    return v;
 }
 void add(std::vector<AirbandChannel>& v, const std::vector<std::string>& f, bool escaped) {
     if (f.size() < 5) return;
@@ -65,14 +55,14 @@ std::string airbandEncode(const std::vector<AirbandChannel>& v) {
 std::vector<AirbandChannel> airbandDecode(const std::string& s) {
     std::vector<AirbandChannel> v;
     if (s.compare(0, 3, "v2:") == 0 || s.compare(0, 3, "v3:") == 0) {
-        for (const auto& rec : split(s.substr(3), ';')) if (!rec.empty()) add(v, split(rec, ','), true);
+        for (const auto& rec : str::split(s.substr(3), ';')) if (!rec.empty()) add(v, str::split(rec, ','), true);
         return v;
     }
     if (s.find('|') != std::string::npos) {   // macOS NSUserDefaults and old saves: fields split by '|', channels by ';'
-        for (const auto& rec : split(s, ';')) add(v, split(rec, '|'), false);
+        for (const auto& rec : str::split(s, ';')) add(v, str::split(rec, '|'), false);
         return v;
     }
-    for (const auto& rec : split(s, '\x1e')) if (!rec.empty()) add(v, split(rec, '\x1f'), false);   // 0.2.5 and 0.2.6
+    for (const auto& rec : str::split(s, '\x1e')) if (!rec.empty()) add(v, str::split(rec, '\x1f'), false);   // 0.2.5 and 0.2.6
     return v;
 }
 
@@ -90,7 +80,7 @@ std::string airbandLearnedEncode(const std::vector<AirbandLearned>& v) {
 std::vector<AirbandLearned> airbandLearnedDecode(const std::string& s) {
     std::vector<AirbandLearned> v;
     if (s.compare(0, 3, "l1:") != 0) return v;
-    for (const auto& rec : split(s.substr(3), ';')) {
+    for (const auto& rec : str::split(s.substr(3), ';')) {
         if (rec.empty()) continue;
         double f = 0, sc = 0; unsigned op = 0; int c = 0;
         if (sscanf(rec.c_str(), "%lf,%lf,%u,%d", &f, &sc, &op, &c) != 4) continue;

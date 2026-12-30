@@ -44,7 +44,6 @@ const Bearer& bearer(int i);
 constexpr int kSubtypes = 15;                                     // L8 .. L1, R, H1 .. H6
 const char* subtypeName(int s);                                   // 0 = L8, 7 = L1, 8 = R, 9 = H1, 14 = H6
 const uint64_t* uniqueWords();                                    // kSubtypes 40-bit words, first symbol in bit 39 (Figure 5.15)
-int bearerUwIndexFromName(const char* name);                      // for tests, -1 unknown
 
 // One FEC block's tables (Annex C). Index: bits: N = data + 4 flush. Null when not published (for example QPSK subtype H3).
 struct Table {

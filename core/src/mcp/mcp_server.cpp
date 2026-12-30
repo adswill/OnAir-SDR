@@ -4,6 +4,7 @@
 // MCP server: JSON-RPC 2.0 dispatch (initialize, tools, resources, prompts, ping), the activity log, the rate limit, the stdio transport and the
 // streamable HTTP host. The tools are in mcp_tools.cpp.
 #include "dect2/common/thread_name.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/engine/engine.h"
 #include "dect2/mcp/mcp.h"
 #include "mcp_internal.h"
@@ -20,8 +21,6 @@ namespace mcp {
 
 namespace {
 
-double epochNow() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-double steadyNow() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 const char* kVersions[] = {"2025-06-18", "2025-03-26", "2024-11-05"};
 
@@ -85,7 +84,7 @@ struct Server::Impl {
 
     void recordingLimit(double sec) {
         std::lock_guard<std::mutex> lk(recMu);
-        recDeadline = sec > 0 ? steadyNow() + sec : 0;
+        recDeadline = sec > 0 ? steadyNowSec() + sec : 0;
         if (sec > 0 && !recThread.joinable()) recThread = dect2::namedThread("onair-mcp-rec", [this] { recordingWatch(); });
         recCv.notify_all();
     }
@@ -93,7 +92,7 @@ struct Server::Impl {
         std::unique_lock<std::mutex> lk(recMu);
         while (!recQuit) {
             if (recDeadline <= 0) { recCv.wait(lk); continue; }
-            const double left = recDeadline - steadyNow();
+            const double left = recDeadline - steadyNowSec();
             if (left > 0) { recCv.wait_for(lk, std::chrono::duration<double>(left)); continue; }
             recDeadline = 0;
             lk.unlock();
@@ -107,7 +106,7 @@ struct Server::Impl {
 
     void record(const std::string& tool, const Json& args, bool ok, const std::string& outcome) {
         Activity a;
-        a.time = epochNow();
+        a.time = systemNowSec();
         a.tool = tool;
         a.args = clip(args.isNull() ? std::string() : args.dump(), 300);
         a.ok = ok;
@@ -125,7 +124,7 @@ struct Server::Impl {
 
     bool rateOk() {
         std::lock_guard<std::mutex> lk(mu);
-        const double t = steadyNow();
+        const double t = steadyNowSec();
         while (!window.empty() && t - window.front() > 60) window.pop_front();
         if ((int)window.size() >= std::max(1, opt.maxCallsPerMinute)) return false;
         window.push_back(t);
@@ -366,7 +365,7 @@ struct Server::Impl {
             r.setStr("instructions", "OnAir SDR drives a software-defined radio. Read the onair://guide resource first. Typical: get_status, then auto_decode {frequency_mhz, mode}. All your calls are shown to the user.");
             {
                 std::lock_guard<std::mutex> lk(mu);
-                clientAt = steadyNow();
+                clientAt = steadyNowSec();
                 protocol = use;
                 const Json* ci = params.get("clientInfo");
                 clientName = ci ? ci->strOr("name") : std::string();
@@ -374,7 +373,7 @@ struct Server::Impl {
             record("initialize", params.get("clientInfo") ? *params.get("clientInfo") : Json(), true, "protocol " + use);
             return rpcResult(id, r).dump();
         }
-        { std::lock_guard<std::mutex> lk(mu); clientAt = steadyNow(); }
+        { std::lock_guard<std::mutex> lk(mu); clientAt = steadyNowSec(); }
         if (method == "ping") return rpcResult(id, Json::object()).dump();
         if (method == "tools/list") {
             Json arr = Json::array();
@@ -425,12 +424,6 @@ std::string Server::handleMessage(const std::string& text) {
     try { return p_->handle(text); }
     catch (const std::exception& e) { return rpcError(Json(), -32603, std::string("Internal error: ") + e.what()).dump(); }
 }
-Json Server::toolsList() const {
-    Json arr = Json::array();
-    const Options o = p_->options();
-    for (const Tool& t : allTools()) if (!t.needsTx || o.allowTx) arr.push(p_->toolJson(t));
-    return arr;
-}
 Json Server::callTool(const std::string& name, const Json& args) { return p_->callTool(name, args); }
 std::vector<Activity> Server::activity(uint64_t since) const {
     std::lock_guard<std::mutex> lk(p_->mu);
@@ -443,7 +436,7 @@ void Server::setActivitySink(std::function<void(const Activity&)> f) { std::lock
 void Server::clearActivity() { std::lock_guard<std::mutex> lk(p_->mu); p_->log.clear(); }
 bool Server::clientSeen(std::string* name) const {
     std::lock_guard<std::mutex> lk(p_->mu);
-    if (steadyNow() - p_->clientAt > 300) return false;
+    if (steadyNowSec() - p_->clientAt > 300) return false;
     if (name) *name = p_->clientName;
     return true;
 }

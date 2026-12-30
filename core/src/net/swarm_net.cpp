@@ -3,6 +3,7 @@
 
 // LAN swarm discovery over UDP multicast. See dect2/net/swarm_net.h.
 #include "dect2/net/swarm_net.h"
+#include "dect2/common/timecompat.h"
 #include "netcompat.h"
 #include <atomic>
 #include <chrono>
@@ -14,7 +15,6 @@
 
 namespace dect2::swarm {
 namespace {
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void closeSock(sock_t& s) { if (s != kBadSock) { sockClose(s); s = kBadSock; } }
 }   // namespace
 
@@ -69,7 +69,7 @@ struct SwarmNet::Impl {
     void run() {
         int64_t nextSend = 0;
         while (!stop) {
-            int64_t now = nowMs();
+            int64_t now = steadyNowMs();
             if (now >= nextSend) {
                 nextSend = now + 5000;
                 Announce a = announce ? announce() : Announce();
@@ -102,7 +102,7 @@ struct SwarmNet::Impl {
             for (auto& f : ifs) if (src == f.ip) own = true;
             if (own) continue;   // our own packet looped back
             for (auto& f : ifs) {
-                NodeTable::Result r = table.update(a, src, f.ip, f.mask, nowMs());
+                NodeTable::Result r = table.update(a, src, f.ip, f.mask, steadyNowMs());
                 if (r == NodeTable::WrongSubnet) continue;   // try the next interface
                 took = (r == NodeTable::Accepted);
                 break;

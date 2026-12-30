@@ -13,6 +13,7 @@
 // fragment's carrier is known; its time is found by fitting one inter-hop gap to the energy edges of all fragments. Fragments are cut from the
 // ring as soon as they are complete (short 1/16-symbol sum arrays, nothing else is kept), and the soft symbols go to the payload decoder.
 #include "dect2/lrfhss/lrfhss_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/lrfhss/lrfhss.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/lorawan/lorawan_plan.h"
@@ -40,8 +41,6 @@ constexpr int kWarm = 48;
 constexpr double kAlpha = 1.0 / 16.0;
 constexpr double kOdd = 244.140625;
 constexpr size_t kMaxPkts = 16;
-
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 struct Trk { int k = 0; int64_t b0 = 0, bLast = 0; int missed = 0; bool evaluated = false, matched = false; float best = 0; double f0 = 0; };
 struct HdrFound { lrfhss::Header h; double t = 0, f = 0; float snr = 0, level = 0; };
@@ -172,7 +171,7 @@ struct LrfhssReceiver::Impl {
         }
         levelHist.clear();
         rows.clear(); okTotal = badTotal = 0; changed = true;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         if (cb && curRate > 0) cb(running ? "LR-FHSS: GMSK 488 bit/s, hopping 137 / 336 / 1523 kHz channels; headers, hop sequence and payload fragments" : "LR-FHSS: the sample rate is too low (500 kHz or more)");
     }

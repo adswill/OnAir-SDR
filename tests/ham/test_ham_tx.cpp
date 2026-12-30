@@ -12,11 +12,11 @@ static int fails = 0;
 
 struct Fake : HamRigIo {
     std::vector<std::string> ev;
-    long frames = 0; bool stall = false; std::atomic<bool> flushed{false};
+    long frames = 0; bool stall = false; std::atomic<bool> flushed{false}, draining{false};
     bool ptt(bool on, std::string&) override { ev.push_back(on ? "ptt1" : "ptt0"); return true; }
     bool beginAudio(int, std::string&) override { ev.push_back("begin"); return true; }
     int write(const float*, int n) override { if (ev.back() != "audio") ev.push_back("audio"); frames += n; return n; }
-    int pending() override { return stall ? 1 : 0; }
+    int pending() override { draining = true; return stall ? 1 : 0; }
     void flushAudio() override { flushed = true; }
     void endAudio() override { ev.push_back("end"); }
 };
@@ -40,10 +40,12 @@ int main() {
     }
     { Fake f; f.stall = true; HamSlotTx t(f); bool ok = true;
       std::thread th([&] { ok = t.send(gate(), 0, "CQ LY1ABC KO24", 1500, 0.5, err); });
-      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      // halted once the burst is on air, not after a fixed time: a busy machine had not keyed after 300 ms, and a halt before that sends nothing
+      for (int i = 0; i < 6000 && !f.draining; i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      CHECK(f.draining);
       t.abort(); th.join();
       int b; balanced(f, b);
-      CHECK(!ok && f.flushed && err == "halted" && f.ev.back() == "end" && b);
+      CHECK(!ok && f.flushed && err == "halted" && !f.ev.empty() && f.ev.back() == "end" && b);
       int on = 0; for (auto& e : f.ev) on += e == "ptt1"; CHECK(on == 1); }
     // the engine advances only after a real send
     { QsoConfig c; c.myCall = "LY1ABC"; c.myGrid = "KO24"; QsoEngine e(c); e.startCq(0);

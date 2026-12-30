@@ -208,9 +208,6 @@ void paramsApply(const TxUi& s, TxRequest& r);         // the values into the re
 void advancedPanel(TxUi& s, const TxModeSpec& mode, bool running);
 void audioSourceRow(TxUi& s, bool running);            // the audio input: microphone, WAV / MP3 file, tone, silence (tx_payload_ui.cpp)
 bool isVoiceId(const std::string& id);
-bool isFtxId(const std::string& id);
-bool isKbdId(const std::string& id);
-bool isTvId(const std::string& id);
 void payloadPanel(TxUi& s, const TxModeSpec& mode, bool running);   // the signal's own options (tx_payload_ui.cpp)
 // one row of the table that the mode draws with its own widget (tx_payload_ui.cpp): the audio input, the multiplex, a node identity, the KA* panels ...
 void customRow(TxUi& s, const TxModeSpec& mode, const PDef& d, bool running);

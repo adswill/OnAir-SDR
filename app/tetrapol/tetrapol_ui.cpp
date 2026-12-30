@@ -103,7 +103,9 @@ void wire(App& a) {
         static std::vector<dect2::cf32> in, out;
         if (rate <= 0 || !n) return;
         if (rate != rsRate) { rsRate = rate; rs.configure(rate, kOutRate); }
-        if (!gVoiceOut.running()) { gVoiceOut.start(kOutRate); gVoiceOut.setStartThreshold(kOutRate / 5); }
+        if (!gVoiceOut.running()) gVoiceOut.start(kOutRate);
+        gVoiceOut.setStartThreshold(kOutRate * 3 / 10);   // on every frame: after a pause the output asks for 0.8 s, too long for speech
+        if (gVoiceOut.bufferedFrames() > kOutRate * 3 / 2) gVoiceOut.flush();
         gVoiceOut.setVolume(a.volume);
         gVoiceOut.setMuted(a.muted);
         in.resize(n);

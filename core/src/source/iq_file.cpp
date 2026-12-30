@@ -29,8 +29,7 @@
 namespace dect2 {
 namespace {
 
-std::string lower(std::string x) { return dect2::str::lower(std::move(x)); }
-bool endsWith(const std::string& s, const char* e) { size_t n = strlen(e); return s.size() >= n && lower(s.substr(s.size() - n)) == e; }
+bool endsWith(const std::string& s, const char* e) { size_t n = strlen(e); return s.size() >= n && str::lower(s.substr(s.size() - n)) == e; }
 std::filesystem::path fsPath(const std::string& p) { return dect2::u8file(p); }
 
 bool readAll(const std::string& path, std::string& out) {
@@ -90,11 +89,8 @@ bool probeSigmf(const std::string& metaPath, const std::string& dataPathIn, IqFi
     return true;
 }
 
-uint32_t rd32(const uint8_t* p) { return (uint32_t)dect2::endian::loadLe32(p); }
-
 // RIFF, or RF64 / BW64 (EBU Tech 3306 / ITU-R BS.2088: the 64-bit WAV that SDR# and others write for large recordings, #899)
 static bool wavRiffId(const uint8_t* h) { return !memcmp(h, "RIFF", 4) || !memcmp(h, "RF64", 4) || !memcmp(h, "BW64", 4); }
-static uint64_t rd64le(const uint8_t* p) { uint64_t v = 0; for (int i = 7; i >= 0; i--) v = v << 8 | p[i]; return v; }
 
 bool hasWavMagic(const std::string& path) {
     std::ifstream f(fsPath(path), std::ios::binary);
@@ -113,11 +109,11 @@ bool probeWav(const std::string& path, IqFileInfo& out, std::string& err) {
     IqFileInfo r;
     uint8_t ck[8];
     while (f.read((char*)ck, 8)) {
-        const uint32_t len = rd32(ck + 4);
+        const uint32_t len = endian::loadLe32(ck + 4);
         if (!memcmp(ck, "ds64", 4) && len >= 24 && len <= 64u * 1024) {
             std::vector<uint8_t> b(len);
             if (!f.read((char*)b.data(), len)) break;
-            ds64Data = rd64le(b.data() + 8);   // riffSize, dataSize, sampleCount, table
+            ds64Data = endian::loadLe64(b.data() + 8);   // riffSize, dataSize, sampleCount, table
             if (len & 1) f.seekg(1, std::ios::cur);
         } else if (!memcmp(ck, "fmt ", 4)) {
             if (len > 64u * 1024) { DIAG_ERROR(239048, "The WAV format chunk of %s claims %u bytes, so the file is not opened as an IQ recording.", path.c_str(), (unsigned)len); err = "not a valid WAV file (the format chunk is too long): " + path; return false; }

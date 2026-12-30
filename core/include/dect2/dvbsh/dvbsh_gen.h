@@ -20,12 +20,10 @@ public:
     ~Generator();
     const Params& params() const { return p_; }
     double sampleRate() const { return dvbsh::sampleRate(p_.bwMhz); }
-    int symbolLength() const { return N_ + G_; }
     // One OFDM symbol with its guard interval (N + G samples, unit mean power)
     void nextSymbol(std::vector<cf32>& out);
     int symbolIndex() const { return sym_; }
     int frameCount() const { return frames_; }   // OFDM frames sent so far (frame 0 starts a SH frame)
-    long codewordsSent(bool lp = false) const { return lp ? lp_.codewords : hp_.codewords; }
 
 private:
     struct Chain {

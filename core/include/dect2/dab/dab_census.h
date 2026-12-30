@@ -46,7 +46,6 @@ public:
     void reset();
     void feed(const cf32* x, size_t n);
     std::vector<DabCensusRow> rows() const;
-    int ensemblesDecoding() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

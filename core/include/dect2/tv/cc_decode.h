@@ -23,9 +23,7 @@ public:
     // Lines separated by '\n'; empty when nothing shows. Cues more than 30 s older than t are not looked at.
     std::string at(double t) const;
     bool any() const { return pairs_ > 0 || pkts_ > 0; }   // caption data has been seen (even if nothing has been shown yet)
-    uint64_t cc608Pairs() const { return pairs_; }
     uint64_t cc708Packets() const { return pkts_; }
-    bool has708() const { return text708_; }
     void reset() { *this = CaptionDecoder(); }
 
 private:
@@ -46,7 +44,6 @@ private:
     int pktNeed_ = 0;
     std::string line708_;
     double line708Start_ = -1;
-    bool text708_ = false;
     std::vector<SubCue> cues_;
     std::vector<SubCue> shown608_, shown708_;      // the same cues by format, for at()
     std::vector<char> rolled608_;                    // per shown608_ cue: a roll-up row closed by a carriage return (it stays on screen, moved up)

@@ -4,13 +4,13 @@
 // Screens of the SatDump-list weather links (families 260 - 268, one receiver class): the picture of the pass growing line by line, the instrument and channel,
 // Save PNG, the one-click "follow the next pass" button, and the receiver state. docs/SATDUMP-TIER1-3.7.md.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "dect2/wxsat/wxsat_rx.h"
 #include "dect2/wxsat/wxsat_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -49,13 +49,6 @@ const WxImage* activeImage(const WxsatTelemetry& t, int sel) {
 bool live(const App& a, int P) { return a.engine.running() && a.rx.standard == 261 + P; }
 constexpr bool isFiles(int P) { return P == kWxHimawariCast || P == kWxGeoNetCast; }
 constexpr bool isGeo(int P) { return P == kWxMsgRaw || isFiles(P); }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void loadState(int P) {
     State& s = gS[P];
@@ -367,18 +360,13 @@ void panels(App& a) {
 template<int P>
 void status(App& a) {
     housekeeping(a, P);
-    const bool run = a.engine.running(), on = live(a, P);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a, P);
     const WxsatTelemetry& t = a.rx.wxsat;
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : t.state >= 3 ? 1 : t.state == 2 ? 2 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : wxsatSummary(t).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return wxsatSummary(t); });
 }
 
 template<int P>

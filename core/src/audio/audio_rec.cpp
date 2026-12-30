@@ -22,14 +22,13 @@
 #include <thread>
 #include <vector>
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
 namespace {
 constexpr size_t kRingFrames = 1u << 19;   // 10 s at 48 kHz: rides over a disk that stalls for a while
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-void le32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
-void le16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 }  // namespace
 
 struct AudioRecorder::Impl {
@@ -87,9 +86,9 @@ struct AudioRecorder::Impl {
     void wavHeader() {
         uint8_t h[44] = {};
         const uint32_t data = (uint32_t)std::min<uint64_t>(fileFrames * 2 * (uint64_t)ch, 0xFFFFFFFFu - 40);
-        memcpy(h, "RIFF", 4); le32(h + 4, 36 + data); memcpy(h + 8, "WAVEfmt ", 8); le32(h + 16, 16); le16(h + 20, 1); le16(h + 22, (uint32_t)ch);
-        le32(h + 24, (uint32_t)rate); le32(h + 28, (uint32_t)rate * 2 * (uint32_t)ch); le16(h + 32, 2 * (uint32_t)ch); le16(h + 34, 16);
-        memcpy(h + 36, "data", 4); le32(h + 40, data);
+        memcpy(h, "RIFF", 4); endian::storeLe32(h + 4, 36 + data); memcpy(h + 8, "WAVEfmt ", 8); endian::storeLe32(h + 16, 16); endian::storeLe16(h + 20, 1); endian::storeLe16(h + 22, (uint32_t)ch);
+        endian::storeLe32(h + 24, (uint32_t)rate); endian::storeLe32(h + 28, (uint32_t)rate * 2 * (uint32_t)ch); endian::storeLe16(h + 32, 2 * (uint32_t)ch); endian::storeLe16(h + 34, 16);
+        memcpy(h + 36, "data", 4); endian::storeLe32(h + 40, data);
         fwrite(h, 1, 44, f);
     }
     void openFile() {   // with `pend` holding the first audio of the file
@@ -319,7 +318,7 @@ AudioRecStats AudioRecorder::stats() const {
 
 void AudioRecorder::push(const void* src, const float* stereo, int frames, int rate) {
     Impl& s = *p_;
-    const int64_t now = nowMs();
+    const int64_t now = steadyNowMs();
     const void* o = s.owner.load(std::memory_order_relaxed);
     if (o != src) {
         if (o && now - s.lastMs.load(std::memory_order_relaxed) < 2000) return;   // another output is the source

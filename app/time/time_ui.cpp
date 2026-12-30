@@ -7,13 +7,13 @@
 // 1 MHz: a note says so when the radio chosen cannot.
 #include "state/results_export.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "panels/clocksync_ui.h"
 #include "dect2/time/time_proto.h"
 #include "dect2/time/time_rx.h"
 #include "dect2/time/time_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -53,13 +53,6 @@ void saveState() {
 }
 
 bool live(const App& a) { return a.rx.standard == 59; }   // the engine reports its standard code minus one
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string utcText(double u, bool date = true) {
     if (u <= 0) return "-";
@@ -296,7 +289,7 @@ void tuner(App& a, bool& retune) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", st == Wwv ? "WWV and WWVH share 2.5, 5, 10 and 15 MHz (WWV also 20 MHz); the 1000 / 1200 Hz ticks tell them apart" : st == Bpm ? "BPM (China, Pucheng) shares 2.5, 5, 10 and 15 MHz with WWV: choose the station by hand, the frequency cannot tell them apart" : st == BpmC ? "BPM's coded time signal (2.5 and 5 MHz, in the 5 minute pure carrier slots of every half hour)" : st == Rwm ? "RWM (Russia, Moscow region): 4.996, 9.996 and 14.996 MHz. No time of day is sent: the seconds, the minute pulse and DUT1 are read, the minute comes from the computer clock" : "HLA (Korea) 5 MHz");
     }
     if (st < 0) { ImGui::SameLine(0, 8 * gUi); ImGui::TextColored(pal::warnAmber(), tr("no station at this frequency")); }
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("Listen")).x, 8 * gUi);
     listenControls(a, S.listen, "timeListen", "time", "Hear the station: the AM audio (ticks, voice) of WWV, a tone keyed by the carrier for the LF stations (DCF77, MSF, WWVB, JJY); decoding is the same either way");
 }
 
@@ -372,10 +365,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Seconds", !on ? 0 : a.rx.timesig.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Time", !on ? 0 : a.rx.timesig.timeValid ? (a.rx.timesig.confirmed ? 1 : 2) : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

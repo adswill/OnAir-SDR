@@ -4,6 +4,7 @@
 // Project Horus receiver internals (horus_modem.h): channel filter, tone estimator, 4FSK and RTTY demodulators, deframer, wide detector.
 // Written for OnAir; the demodulator design is our own (non-coherent correlators, energy-peak symbol clock), not the codec2 modem.
 #include "horus_modem.h"
+#include "dect2/common/window.h"
 #include "dect2/horus/horus_v3.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
@@ -16,19 +17,14 @@ namespace dect2::horus {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
 
-double besselI0(double x) {
-    double s = 1, t = 1;
-    for (int k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-12 * s) break; }
-    return s;
-}
 // Kaiser windowed sinc, unity gain at DC; fc in cycles per sample
 std::vector<float> kaiserLowpass(int taps, double fc, double beta) {
     std::vector<float> h((size_t)taps);
-    const double m = (taps - 1) / 2.0, i0b = besselI0(beta);
+    const double m = (taps - 1) / 2.0, i0b = window::besselI0(beta, 40, 1e-12);
     double sum = 0;
     for (int i = 0; i < taps; i++) {
         const double x = i - m, s = x == 0 ? 2 * fc : std::sin(2 * kPi * fc * x) / (kPi * x);
-        const double r = m > 0 ? x / m : 0, w = besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
+        const double r = m > 0 ? x / m : 0, w = window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r)), 40, 1e-12) / i0b;
         h[(size_t)i] = (float)(s * w); sum += s * w;
     }
     for (auto& v : h) v = (float)(v / sum);

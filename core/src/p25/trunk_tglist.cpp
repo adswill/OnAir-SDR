@@ -3,6 +3,7 @@
 
 // Trunking: the talkgroup list (names, tags, priority, lockout, scan lists, CSV) and the call log (CSV export).
 #include "dect2/p25/trunk.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -14,13 +15,6 @@ namespace trunk {
 
 namespace {
 
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 
 // one CSV record starting at pos; returns false at the end. Handles quotes, "" escapes and CR / LF / CRLF.
 bool csvRecord(const std::string& t, size_t& pos, std::vector<std::string>& f) {
@@ -54,7 +48,7 @@ std::string csvField(const std::string& s) {
 }
 
 bool parseInt(const std::string& s, int base, int& out) {
-    const std::string t = trim(s);
+    const std::string t = str::trimSpace(s);
     if (t.empty()) return false;
     char* e = nullptr;
     const long v = strtol(t.c_str(), &e, base);
@@ -63,12 +57,12 @@ bool parseInt(const std::string& s, int base, int& out) {
     return true;
 }
 
-bool truthy(const std::string& s) { const std::string t = lower(trim(s)); return t == "1" || t == "y" || t == "yes" || t == "true" || t == "x"; }
+bool truthy(const std::string& s) { const std::string t = str::lower(str::trimSpace(s)); return t == "1" || t == "y" || t == "yes" || t == "true" || t == "x"; }
 
 enum Col { cDec, cHex, cAlpha, cMode, cDesc, cTag, cCat, cPrio, cLock, cList, cListen, cCount };
 
 int colOf(const std::string& h) {
-    const std::string s = lower(trim(h));
+    const std::string s = str::lower(str::trimSpace(h));
     if (s == "decimal" || s == "dec" || s == "tgid" || s == "talkgroup" || s == "tg" || s == "id") return cDec;
     if (s == "hex") return cHex;
     if (s == "alpha tag" || s == "alpha" || s == "alphatag" || s == "name") return cAlpha;
@@ -139,7 +133,7 @@ int TalkgroupList::importCsv(const std::string& text, std::string* err, int* ski
     std::vector<TgEntry> incoming;
     while (csvRecord(text, pos, f)) {
         line++;
-        if (f.size() == 1 && trim(f[0]).empty()) continue;
+        if (f.size() == 1 && str::trimSpace(f[0]).empty()) continue;
         if (!header) {
             int found = 0;
             for (size_t i = 0; i < f.size(); i++) { const int c = colOf(f[i]); if (c >= 0 && idx[c] < 0) { idx[c] = (int)i; found++; } }
@@ -150,7 +144,7 @@ int TalkgroupList::importCsv(const std::string& text, std::string* err, int* ski
             } else { header = true; continue; }
             (void)found;
         }
-        auto get = [&](int c) { return idx[c] >= 0 && (size_t)idx[c] < f.size() ? trim(f[(size_t)idx[c]]) : std::string(); };
+        auto get = [&](int c) { return idx[c] >= 0 && (size_t)idx[c] < f.size() ? str::trimSpace(f[(size_t)idx[c]]) : std::string(); };
         int id = 0;
         bool ok = false;
         if (idx[cDec] >= 0 && !get(cDec).empty()) ok = parseInt(get(cDec), 10, id);

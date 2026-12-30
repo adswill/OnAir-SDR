@@ -6,6 +6,7 @@
 #include "dect2/net/sonde_activity.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/common/str.h"
 #include "dect2/tv/iptv.h"
 #include "tcp_client.h"
 #include <algorithm>
@@ -42,11 +43,6 @@ const char* softwareVersion() { return ONAIR_VERSION; }
 std::string userAgent() { return std::string("OnAir-SDR/") + ONAIR_VERSION; }
 
 namespace {
-std::string trimmed(std::string s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    size_t i = 0; while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++;
-    return s.substr(i);
-}
 bool startsWith(const std::string& s, const char* p) { return s.compare(0, std::strlen(p), p) == 0; }
 std::string afterDash(const std::string& s) { const size_t d = s.find('-'); return d == std::string::npos ? s : s.substr(d + 1); }
 bool serialChars(const std::string& s) {
@@ -61,7 +57,7 @@ std::string num(double v, int dec) { char b[48]; snprintf(b, sizeof b, "%.*f", d
 bool identify(const SondeInfo& s, Ident& id, std::string* why) {
     auto no = [&](const char* r) { if (why) *why = r; return false; };
     id = Ident();
-    const std::string ser = trimmed(s.serial);
+    const std::string ser = str::trimChars(s.serial, " \t");
     if (ser.empty() || ser.find('?') != std::string::npos) return no("serial number not known yet");
     switch (s.kind) {
     case SondeRs41:
@@ -145,7 +141,7 @@ std::string jsonEscape(const std::string& s) {
 }
 
 bool validUploader(const std::string& call) {
-    const std::string c = trimmed(call);
+    const std::string c = str::trimChars(call, " \t");
     if (c.size() < 3 || c.size() > 64) return false;
     for (unsigned char ch : c) if (ch < 0x20 || ch == 0x7f) return false;
     return true;
@@ -173,7 +169,7 @@ std::string telemetryJson(const SondeHubConfig& c, const SondeHubStation& st, co
     std::string o = "{";
     o += "\"software_name\":\"" + std::string(kSoftwareName) + "\"";
     o += ",\"software_version\":\"" + jsonEscape(softwareVersion()) + "\"";
-    o += ",\"uploader_callsign\":\"" + jsonEscape(trimmed(c.call)) + "\"";
+    o += ",\"uploader_callsign\":\"" + jsonEscape(str::trimChars(c.call, " \t")) + "\"";
     o += ",\"time_received\":\"" + isoTime(wallUtc) + "\"";
     o += ",\"manufacturer\":\"" + id.manufacturer + "\"";
     o += ",\"type\":\"" + id.type + "\"";
@@ -199,7 +195,7 @@ std::string telemetryJson(const SondeHubConfig& c, const SondeHubStation& st, co
     if (finite(s.snrDb) && s.snrDb != 0) o += ",\"snr\":" + num(s.snrDb, 1);
     const std::string pos = positionJson(c, st);
     if (pos != "null") o += ",\"uploader_position\":" + pos;
-    if (!trimmed(c.antenna).empty()) o += ",\"uploader_antenna\":\"" + jsonEscape(trimmed(c.antenna)) + "\"";
+    if (!str::trimChars(c.antenna, " \t").empty()) o += ",\"uploader_antenna\":\"" + jsonEscape(str::trimChars(c.antenna, " \t")) + "\"";
     o += "}";
     return o;
 }
@@ -208,10 +204,10 @@ std::string listenerJson(const SondeHubConfig& c, const SondeHubStation& st) {
     std::string o = "{";
     o += "\"software_name\":\"" + std::string(kSoftwareName) + "\"";
     o += ",\"software_version\":\"" + jsonEscape(softwareVersion()) + "\"";
-    o += ",\"uploader_callsign\":\"" + jsonEscape(trimmed(c.call)) + "\"";
+    o += ",\"uploader_callsign\":\"" + jsonEscape(str::trimChars(c.call, " \t")) + "\"";
     o += ",\"uploader_position\":" + positionJson(c, st);
-    if (!trimmed(c.antenna).empty()) o += ",\"uploader_antenna\":\"" + jsonEscape(trimmed(c.antenna)) + "\"";
-    if (!trimmed(c.email).empty()) o += ",\"uploader_contact_email\":\"" + jsonEscape(trimmed(c.email)) + "\"";
+    if (!str::trimChars(c.antenna, " \t").empty()) o += ",\"uploader_antenna\":\"" + jsonEscape(str::trimChars(c.antenna, " \t")) + "\"";
+    if (!str::trimChars(c.email, " \t").empty()) o += ",\"uploader_contact_email\":\"" + jsonEscape(str::trimChars(c.email, " \t")) + "\"";
     o += std::string(",\"mobile\":") + (c.mobile && c.sharePos ? "true" : "false");
     o += "}";
     return o;
@@ -277,7 +273,7 @@ std::string answerText(const std::string& body) {
         for (const std::string& s : stringsOf(body, k)) if (!s.empty() && seen.insert(s).second) { if (!o.empty()) o += "; "; o += s; }
     if (o.empty()) {
         for (char c : body) o += (c == '\r' || c == '\n' || c == '\t') ? ' ' : c;
-        o = trimmed(o);
+        o = str::trimChars(o, " \t");
     }
     if (o.size() > 400) { o.resize(400); o += "..."; }
     return o;

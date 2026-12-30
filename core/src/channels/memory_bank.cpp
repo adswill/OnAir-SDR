@@ -3,6 +3,7 @@
 
 // MemoryBank: add / update / remove / reorder / search / sort, duplicate detection and the recall order. The files are in memory_io.cpp.
 #include "dect2/channels/memory_bank.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -12,9 +13,8 @@
 namespace dect2 {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 bool hasWord(const std::string& list, const std::string& word) {   // a comma separated list holds word (case-insensitive)
-    const std::string w = lower(word);
+    const std::string w = str::lower(word);
     size_t i = 0;
     while (i <= list.size()) {
         size_t j = list.find(',', i);
@@ -22,7 +22,7 @@ bool hasWord(const std::string& list, const std::string& word) {   // a comma se
         std::string t = list.substr(i, j - i);
         const size_t b = t.find_first_not_of(" \t"), e = t.find_last_not_of(" \t");
         t = b == std::string::npos ? "" : t.substr(b, e - b + 1);
-        if (!t.empty() && lower(t) == w) return true;
+        if (!t.empty() && str::lower(t) == w) return true;
         i = j + 1;
     }
     return false;
@@ -47,7 +47,7 @@ bool memoryParseFreq(const std::string& text, uint64_t& hz) {
     char* end = nullptr;
     const double v = strtod(s.c_str() + b, &end);
     if (end == s.c_str() + b || !(v > 0) || v > 1e13) return false;
-    std::string unit = lower(end);
+    std::string unit = str::lower(end);
     unit.erase(std::remove_if(unit.begin(), unit.end(), [](unsigned char c) { return isspace(c) || c == '"'; }), unit.end());
     double hzv;
     if (unit == "ghz") hzv = v * 1e9;
@@ -127,7 +127,7 @@ void MemoryBank::touch(uint64_t id, int64_t now) { if (Memory* m = find(id)) m->
 
 std::vector<size_t> MemoryBank::view(const MemoryQuery& q, MemorySort sort, bool desc, bool favFirst) const {
     std::vector<size_t> out;
-    const std::string text = lower(q.text), mode = lower(q.mode), group = lower(q.group);
+    const std::string text = str::lower(q.text), mode = str::lower(q.mode), group = str::lower(q.group);
     // a typed frequency ("162.4", "162,4") matches the start of a memory's MHz digits; without a point it means the whole MHz ("162" finds 162.xxx)
     std::string typed;
     for (char c : text) typed += c == ',' ? '.' : c;
@@ -139,19 +139,19 @@ std::vector<size_t> MemoryBank::view(const MemoryQuery& q, MemorySort sort, bool
         if (q.loHz && m.freqHz < q.loHz) continue;
         if (q.hiHz && m.freqHz > q.hiHz) continue;
         if (!q.tag.empty() && !hasWord(m.tags, q.tag)) continue;
-        if (!mode.empty() && lower(m.mode) != mode) continue;
-        if (!group.empty() && lower(m.group) != group) continue;
+        if (!mode.empty() && str::lower(m.mode) != mode) continue;
+        if (!group.empty() && str::lower(m.group) != group) continue;
         if (!text.empty()) {
-            bool hit = lower(m.name).find(text) != std::string::npos || lower(m.notes).find(text) != std::string::npos ||
-                       lower(m.tags).find(text) != std::string::npos || lower(m.group).find(text) != std::string::npos ||
-                       lower(m.mode).find(text) != std::string::npos;
+            bool hit = str::lower(m.name).find(text) != std::string::npos || str::lower(m.notes).find(text) != std::string::npos ||
+                       str::lower(m.tags).find(text) != std::string::npos || str::lower(m.group).find(text) != std::string::npos ||
+                       str::lower(m.mode).find(text) != std::string::npos;
             if (!hit && freqText) hit = memoryFreqMhzText(m.freqHz).compare(0, typed.size(), typed) == 0;
             if (!hit) continue;
         }
         out.push_back(i);
     }
     if (sort != MemorySort::Manual) {
-        auto key = [&](const Memory& m) { return sort == MemorySort::Name ? lower(m.name) : sort == MemorySort::Group ? lower(m.group) : lower(m.mode); };
+        auto key = [&](const Memory& m) { return sort == MemorySort::Name ? str::lower(m.name) : sort == MemorySort::Group ? str::lower(m.group) : str::lower(m.mode); };
         std::stable_sort(out.begin(), out.end(), [&](size_t a, size_t b) {
             const Memory &x = v_[a], &y = v_[b];
             if (sort == MemorySort::Frequency) return desc ? x.freqHz > y.freqHz : x.freqHz < y.freqHz;

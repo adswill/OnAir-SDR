@@ -3,6 +3,7 @@
 
 // LAN swarm pure logic. See dect2/net/swarm.h.
 #include "dect2/net/swarm.h"
+#include "dect2/common/str.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <algorithm>
 #include <cctype>
@@ -40,12 +41,6 @@ bool parseNum(const std::string& s, double& v) {
     char* end = nullptr;
     v = std::strtod(s.c_str(), &end);
     return end && *end == 0 && std::isfinite(v);
-}
-std::string toHex(const uint8_t* p, size_t n) {
-    static const char* h = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s.push_back(h[p[i] >> 4]); s.push_back(h[p[i] & 15]); }
-    return s;
 }
 bool fromHex(const std::string& s, std::vector<uint8_t>& out, size_t wantBytes) {
     if (s.size() != wantBytes * 2) return false;
@@ -372,7 +367,7 @@ bool splitLine(const std::string& line, std::vector<std::string>& w) {
 std::string proofC(const std::string& code, const std::string& nc, const std::string& ns) {
     uint8_t o[32];
     hmac(code, "C" + nc + ns, o);
-    return toHex(o, 32);
+    return str::toHex(o, 32, false);
 }
 }   // namespace
 
@@ -407,7 +402,7 @@ std::string PairResponder::handle(const std::string& line, const std::string& pe
         nc_ = w[2];
         uint8_t r[16];
         rnd_(r, 16);
-        ns_ = toHex(r, 16);
+        ns_ = str::toHex(r, 16, false);
         peer_ = peerKey; st_ = Challenged; challengeAt_ = now;
         return std::string(kProto) + "CHAL " + ns_;
     }
@@ -425,13 +420,13 @@ std::string PairResponder::handle(const std::string& line, const std::string& pe
         }
         uint8_t r[12];
         rnd_(r, 12);
-        token_ = toHex(r, 12);   // 24 hex characters
+        token_ = str::toHex(r, 12, false);   // 24 hex characters
         uint8_t ks[32], sp[32];
         hmac(code_, "T" + nc_ + ns_, ks);
         hmac(code_, "S" + nc_ + ns_ + token_, sp);
         uint8_t wrapped[24];
         for (int i = 0; i < 24; i++) wrapped[i] = (uint8_t)token_[i] ^ ks[i];
-        std::string reply = std::string(kProto) + "OK " + toHex(sp, 32) + " " + toHex(wrapped, 24);
+        std::string reply = std::string(kProto) + "OK " + str::toHex(sp, 32, false) + " " + str::toHex(wrapped, 24, false);
         donePeer_ = peerKey; taken_ = false;
         code_.clear(); nc_.clear(); ns_.clear(); peer_.clear();
         st_ = Done;
@@ -443,7 +438,7 @@ std::string PairResponder::handle(const std::string& line, const std::string& pe
 std::string PairInitiator::hello() {
     uint8_t r[16];
     rnd_(r, 16);
-    nc_ = toHex(r, 16);
+    nc_ = str::toHex(r, 16, false);
     ns_.clear(); ok_ = failed_ = sentProof_ = false;
     return std::string(kProto) + "HELLO " + nc_;
 }
@@ -490,7 +485,7 @@ bool TokenBook::authorise(const std::string& token, std::string* label) const {
 std::string keyIdOf(const std::string& token) {
     uint8_t o[32];
     hmac(token, "OACTL1 id", o);
-    return toHex(o, 8);
+    return str::toHex(o, 8, false);
 }
 bool TokenBook::findByKeyId(const std::string& keyId, std::string& token, std::string* label) const {
     bool ok = false;

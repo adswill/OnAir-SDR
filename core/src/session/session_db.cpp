@@ -655,23 +655,6 @@ std::vector<SessionLink> SessionDb::links(uint64_t id) const {
     return out;
 }
 
-std::vector<SessionLink> SessionDb::linksOfType(uint8_t type, int32_t mode) const {
-    std::lock_guard<std::mutex> lk(p_->rlock());
-    sqlite3* db = p_->rdb();
-    std::vector<SessionLink> out;
-    if (!db) return out;
-    sqlite3_stmt* st = nullptr;
-    const char* sql = mode >= 0 ? "SELECT l.session_id, l.type, l.ref, l.wall FROM links l JOIN sessions s ON s.id = l.session_id WHERE l.type = ?1 AND s.mode = ?2"
-                                : "SELECT l.session_id, l.type, l.ref, l.wall FROM links l WHERE l.type = ?1";
-    if (sqlite3_prepare_v2(db, sql, -1, &st, nullptr) == SQLITE_OK) {
-        sqlite3_bind_int(st, 1, type);
-        if (mode >= 0) sqlite3_bind_int(st, 2, mode);
-        while (sqlite3_step(st) == SQLITE_ROW) { SessionLink l; l.sessionId = (uint64_t)sqlite3_column_int64(st, 0); l.type = (uint8_t)sqlite3_column_int(st, 1); l.ref = col(st, 2); l.wall = sqlite3_column_int64(st, 3); out.push_back(std::move(l)); }
-    }
-    sqlite3_finalize(st);
-    return out;
-}
-
 std::vector<LibFile> SessionDb::libraryFiles(uint8_t linkType) const {
     std::lock_guard<std::mutex> lk(p_->rlock());
     sqlite3* db = p_->rdb();

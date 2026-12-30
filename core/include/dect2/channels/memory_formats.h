@@ -61,7 +61,6 @@ class ListSet {
 public:
     const std::vector<ListInfo>& lists() const { return v_; }
     void sync(const MemoryBank& bank);                        // a list for every group of the bank (new ones last, enabled); lists with no memory left are dropped unless `keepEmpty`
-    void setKeepEmpty(bool k) { keepEmpty_ = k; }
     bool enabled(const std::string& name) const;              // unknown names count as enabled; the empty group ("no list") is always enabled
     bool setEnabled(const std::string& name, bool on);
     bool move(size_t from, size_t to);                        // order of the lists in the panel

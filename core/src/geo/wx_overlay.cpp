@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/geo/wx_overlay.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -162,10 +163,8 @@ std::vector<uint8_t> rasterBytes(const GeoRaster& r) {
 }
 
 namespace {
-void le16(std::vector<uint8_t>& v, uint32_t x) { v.push_back(x & 255); v.push_back((x >> 8) & 255); }
-void le32(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; i++) v.push_back((x >> (8 * i)) & 255); }
 void f64(std::vector<uint8_t>& v, double d) { uint8_t b[8]; std::memcpy(b, &d, 8); v.insert(v.end(), b, b + 8); }   // little-endian hosts
-void entry(std::vector<uint8_t>& v, uint16_t tag, uint16_t type, uint32_t count, uint32_t val) { le16(v, tag); le16(v, type); le32(v, count); le32(v, val); }
+void entry(std::vector<uint8_t>& v, uint16_t tag, uint16_t type, uint32_t count, uint32_t val) { endian::putLe16(v, tag); endian::putLe16(v, type); endian::putLe32(v, count); endian::putLe32(v, val); }
 }
 
 bool geoTiffRgba(const GeoRaster& r, std::vector<uint8_t>& out) {
@@ -175,22 +174,22 @@ bool geoTiffRgba(const GeoRaster& r, std::vector<uint8_t>& out) {
     // layout: header (8) | pixel data | bps (4 x u16) | extra samples u16 | pixel scale 3 doubles | tiepoint 6 doubles | geokeys 4 x 4 u16 | IFD
     std::vector<uint8_t> f = {'I', 'I', 42, 0, 0, 0, 0, 0};
     f.insert(f.end(), data.begin(), data.end());
-    const uint32_t offBps = (uint32_t)f.size(); for (int i = 0; i < 4; i++) le16(f, 8);
+    const uint32_t offBps = (uint32_t)f.size(); for (int i = 0; i < 4; i++) endian::putLe16(f, 8);
     const uint32_t offScale = (uint32_t)f.size(); f64(f, (r.east - r.west) / r.w); f64(f, (r.north - r.south) / r.h); f64(f, 0);
     const uint32_t offTie = (uint32_t)f.size(); f64(f, 0); f64(f, 0); f64(f, 0); f64(f, r.west); f64(f, r.north); f64(f, 0);
     const uint32_t offKeys = (uint32_t)f.size();
     const uint16_t keys[16] = {1, 1, 0, 3,  1024, 0, 1, 2,  1025, 0, 1, 1,  2048, 0, 1, 4326};   // GTModelType geographic, RasterPixelIsArea, EPSG 4326
-    for (uint16_t k : keys) le16(f, k);
+    for (uint16_t k : keys) endian::putLe16(f, k);
     if (f.size() & 1) f.push_back(0);
     const uint32_t ifd = (uint32_t)f.size();
-    le16(f, 13);
+    endian::putLe16(f, 13);
     entry(f, 256, 4, 1, (uint32_t)r.w); entry(f, 257, 4, 1, (uint32_t)r.h);
     entry(f, 258, 3, 4, offBps); entry(f, 259, 3, 1, 1); entry(f, 262, 3, 1, 2);
     entry(f, 273, 4, 1, 8); entry(f, 277, 3, 1, 4); entry(f, 278, 4, 1, (uint32_t)r.h);
     entry(f, 279, 4, 1, (uint32_t)data.size());
     entry(f, 338, 3, 1, 2);   // ExtraSamples: unassociated alpha
     entry(f, 33550, 12, 3, offScale); entry(f, 33922, 12, 6, offTie); entry(f, 34735, 3, 16, offKeys);
-    le32(f, 0);
+    endian::putLe32(f, 0);
     f[4] = ifd & 255; f[5] = (ifd >> 8) & 255; f[6] = (ifd >> 16) & 255; f[7] = (ifd >> 24) & 255;
     out = std::move(f);
     return true;

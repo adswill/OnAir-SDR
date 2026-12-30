@@ -671,7 +671,6 @@ void AuracastReceiver::feed(const cf32* x, size_t n) {
     while (n > 0) { const int k = (int)std::min<size_t>(n, kBlock); p_->feedBlock(x, k); x += k; n -= (size_t)k; }
 }
 std::vector<AuracastBroadcast> AuracastReceiver::broadcasts() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->table; }
-uint64_t AuracastReceiver::packetsGood() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->good; }
 int AuracastReceiver::channelsInWindow() const { return (int)p_->chans.size(); }
 bool AuracastReceiver::ready() const { std::lock_guard<std::mutex> lk(p_->mu); return !p_->chans.empty(); }
 void AuracastReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->logCb = std::move(cb); }

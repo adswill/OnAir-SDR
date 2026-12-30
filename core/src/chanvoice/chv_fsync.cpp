@@ -3,6 +3,7 @@
 
 // Kenwood FleetSync burst: see chv_fsync.h for the format and the source of its description.
 #include "dect2/chanvoice/chv_fsync.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,14 +21,12 @@ constexpr uint16_t kPoly = 0x6815;
 const uint16_t kParity[8] = {0x4045, 0x2067, 0x1076, 0x083b, 0x0458, 0x022c, 0x0116, 0x008b};
 const uint16_t kRepair[15] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x17, 0x2e, 0x5c, 0xb8, 0x67, 0xce, 0x8b};
 
-int pop(uint64_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
-
 uint32_t pack(const uint8_t* b, int n) { uint32_t v = 0; for (int i = 0; i < n; i++) v = (v << 1) | (uint32_t)(b[i] & 1); return v; }
 
 // One 15 bit code word: the syndrome is the 8 parity checks over the word. Zero: fine; equal to one of kRepair: that bit is wrong.
 bool repair15(uint16_t v, uint16_t& out) {
     unsigned s = 0;
-    for (int i = 0; i < 8; i++) if (pop((uint64_t)(kParity[i] & v)) & 1) s |= 1u << i;
+    for (int i = 0; i < 8; i++) if (bits::popcount64((uint64_t)(kParity[i] & v)) & 1) s |= 1u << i;
     if (s == 0) { out = v; return true; }
     for (int i = 0; i < 15; i++) if (s == kRepair[i]) { out = (uint16_t)(v ^ (1u << (14 - i))); return true; }
     return false;
@@ -183,11 +182,11 @@ void FsyncDecoder::feed(const float* x, size_t n) {
             if (!P.capture) {
                 P.reg = ((P.reg << 1) | (uint64_t)bit) & kMask40;
                 const uint64_t pre = (P.reg >> 16) & kPre;
-                const int dpre = std::min(pop(pre ^ 0xAAAAAAULL), pop(pre ^ (~0xAAAAAAULL & kPre)));
+                const int dpre = std::min(bits::popcount64(pre ^ 0xAAAAAAULL), bits::popcount64(pre ^ (~0xAAAAAAULL & kPre)));
                 if (dpre > 3) continue;
                 const uint16_t syn = (uint16_t)(P.reg & 0xFFFF);
-                if (pop((uint64_t)(syn ^ kSync)) <= 1) { P.capture = true; P.inverted = false; P.got = 0; }
-                else if (pop((uint64_t)(syn ^ (uint16_t)~kSync)) <= 1) { P.capture = true; P.inverted = true; P.got = 0; }
+                if (bits::popcount64((uint64_t)(syn ^ kSync)) <= 1) { P.capture = true; P.inverted = false; P.got = 0; }
+                else if (bits::popcount64((uint64_t)(syn ^ (uint16_t)~kSync)) <= 1) { P.capture = true; P.inverted = true; P.got = 0; }
             } else {
                 P.buf[P.got++] = (uint8_t)(P.inverted ? !bit : bit);
                 if (P.got != kFs1Bits && P.got != kFs2Bits) continue;

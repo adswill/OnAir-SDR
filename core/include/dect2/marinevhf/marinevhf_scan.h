@@ -78,7 +78,6 @@ struct CallEntry {
 class CallLog {
 public:
     explicit CallLog(double hangSec = 1.0, size_t maxEntries = 2000) : hang_(hangSec), max_(maxEntries) {}
-    void setHang(double s) { hang_ = s; }
     void setClock(std::function<int64_t()> wall) { wall_ = std::move(wall); }
     void setOnClose(std::function<void(const CallEntry&)> f) { onClose_ = std::move(f); }
 

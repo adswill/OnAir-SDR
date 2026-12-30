@@ -94,8 +94,6 @@ const std::vector<int8_t>& syncTones() {
 
 } // namespace
 
-double fst4Baud(double period) { return 12000.0 / nspsOf(period); }
-
 std::vector<int> fst4Tones(const std::string& msg, bool w) {
     uint8_t bits[101], cw[240];
     if (!messageBits(msg, w, bits)) return {};

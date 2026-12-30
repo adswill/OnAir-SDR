@@ -561,7 +561,6 @@ void MarineVhfReceiver::setVolume(float v) { p_->volume = std::max(0.f, std::min
 void MarineVhfReceiver::setMuted(bool m) { p_->muted = m; }
 void MarineVhfReceiver::setSilent(bool s) { p_->silent = s; }
 void MarineVhfReceiver::setChannelTap(std::function<void(int, char, const float*, size_t)> cb) { p_->ctx.tap = std::move(cb); }
-int MarineVhfReceiver::carrierCount() const { return (int)p_->bank.liveCount(); }
 std::pair<int, char> MarineVhfReceiver::playingChannel() const {
     const int k = p_->ctx.playKey.load();
     const auto& v = marinevhf::channels(p_->region());

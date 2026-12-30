@@ -4,6 +4,7 @@
 // GRIB2 reader, see dect2/sonde/grib2.h. Section layout and templates after WMO Manual on Codes, FM 92 GRIB edition 2 (regulations 92.x,
 // templates 3.0, 4.0, 5.0, 5.2, 5.3 and 7.0, 7.2, 7.3). Signed integers in GRIB2 are sign and magnitude, not two's complement.
 #include "dect2/sonde/grib2.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -14,16 +15,15 @@ namespace grib2 {
 namespace {
 
 uint32_t u16(const uint8_t* p) { return (uint32_t)p[0] << 8 | p[1]; }
-uint32_t u32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-uint64_t u64(const uint8_t* p) { return (uint64_t)u32(p) << 32 | u32(p + 4); }
+uint64_t u64(const uint8_t* p) { return (uint64_t)endian::loadBe32(p) << 32 | endian::loadBe32(p + 4); }
 int64_t s16(const uint8_t* p) { const int64_t m = u16(p) & 0x7fff; return (p[0] & 0x80) ? -m : m; }
-int64_t s32(const uint8_t* p) { const int64_t m = u32(p) & 0x7fffffffu; return (p[0] & 0x80) ? -m : m; }
+int64_t s32(const uint8_t* p) { const int64_t m = endian::loadBe32(p) & 0x7fffffffu; return (p[0] & 0x80) ? -m : m; }
 int64_t sN(const uint8_t* p, int n) {   // n octets, sign and magnitude
     uint64_t m = p[0] & 0x7f;
     for (int i = 1; i < n; i++) m = m << 8 | p[i];
     return (p[0] & 0x80) ? -(int64_t)m : (int64_t)m;
 }
-float f32(const uint8_t* p) { const uint32_t u = u32(p); float f; std::memcpy(&f, &u, 4); return f; }
+float f32(const uint8_t* p) { const uint32_t u = endian::loadBe32(p); float f; std::memcpy(&f, &u, 4); return f; }
 
 // big-endian bit reader over a byte range; reading past the end sets fail
 struct Bits {
@@ -70,13 +70,13 @@ bool readGrid(const uint8_t* s, uint32_t len, Grid& g, std::string& err) {
     const int t = (int)u16(s + 12);
     if (t != 0) { err = tmplErr("grid", 3, t); return false; }
     if (len < 72) { err = "GRIB2 section 3 is cut short"; return false; }
-    g.nx = (int)u32(s + 30); g.ny = (int)u32(s + 34);
+    g.nx = (int)endian::loadBe32(s + 30); g.ny = (int)endian::loadBe32(s + 34);
     if (g.nx <= 0 || g.ny <= 0 || (uint64_t)g.nx * (uint64_t)g.ny > kMaxGridPts) { err = "GRIB2 grid size is not usable"; return false; }
     double unit = 1e-6;
-    const uint32_t basic = u32(s + 38), sub = u32(s + 42);
+    const uint32_t basic = endian::loadBe32(s + 38), sub = endian::loadBe32(s + 42);
     if (basic != 0 && sub != 0 && sub != 0xffffffffu) unit = (double)basic / (double)sub;
     g.lat1 = (double)s32(s + 46) * unit; g.lon1 = (double)s32(s + 50) * unit;
-    const double di = (double)u32(s + 63) * unit, dj = (double)u32(s + 67) * unit;
+    const double di = (double)endian::loadBe32(s + 63) * unit, dj = (double)endian::loadBe32(s + 67) * unit;
     const unsigned scan = s[71];
     if (scan & 0x30) { err = "GRIB2 grid scanning mode (j-direction or alternating rows) is not supported"; return false; }
     g.dLon = (scan & 0x80) ? -di : di;
@@ -93,7 +93,7 @@ bool readProduct(const uint8_t* s, uint32_t len, Product& p, std::string& err) {
     if (t != 0) { err = tmplErr("product", 4, t); return false; }
     if (len < 28) { err = "GRIB2 section 4 is cut short"; return false; }
     p.cat = s[9]; p.num = s[10];
-    const int unit = s[17]; const uint32_t ft = u32(s + 18);
+    const int unit = s[17]; const uint32_t ft = endian::loadBe32(s + 18);
     switch (unit) {
         case 0: p.fcstHours = (int)(ft / 60); break;
         case 1: p.fcstHours = (int)ft; break;
@@ -104,7 +104,7 @@ bool readProduct(const uint8_t* s, uint32_t len, Product& p, std::string& err) {
         default: p.fcstHours = 0; break;
     }
     p.levelType = s[22];
-    const int sf = s[23]; const uint32_t sv = u32(s + 24);
+    const int sf = s[23]; const uint32_t sv = endian::loadBe32(s + 24);
     p.level = (sv == 0xffffffffu) ? 0 : (double)sv * std::pow(10.0, -(sf & 0x80 ? -(sf & 0x7f) : sf));
     p.ok = true;
     return true;
@@ -116,12 +116,12 @@ bool readData(const uint8_t* s, uint32_t len, DataDef& d, std::string& err) {
     if (d.tmpl != 0 && d.tmpl != 2 && d.tmpl != 3) { err = tmplErr("data", 5, d.tmpl); return false; }
     const uint32_t need = d.tmpl == 0 ? 21 : (d.tmpl == 2 ? 47 : 49);
     if (len < need) { err = "GRIB2 section 5 is cut short"; return false; }
-    d.nPts = u32(s + 5);
+    d.nPts = endian::loadBe32(s + 5);
     d.R = f32(s + 11); d.E = (int)s16(s + 15); d.D = (int)s16(s + 17); d.bits = s[19];
     if (d.tmpl != 0) {
         d.missingMgmt = s[22];
         if (d.missingMgmt != 0) { err = "data template 5." + std::to_string(d.tmpl) + " with missing values is not supported"; return false; }
-        d.ng = u32(s + 31); d.widthRef = s[35]; d.widthBits = s[36]; d.lenRef = u32(s + 37); d.lenInc = s[41]; d.lastLen = u32(s + 42); d.lenBits = s[46];
+        d.ng = endian::loadBe32(s + 31); d.widthRef = s[35]; d.widthBits = s[36]; d.lenRef = endian::loadBe32(s + 37); d.lenInc = s[41]; d.lastLen = endian::loadBe32(s + 42); d.lenBits = s[46];
         if (d.widthBits > 32 || d.lenBits > 32 || d.bits > 32) { err = "GRIB2 data template 5." + std::to_string(d.tmpl) + " has an impossible bit width"; return false; }
     }
     if (d.tmpl == 3) {
@@ -219,7 +219,7 @@ bool parse(const std::vector<uint8_t>& bytes, std::vector<Field>& out, std::stri
         size_t q = 16; const size_t end = (size_t)total - 4;
         while (q + 5 <= end) {
             const uint8_t* s = m + q;
-            const uint32_t sl = u32(s); const int sn = s[4];
+            const uint32_t sl = endian::loadBe32(s); const int sn = s[4];
             if (sl < 5 || q + sl > end) { out.clear(); err = "the GRIB2 message is cut short"; return false; }
             if (sn == 1) {
                 if (sl < 19) { out.clear(); err = "GRIB2 section 1 is cut short"; return false; }

@@ -106,7 +106,6 @@ std::string localPath(const std::string& u) {
 }
 } // namespace
 
-const char* reviewName(Review r) { return r == Review::Verified ? "verified" : r == Review::Reviewed ? "reviewed" : "listed"; }
 bool revocationMatches(const std::string& spec, const std::string& version) { return plugin::versionSpecMatches(spec, version); }
 
 std::string toHex(const uint8_t* p, size_t n) {

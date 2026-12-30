@@ -15,7 +15,6 @@ namespace dect2 {
 namespace fastscan {
 
 enum class SigClass { Unknown, Carrier, Voice, Narrowband, Wideband, Broadcast, Digital };
-const char* sigClassName(SigClass c);
 
 // Rough class from the occupied bandwidth and the frequency (cheap, no demodulation). burstFrac: share of looks the signal was present (1: constant).
 SigClass classify(double freqHz, double bwHz, double burstFrac);

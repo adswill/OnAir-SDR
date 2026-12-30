@@ -2480,24 +2480,7 @@ Nothing is recorded while the silence gate holds the sound off.	Nieko neįrašom
 Reset to the preset	Atstatyti iš anksto nustatytus
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Automatinis stiprinimas
-AGC settings	AGC nustatymai
-Let AGC turn the amp on/off by itself	Leisti AGC pačiam įjungti ir išjungti stiprintuvą
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Pagal numatytuosius nustatymus išjungta. Kai tai išjungta, AGC keičia tik LNA ir VGA ir niekada neliečia stiprintuvo: jis lieka toks, kokį nustatėte. Stiprintuvas yra pirmoji pakopa, ir stiprūs signalai gali jį sugadinti.
-This radio has no amp for the AGC to switch.	Šis radijas neturi stiprintuvo, kurį AGC galėtų perjungti.
-The amp can fry itself on strong signals while on	Stiprintuvas gali sudegti nuo stiprių signalų, kol yra įjungtas
-Aims for: %s	Tikslas: %s
-wide channel: ADC headroom	platus kanalas: ADC atsarga
-narrow channel: lowest noise, neighbours kept out	siauras kanalas: mažiausias triukšmas, kaimynai atmesti
-pulsed signals: peaks decide	impulsiniai signalai: sprendžia pikai
-strong stations: front end protected	stiprios stotys: įėjimas apsaugotas
 Now: %s	Dabar: %s
-cut after an overload	sumažinta po perkrovos
-lowering the gain	stiprinimas mažinamas
-raising the gain	stiprinimas didinamas
-strong neighbour: front gain limited	stiprus kaimynas: įėjimo stiprinimas apribotas
-decoder locked: gain frozen	dekoderis užsifiksavo: stiprinimas užfiksuotas
-at the end of the gain range	stiprinimo ribos gale
-holding the level	lygis išlaikomas
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	CTCSS tonas
 Choose a signal in the list.	Pasirinkite signalą sąraše.
@@ -6936,7 +6919,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Dažnis MHz
 Pages	Puslapiai
 no pages yet	puslapių dar nėra
-least attenuation: this radio sets its own level	mažiausias slopinimas: šis radijas pats nustato lygį
 can be damaged by strong signals	gali sugadinti stiprūs signalai
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	Stiprintuvas gali pats sudegti nuo stiprių signalų, kol įjungtas. Palikite išjungtą, nebent antena silpna ir šalia nėra stiprių signalų.
 IP datagrams	IP datagramos
@@ -8036,7 +8018,6 @@ Video fills the screen (press F or Esc to leave)	Vaizdas užpildo ekraną (F arb
 Deinterlace##tvdeint	Deinterliacija##tvdeint
 Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is	Pašalina šukų linijas įterptinio vaizdo (576i, 1080i); progresyvus vaizdas rodomas kaip yra
 Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window	Vaizdo forma: Pritaikyti išlaiko formą, Ištempti 4:3 vaizdą padaro 16:9, Priartinti užpildo langą ir apkerpa kraštus, Užpildyti ištempia į langą
-Audio##tvaudio	Garsas##tvaudio
 no programme information is broadcast for this service	šiai paslaugai programos informacija neperduodama
 Msym/s	Msym/s
 stopped - showing saved results	sustabdyta – rodomi išsaugoti rezultatai
@@ -8072,7 +8053,6 @@ Schedule	Tvarkaraštis
 min	min
 Open TS file...##tvopents	Atidaryti TS failą...##tvopents
 Plays a transport stream (.ts) from disk in the player, T2-MI recordings too.	Grotuve paleidžia diske esantį transporto srautą (.ts), taip pat T2-MI įrašus.
-Choose a signal first.	Pirmiausia pasirinkite signalą.
 Radio filter	Imtuvo filtras
 The radio's analogue filter in front of its transmit converter. Automatic follows the sample rate (about 95 percent of it; the HackRF picks its own nearest width). A width is sent to the driver as typed; the driver takes its nearest.	Analoginis imtuvo filtras prieš siuntimo keitiklį. Automatinis seka mėginių dažnį (apie 95 procentus jo; HackRF pats parenka artimiausią plotį). Plotis tvarkyklei siunčiamas kaip įvestas; tvarkyklė pasirenka artimiausią.
 Automatic##txbw	Automatinis##txbw
@@ -8196,7 +8176,6 @@ Clear##tvudp	Išvalyti##tvudp
 Listen on udp://@:1234##tvudp	Klausyti udp://@:1234##tvudp
 Send an MPEG-TS stream here from OBS, ffmpeg or another program, for example ffmpeg ... -f mpegts udp://127.0.0.1:1234. Type the address in the video file field to change the port or to join a multicast group (udp://239.1.1.1:1234); RTP works too. When nothing arrives the transmitter sends null packets, when too much arrives the oldest packets are dropped.	Čia siųskite MPEG-TS srautą iš OBS, ffmpeg ar kitos programos, pavyzdžiui ffmpeg ... -f mpegts udp://127.0.0.1:1234. Vaizdo failo lauke įveskite adresą, kad pakeistumėte prievadą arba prisijungtumėte prie multicast grupės (udp://239.1.1.1:1234); veikia ir RTP. Kai nieko neateina, siuntėjas siunčia tuščius paketus; kai atkeliauja per daug, seniausi paketai išmetami.
 Listening on %s: %llu packets in, %llu queued, %llu null packets inserted, %llu dropped, %llu re-syncs	Klausoma %s: gauta paketų: %llu, eilėje: %llu, įterpta tuščių paketų: %llu, išmesta: %llu, pakartotinių sinchronizacijų: %llu
-Send the microphone or a file with the modulation above, instead of the test signal	Siųsti mikrofoną arba failą su aukščiau pasirinkta moduliacija, o ne bandomąjį signalą
 Multiplex	Multipleksas
 Network name	Tinklo pavadinimas
 Provider	Teikėjas
@@ -8245,7 +8224,6 @@ Radio text from a file (first line, for a now-playing script)	Radijo tekstas iš
 Send the microphone or a file with the generator's modulation, instead of the test signal	Siųsti mikrofoną arba failą su generatoriaus moduliacija, o ne bandomąjį signalą
 Your DMR ID and callsign go on the air. Voice bits are a test pattern (OnAir SDR cannot encode AMBE+2). Not tested on air against a real repeater.	Jūsų DMR ID ir kvietimo ženklas siunčiami eteryje. Balso bitai – bandomasis raštas (OnAir SDR negali koduoti AMBE+2). Eteryje su tikru retransliatoriumi neišbandyta.
 The Winlink screen fills this transmission with its session's frames. From here: one test frame.	Winlink langas šį siuntimą užpildo savo sesijos kadrais. Čia: vienas bandomasis kadras.
-This generator sends its built-in demo programme: there is nothing to type.	Šis generatorius siunčia savo įmontuotą demonstracinę programą: nėra ką įvesti.
 TETRA sends the downlink test pattern: there is nothing to type.	TETRA siunčia žemyninio ryšio bandomąjį raštą: nėra ką įvesti.
 The weather fax sends its test chart (a custom image is not wired).	Orų faksas siunčia savo bandomąją diagramą (pasirinktas vaizdas nepajungtas).
 No callsign: the demo LoRa APRS stations are sent (EU settings).	Kvietimo ženklo nėra: siunčiamos demonstracinės LoRa APRS stotys (ES nustatymai).

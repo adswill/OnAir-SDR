@@ -115,7 +115,6 @@ public:
 
     std::vector<Firing> firings() const;                 // oldest first, the last 500
     void clearFirings();
-    void setFiringHook(std::function<void(const Firing&)> f);
 
     struct Impl;
 private:

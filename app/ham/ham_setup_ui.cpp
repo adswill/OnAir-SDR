@@ -40,7 +40,7 @@ void hamSetupWizard(App& a, char* call, size_t callN, char* grid, size_t gridN, 
         ImGui::OpenPopup("##hamsetup");
     }
     ImGui::SetNextWindowSize(ImVec2(620 * gUi, 0), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal("##hamsetup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##hamsetup", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     static const char* kSteps[] = {"Station", "Licence and band plan", "Power and antenna", "Rig and audio", "Done"};
     for (int i = 0; i < 5; i++) {
         if (i) { ImGui::SameLine(); ImGui::TextDisabled(">"); ImGui::SameLine(); }

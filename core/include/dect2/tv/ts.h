@@ -10,6 +10,7 @@
 #include "dect2/tv/si_tables.h"
 #include "dect2/tv/rcs.h"
 #include "dect2/tv/ts_data.h"
+#include "dect2/tv/table_watch.h"
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -98,6 +99,7 @@ struct TsSnapshot {
     int onid = 0, tsid = 0;
     uint64_t totalPackets = 0, nullPackets = 0, teiPackets = 0, ccErrors = 0;
     double muxKbps = 0, nullKbps = 0;
+    TsTables tables;         // whether the service list has arrived whole
     int64_t utcNow = 0;      // current UTC from the TDT (advanced with the stream), 0 until one has been received
     std::shared_ptr<const std::vector<DsmccCarouselInfo>> carousels;   // DSM-CC data and object carousels found on private PIDs (clear data only)
     std::shared_ptr<const TsDataSnapshot> data;   // AIT applications, SCTE-35 cues, EBU data, labelled private PIDs
@@ -140,6 +142,9 @@ private:
     void parseTvct(const uint8_t* s, int len);   // ATSC PSIP terrestrial/cable virtual channel table: names and channel numbers
     void parseEit(const uint8_t* s, int len);
     void parseTdt(const uint8_t* s, int len);
+    TableWatch tables_;
+    double firstAt_ = -1, lossAt_ = 0;   // stream time of the first packet and of the last lost one
+
     SiCollector si_;
     DsmccDemux dsmcc_;
     RcsRx rcs_;

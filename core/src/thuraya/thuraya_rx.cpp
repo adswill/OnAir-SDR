@@ -3,6 +3,7 @@
 
 // Thuraya (GMR-1) downlink receiver. See thuraya_rx.h.
 #include "dect2/thuraya/thuraya_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/thuraya/gmr1_l1.h"
 #include "dect2/thuraya/gmr1_phy.h"
 #include "dect2/thuraya/nb_ntn.h"
@@ -32,8 +33,6 @@ constexpr int kFrameSamples = kFrameSyms * kSps;   // 3744
 constexpr int kSlotSamples = kSlotSyms * kSps;     // 156
 constexpr double kPublishSec = 0.25;
 constexpr double kScanSec = 0.5;
-
-int64_t wallNow() { return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 // how well soft bits agree with a re-encoded block (0.5 = not at all): a combined decode must agree with each burst on its own
 double agreement(const Soft& soft, const Bits& bits) {
@@ -454,7 +453,7 @@ struct ThurayaReceiver::Impl {
 
     void addEvent(int arfcn, int kind, const std::string& text) {
         ThurayaEvent e;
-        e.utc = wallClock ? wallNow() : 0;
+        e.utc = wallClock ? unixNow() : 0;
         e.timeSec = now; e.arfcn = arfcn; e.kind = kind; e.text = text;
         events.push_front(e);
         while (events.size() > kThurayaEventsMax) events.pop_back();
@@ -715,7 +714,6 @@ struct ThurayaReceiver::Impl {
             }
     }
     std::vector<std::pair<double, double>> wideRanges;   // offsets (Hz) covered by wide signals: no GMR-1 carrier is tried there
-    double psdAt(double offHz) const { return psd[(size_t)((((long)std::lround(offHz / binHz)) % NF + NF) % NF)]; }
     void detectOther() {
         wideRanges.clear();
         if (!gridKnown || psdN < 20) return;
@@ -1121,9 +1119,6 @@ struct ThurayaReceiver::Impl {
         }
         c.produced += (int64_t)c.rsOut.size();
     }
-
-    // ---- per carrier ----
-    double bufIdx(const Chan& c, double absIdx) const { return absIdx - (double)c.base; }
 
     void process(Chan& c) {
         const int64_t end = c.base + (int64_t)c.buf.size();

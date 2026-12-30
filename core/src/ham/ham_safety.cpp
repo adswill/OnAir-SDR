@@ -5,6 +5,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/ham/ham_safety.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "dect2/bandplan/bandplan.h"
 #include "dect2/ham/ham.h"
 #include <algorithm>
@@ -19,15 +20,13 @@
 namespace dect2::ham {
 
 namespace {
-std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string upper(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 
 const bandplan::Plan* planFor(const std::string& country) {
     if (country.empty()) return nullptr;
-    const std::string u = upper(country), l = lower(country);
+    const std::string u = str::upper(country), l = str::lower(country);
     for (const auto& p : bandplan::builtinPlans())
-        for (const auto& c : p.countries) if (upper(c) == u) return &p;
-    for (const auto& p : bandplan::builtinPlans()) if (lower(p.id) == l) return &p;
+        for (const auto& c : p.countries) if (str::upper(c) == u) return &p;
+    for (const auto& p : bandplan::builtinPlans()) if (str::lower(p.id) == l) return &p;
     return nullptr;
 }
 }  // namespace
@@ -116,7 +115,6 @@ std::string txAuditLine(const TxAuditEntry& e) {
 }
 
 void txAuditSetFile(const std::string& path) { std::lock_guard<std::mutex> l(gAuditMu); gAuditFile = path; }
-std::string txAuditFile() { std::lock_guard<std::mutex> l(gAuditMu); return gAuditFile; }
 
 void txAuditAdd(const TxAuditEntry& in) {
     TxAuditEntry e = in;

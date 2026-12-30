@@ -4,6 +4,7 @@
 // Analog TV screens: the picture with a line scope, the status lamps, the vertical-interval and level panels, the receiver readouts and the options
 // of the test signal. The receiver (AtvReceiver) makes the pictures; the telemetry carries the waveforms and the numbers.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/atv/atv_aspect.h"
 #include "dect2/atv/atv_enhance.h"
 #include "dect2/atv/atv_nbtv.h"
@@ -50,7 +51,7 @@ struct State {
     bool sndPll = false;                        // FM sound: phase-locked loop demodulator (off: the discriminator)
     int pushedSndPll = -1;
     int fmSnd = -1, pushedFmSnd = -9;           // FM video: the sound subcarrier in kHz, -1 found by itself, 0 off
-    int fmEmph = 0, pushedFmEmph = -1;          // FM video: pre-emphasis 0 none, 1 625 lines, 2 525 lines
+    int fmEmph = 0, pushedFmEmph = -1;          // FM video: pre-emphasis 0 automatic, 1 625 lines, 2 525 lines, 3 none
     int denoise = -1;                           // temporal noise reduction: -1 automatic (slows the drawing of a still picture), 0 off, 1 light, 2 medium, 3 strong
     int pushedDenoise = -9;
     int pushedSnow = -1, pushedSoundSys = -1, pushedDualCh = -1;
@@ -106,7 +107,7 @@ void loadState() {
     S.sndGate = plat::prefs().getI("atvSndGate", 0) != 0;
     S.sndPll = plat::prefs().getI("atvSndPll", 0) != 0;
     S.fmSnd = (int)std::clamp(plat::prefs().getI("atvFmSnd", -1), -1L, 10000L);
-    S.fmEmph = (int)std::clamp(plat::prefs().getI("atvFmEmph", 0), 0L, 2L);
+    S.fmEmph = (int)std::clamp(plat::prefs().getI("atvFmEmph", 0), 0L, 3L);
 }
 
 const ImVec4 kDim(0.62f, 0.65f, 0.68f, 1);
@@ -445,7 +446,7 @@ void tab(App& a) {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Picture size: square pixels at 720 or 1080 lines, in the shape the picture has (4:3 or 16:9)."));
         if (S.vLevel > 0 && S.vMs > 0) { ImGui::SameLine(); ImGui::TextDisabled("%.0f ms", (double)S.vMs); }
-        ImGui::SameLine();
+        sameLineIf(ImGui::CalcTextSize(S.vAdvanced ? "Advanced <" : "Advanced >").x + 2 * ImGui::GetStyle().FramePadding.x);
         if (ImGui::SmallButton(S.vAdvanced ? "Advanced <" : "Advanced >")) S.vAdvanced = !S.vAdvanced;
         if (S.vAdvanced && S.vLevel > 0) {
             auto sl = [](const char* label, const char* key, float& v, const char* tip) {
@@ -466,12 +467,13 @@ void tab(App& a) {
     }
     S.enh.e.setSource("Analog TV frame");
     S.enh.controls("atvenh");
+    stageSwitch(a);
     const float rest = ImGui::GetContentRegionAvail().y;
-    const bool side = W - rest * 4.f / 3.f > 300 * gUi;   // wide window: the scope goes beside the picture
+    const bool above = stageActive();                     // the picture is above the spectrum: the whole tab is for the scope and the values
+    const bool side = above || W - rest * 4.f / 3.f > 300 * gUi;   // wide window: the scope goes beside the picture
     if (side) {
-        const float sw = std::min(W * 0.4f, std::max(300.f * gUi, W - rest * 4.f / 3.f - 8 * gUi));
-        picture(a, ImVec2(W - sw - 8 * gUi, rest));
-        ImGui::SameLine(0, 8 * gUi);
+        const float sw = above ? W : std::min(W * 0.4f, std::max(300.f * gUi, W - rest * 4.f / 3.f - 8 * gUi));
+        if (!above) { picture(a, ImVec2(W - sw - 8 * gUi, rest)); ImGui::SameLine(0, 8 * gUi); }
         ImGui::BeginGroup();
         ImGui::TextDisabled(tr("Line (composite)"));
         lineScope(a, ImVec2(sw, std::min(190.f * gUi, rest * 0.4f)), on);
@@ -509,10 +511,8 @@ void tab(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const AtvTelemetry& t = a.rx.atv;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Vision carrier", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(12 * gUi);
     lamp("Line sync", !on ? 0 : (t.state >= 1 && t.syncQuality > 0.8f) ? 1 : (t.state >= 1 && t.syncQuality > 0.2f) ? 2 : 0); flowNext(12 * gUi);
     lamp("Field sync", !on ? 0 : t.state == 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
@@ -818,11 +818,11 @@ void tuner(App& a, bool& retune) {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Where the sound sits above the picture. Automatic finds it."));
         nextIf(260);
-        const char* emn[] = {tr("None"), tr("625 lines"), tr("525 lines")};
+        const char* emn[] = {tr("Automatic"), tr("625 lines"), tr("525 lines"), tr("None")};
         ImGui::TextDisabled("%s", tr("Pre-emphasis")); ImGui::SameLine(0, 5 * gUi);
         ImGui::SetNextItemWidth(fit(110));
         if (ImGui::BeginCombo("##atvfmem", emn[S.fmEmph])) {
-            for (int i = 0; i < 3; i++) if (ImGui::Selectable(emn[i], S.fmEmph == i)) { S.fmEmph = i; plat::prefs().setI("atvFmEmph", i); }
+            for (int i : {0, 3, 1, 2}) if (ImGui::Selectable(emn[i], S.fmEmph == i)) { S.fmEmph = i; plat::prefs().setI("atvFmEmph", i); }
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Most amateur TV transmitters use CCIR 405 pre-emphasis, FPV links do not. Choose the line count when the picture shows hard white and black edges."));
@@ -1095,6 +1095,8 @@ bool atvFullPicture(App& a, ImVec2 disp) {
     return true;
 }
 bool atvHasPicture() { return S.img && S.frame; }
+void atvStage(App& a, ImVec2 box) { loadState(); uploadFrame(a); picture(a, box); }   // above the spectrum: it takes the new frames itself, whatever tab is open
+float atvAspect(const App& a) { return pictureAspect(a); }
 
 extern const ModeUi kAtvUi;
 const ModeUi kAtvUi = {

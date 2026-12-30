@@ -3,6 +3,7 @@
 
 // Rare catches, dossier and plain-English messages: see fun.h.
 #include "dect2/station/fun.h"
+#include "dect2/common/str.h"
 #include "dect2/adsb/adsb_reg.h"
 #include "dect2/marine/marine_mmsi.h"
 #include <algorithm>
@@ -28,8 +29,6 @@ std::string extraField(const std::string& extra, const std::string& key) {
     }
     return {};
 }
-
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 const char* squawkMeaning(int sq) {
     switch (sq) {
@@ -67,7 +66,7 @@ int squawkOf(const msgdb::Record& r) {
 }  // namespace
 
 void RareWatcher::setKnownModes(const std::vector<std::string>& modes) {
-    for (const std::string& m : modes) known_.insert(lower(m));
+    for (const std::string& m : modes) known_.insert(str::lower(m));
 }
 
 bool RareWatcher::check(const msgdb::Record& r, RareCatch& out) {
@@ -75,10 +74,10 @@ bool RareWatcher::check(const msgdb::Record& r, RareCatch& out) {
     out.ident = r.ident; out.mode = r.mode; out.time = r.time;
     const int sq = squawkOf(r);
     const char* meaning = squawkMeaning(sq);
-    if (meaning && said_.insert("sq|" + lower(r.ident)).second) {
+    if (meaning && said_.insert("sq|" + str::lower(r.ident)).second) {
         out.kind = RareKind::EmergencySquawk;
         out.text = "Aircraft " + r.ident + " is squawking " + std::to_string(sq) + " (" + meaning + ")";
-        known_.insert(lower(r.mode));
+        known_.insert(str::lower(r.mode));
         return true;
     }
     if (r.ident.size() == 9 && std::all_of(r.ident.begin(), r.ident.end(), [](unsigned char c) { return std::isdigit(c); })) {
@@ -86,11 +85,11 @@ bool RareWatcher::check(const msgdb::Record& r, RareCatch& out) {
         if (isShipDistress(i.kind) && said_.insert("sart|" + r.ident).second) {
             out.kind = RareKind::SartBeacon;
             out.text = std::string(mmsiKindName(i.kind)) + " beacon heard: " + r.ident;
-            known_.insert(lower(r.mode));
+            known_.insert(str::lower(r.mode));
             return true;
         }
     }
-    if (!r.mode.empty() && known_.insert(lower(r.mode)).second) {
+    if (!r.mode.empty() && known_.insert(str::lower(r.mode)).second) {
         out.kind = RareKind::FirstOfMode;
         out.text = "First " + r.mode + " message ever heard here";
         return true;
@@ -117,7 +116,7 @@ Dossier dossier(const msgdb::Db& db, const std::string& ident) {
     std::vector<double> freqs;
     double posT = -1;
     for (msgdb::Record& r : db.query(f)) {
-        if (lower(r.ident) != lower(ident)) continue;   // the filter is a substring match
+        if (str::lower(r.ident) != str::lower(ident)) continue;   // the filter is a substring match
         if (!d.messages) d.first = d.last = r.time;
         d.messages++;
         d.first = std::min(d.first, r.time);

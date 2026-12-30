@@ -3,6 +3,7 @@
 
 // Ham keyboard modes: text to audio for PSK31 / PSK63, RTTY, CW and the hfdig keyboard families, the transmit limits and the macros.
 #include "dect2/ham/ham_kbd.h"
+#include "dect2/common/str.h"
 #include "dect2/cw/cw_morse.h"
 #include "dect2/psk/psk_varicode.h"
 #include "dect2/psk/psk_tel.h"
@@ -22,7 +23,6 @@ namespace dect2::ham {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-std::string upper(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 }
 
 const std::vector<KbdPreset>& kbdPresets() {
@@ -206,7 +206,7 @@ std::vector<float> renderRtty(const KbdPreset& p, const std::string& text, doubl
     std::vector<int> codes;
     bool figs = false;
     codes.push_back(31);
-    for (char ch0 : upper(text)) {
+    for (char ch0 : str::upper(text)) {
         if (ch0 == '\n') { codes.push_back(8); codes.push_back(2); continue; }
         int code = -1;
         bool needFigs = false;
@@ -370,8 +370,8 @@ std::vector<float> renderFsq(const KbdPreset& p, const std::string& text, double
 }  // namespace
 
 std::string kbdFsqLine(const std::string& myCall, const std::string& toCall, const std::string& body) {
-    const std::string to = upper(toCall);
-    return fsqFrame(upper(myCall), to.empty() ? body : to + " " + body, !to.empty());
+    const std::string to = str::upper(toCall);
+    return fsqFrame(str::upper(myCall), to.empty() ? body : to + " " + body, !to.empty());
 }
 
 std::vector<float> kbdRender(const KbdPreset& p, const std::string& text, double centreHz, double cwWpm, std::string& err) {
@@ -449,7 +449,7 @@ bool kbdExpand(const std::string& t, const KbdStation& s, std::string& out, std:
                              : k == "CALL" ? &s.call : k == "NAME" ? &s.name : k == "RST" ? &s.rst : nullptr;
         if (!v) { out += t.substr(i, e - i + 1); i = e + 1; continue; }
         if (v->empty()) { ok = false; if (missing && missing->find(k) == std::string::npos) *missing += (missing->empty() ? "" : ", ") + k; }
-        out += upper(*v);
+        out += str::upper(*v);
         i = e + 1;
     }
     return ok;
@@ -457,18 +457,18 @@ bool kbdExpand(const std::string& t, const KbdStation& s, std::string& out, std:
 
 std::vector<std::string> kbdCallsInText(const std::string& text, const std::string& myCall) {
     std::vector<std::string> r;
-    const std::string me = upper(myCall);
-    for (const auto& c : cw::callsigns(upper(text))) if (c != me && hamCallValid(c)) r.push_back(c);
+    const std::string me = str::upper(myCall);
+    for (const auto& c : cw::callsigns(str::upper(text))) if (c != me && hamCallValid(c)) r.push_back(c);
     return r;
 }
 
 QsoRecord kbdLogRecord(const KbdPreset& p, const KbdStation& s, double freqHz, double startUtc, double endUtc, const std::string& rstSent, const std::string& rstRcvd) {
     QsoRecord q;
-    q.call = upper(s.call);
+    q.call = str::upper(s.call);
     q.mode = p.adifMode;
     q.submode = p.adifSub;
     q.rstSent = rstSent; q.rstRcvd = rstRcvd;
-    q.myCall = upper(s.myCall); q.myGrid = upper(s.myGrid);
+    q.myCall = str::upper(s.myCall); q.myGrid = str::upper(s.myGrid);
     q.freqHz = freqHz; q.startUtc = startUtc; q.endUtc = endUtc;
     return q;
 }

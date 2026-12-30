@@ -174,7 +174,6 @@ struct Fy4Generator::Impl {
 Fy4Generator::Fy4Generator(const Fy4GenConfig& c) : p_(std::make_unique<Impl>(c)) {}
 Fy4Generator::~Fy4Generator() = default;
 void Fy4Generator::generate(cf32* out, size_t n) { p_->sig->generate(out, n); }
-uint64_t Fy4Generator::cadusSent() const { return p_->cadus; }
 
 // ---------------------------------------------------------------- S-VISSR
 void svissrTestLine(int line, uint8_t* ir1, uint8_t* ir2, uint8_t* ir3, uint8_t* ir4, uint8_t* vis4) {

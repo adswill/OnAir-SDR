@@ -105,7 +105,4 @@ inline bool lines(const Info& i, Lines& L) {
     return true;
 }
 
-// fields for the map upload / CSV: only the derived figures
-inline bool isDerived(const Info& i) { return i.v.src == KinSource::Derived; }
-
 }  // namespace derivedkin

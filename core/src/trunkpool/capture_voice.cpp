@@ -3,6 +3,7 @@
 
 // See capture_voice.h.
 #include "dect2/trunkpool/capture_voice.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dmr/dmr_rx.h"
 #include "dect2/dsp/dc_notch.h"
 #include "dect2/dsp/fm_front.h"
@@ -39,7 +40,6 @@ Dec decoderOf(Proto p) {
     default: return Dec::Analog;   // Motorola Type II analog, EDACS, MPT 1327, LTR, other
     }
 }
-double nowCpu() { using namespace std::chrono; return duration<double>(steady_clock::now().time_since_epoch()).count(); }
 }
 
 struct CaptureVoice::Dc { DcNotch n; };
@@ -177,12 +177,7 @@ void CaptureVoice::closeSlice(int slice) {
 }
 
 bool CaptureVoice::sliceOpen(int i) const { return i >= 0 && (size_t)i < s_.size() && s_[(size_t)i]->open; }
-bool CaptureVoice::sliceDigital(int i) const { return sliceOpen(i) && s_[(size_t)i]->dec != Dec::Analog; }
-double CaptureVoice::sliceHz(int i) const { return sliceOpen(i) ? s_[(size_t)i]->hz : 0; }
-Proto CaptureVoice::sliceProto(int i) const { return sliceOpen(i) ? s_[(size_t)i]->proto : Proto::Other; }
-const P25Receiver* CaptureVoice::sliceP25(int i) const { return sliceOpen(i) ? s_[(size_t)i]->p25.get() : nullptr; }
 uint64_t CaptureVoice::sliceVoiceFrames(int i) const { return sliceOpen(i) ? s_[(size_t)i]->frames : 0; }
-double CaptureVoice::sliceRateHz(int i) const { return sliceOpen(i) ? s_[(size_t)i]->ddc.outRate() : 0; }
 double CaptureVoice::cpuShare(int i) const {
     if (i < 0 || (size_t)i >= s_.size()) return 0;
     const double t = nowSec();
@@ -222,7 +217,7 @@ void CaptureVoice::feed(const cf32* x, size_t n) {
     for (size_t i = 0; i < s_.size(); i++) {
         Slice& v = *s_[i];
         if (!v.open) continue;
-        const double t0 = nowCpu();
+        const double t0 = steadyNowSec();
         const std::vector<cf32>& c = v.ddc.process(in, n);
         if (!c.empty()) {
             switch (v.dec) {
@@ -260,7 +255,7 @@ void CaptureVoice::feed(const cf32* x, size_t n) {
             }
             }
         }
-        v.cpu += nowCpu() - t0;
+        v.cpu += steadyNowSec() - t0;
     }
 }
 

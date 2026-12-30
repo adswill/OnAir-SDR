@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/voice/codec_setup.h"
+#include "dect2/common/str.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/codec/speech_codec.h"
 #include <cctype>
@@ -27,7 +28,6 @@ const char* setupOsName(SetupOs os) {
 }
 
 namespace {
-std::string lowerS(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 }
 
 // How a plug-in gets made: the build helper (tools/codec-builder) only knows these ids.
@@ -74,8 +74,8 @@ std::vector<SetupItem> codecSetupStatus(const std::vector<codec::CodecDir>& dirs
                 const std::string stem = "onair-codec-" + it.id;
                 for (const auto& d : dirs) {
                     for (const auto& f : p.listDir(d.path)) {
-                        const std::string lf = lowerS(f);
-                        if (lf.find(lowerS(it.id)) == std::string::npos || lf == lowerS(it.fileName)) continue;
+                        const std::string lf = str::lower(f);
+                        if (lf.find(str::lower(it.id)) == std::string::npos || lf == str::lower(it.fileName)) continue;
                         if (lf.find("onair") == std::string::npos && lf.find("codec") == std::string::npos && lf.find(stem) == std::string::npos) continue;
                         it.detail += ". Found a file with a different name in " + d.path + ": \"" + f + "\" (rename it to exactly " + it.fileName + ")";
                         break;

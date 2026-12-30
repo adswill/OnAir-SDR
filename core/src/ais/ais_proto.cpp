@@ -59,9 +59,6 @@ Bits burstLineBits(const Bits& payload) {
     return line;
 }
 
-// ---- messages
-const char* shipTypeText(int t) { return aisShipTypeText(t); }
-
 // ---- NMEA 0183
 std::vector<std::string> toNmea(const Bits& payload, char ch, int seqId) {
     int fill = 0;

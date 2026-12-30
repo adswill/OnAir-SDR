@@ -41,7 +41,6 @@ public:
     void setVolume(float v);
     void setMuted(bool m);
     void setSilent(bool s);                     // decode but never open the sound device
-    void setOswTap(std::function<void(const smartnet::Osw&)> cb);                                      // tests
     void setAudioTap(std::function<void(int tg, const float* x, size_t n, int rate)> cb);              // tests: the sound of each followed call
 private:
     struct Impl;

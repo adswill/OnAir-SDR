@@ -745,12 +745,6 @@ std::string saveFileDialog(const char* name) {
 #if defined(__linux__)
 std::vector<std::string> cjkFontCandidatesFixed(const std::string& lang);
 #endif
-std::vector<std::string> uiFontCandidates() {
-    return {"C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-            "C:/Windows/Fonts/segoeui.ttf"};
-}
 #if defined(__linux__)
 // #336: Fedora, Slackware, Arch and others keep the CJK fonts in folders the fixed list does not name. Ask fontconfig for a font that covers each
 // language, then look through the font folders for the usual CJK families.

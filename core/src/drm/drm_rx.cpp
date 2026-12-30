@@ -299,6 +299,7 @@ struct DrmReceiver::Impl {
     bool sroRefValid = false, sroHave = false;
     bool sroWinHave = false;          // the clock offset of the last whole measuring window (sroWinEst), for the consistency test
     double sroWinEst = 0;
+    int sroAgree = 0;                 // windows in a row that agreed with the one before
     uint64_t sroRejected = 0;
     uint64_t statSearchRuns = 0;
     float levelDb = -120;
@@ -347,6 +348,7 @@ struct DrmReceiver::Impl {
         buf.clear(); base = 0; total = 0; lastSearch = 0;
         other.front.reset(); other.buf.clear(); other.base = 0; other.total = 0; lastSearchE = 0;
         pendE.clear(); pendHave = false;
+        lineTab.clear(); lineNext = 72000;
         phase = kSearch;
         mirror = false; mirrorFails = 0;
         blockedMode = -1; blockedUntil = 0;
@@ -734,7 +736,8 @@ struct DrmReceiver::Impl {
                 }
         }
         eqNext = -1;
-        lag = 2 * gy;                                    // the Wiener filter uses the pilots up to 2 gy symbols ahead
+        lag = 3 * gy; pdp.assign(kPB, 0.0); pdpN = 0; cRef = back; foldN = 0; for (double& e : foldErr) e = 0; noiseRaw = 0; hpow2 = 0; carN.clear(); carP.clear(); carH.clear(); carCnt = 0; fw.clear();
+        //                                   // the Wiener filter uses the pilots up to 2 gy symbols ahead
         framesSync = 0; facOkSince = 0; facBadRun = 0; cpBadRun = 0;
         tauRef = 0; tauMidRel = 0; tauSlope = 0; tauHist.clear();
         sigma2 = 0; sigma2R = 0; snrSm = 0; hPow = 0; dopplerSm = 0; delaySpreadMs = 0; accR = accP = accRr = accRi = acc2r = acc2i = 0;
@@ -742,13 +745,14 @@ struct DrmReceiver::Impl {
         wien.clear(); wienOk = false; wienMse = 0; statN = 0; pilotP = 0;
         hold = false; holdSnrDb = 30; holdStart = 0; holdEnd = -1; holdSymsAtFrame = holdSyms; fadedRun = 0;
         lastReacq = 0; offCal = false; off0 = 0; lastCal = 0; reacqVotes = 0;
-        sroPpm = corrPpm; sroRefSi = 150; sroRefTau = 0; sroRefValid = false; sroHave = false; sroWinHave = false; sroWinEst = 0;
+        sroPpm = corrPpm; sroRefSi = 150; sroRefTau = 0; sroRefValid = false; sroHave = false; sroWinHave = false; sroAgree = 0; sroWinEst = 0;
         occRef = -2;
         gridOcc = -3;
         be.setMode(mode);
         be.frameLost();
         setupLattice();
         phase = kTrack;
+        lineTab.erase(std::remove_if(lineTab.begin(), lineTab.end(), [&](const Line& q) { return nearTone(q.w * kFs / (2 * kPi)); }), lineTab.end());
         char b[160];
         snprintf(b, sizeof b, "DRM: signal found: mode %c%s, carrier offset %+.1f Hz, guard correlation %.2f", mp.name, mode == kModeE ? " (DRM+)" : "", fHz, a.rho);
         log(b);
@@ -759,6 +763,8 @@ struct DrmReceiver::Impl {
         int lo, hi;
         auto L = be.layout();
         if (L) { lo = L->kmin; hi = L->kmax; } else { lo = kSafe[mode][0]; hi = kSafe[mode][1]; }
+        // the noise and the weights per carrier belong to the old range
+        if (lo != kEqLo || hi != kEqHi) { carN.clear(); carP.clear(); carH.clear(); carCnt = 0; fw.clear(); }
         kEqLo = lo; kEqHi = hi;
         // lattice carriers over the whole kept range
         kG0 = kLoW;
@@ -827,7 +833,13 @@ struct DrmReceiver::Impl {
         std::nth_element(tmpM.begin(), tmpM.begin() + (ptrdiff_t)(n / 2), tmpM.end());
         const float thr = med + 10.f * tmpM[n / 2];
         if (!(thr > 0)) return;
-        for (size_t i = 0; i < n; i++) if (blankMag[i] > thr) w[i] *= thr / blankMag[i];
+        // a hit sample goes to zero with the neighbours that still stand out: what a clipped one leaves is 12 dB above the signal
+        const float edge = 2.f * med; size_t clear = 0;
+        for (size_t i = 0; i < n; i++) if (blankMag[i] > thr) {
+            size_t a = i, b = i + 1; while (a > clear && blankMag[a - 1] > edge) a--; while (b < n && blankMag[b] > edge) b++;
+            for (size_t k = a; k < b; k++) w[k] = cf32(0, 0);
+            i = clear = b;
+        }
     }
 
     // ---------------------------------------------------------------- one symbol
@@ -875,7 +887,7 @@ struct DrmReceiver::Impl {
         // see frameDone(), and the acquisition looks for the signal in the background)
         if (cpBadRun >= 6 && facOkSince == 0) { DIAG_DEBUG(563856, "The DRM signal lost its OFDM guard interval structure for 6 symbols before any FAC had decoded, so the lock is judged false and the search restarts."); restartSearch("the signal lost its OFDM structure"); return true; }
         if (!frameSync) {
-            frameSyncStep(t);
+            frameSyncHyp(t);
         } else {
             lattice(t);
             holdDetect(t);
@@ -894,40 +906,37 @@ struct DrmReceiver::Impl {
         }
     }
 
-    // time reference correlation of one symbol; decides the frame start
-    void frameSyncStep(int64_t t) {
-        const SymRec& R = rec(t);
-        cf32 acc(0, 0); double nrm = 0;
-        for (const Pair& p : timePairs) {
-            const cf32 ya = R.Y[(size_t)(p.a - kLoW)], yb = R.Y[(size_t)(p.b - kLoW)];
-            acc += yb * std::conj(ya) * std::conj(p.rb) * p.ra * p.comp;
-            nrm += (double)std::abs(ya) * std::abs(yb);
-        }
-        const int h = (int)(t % ns);
-        syncAcc[(size_t)h] += acc / (float)(nrm + 1e-30);
-        syncCnt[(size_t)h]++;
+    // frame start for a channel with several paths: the correlation is tried for kDly delays over the guard interval, so that echoes do not cancel it
+    static constexpr int kDly = 81;
+    std::vector<cf32> hypAcc; std::vector<double> hypN; std::vector<int> hypC;
+    void frameSyncHyp(int64_t t) {
+        if (t == 0 || (int)hypAcc.size() != kDly * ns) { hypAcc.assign((size_t)(kDly * ns), cf32(0, 0)); hypN.assign((size_t)ns, 0.0); }
+        const SymRec& R = rec(t); const int h = (int)(t % ns);
+        // the time reference cells against their known values, turned into the delay domain: the right symbol shows the paths as peaks, whatever
+        // their phases; the powers (over all delays) of the frames add up
+        const RefTable& tr = kTimeRefs[mode]; cf32 c[64]; double e = 0; const int nr = std::min(64, tr.n);
+        for (int i = 0; i < nr; i++) { c[i] = R.Y[(size_t)(tr.data[i][0] - kLoW)] * std::polar(1.f, (float)(-2 * kPi * tr.data[i][1] / 1024.0)); const float m = std::abs(c[i]); if (m > 0) c[i] /= std::sqrt(m); e += std::abs(c[i]) * std::abs(c[i]); }
+        double best = 0;
+        for (int q = 0; q < kDly; q++) { cf32 a(0, 0); const double tau = back + (q - kDly / 2) * (2.7 * G / kDly); for (int i = 0; i < nr; i++) a += c[i] * std::polar(1.f, (float)(2 * kPi * tr.data[i][0] * tau / N)); const double v = std::norm(a) / (nr * e + 1e-30); hypAcc[(size_t)(q * ns + h)] += (float)v; best = std::max(best, v); }
+        hypN[(size_t)h] += best; hypC.resize((size_t)ns); if (t < ns) hypC[(size_t)h] = 0; hypC[(size_t)h]++;
         if (t < 2 * ns) return;
-        // best and second best position
-        int b = 0; double bv = -1, sv = -1;
-        for (int i = 0; i < ns; i++) { const double v = std::abs(syncAcc[(size_t)i]); if (v > bv) { bv = v; b = i; } }
-        for (int i = 0; i < ns; i++) if (i != b) sv = std::max(sv, (double)std::abs(syncAcc[(size_t)i]));
-        const double mean = bv / std::max(1, syncCnt[(size_t)b]);
-        if (bv > 2.4 * sv && mean > 0.12 && syncCnt[(size_t)b] >= 2) {
-            h0 = b;
-            frameSync = true;
-            // everything stored so far gets its lattice values; the equalisation starts at the oldest frame start still stored
-            int64_t oldest = std::max<int64_t>(0, t - kRing + 8);
+        auto val = [&](int i) { return hypN[(size_t)i] / std::max(1, hypC[(size_t)i]); };
+        int b = 0; double bv = -1, sv = -1, sum = 0; std::vector<double> vv; for (int i = 0; i < ns; i++) { const double v = val(i); vv.push_back(v); if (v > bv) { bv = v; b = i; } }
+        for (int i = 0; i < ns; i++) if (i != b) { sv = std::max(sv, vv[(size_t)i]); sum += vv[(size_t)i]; }
+        const double looks = (double)(t / ns);if (bv > (looks >= 5 ? 1.2 : looks >= 4 ? 1.35 : 1.5) * sv && bv > 1.35 * sum / (ns - 1)) {
+            h0 = b; frameSync = true;
+            // where the paths are: the middle of the delays that correlate at least 0.8 of the best
+            { double bm = 0, a = 0, w = 0; for (int q = 0; q < kDly; q++) bm = std::max(bm, (double)std::abs(hypAcc[(size_t)(q * ns + b)])); for (int q = 0; q < kDly; q++) { const double m = std::abs(hypAcc[(size_t)(q * ns + b)]); if (m > 0.5 * bm) { a += q - kDly / 2; w++; } }
+              const int mv = (int)std::lround(a / w * 2.7 * G / kDly); if (std::abs(mv) > G / 4) { Dacc += mv; cRef += mv; } }
+            hypAcc.clear();
+            const int64_t oldest = std::max<int64_t>(0, t - kRing + 8);
             for (int64_t i = oldest; i <= t; i++) lattice(i);
-            int64_t first = oldest;
-            while (sOf(first) != 0) first++;
-            eqNext = first;
-            framesSync = 0;
-            char b2[120];
-            snprintf(b2, sizeof b2, "DRM: frame start found (time reference correlation %.2f)", mean);
-            log(b2);
+            int64_t first = oldest; while (sOf(first) != 0) first++;
+            eqNext = first; framesSync = 0; char b2[120]; snprintf(b2, sizeof b2, "DRM: frame start found (time reference correlation %.2f)", bv); log(b2);
             drainEqualize(t);
         } else if (t > 10 * ns) {
             DIAG_DEBUG(714752, "No DRM frame start was found in the search window (%lld symbols), so the search for the signal restarts.", (long long)t);
+            hypAcc.clear();
             restartSearch("no frame start");
         }
     }
@@ -1094,7 +1103,16 @@ struct DrmReceiver::Impl {
             acc += yb * std::conj(ya);
         }
         if (std::abs(acc) < 1e-12) return;
-        steerFreq(t, std::arg(acc) / (2 * kPi * (double)Ts / fs));   // Hz
+        double epsT = std::arg(acc) / (2 * kPi * (double)Ts / fs);
+        // the gain references of the whole band, gy symbols apart: three tones can all sit in the nulls of an echo
+        if (t >= gy) if (const SymRec *P = recIf(t - gy), *Q = recIf(t); P && Q) {
+            cf32 g(0, 0); for (int j = 0; j < nGridW; j++) g += Q->Hr[(size_t)j] * std::conj(P->Hr[(size_t)j]);
+            const double epsP = std::arg(g) / (2 * kPi * (double)gy * Ts / fs), amb = fs / ((double)gy * Ts);
+            tonePw += 0.05 * (std::abs(acc) / 3 - tonePw); pilPw += 0.05 * (std::abs(g) / std::max(1, nGridW / gy) - pilPw);
+            const double d = std::fabs(epsT - epsP), turns = std::round((epsT - epsP) / amb);
+            if (turns == 0 || tonePw < 0.3 * pilPw || std::fabs(d - std::fabs(turns) * amb) > 1.0) epsT = epsP;   // else a jump beyond what the pilots can tell
+        }
+        steerFreq(t, epsT);   // Hz
     }
     void steerFreq(int64_t t, double eps) {
         if (hold) return;                              // a fade: the phase of noise says nothing; the frequency holds
@@ -1127,6 +1145,145 @@ struct DrmReceiver::Impl {
         if (hold) holdSyms++;
     }
 
+    // ---- two dimensional Wiener estimate
+    static constexpr int kPB = 128;          // bins of the averaged delay profile over N / gx samples
+    static constexpr int kT7 = 7;
+    static constexpr double kPdpAlpha = 0.03, kPdpFloor = 0.002;   // averaging of the profile per symbol; power assumed at every delay of the guard interval
+    static constexpr int kFreqTaps = 24;
+    std::vector<double> pdp; int pdpN = 0; double cRef = 0, noiseRaw = 0, hpow2 = 0;
+    std::vector<float> w7; std::vector<double> w7mse, w7n; double w7P = 0;
+    struct FW { int start; std::vector<cf32> w; double mse; };
+    std::vector<FW> fw;                      // per carrier
+    std::vector<double> carN, carP, carH; int carCnt = 0;   // noise per carrier from its excess power
+    std::vector<double> nCell;
+    void timeWeights() {
+        const double sig = noiseRaw > 0 ? noiseRaw : sigma2, P = std::max(pilotP, 1e-12);
+        const double fd = 1.5 * dopplerSm + std::min(0.5, 0.3 + 2 * dopplerSm), symSec = (double)Ts / fs, beta = std::max(1e-5, sig / P);
+        auto Rt = [&](double dt) { const double a = kPi * fd * dt; return std::exp(-a * a); };
+        w7.assign((size_t)gy * kT7, 0.f); w7mse.assign((size_t)gy, 0); w7n.assign((size_t)gy, 0); w7P = P;
+        for (int d = 0; d < gy; d++) {
+            double tau[kT7], A[kT7][kT7 + 1];
+            for (int m = 0; m < kT7; m++) tau[m] = (double)((m - kT7 / 2) * gy - d) * symSec;
+            for (int i = 0; i < kT7; i++) { for (int j = 0; j < kT7; j++) A[i][j] = Rt(tau[i] - tau[j]) + (i == j ? beta : 0); A[i][kT7] = Rt(tau[i]); }
+            for (int c = 0; c < kT7; c++) { const double p = A[c][c]; for (int k = c; k <= kT7; k++) A[c][k] /= p; for (int r = 0; r < kT7; r++) if (r != c) { const double f = A[r][c]; for (int k = c; k <= kT7; k++) A[r][k] -= f * A[c][k]; } }
+            double sw = 0; for (int m = 0; m < kT7; m++) sw += A[m][kT7];
+            double wr = 0, w2 = 0, wRw = 0;
+            for (int m = 0; m < kT7; m++) A[m][kT7] /= sw;
+            for (int m = 0; m < kT7; m++) { const double w = A[m][kT7]; w7[(size_t)(d * kT7 + m)] = (float)w; wr += w * Rt(tau[m]); w2 += w * w; for (int q = 0; q < kT7; q++) wRw += w * A[q][kT7] * Rt(tau[m] - tau[q]); }
+            w7n[(size_t)d] = w2; w7mse[(size_t)d] = std::max(0.0, P * (1 - 2 * wr + wRw)) + sig * w2;
+        }
+    }
+    // the weights in frequency, for every carrier from its kL nearest lattice points, from the measured delay profile
+    void freqWeights(int nJ) {
+        const int kL = std::min(nJ, kFreqTaps), W = kEqHi - kEqLo + 1;
+        const double span = (double)N / gx, bs = span / kPB;
+        double tot = 0; std::vector<double> p((size_t)kPB, 0.0);
+        const double nf = pdpNoise; double top = 0; for (double v : pdp) top = std::max(top, v);
+        for (int b = 0; b < kPB; b++) { const double tau = (b - kPB / 2) * bs; const bool in = std::fabs(tau) <= 0.62 * G; p[(size_t)b] = pdp[(size_t)b] > (in ? 1.6 * nf : std::max(5 * nf, 0.01 * top)) ? pdp[(size_t)b] - nf : 0; tot += p[(size_t)b]; }
+        if (tot <= 0) return;
+        for (int b = 0; b < kPB; b++) { const double tau = (b - kPB / 2) * bs; if (std::fabs(tau) <= 0.5 * G) p[(size_t)b] += kPdpFloor * tot / ((double)G / bs); }
+        tot = 0; for (double v : p) tot += v;
+        // correlation over a distance of q carriers, q = -(kL gx) .. (kL gx)
+        const int Q = kL * gx + gx; std::vector<std::complex<double>> r((size_t)Q + 1);
+        for (int q = 0; q <= Q; q++) { std::complex<double> a = 0; for (int b = 0; b < kPB; b++) if (p[(size_t)b] > 0) a += p[(size_t)b] * std::polar(1.0, -2 * kPi * q * (b - kPB / 2) * bs / (double)N); r[(size_t)q] = a / tot; }
+        auto Rf = [&](int q) { return q >= 0 ? r[(size_t)std::min(q, Q)] : std::conj(r[(size_t)std::min(-q, Q)]); };
+        double mt = 0; for (double v : w7mse) mt += v; mt /= gy;
+        fw.assign((size_t)W, FW{});
+        std::vector<std::complex<double>> A((size_t)kL * kL), y((size_t)kL); int have = -1;
+        for (int k = kEqLo; k <= kEqHi; k++) {
+            const double pos = (double)(k - (kG0 + jLo * gx)) / gx; int st = (int)std::lround(pos - 0.5 * (kL - 1)); st = std::max(0, std::min(nJ - kL, st));
+            if (st != have) {
+                have = st;
+                for (int i = 0; i < kL; i++) for (int j = 0; j <= i; j++) { A[(size_t)(i * kL + j)] = Rf((i - j) * gx); if (i == j) A[(size_t)(i * kL + j)] += std::max(1e-6, mt / w7P * noiseMul(kG0 + (jLo + st + i) * gx)); }
+                for (int i = 0; i < kL; i++) for (int j = 0; j <= i; j++) { std::complex<double> v = A[(size_t)(i * kL + j)]; for (int q = 0; q < j; q++) v -= A[(size_t)(i * kL + q)] * std::conj(A[(size_t)(j * kL + q)]); if (i == j) A[(size_t)(i * kL + i)] = std::sqrt(std::max(1e-12, v.real())); else A[(size_t)(i * kL + j)] = v / A[(size_t)(j * kL + j)].real(); }
+            }
+            // E[h_k conj(g_i)] = Rf(k - k_i); solve (R + N) x = conj -> weights
+            std::vector<std::complex<double>> b((size_t)kL);
+            for (int i = 0; i < kL; i++) b[(size_t)i] = Rf(kG0 + (jLo + st + i) * gx - k);
+            const auto rhs = b;
+            for (int i = 0; i < kL; i++) { auto v = b[(size_t)i]; for (int q = 0; q < i; q++) v -= A[(size_t)(i * kL + q)] * b[(size_t)q]; b[(size_t)i] = v / A[(size_t)(i * kL + i)].real(); }
+            for (int i = kL - 1; i >= 0; i--) { auto v = b[(size_t)i]; for (int q = i + 1; q < kL; q++) v -= std::conj(A[(size_t)(q * kL + i)]) * b[(size_t)q]; b[(size_t)i] = v / A[(size_t)(i * kL + i)].real(); }
+            FW& f = fw[(size_t)(k - kEqLo)]; f.start = st; f.w.resize((size_t)kL); double red = 0;
+            for (int i = 0; i < kL; i++) { f.w[(size_t)i] = cf32(std::conj(b[(size_t)i])); red += (std::conj(b[(size_t)i]) * rhs[(size_t)i]).real(); }
+            f.mse = std::max(0.0, 1 - red) * w7P;
+        }
+    }
+        double tonePw = 0, pilPw = 0;
+    int carBad = 0; double pdpNoise = 0; bool pdpFree = true;
+    double noiseMul(int k) const { if (carN.empty() || k < kEqLo || k > kEqHi) return 1; return carN[(size_t)(k - kEqLo)]; }
+    // power on each carrier above what its channel explains: a carrier of an AM station, a neighbour's edge
+    void carrierNoise() {
+        if (carCnt < 16 || noiseRaw <= 0) return;
+        const int W = kEqHi - kEqLo + 1; const double n0 = 2 * noiseRaw; carN.assign((size_t)W, 1.0);
+        for (int i = 0; i < W; i++) { const double ex = carP[(size_t)i] - carH[(size_t)i]; const double lim = 0.35 * carH[(size_t)i] + 1.5 * n0; if (ex > lim && carCnt >= 40) carN[(size_t)i] = ex / n0;
+            // far above its neighbours: an interferer that the pilots follow too
+            static thread_local std::vector<double> nb; nb.assign(carP.begin() + std::max(0, i - 12), carP.begin() + std::min(W, i + 13)); std::nth_element(nb.begin(), nb.begin() + (ptrdiff_t)nb.size() / 2, nb.end()); const double md = nb[nb.size() / 2];
+            if (carP[(size_t)i] > 4 * md + n0) carN[(size_t)i] = std::max(carN[(size_t)i], (carP[(size_t)i] - md) / n0); }
+        carBad = 0; for (double v : carN) carBad += v > 6;
+    }
+    // The lattice cannot tell a delay from one N / gx away. The time reference cells of the first symbol of a frame lie between its carriers too: the
+    // channel is interpolated there for windows of delays at several places, the right place predicts them best.
+    static constexpr int kFold = 4, kFoldTaps = 6;
+    double foldErr[2 * kFold + 1] = {}; int foldN = 0;
+    void foldTest(int64_t t, int nJ, double bs) {
+        const RefTable& tr = kTimeRefs[mode]; const SymRec& R = rec(t); const int occ = be.layout() ? be.layout()->occ : -1; int used = 0;
+        const cf32 cpe = std::polar(1.f, useHc ? -R.cpe : 0.f);
+        double err[2 * kFold + 1] = {};
+        for (int i = 0; i < tr.n; i++) {
+            const int k = tr.data[i][0], rel = k - (kG0 + jLo * gx), j0 = floorDiv(rel, gx), f = rel - j0 * gx; cf32 ref;
+            if (f == 0 || j0 < kFoldTaps - 1 || j0 + kFoldTaps >= nJ || !pilotRef(mode, occ, 0, k, ref)) continue;
+            const cf32 h = R.Y[(size_t)(k - kLoW)] / ref * cpe; used++;
+            for (int m = -kFold; m <= kFold; m++) {
+                const double th = 2 * kPi * (cRef + m * kPB / (2 * kFold) * bs) / N; cf32 a(0, 0); double sum = 0;
+                for (int q = 1 - kFoldTaps; q <= kFoldTaps; q++) { const double u = q - (double)f / gx, w = std::sin(kPi * u) / (kPi * u) * (0.5 + 0.5 * std::cos(kPi * u / kFoldTaps)); sum += w; a += G1[(size_t)(j0 + q)] * (float)w * std::polar(1.f, (float)(th * (q * gx - f))); }
+                err[m + kFold] += std::norm(h - a / (float)sum);
+            }
+        }
+        if (used < 4) return;
+        foldN++; int b = kFold; for (int m = 0; m <= 2 * kFold; m++) { foldErr[m] = 0.85 * foldErr[m] + err[m]; if (foldErr[m] < foldErr[b]) b = m; }
+        if (foldN < 2 || foldErr[b] > (foldN < 4 ? 0.35 : 0.6) * foldErr[kFold]) return;
+        const int sh = (b - kFold) * kPB / (2 * kFold); std::vector<double> p2((size_t)kPB);
+        for (int i = 0; i < kPB; i++) p2[(size_t)i] = pdp[(size_t)posMod(i + sh, kPB)];
+        pdp.swap(p2); cRef += sh * bs; Dacc = (int)std::lround(cRef - back); fw.clear(); foldN = 0; for (double& e : foldErr) e = 0;
+    }
+    void estimate2d(int64_t t, int s, int nJ) {
+        for (int j = jLo; j <= jHi && !w7.empty(); j++) {
+            const int d = posMod(s % gy - posMod(j + qOff, gy), gy); const SymRec* tap[kT7]; bool all = true;
+            for (int m = 0; m < kT7 && all; m++) { tap[m] = recIf(t - d + (m - kT7 / 2) * gy); all = tap[m] != nullptr; }
+            if (!all) continue;
+            cf32 v(0, 0); for (int m = 0; m < kT7; m++) v += tap[m]->sel(useHc)[(size_t)j] * w7[(size_t)(d * kT7 + m)];
+            G1[(size_t)(j - jLo)] = v;
+        }
+        // delay profile around cRef: window, transform, average
+        const double span = (double)N / gx, bs = span / kPB;
+        static thread_local std::vector<cf32> g; g.assign((size_t)nJ, cf32(0, 0)); double wn = 0;
+        for (int j = 0; j < nJ; j++) { const int k = kG0 + (jLo + j) * gx; const double wd = noiseMul(k) > 6 ? 0.0 : 0.5 - 0.5 * std::cos(2 * kPi * (j + 0.5) / nJ); wn += wd * wd; g[(size_t)j] = G1[(size_t)j] * std::polar((float)wd, (float)(2 * kPi * cRef * k / N)); }
+        const double al = std::max(kPdpAlpha, 1.0 / (pdpN + 1));
+        std::vector<double> inst((size_t)kPB);
+        for (int b = 0; b < kPB; b++) { const cf32 st = std::polar(1.f, (float)(2 * kPi * (b - kPB / 2) / kPB)); cf32 r(1, 0), a(0, 0); for (int j = 0; j < nJ; j++) { a += g[(size_t)j] * r; r *= st; } inst[(size_t)b] = std::norm(a) / wn; }
+        if (!nearFade) { for (int b = 0; b < kPB; b++) pdp[(size_t)b] += al * (inst[(size_t)b] - pdp[(size_t)b]); pdpN++; }
+        { std::vector<double> o; for (int b = 0; b < kPB; b++) if (std::fabs((b - kPB / 2) * bs) > 0.62 * G + 2 * bs) o.push_back(pdp[(size_t)b]);
+          if (o.size() < 6) { pdpFree = false; pdpNoise = sigma2 > 0 ? sigma2 : 1e-3 * hPow; } else { pdpFree = true;
+          std::sort(o.begin(), o.end()); double a = 0; const size_t q = std::max<size_t>(1, o.size() * 6 / 10); for (size_t i = 0; i < q; i++) a += o[i]; pdpNoise = a / q * 1.08; } }
+        double w2 = 1; if (!w7n.empty()) { w2 = 0; for (double v : w7n) w2 += v; w2 /= gy; } else w2 = 0.75;
+        if (!pdpFree) { noiseRaw = sigma2; pdpNoise *= w2; }
+        else if (pdpN > 8) noiseRaw = std::max(pdpNoise / w2, 1e-9 * hPow);
+        if (s == 0 && pdpN > 6 && !nearFade) foldTest(t, nJ, bs);
+        // where the guard interval catches the most of it; the middle of what it catches becomes the centre
+        if (pdpN > 12 && !nearFade) {
+            const int gb = std::max(2, (int)(G / bs)); double best = -1; int lo = 0, hi = 0; std::vector<double> c((size_t)kPB + 1, 0.0);
+            double mx = 0; for (double v : pdp) mx = std::max(mx, v);
+            for (int b = 0; b < kPB; b++) { const double v = pdp[(size_t)b] > std::max(3 * pdpNoise, 0.004 * mx) ? pdp[(size_t)b] : 0; c[(size_t)b + 1] = c[(size_t)b] + v; }
+            for (int b = 0; b + gb <= kPB; b++) best = std::max(best, c[(size_t)(b + gb)] - c[(size_t)b]);
+            bool f = false; for (int b = 0; b + gb <= kPB; b++) if (c[(size_t)(b + gb)] - c[(size_t)b] >= 0.999 * best) { if (!f) { lo = b; f = true; } hi = b; }
+            double before = 0, after = 0;      // strong paths that the guard interval misses
+            for (int b = 0; b < kPB; b++) if (pdp[(size_t)b] > std::max(5 * pdpNoise, 0.02 * mx)) { if (b < lo) before += pdp[(size_t)b]; else if (b >= hi + gb) after += pdp[(size_t)b]; }
+            if (after > before) lo = std::max(lo, hi - 3); else if (before > 0) hi = std::min(hi, lo + 3);
+            const double mid = (0.5 * (lo + hi) + 0.5 * gb - kPB / 2 - 0.5) * bs;
+            if (std::fabs(mid) >= 0.75 * bs) { const int sh = mid > 0 ? 1 : -1; cRef += sh * bs; std::vector<double> p2((size_t)kPB, pdpNoise); for (int b = 0; b < kPB; b++) if (b + sh >= 0 && b + sh < kPB) p2[(size_t)b] = pdp[(size_t)(b + sh)]; pdp.swap(p2);  }
+        }
+        if ((s % (ns / 3) == 0 || fw.empty()) && pdpN >= 4) { if (statN >= 20) timeWeights(); else { w7mse.assign((size_t)gy, (noiseRaw > 0 ? noiseRaw : 1e-3 * hPow) * 0.75); w7P = std::max(1e-12, hPow > 0 ? hPow : 1.0); } carrierNoise(); freqWeights(nJ); }
+    }
     // channel estimate and equalised cells of symbol t (the pilots of symbols t - y .. t + y are there)
     void equalize(int64_t t) {
         const SymRec& R = rec(t);
@@ -1249,9 +1406,10 @@ struct DrmReceiver::Impl {
         if (!nearFade) tauRef += (tauNow - tauRef) * 0.15;   // in a fade the slope is that of noise: the delay holds
         // Timing: the window sits in the middle of the range of starts that see no neighbouring symbol, which is half a guard interval before the useful
         // part for one path and moves with the middle of the delay support for several (whole samples, with hysteresis).
-        const double tauC = tauRef + tauMidRel;
+        estimate2d(t, s, nJ);
+        const double tauC = cRef;
         const double err = (tauC - back) - Dacc;
-        if (!nearFade) { if (err > 1.0) Dacc++; else if (err < -1.0) Dacc--; }
+        if (!nearFade) { if (std::fabs(err) > 8) Dacc += (int)std::lround(err / 3); else if (err > 1.0) Dacc++; else if (err < -1.0) Dacc--; }
         // frequency interpolation, with the delay removed
         const double ramp = 2 * kPi * tauC / (double)N;
         for (int j = 0; j < nJ; j++) { const int k = kG0 + (jLo + j) * gx; G1[(size_t)j] *= std::polar(1.0f, (float)(ramp * k)); }
@@ -1270,12 +1428,15 @@ struct DrmReceiver::Impl {
                 acc += G1[(size_t)(jj - jLo)] * kk[(size_t)(m + J - 1)];
             }
             acc *= std::polar(1.0f, (float)(-ramp * k) + (useHc ? R.cpe : 0.f));   // the symbol's own common phase back on
+            if (!fw.empty()) { const FW& f = fw[(size_t)(k - kEqLo)]; acc = cf32(0, 0); for (size_t q = 0; q < f.w.size(); q++) acc += G1[(size_t)f.start + q] * f.w[q]; acc *= std::polar(1.0f, (float)(-ramp * k) + (useHc ? R.cpe : 0.f)); }
             Hhat[(size_t)(k - kEqLo)] = acc;
             hp += std::norm(acc);
         }
         hp /= W;
         hPow += (hp - hPow) * 0.1;
         // noise power of a cell: pilot noise times the pilot power gain (2), and the error of the channel estimate (what the Wiener filter leaves)
+        const double nc = noiseRaw > 0 ? 2.0 * noiseRaw : 2.0 * sigma2;
+        { const double a = std::max(0.015, 1.0 / (carCnt + 1)); const size_t W2 = (size_t)W; if (carP.size() != W2) { carP.assign(W2, 0); carH.assign(W2, 0); carCnt = 0; carN.clear(); } if (!nearFade) { for (int k = kEqLo; k <= kEqHi; k++) { const size_t i = (size_t)(k - kEqLo); cf32 rf; const double pw = pilotRef(mode, be.layout() ? be.layout()->occ : -1, s, k, rf) ? std::norm(rf) : 1.0; carP[i] += a * (std::norm(R.Y[(size_t)(k - kLoW)]) / pw - carP[i]); carH[i] += a * (std::norm(Hhat[i]) - carH[i]); } carCnt++; } }
         const double n0 = std::max(2.0 * sigma2 + (wienOk && wienerOn() ? wienMse : 0.0), 1e-9 * std::max(hPow, 1e-30));
         if (sigma2 > 0) {
             const double snr = hPow / std::max(2.0 * sigma2, 1e-30);   // the SNR of the cells (without the error of the channel estimate)
@@ -1287,7 +1448,7 @@ struct DrmReceiver::Impl {
             const cf32 h = Hhat[(size_t)(k - kEqLo)];
             const float p = std::norm(h);
             const size_t idx = (size_t)rows * (size_t)grid.width() + (size_t)(k - kEqLo);
-            if (p > 1e-20f) { grid.z[idx] = R.Y[(size_t)(k - kLoW)] / h; grid.w[idx] = (float)(p / n0); }
+            if (p > 1e-20f) { grid.z[idx] = R.Y[(size_t)(k - kLoW)] / h; grid.w[idx] = (float)(p / (fw.empty() ? n0 : std::max(1e-12, nc * noiseMul(k) + fw[(size_t)(k - kEqLo)].mse))); }
             else { grid.z[idx] = cf32(0, 0); grid.w[idx] = 0.f; }
         }
         if (t % 6 == 0) plots(t);
@@ -1307,10 +1468,12 @@ struct DrmReceiver::Impl {
                 // hundred ppm). A clock offset is the same from window to window: a window is taken when it agrees with the one before within 15 ppm
                 // (or its drift is small), so that the corrector is not steered by the channel; the offset shown is that of the windows taken.
                 if (dSym >= 130) {
-                    const bool consistent = sroWinHave && std::fabs(est - sroWinEst) < 15.0;
+                    // (in fast fading two windows agree by chance now and then: three have to)
+                    sroAgree = sroWinHave && std::fabs(est - sroWinEst) < 15.0 ? sroAgree + 1 : 0;
+                    const bool consistent = sroAgree >= (dopplerSm > 1 ? 2 : 1);
                     sroWinEst = est; sroWinHave = true;
                     if (consistent) { sroPpm = sroHave ? sroPpm + 0.5 * (est - sroPpm) : est; sroHave = true; }
-                    if (consistent || std::fabs(drift) < 15.0) {
+                    if (consistent || (std::fabs(drift) < 15.0 && dopplerSm <= 1)) {
                         corrPpm = std::max(-400.0, std::min(400.0, corrPpm + 0.8 * drift));
                         corr.setPpm(corrPpm);
                     } else sroRejected++;
@@ -1356,6 +1519,7 @@ struct DrmReceiver::Impl {
     // the file format). The stream is conjugated from here on until the next toggle.
     void toggleMirror() {
         mirror = !mirror;
+        for (auto& q : lineTab) { q.w = -q.w; q.osc = std::conj(q.osc); q.m = std::conj(q.m); q.last = std::conj(q.last); }
         for (auto& v : buf) v = std::conj(v);
         for (auto& v : other.buf) v = std::conj(v);
     }
@@ -1548,12 +1712,45 @@ struct DrmReceiver::Impl {
 
     // ---------------------------------------------------------------- feed and telemetry
     // one lane: front end, clock corrector, the mirror, into the lane's buffer
+    // steady carriers inside the channel (an AM station's carrier): found in the last 1.5 s, followed and taken out sample by sample
+    struct Line { double w; std::complex<double> osc{1, 0}, m{0, 0}, last{0, 0}; int n = 0; };
+    std::vector<Line> lineTab; uint64_t lineNext = 72000;
+    bool nearTone(double hz) const {
+        if (mode < 0 || mode == kModeE) return false;
+        const RefTable& ft = kFreqRefs[mode];
+        for (int i = 0; i < ft.n; i++) if (std::fabs(fHz + ft.data[i][0] * kFs / N - hz) < 5) return true;
+        return false;
+    }
+    void findLines(const std::vector<cf32>& b) {
+        if (b.size() < 72000) return; const int L = 24000, M = 4;   // 2 Hz bins, 3 windows of 0.5 s with a Hann window
+        double pw = 0; for (size_t i = b.size() - 4800; i < b.size(); i++) pw += std::norm(b[i]); pw /= 4800;
+        lineTab.erase(std::remove_if(lineTab.begin(), lineTab.end(), [&](const Line& q) { return q.n > 48000 && std::norm(q.m) < 1e-3 * pw; }), lineTab.end());
+        DrmFft f(L); std::vector<double> P((size_t)L, 0.0); std::vector<cf32> x((size_t)L); const cf32* z = b.data() + b.size() - 72000;
+        for (int sg = 0; sg < M; sg++) { for (int i = 0; i < L; i++) x[(size_t)i] = z[(size_t)sg * 16000 + (size_t)i] * (0.5f - 0.5f * std::cos(2 * (float)kPi * i / L)); f.forward(x.data()); for (int k = 0; k < L; k++) P[(size_t)k] += std::norm(x[(size_t)k]); }
+        for (int k = 0; k < L; k++) {
+            const double pk = P[(size_t)k]; if (pk < P[(size_t)((k + 1) % L)] || pk < P[(size_t)((k + L - 1) % L)]) continue;
+            double a = 0; for (int d = 4; d <= 40; d++) a += P[(size_t)((k + d) % L)] + P[(size_t)((k + L - d) % L)]; a /= 74;
+            // DRM's own reference tones stand 30 (mode B) to 70 times (mode D) above it: before the lock only what is far above that is a carrier,
+            // afterwards the places of the tones are known
+            if (pk < (phase != kTrack ? 250 : mode == 3 ? 45 : 25) * a) continue;
+            const double al = std::sqrt(P[(size_t)((k + L - 1) % L)]), be = std::sqrt(P[(size_t)((k + 1) % L)]), de = (be - al) / (2 * std::sqrt(pk) + 1e-30 + 0 * al) * 1.0;
+            double fb = k + std::clamp(de * 1.5, -0.5, 0.5); if (fb > L / 2) fb -= L; const double w = 2 * kPi * fb / L; bool known = phase == kTrack && nearTone(fb * kFs / L);
+            for (auto& q : lineTab) if (std::fabs(q.w - w) < 2 * kPi * 6 / kFs) known = true;
+            if (!known && lineTab.size() < 8) { Line q; q.w = w; lineTab.push_back(q);}
+        }
+    }
+    void cancelLines(std::vector<cf32>& v) {
+        for (auto& q : lineTab) { std::complex<double> st = std::polar(1.0, q.w); const double a = 2 * kPi * 1.5 / kFs;
+            for (auto& x : v) { q.osc *= st; const std::complex<double> d = std::complex<double>(x) * std::conj(q.osc); q.m += (q.n < 4800 ? 1e-3 : a) * (d - q.m); x -= cf32(q.m * q.osc);
+                if (++q.n % 4800 == 0) { q.osc /= std::abs(q.osc); if (q.n > 9600) { q.w += 0.2 * std::arg(q.m * std::conj(q.last)) / 4800; st = std::polar(1.0, q.w); } q.last = q.m; } } }
+    }
     void push(DrmFront& fr, SroCorrector& co, const cf32* x, size_t n, std::vector<cf32>& b, uint64_t& tot) {
         tmp.clear();
         fr.process(x, n, tmp);
         tmp2.clear();
         co.process(tmp.data(), tmp.size(), tmp2);
         if (mirror) for (auto& v : tmp2) v = std::conj(v);
+        if (&b == &buf && fs == kFs) { if (tot >= lineNext) { const size_t had = lineTab.size(); findLines(b); lineNext = tot + 48000; if (had == 0 && !lineTab.empty()) { std::vector<cf32> past(b.end() - 72000, b.end()); cancelLines(past); std::copy(past.begin(), past.end(), b.end() - 72000); } } cancelLines(tmp2); }
         b.insert(b.end(), tmp2.begin(), tmp2.end());
         tot += tmp2.size();
     }

@@ -6,6 +6,7 @@
 #include "dect2/zwave/homenet_health.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "ui/topo_view.h"
 #include "dect2/zwave/zwave_proto.h"
@@ -13,7 +14,6 @@
 #include "dect2/zwave/zwave_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -45,13 +45,6 @@ void loadState() {
 std::string clock(int64_t t) {
     if (t <= 0) return "-";
     return dect2::timefmt::clock(t);
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
@@ -245,13 +238,17 @@ void tuner(App& a, bool& retune) {
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::CalcTextSize(tr("Centre on region")).x + 2 * ImGui::GetStyle().FramePadding.x, 8 * gUi);
     if (ImGui::SmallButton(tr("Centre on region"))) { tuneFreq(a, cur->centreMhz); retune = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Tune to %.2f MHz: the channels of %s that fit the sample rate lie around it, off the radio's DC spike"), cur->centreMhz, cur->name);
     if (live(a) && t.inputRate > 0) {
-        ImGui::SameLine(0, 8 * gUi);
-        if (t.channelsCovered > 0) ImGui::TextDisabled(tr("%d of %zu channels in the band taken in"), t.channelsCovered, t.chans.size());
-        else ImGui::TextColored(pal::warnAmber(), tr("no %s channel in the band taken in"), t.region.c_str());
+        char b[160];
+        if (t.channelsCovered > 0) snprintf(b, sizeof b, tr("%d of %zu channels in the band taken in"), t.channelsCovered, t.chans.size());
+        else snprintf(b, sizeof b, tr("no %s channel in the band taken in"), t.region.c_str());
+        sameLineIf(ImGui::CalcTextSize(b).x, 8 * gUi);
+        ImGui::PushTextWrapPos(0);
+        if (t.channelsCovered > 0) ImGui::TextDisabled("%s", b); else ImGui::TextColored(pal::warnAmber(), "%s", b);
+        ImGui::PopTextWrapPos();
     }
 }
 
@@ -354,15 +351,10 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    const bool on = live(a);
+    statusIqLamp(a);
     lamp("Frames", !on ? 0 : a.rx.zwave.state >= 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::zwaveSummary(a.rx.zwave).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::zwaveSummary(a.rx.zwave); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

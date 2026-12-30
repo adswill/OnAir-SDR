@@ -68,7 +68,6 @@ public:
     // comparison), 2 the adaptive one (cw_decoder.h FistDecoder: learns the sender, reads hand keying and Farnsworth spacing)
     void setTimingDecoder(int which);
     int timingDecoder() const;
-    void setKeyTap(std::function<void(int id, double offsetHz, bool key)> cb);   // tests: every signal's detector output, once a millisecond
 
 private:
     struct Impl;

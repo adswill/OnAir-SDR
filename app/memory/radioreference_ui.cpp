@@ -64,7 +64,7 @@ void radioReferenceButton() {
 void radioReferencePopup(dect2::MemoryBank& b) {
     if (s.open) { load(); ImGui::OpenPopup("##memrr"); s.open = false; }
     ImGui::SetNextWindowSize(ImVec2(520 * gUi, 0), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal("##memrr", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##memrr", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) return;
     const bool busy = s.job && !s.job->done;
     if (s.job && s.job->done) {   // the worker is finished: take its result
         std::shared_ptr<Job> j = std::move(s.job);

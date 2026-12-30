@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/scan/scan_lists.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -9,21 +10,16 @@
 
 namespace dect2::scan {
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
 }  // namespace
 
 bool hasTag(const std::string& tags, const std::string& tag) {
-    const std::string want = lower(trim(tag));
+    const std::string want = str::lower(str::trimChars(tag, " \t"));
     if (want.empty()) return false;
     size_t p = 0;
     while (p <= tags.size()) {
         size_t c = tags.find(',', p);
         if (c == std::string::npos) c = tags.size();
-        if (lower(trim(tags.substr(p, c - p))) == want) return true;
+        if (str::lower(str::trimChars(tags.substr(p, c - p), " \t")) == want) return true;
         p = c + 1;
     }
     return false;
@@ -36,12 +32,12 @@ std::vector<std::string> memoryTags(const std::vector<Memory>& mems) {
         while (p <= m.tags.size()) {
             size_t c = m.tags.find(',', p);
             if (c == std::string::npos) c = m.tags.size();
-            const std::string t = trim(m.tags.substr(p, c - p));
-            if (!t.empty() && std::none_of(out.begin(), out.end(), [&](const std::string& o) { return lower(o) == lower(t); })) out.push_back(t);
+            const std::string t = str::trimChars(m.tags.substr(p, c - p), " \t");
+            if (!t.empty() && std::none_of(out.begin(), out.end(), [&](const std::string& o) { return str::lower(o) == str::lower(t); })) out.push_back(t);
             p = c + 1;
         }
     }
-    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) { return str::lower(a) < str::lower(b); });
     return out;
 }
 
@@ -60,9 +56,9 @@ std::vector<ListItem> memoryItems(const std::vector<Memory>& mems, const std::st
 
 std::vector<ListItem> bandRanges(const std::vector<bandplan::Plan>& plans, const std::string& country, const std::string& service) {
     std::vector<ListItem> out;
-    const std::string want = lower(trim(country));
+    const std::string want = str::lower(str::trimChars(country, " \t"));
     for (const bandplan::Plan& p : plans) {
-        const bool here = std::any_of(p.countries.begin(), p.countries.end(), [&](const std::string& c) { return lower(c) == want; });
+        const bool here = std::any_of(p.countries.begin(), p.countries.end(), [&](const std::string& c) { return str::lower(c) == want; });
         if (!here) continue;
         for (const bandplan::Band& b : p.bands) {
             if (!service.empty() && b.service != service) continue;

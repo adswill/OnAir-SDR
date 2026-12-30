@@ -270,7 +270,7 @@ arm64 is the quickest way to check a change of the core: `-f os=linux-arm`.
   run artifact `ccache-delta-<os>` (3 days; artifacts do not count against the 10 GB), uploaded before the tests, also when a newer run cancels
   it. The next run compiles only what changed in between. arm64, which has no warm-up, starts from the newest delta of any branch.
 - **`compare=` builds inside its own tree** (`cmp/build`), so its objects have the same relative paths as the warm-up's and come from its cache.
-- **`web_import_gen.cpp`** (52 s, the last file each build waited for) compiles at -O1.
+- **`web_schema_gen.cpp`** (it took in `web_import_gen.cpp`, 52 s, the last file each build waited for) compiles at -O1.
 - For the shortest wait: name the tests of the change, leave `targets=dect2` for the last check before a merge (`app.h` reaches every telemetry
   header: 500 app files), and go on coding while it runs.
 

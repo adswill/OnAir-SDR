@@ -78,6 +78,10 @@ public:
     int setDirectSampling(int mode) { return onair_usb_rtl_set_direct_sampling(h_, mode); }
     int setOffsetTuning(bool on) { return onair_usb_rtl_set_offset_tuning(h_, on); }
     int setBiasTee(bool on) { return onair_usb_rtl_set_bias_tee(h_, on); }
+    // The chip's own DVB-T receiver: packets instead of samples (rs/usb.h); the end of this object leaves the mode
+    int tvStart(uint32_t hz, uint32_t channelHz) { return onair_usb_rtl_tv_start(h_, hz, channelHz); }
+    int tvTune(uint32_t hz, uint32_t channelHz) { return onair_usb_rtl_tv_tune(h_, hz, channelHz); }
+    int tvStatus(onair_usb_tv_status& s) { return onair_usb_rtl_tv_status(h_, &s); }
     int resetBuffer() { return onair_usb_rtl_reset_buffer(h_); }
     int readSync(uint8_t* buf, size_t len) { return onair_usb_rtl_read_sync(h_, buf, len); }
     // 1 when the manufacturer / product strings read at open equal these (NUL terminated), else 0

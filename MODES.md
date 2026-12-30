@@ -35,7 +35,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **HD Radio** - HD Radio: the digital part of hybrid FM and AM stations
 - **AM broadcast** - AM broadcast: medium wave 531 - 1602 kHz and the shortwave broadcast bands, in the general receiver (AM mode)
 - **AM stereo (C-QUAM)** - AM stereo: C-QUAM on medium wave, stereo found by its 25 Hz pilot
-- **CDR** - CDR: China's digital radio in the FM band
+- **CDR** - CDR: China's digital radio in the FM band, receive and transmit
 - **FM modulation monitor** - FM monitor: deviation, pilot, RDS, MPX power
 - **STL link (studio-to-transmitter)** - STL link: composite or mono analogue studio-to-transmitter audio
 - **DARC** - FM 76 kHz data subcarrier
@@ -366,7 +366,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Moon echo (EME) test** - Moon echo test: delay, Doppler shift, level and spread of your own signal reflected from the Moon (receive only)
 - **Aurora / Es / TEP beacons** - Beacon events: openings of a VHF beacon logged with time, S/N, Doppler width and a character class (aurora / TEP / sporadic-E like)
 - **ISCAT** - ISCAT: 42-tone scatter mode, A and B found automatically, receive only
-- **PI4** - PI4: microwave beacon mode, 27 s frames with an 8 character message, receive only
+- **PI4** - PI4: beacon mode of 50 MHz and up, 24 s frames with an 8 character message, receive only
 - **FT8** - FT8: weak-signal amateur contacts
 - **FT4** - FT4: fast weak-signal amateur contacts
 - **FT2** - FT2: the fastest of the FT modes

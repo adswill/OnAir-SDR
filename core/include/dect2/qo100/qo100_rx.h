@@ -58,7 +58,6 @@ public:
     void setAutoMaxSlots(int n);                 // decoder channels at most (default 6)
     void setAutoCpuLimit(float cores);           // the weakest channel is dropped above this load (default 0.7 of a core)
     void setAutoStartTime(double utc);           // tests: the slot clock of the first sample (NaN: the system clock)
-    void clearAutoResults();
     // The SSB conversation manager: conversations are listed in telemetry().autoDec.convs
     void setConversationGapSec(double s);        // silence that ends one (default 90 s)
     void setListenConversation(int id);          // Listen follows this conversation (the dial moves with its drift; 0: the dial as set)

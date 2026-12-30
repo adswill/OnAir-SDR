@@ -15,6 +15,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <ctime>
 #include <map>
@@ -128,6 +129,7 @@ struct HfdlReceiver::Impl {
     int cN = 0, cH = 0, cL = 0;
     double cB = 0, cRate = 0;                 // bin spacing, sub-band rate
     std::vector<float> cw;                    // prototype low-pass, L = kChanFold x N taps, unit DC gain
+    std::vector<float> cw2;                   // the same with every tap twice, for the real and the imaginary part
     std::vector<cf32> cbuf;                   // input not yet consumed (sanitised)
     std::vector<Fft> cfft;
     std::vector<std::vector<cf32>> ctmp;
@@ -187,6 +189,8 @@ struct HfdlReceiver::Impl {
                 cw[(size_t)i] = (float)v; acc += v;
             }
             for (auto& v : cw) v = (float)(v / acc);
+            cw2.resize(2 * cw.size());
+            for (size_t i = 0; i < cw.size(); i++) cw2[2 * i] = cw2[2 * i + 1] = cw[i];
             for (int t = 0; t < 8; t++) { cfft.emplace_back(cN); ctmp.emplace_back((size_t)cN); }
             cbinOf.assign((size_t)cN, -1);
         }
@@ -243,11 +247,12 @@ struct HfdlReceiver::Impl {
     // Frame m is sum_n x[mH + n] w[n] e^{-j 2 pi k n / N} (folded to N points, one FFT), times e^{j pi k m} that the hop of N / 2 leaves behind.
     size_t channelise(const cf32* x, size_t n) {
         const size_t old = cbuf.size();
-        cbuf.resize(old + n);
-        for (size_t i = 0; i < n; i++) {
-            cf32 v = x[i];
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-            cbuf[old + i] = v;
+        cbuf.insert(cbuf.end(), x, x + n);
+        {   // a value that is not finite becomes 0; the search for one is cheap (its exponent bits are all set), the replacement is rare
+            const float* p = reinterpret_cast<const float*>(cbuf.data() + old);
+            uint32_t bad = 0;
+            for (size_t i = 0; i < 2 * n; i++) { uint32_t u; std::memcpy(&u, p + i, 4); bad |= (uint32_t)((u & 0x7f800000u) == 0x7f800000u); }
+            if (bad) for (size_t i = old; i < cbuf.size(); i++) if (!std::isfinite(cbuf[i].real()) || !std::isfinite(cbuf[i].imag())) cbuf[i] = cf32(0, 0);
         }
         const size_t frames = cbuf.size() >= (size_t)cL ? (cbuf.size() - (size_t)cL) / (size_t)cH + 1 : 0;
         for (auto& o : cband) o.assign(frames, cf32(0, 0));
@@ -257,12 +262,13 @@ struct HfdlReceiver::Impl {
             const size_t f0 = frames * t / T, f1 = frames * (t + 1) / T;
             cf32* tmp = ctmp[t].data();
             for (size_t f = f0; f < f1; f++) {
-                const cf32* in = cbuf.data() + f * (size_t)cH;
-                for (int j = 0; j < cN; j++) {
-                    cf32 acc(0, 0);
-                    for (int q = 0; q < kChanFold; q++) acc += in[j + q * cN] * cw[(size_t)(j + q * cN)];
-                    tmp[j] = acc;
-                }
+                // the fold as plain floats, the four parts side by side: this loop reads every input sample eight times and must run as vectors
+                static_assert(kChanFold == 4, "the fold below adds four parts");
+                const size_t R = 2 * (size_t)cN;
+                const float *a0 = reinterpret_cast<const float*>(cbuf.data() + f * (size_t)cH), *a1 = a0 + R, *a2 = a1 + R, *a3 = a2 + R;
+                const float *w0 = cw2.data(), *w1 = w0 + R, *w2 = w1 + R, *w3 = w2 + R;
+                float* __restrict o = reinterpret_cast<float*>(tmp);
+                for (size_t j = 0; j < R; j++) o[j] = a0[j] * w0[j] + a1[j] * w1[j] + a2[j] * w2[j] + a3[j] * w3[j];
                 cfft[t].forward(tmp);
                 const bool odd = ((cm + (int64_t)f) & 1) != 0;
                 for (size_t s = 0; s < cbins.size(); s++) {

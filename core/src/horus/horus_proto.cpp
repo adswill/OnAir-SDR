@@ -2,6 +2,8 @@
 // Written for OnAir from the horusdemodlib wiki; the layer 2 constants follow horusdemodlib's horus_l2.c / golay23.c
 // (LGPL-2.1, David Rowe and Tomas Haerdin), see THIRD_PARTY.md. No code was copied.
 #include "dect2/horus/horus_proto.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -45,7 +47,6 @@ struct GolayTable {
 };
 const GolayTable& golayTable() { static const GolayTable t; return t; }
 
-int popcount(uint32_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
 inline int getBitLsb(const uint8_t* b, int i) { return (b[i >> 3] >> (i & 7)) & 1; }
 inline void setBitLsb(uint8_t* b, int i, int v) { if (v) b[i >> 3] |= uint8_t(1u << (i & 7)); else b[i >> 3] &= uint8_t(~(1u << (i & 7))); }
 inline int getBitMsb(const uint8_t* b, int i) { return (b[i >> 3] >> (7 - (i & 7))) & 1; }
@@ -83,7 +84,7 @@ uint32_t golayEncode(uint32_t data12) {
 uint32_t golayDecode(uint32_t w, int* corrected) {
     w &= 0x7FFFFF;
     const uint32_t e = golayTable().err[syndrome(w)];
-    if (corrected) *corrected = e == 0xFFFFFFFF ? 0 : popcount(e);
+    if (corrected) *corrected = e == 0xFFFFFFFF ? 0 : bits::popcount32(e);
     if (e != 0xFFFFFFFF) w ^= e;
     return w >> 11;
 }
@@ -140,9 +141,7 @@ void decodeFrame(const uint8_t* body, int n, uint8_t* payload, int* corrected) {
 
 // ---------------------------------------------------------------- packets
 namespace {
-uint16_t le16(const uint8_t* p) { return uint16_t(p[0] | (p[1] << 8)); }
 float lef(const uint8_t* p) { uint32_t u = uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; float f; std::memcpy(&f, &u, 4); return f; }
-void put16(uint8_t* p, unsigned v) { p[0] = uint8_t(v); p[1] = uint8_t(v >> 8); }
 void putf(uint8_t* p, float f) { uint32_t u; std::memcpy(&u, &f, 4); for (int i = 0; i < 4; i++) p[i] = uint8_t(u >> (8 * i)); }
 std::string callsignFor(const Tables& t, int id) {
     auto it = t.ids.find(id);
@@ -152,16 +151,16 @@ std::string callsignFor(const Tables& t, int id) {
 
 bool parseBinary(const uint8_t* p, int n, const Tables& t, Packet& out) {
     if (n != kV1Bytes && n != kV2Bytes) return false;
-    if (crc16(p, (size_t)n - 2) != le16(p + n - 2)) return false;
+    if (crc16(p, (size_t)n - 2) != endian::loadLe16(p + n - 2)) return false;
     Packet k;
     const bool v2 = n == kV2Bytes;
     const int o = v2 ? 1 : 0;   // v2 has a 16-bit payload ID, so every field after it sits one byte later
     k.kind = v2 ? 2 : 1;
-    k.payloadId = v2 ? le16(p) : p[0];
-    k.seq = le16(p + 1 + o);
+    k.payloadId = v2 ? endian::loadLe16(p) : p[0];
+    k.seq = endian::loadLe16(p + 1 + o);
     k.hour = p[3 + o]; k.minute = p[4 + o]; k.second = p[5 + o];
     k.lat = lef(p + 6 + o); k.lon = lef(p + 10 + o);
-    k.altM = le16(p + 14 + o);
+    k.altM = endian::loadLe16(p + 14 + o);
     k.speedKmh = p[16 + o]; k.sats = p[17 + o]; k.tempC = int8_t(p[18 + o]);
     k.battV = p[19 + o] * 5.0 / 255.0;
     k.callsign = callsignFor(t, k.payloadId);
@@ -185,17 +184,17 @@ std::vector<uint8_t> buildBinary(const Packet& p, int version, const uint8_t cus
     const bool v2 = version == 2;
     const int n = v2 ? kV2Bytes : kV1Bytes, o = v2 ? 1 : 0;
     std::vector<uint8_t> b((size_t)n, 0);
-    if (v2) put16(b.data(), (unsigned)p.payloadId); else b[0] = uint8_t(p.payloadId);
-    put16(b.data() + 1 + o, p.seq);
+    if (v2) endian::storeLe16(b.data(), (unsigned)p.payloadId); else b[0] = uint8_t(p.payloadId);
+    endian::storeLe16(b.data() + 1 + o, p.seq);
     b[(size_t)3 + o] = uint8_t(p.hour); b[(size_t)4 + o] = uint8_t(p.minute); b[(size_t)5 + o] = uint8_t(p.second);
     putf(b.data() + 6 + o, (float)p.lat); putf(b.data() + 10 + o, (float)p.lon);
-    put16(b.data() + 14 + o, (unsigned)std::lround(std::fmax(0, std::fmin(65535, p.altM))));
+    endian::storeLe16(b.data() + 14 + o, (unsigned)std::lround(std::fmax(0, std::fmin(65535, p.altM))));
     b[(size_t)16 + o] = uint8_t(std::max(0, std::min(255, p.speedKmh)));
     b[(size_t)17 + o] = uint8_t(std::max(0, std::min(255, p.sats)));
     b[(size_t)18 + o] = uint8_t(int8_t(std::max(-128, std::min(127, p.tempC))));
     b[(size_t)19 + o] = uint8_t(std::lround(std::fmax(0, std::fmin(255, p.battV * 255.0 / 5.0))));
     if (v2 && custom) std::memcpy(b.data() + 21, custom, 9);
-    put16(b.data() + n - 2, crc16(b.data(), (size_t)n - 2));
+    endian::storeLe16(b.data() + n - 2, crc16(b.data(), (size_t)n - 2));
     return b;
 }
 

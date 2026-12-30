@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/qo100/qo100_dsp.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dmr/dmr_dsp.h"
 #include <algorithm>
 #include <cmath>
@@ -79,12 +80,6 @@ void Decimator::process(const cf32* x, size_t n, std::vector<cf32>& out) {
     }
 }
 
-static double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::nth_element(v.begin(), v.begin() + (long)(v.size() / 2), v.end());
-    return v[v.size() / 2];
-}
-
 // the offset (in bins, -0.5 .. 0.5) of the top of a parabola through three log powers
 static double parabola(double a, double b, double c) {
     const double la = 10 * std::log10(a + 1e-30), lb = 10 * std::log10(b + 1e-30), lc = 10 * std::log10(c + 1e-30);
@@ -101,7 +96,7 @@ Peak strongest(const std::vector<double>& pow, double rate, double maxHz) {
     int best = -1;
     for (int k = N / 2 - span; k <= N / 2 + span; k++) if (best < 0 || pow[(size_t)k] > pow[(size_t)best]) best = k;
     if (best <= 0 || best >= N - 1) return p;
-    const double med = median(pow);
+    const double med = dsp::upperMedian(pow);
     const double d = parabola(pow[(size_t)best - 1], pow[(size_t)best], pow[(size_t)best + 1]);
     p.hz = (best + d - N / 2) * bin;
     p.levelDb = 10 * std::log10(pow[(size_t)best] + 1e-30);
@@ -114,7 +109,7 @@ BeaconFit findBeacons(const std::vector<double>& pow, double f0Hz, double binHz,
     BeaconFit r;
     const int N = (int)pow.size();
     if (N < 16 || binHz <= 0) return r;
-    const double med = median(pow);
+    const double med = dsp::upperMedian(pow);
     r.floorDb = 10 * std::log10(med + 1e-30);
     auto at = [&](int k) { double m = 0; for (int j = k - 1; j <= k + 1; j++) if (j >= 0 && j < N) m = std::max(m, pow[(size_t)j]); return m; };
     const int steps = (int)(maxShiftHz / binHz);

@@ -24,7 +24,6 @@ public:
     bool open(const PortInfo& port);          // false: error() says why
     void close();
     bool isOpen() const;
-    const std::string& portId() const;
     void poll(std::vector<Msg>& out);         // the messages that arrived since the last call
     const std::string& error() const;
 

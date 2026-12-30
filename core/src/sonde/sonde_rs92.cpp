@@ -3,6 +3,7 @@
 
 // RS92 frame decoder and builder (see sonde_rs92.h).
 #include "dect2/sonde/sonde_rs92.h"
+#include "dect2/common/endian.h"
 #include "dect2/sonde/sonde_geo.h"
 #include "dect2/sonde/sonde_rs41.h"
 #include <cmath>
@@ -15,8 +16,6 @@ namespace {
 const uint8_t kHeader[6] = {0x2A, 0x2A, 0x2A, 0x2A, 0x2A, 0x10};
 constexpr int kHeaderSyms = 6 * 10 * 2;                 // 120 raw symbols
 
-uint16_t u2(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-uint32_t u4(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
 // raw symbols of the header, first symbol first: Manchester of start, 8 data bits LSB first, stop
 std::vector<uint8_t> headerSymbols() {
@@ -95,7 +94,7 @@ bool Rs92Decoder::decodeFrame(uint8_t* f, SondeFix& fix) {
         const int id = f[pos], bytes = 2 * f[pos + 1];
         if (id < 0x65 || id > 0x6F) break;
         if (pos + 4 + bytes > 216) { bad++; break; }
-        if (u2(f + pos + 2 + bytes) == rs41Crc16(f + pos + 2, bytes)) {
+        if (endian::loadLe16(f + pos + 2 + bytes) == rs41Crc16(f + pos + 2, bytes)) {
             good++;
             if (id == 0x65) { cfg = f + pos + 2; cfgLen = bytes; }
             else if (id == 0x67) { gps = f + pos + 2; gpsLen = bytes; }
@@ -104,7 +103,7 @@ bool Rs92Decoder::decodeFrame(uint8_t* f, SondeFix& fix) {
     }
     fix.crcOk = cfg && cfgLen >= 32 && gps && gpsLen >= 0x62 - 0x48 + 12 * 8 && bad == 0 && good >= 3 && !rsFail;
     if (cfg && cfgLen >= 32) {
-        fix.frame = u2(cfg);
+        fix.frame = endian::loadLe16(cfg);
         std::string ser;
         for (int i = 0; i < 8; i++) { const char c = (char)cfg[4 + i]; if (c >= 32 && c < 127) ser.push_back(c); }
         while (!ser.empty() && ser.back() == ' ') ser.pop_back();
@@ -115,13 +114,13 @@ bool Rs92Decoder::decodeFrame(uint8_t* f, SondeFix& fix) {
             std::memcpy(s.cal + calfr * 16, cfg + 16, 16);
             s.chk[calfr] = true; s.calDone++;
             if (calfr == 0) {
-                const int v = u2(s.cal + 2);
+                const int v = endian::loadLe16(s.cal + 2);
                 s.freqHz = (v > 0 && v <= 1000) ? (400000.0 + 10.0 * v) * 1000.0 : 0.0;
             }
         }
     }
     if (gps && gpsLen >= 0x62 - 0x48 + 96) {
-        const uint32_t towMs = u4(gps);
+        const uint32_t towMs = endian::loadLe32(gps);
         if (towMs < 604800000u && fix.crcOk) s.tow = (int)(towMs / 1000);
         int tracked = 0;
         for (int i = 0; i < 12; i++) if (gps[0x56 - 0x48 + i] & 0x0F) tracked++;
@@ -158,16 +157,11 @@ void Rs92Decoder::push(const uint8_t* sym, size_t n, double timeSec, std::vector
             s.collecting = false; s.hi = s.lo = 0;
             uint8_t frame[kRs92FrameLen];
             std::memcpy(frame, kHeader, 6);
-            int framing = 0;
             for (int by = 0; by < kRs92FrameLen - 6; by++) {
                 int v = 0;
                 for (int k = 0; k < 10; k++) {
-                    const uint8_t a = s.raw[(size_t)(by * 20 + 2 * k)], b = s.raw[(size_t)(by * 20 + 2 * k + 1)];
-                    const int d = b;                    // 10 -> 0, 01 -> 1; a pair of equal symbols is an error, take the second
-                    if (k == 0) { if (d != 0) framing++; }
-                    else if (k == 9) { if (d != 1) framing++; }
-                    else v |= d << (k - 1);
-                    (void)a;
+                    const int d = s.raw[(size_t)(by * 20 + 2 * k + 1)];   // 10 -> 0, 01 -> 1; a pair of equal symbols is an error, take the second
+                    if (k > 0 && k < 9) v |= d << (k - 1);   // 0 and 9 are the start and the stop bit
                 }
                 frame[6 + by] = (uint8_t)v;
             }
@@ -176,8 +170,6 @@ void Rs92Decoder::push(const uint8_t* sym, size_t n, double timeSec, std::vector
         }
     }
 }
-
-std::unique_ptr<SondeBitDecoder> makeRs92Decoder() { return std::make_unique<Rs92Decoder>(); }
 
 // ------------------------------------------------------------------------------------------------ builder
 

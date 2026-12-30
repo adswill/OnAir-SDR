@@ -77,7 +77,6 @@ inline std::vector<GeoSat> geoSatsOf(int family) {
         default: return {};
     }
 }
-inline bool geoNeedsSkew(int family) { return family == 6 || family == 144 || family == 53 || family == 154; }    // a Ku band LNB with linear polarisation
 // "<name>: south-east 137 deg, 27.6 deg up" or "<name>: below your horizon (-14.5 deg)"
 inline std::string geoLine(const GeoView& v, bool withSkew) {
     char b[128];

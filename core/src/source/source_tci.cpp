@@ -12,6 +12,8 @@
 // accepted when it stays in the panorama, no RF gain existing (TCI has none for the receiver: only the AGC, which stays the server's).
 #include "../net/tcp_client.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
+#include "dect2/common/endian.h"
 #include "../net/ws_client.h"
 #include "native_common.h"
 #include "dect2/net/netradio.h"
@@ -33,15 +35,6 @@ constexpr const char* kPath = "/";   // ASSUMED: the spec names no path
 constexpr size_t kHeader = 64;
 const double kRates[] = {48000, 96000, 192000, 384000};
 
-std::string lowerStr(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-
-std::string trimStr(const std::string& s) {
-    size_t b = 0, e = s.size();
-    while (b < e && (s[b] == ' ' || s[b] == '\r' || s[b] == '\n' || s[b] == '\t')) b++;
-    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\r' || s[e - 1] == '\n' || s[e - 1] == '\t')) e--;
-    return s.substr(b, e - b);
-}
-
 bool splitHostPort(const std::string& a, std::string& host, int& port) {
     const size_t c = a.rfind(':');
     if (c == std::string::npos || c == 0) return false;
@@ -50,8 +43,6 @@ bool splitHostPort(const std::string& a, std::string& host, int& port) {
     port = atoi(a.c_str() + c + 1);
     return port > 0 && port < 65536;
 }
-
-uint32_t rd32(const unsigned char* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 // what the server said about itself in its initialization commands
 struct TciInfo {
@@ -78,7 +69,7 @@ void absorb(const Cmds& cs, TciInfo& i) {
         else if (n == "protocol" && !a.empty()) { i.program = a[0]; i.version = a.size() > 1 ? a[1] : ""; i.haveProto = true; }
         else if (n == "vfo_limits" && a.size() >= 2) { i.vfoLo = atof(a[0].c_str()); i.vfoHi = atof(a[1].c_str()); }
         else if (n == "trx_count" && !a.empty()) i.trx = std::min(8, std::max(1, atoi(a[0].c_str())));
-        else if (n == "receive_only" && !a.empty()) i.receiveOnly = lowerStr(a[0]) == "true";
+        else if (n == "receive_only" && !a.empty()) i.receiveOnly = str::lower(a[0]) == "true";
         else if (n == "stop") i.stopped = true;
         else if (n == "start") i.stopped = false;
         else if (n == "iq_samplerate" && !a.empty()) { const double r = atof(a[0].c_str()); if (r > 0 && r < 1e8) i.iqRate = r; }
@@ -139,18 +130,18 @@ bool tciParseCommands(const std::string& text, Cmds& out) {
     for (;;) {
         const size_t e = text.find(';', p);
         if (e == std::string::npos) break;
-        const std::string c = trimStr(text.substr(p, e - p));
+        const std::string c = str::trimChars(text.substr(p, e - p), " \t\r\n");
         p = e + 1;
         if (c.empty()) continue;
         const size_t col = c.find(':');
-        std::string name = lowerStr(col == std::string::npos ? c : c.substr(0, col));
+        std::string name = str::lower(col == std::string::npos ? c : c.substr(0, col));
         std::vector<std::string> args;
         if (col != std::string::npos) {
             size_t q = col + 1;
             for (;;) {
                 size_t k = c.find(',', q);
                 if (k == std::string::npos) k = c.size();
-                args.push_back(trimStr(c.substr(q, k - q)));
+                args.push_back(str::trimChars(c.substr(q, k - q), " \t\r\n"));
                 if (k >= c.size()) break;
                 q = k + 1;
             }
@@ -261,7 +252,7 @@ protected:
             }
             // binary: the 64-byte header, then the samples; only the IQ stream (type 0) of the receiver we started
             if (m.size() < kHeader) { bad++; continue; }
-            const uint32_t recv = rd32(&m[0]), srate = rd32(&m[4]), fmt = rd32(&m[8]), length = rd32(&m[20]), type = rd32(&m[24]), ch = rd32(&m[28]);
+            const uint32_t recv = endian::loadLe32(&m[0]), srate = endian::loadLe32(&m[4]), fmt = endian::loadLe32(&m[8]), length = endian::loadLe32(&m[20]), type = endian::loadLe32(&m[24]), ch = endian::loadLe32(&m[28]);
             if (type != 0 || recv != (uint32_t)rx_) continue;
             if ((ch != 2 && ch != 0) || fmt > 3) { bad++; continue; }   // channels 0: a server that leaves it out (IQ is always two)
             const size_t bps = fmt == 0 ? 2 : fmt == 1 ? 3 : 4;
@@ -277,8 +268,8 @@ protected:
                     const unsigned char* q = b + (2 * k + c) * bps;
                     if (fmt == 0) v[c] = (int16_t)(q[0] | q[1] << 8) / 32768.f;
                     else if (fmt == 1) v[c] = (int32_t)((uint32_t)q[0] << 8 | (uint32_t)q[1] << 16 | (uint32_t)q[2] << 24) / 2147483648.f;   // sign comes from the top byte
-                    else if (fmt == 2) v[c] = (int32_t)rd32(q) / 2147483648.f;
-                    else { const uint32_t u = rd32(q); float f; memcpy(&f, &u, 4); v[c] = std::isfinite(f) ? f : 0.f; }
+                    else if (fmt == 2) v[c] = (int32_t)endian::loadLe32(q) / 2147483648.f;
+                    else { const uint32_t u = endian::loadLe32(q); float f; memcpy(&f, &u, 4); v[c] = std::isfinite(f) ? f : 0.f; }
                 }
                 conv_[k] = cf32(v[0], v[1]);
             }

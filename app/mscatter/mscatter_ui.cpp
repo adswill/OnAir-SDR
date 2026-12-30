@@ -5,12 +5,12 @@
 // rate per hour and per day with the annual showers marked, and the echo waterfall (the +-500 Hz around the beacon line against time). A forward-scatter
 // detector: a fixed beacon (GRAVES, 143.050 MHz) is heard only when a meteor trail reflects it. Pings can be appended to a CSV file for unattended runs.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/mscatter/mscatter_dsp.h"
 #include "dect2/mscatter/mscatter_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -36,13 +36,6 @@ struct State {
 State S;
 
 bool live(const App& a) { return a.rx.standard == 105; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::tm utc(int64_t t) {
     std::tm r{};
@@ -128,7 +121,7 @@ void barChart(const char* id, const std::vector<int>& v, float h, const std::vec
 void controls(App& a) {
     const dect2::MsTelemetry& t = a.rx.mscatter;
     if (ImGui::Button(tr("Clear"))) a.engine.mscatter().clearResults();
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Button(tr("Copy"))) {
         std::string txt = dect2::ms::csvHeader();
         const double bhz = t.centreHz > 0 ? t.centreHz + t.cfoHz : 0.0;
@@ -136,21 +129,22 @@ void controls(App& a) {
         ImGui::SetClipboardText(txt.c_str());
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Copies the pings as CSV: id, UTC time, duration, peak level, Doppler, drift, type, beacon frequency."));
-    ImGui::SameLine();
+    flowNext();
     ImGui::Checkbox(tr("Log to file"), &S.logOn);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Appends every ping to meteor_scatter.csv in the data folder, also when nobody watches the screen."));
-    ImGui::SameLine();
+    flowNext();
     ImGui::SetNextItemWidth(160 * gUi);
     ImGui::SliderInt("##msthr", &S.thr, 8, 24, tr("threshold %d dB"));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How far above its long-term level a spectrum bin must rise to count as an echo. Lower finds weaker pings and more false ones."));
-    ImGui::SameLine();
+    flowNext();
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::Combo("##msfft", &S.fftSel, "FFT 1024\0FFT 2048\0FFT 4096\0FFT 8192\0");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Waterfall and detector resolution. A larger FFT separates the echo from the beacon line more finely and shows fainter pings, a smaller one follows short pings in time more closely. Restarts the detector."));
-    ImGui::SameLine();
+    flowNext();
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::Combo("##msbw", &S.bwSel, "3 kHz\0006 kHz\00012 kHz\00024 kHz\00048 kHz\0");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Analysis bandwidth around the centre. A narrower one lowers the noise, a wider one finds the beacon further from the centre. Restarts the detector."));
+    flowEnd();
 }
 
 void pingsView(App& a) {
@@ -181,7 +175,7 @@ void pingsView(App& a) {
         }
         ImGui::EndTable();
     }
-    if (t.pings.empty()) ImGui::TextDisabled("%s", tr("no ping yet: on GRAVES a quiet hour brings a few, a shower peak hundreds"));
+    if (t.pings.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("no ping yet: on GRAVES a quiet hour brings a few, a shower peak hundreds")); ImGui::PopTextWrapPos(); }
     for (const auto& p : t.pings) {
         if (p.id != S.sel) continue;
         ImGui::Spacing();
@@ -371,9 +365,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Beacon"), !on ? 0 : a.rx.mscatter.state >= 1 ? 1 : 2); flowNext(10 * gUi);
     lamp(tr("Ping"), !on ? 0 : a.rx.mscatter.active ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

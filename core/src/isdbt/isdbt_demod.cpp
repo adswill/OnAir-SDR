@@ -246,6 +246,8 @@ struct Demod::Impl {
     long ceStats = 0;
     int64_t outCount = 0;
     std::vector<cf32> scrG, scrHw;
+    double cohAvg = 0; int cohBad = 0; bool jumped = false; int64_t gridAt = 4;
+    std::vector<cf32> winGrid; bool pathsKnown = false; double pathLo = 0, pathHi = 0;   // the window's placement (isdbt_rx.cpp)
     const bool ceNoTi = ofdm::envOn("DECT2_ISDBT_NOTI");   // A/B tests only: the newest pilot per grid point, no averaging, full delay window (as 3.9)
     std::vector<cf32> prevY;
     bool prevValid = false;
@@ -265,7 +267,6 @@ struct Demod::Impl {
     uint8_t tmccBits[2][kSymbolsPerFrame] = {};            // [0] differential segments, [1] synchronous ones
     std::vector<std::pair<int, int>> tmccCar;              // (carrier, 0 differential / 1 synchronous)
     std::vector<cf32> eq;
-    std::vector<float> chDb;
     // time de-interleaver: delay lines per segment and data carrier
     std::vector<std::vector<cf32>> tiV;
     std::vector<std::vector<float>> tiN;
@@ -382,7 +383,7 @@ struct Demod::Impl {
         started = false; symbols = 0; prevValid = false; sigma2 = 1e-3;
         for (auto& pe : pend) pendSpare.push_back(std::move(pe));
         pend.clear(); prevOutValid = false; ceD1 = ceD2 = 0; ceAlpha = 1; ceStats = 0; outCount = 0;
-        accPhi = accSlope = 0; cpRefValid = false;
+        accPhi = accSlope = 0; cpRefValid = false; winGrid.clear(); pathsKnown = false; cohAvg = 0; cohBad = 0; jumped = false; gridAt = 4;
         cpK.clear();
         for (int pos = 0; pos < kSegments; pos++) {
             const int s = kSegmentAtPosition[pos];
@@ -419,7 +420,6 @@ struct Demod::Impl {
                 tiN[(size_t)s * dps + (size_t)i].assign(d, kErasure);
             }
         }
-        chDb.assign((size_t)K, -100.f);
     }
 
     // pilot values of the carriers with constant pilots
@@ -476,6 +476,25 @@ struct Demod::Impl {
             // a continual pilot that belongs to a differential segment (or the last carrier)
             const int k = cpK[j];
             if (k == kEdge || (seg[kSegmentAtPosition[k / cps]].diff)) collect(k, Yraw[k] / cpPilot(k), cpRef[j]);
+        }
+        // Samples lost inside the symbol turn the pilots by many whole turns across the band: nothing agrees with the pilots of four symbols ago any
+        // more. The phase is held, and the second symbol like that starts the channel estimate and the window's placement again.
+        {
+            std::complex<double> s(0, 0); double w = 0;
+            for (auto& q : pts) if (!q.decided) { s += std::polar(q.w, q.ph); w += q.w; }
+            if (w > 0) {
+                const double coh = std::abs(s) / w;
+                if (coh < 0.3 && cohAvg > 0.6) {
+                    pts.clear();
+                    if (++cohBad == 2) {
+                        for (auto& r : runs) {
+                            std::fill(r.cnt.begin(), r.cnt.end(), (uint16_t)0); std::fill(r.rawN.begin(), r.rawN.end(), (uint8_t)0); std::fill(r.ht.begin(), r.ht.end(), (int64_t)-1);
+                            r.filled = 0; r.lag = {0, 0}; r.dlyKnown = false; r.edge.clear();
+                        }
+                        pathsKnown = false; jumped = true; cohBad = 0; gridAt = outCount + kTiDelay + 4;
+                    }
+                } else { cohBad = 0; cohAvg += 0.1 * (coh - cohAvg); }
+            }
         }
         if (!pts.empty()) {
             std::complex<double> sum(0, 0);
@@ -659,6 +678,7 @@ struct Demod::Impl {
         std::vector<std::vector<cf32>> val(kSegments);
         std::vector<std::vector<float>> nv(kSegments);
         const int sp = symIdx % 4;
+        winGrid.clear();
         // ---- synchronous segments: channel estimate from the scattered pilots
         for (auto& r : runs) {
             const int k0 = r.p0 * cps;
@@ -673,11 +693,15 @@ struct Demod::Impl {
                 for (size_t g = 0; g < gi.size(); g++) gi[g] = timeInterp(r, g, pq.t);
                 if (top) gi[(size_t)(carriers - 1) / 3] = edgeAt(r, pq.t, r.grid[(size_t)(carriers - 1) / 3]);
             }
-            if (!ceNoTi && r.dlyKnown) interpN.run(gi, 3, carriers, N, tauRun + r.dlyRel, r.H, std::min(1.0, r.dlyHalf / ((double)N / 6.0)));
+            if (!ceNoTi && !p.tsb && (outCount == gridAt || (outCount > gridAt && outCount % 16 == 8)) && gi.size() > winGrid.size()) winGrid = gi;
+            if (!ceNoTi && pathsKnown) {   // the order of the paths is known: the centroid of a long strong echo would take it for an early one
+                const double half = 0.5 * (pathHi - pathLo) * 1.4 + 48;
+                interpN.run(gi, 3, carriers, N, 0.5 * (pathLo + pathHi), r.H, std::min(1.0, half / ((double)N / 6.0)));
+            } else if (!ceNoTi && r.dlyKnown) interpN.run(gi, 3, carriers, N, tauRun + r.dlyRel, r.H, std::min(1.0, r.dlyHalf / ((double)N / 6.0)));
             else interp.run(gi, 3, carriers, N, tauRun, r.H, 1.0);
             // the delay window: measured on the full-window estimate every 16 symbols (a narrowed one cannot show an echo that has just appeared
             // outside it): the paths' span with margin, as the DVB-T receiver does
-            if (!ceNoTi && (outCount == 8 || (outCount > 8 && outCount % 16 == 0))) {
+            if (!ceNoTi && !pathsKnown && (outCount == 8 || (outCount > 8 && outCount % 16 == 0))) {
                 std::vector<cf32>& Hw = scrHw;
                 if (r.dlyKnown) interp.run(gi, 3, carriers, N, tauRun, Hw, 1.0); else Hw = r.H;
                 const int c = (int)std::lround(tauRun), lim = N / 6 - 16;
@@ -840,6 +864,10 @@ void Demod::setTmccInfo(const uint8_t info[kTmccInfoBits]) {
 }
 void Demod::pushSymbol(const cf32* Y, int symIdx) { impl_->pushSymbol(Y, symIdx); }
 void Demod::setDelayCentre(double tau0) { impl_->tau0 = tau0; }
+const std::vector<cf32>& Demod::windowGrid() const { return impl_->winGrid; }
+bool Demod::takeJump() { const bool j = impl_->jumped; impl_->jumped = false; return j; }
+double Demod::slopeDelay() const { return impl_->accSlope * (double)impl_->N / (2.0 * M_PI); }
+void Demod::setPaths(double lo, double hi) { impl_->pathsKnown = true; impl_->pathLo = lo; impl_->pathHi = hi; }
 void Demod::takePackets(int layer, std::vector<uint8_t>& out) {
     std::lock_guard<std::mutex> g(impl_->mu);
     auto& l = impl_->pub[layer];
@@ -912,8 +940,6 @@ void Demod::channel(std::vector<cf32>& H) const {
     for (int k = I.K - 1; k >= 0; k--) { if (have[(size_t)k]) { last = H[(size_t)k]; seen = true; } else if (!have[(size_t)k] && std::norm(H[(size_t)k]) == 0 && seen) H[(size_t)k] = last; }
 }
 const std::vector<cf32>& Demod::corrected() const { return impl_->trackOn ? impl_->Yd : impl_->prevY; }
-const std::vector<float>& Demod::channelDb() const { return impl_->chDb; }
-uint64_t Demod::symbolsDone() const { return impl_->symbols; }
 
 } // namespace isdbt
 } // namespace dect2

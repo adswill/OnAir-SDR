@@ -18,6 +18,7 @@
 #include <mutex>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -29,7 +30,6 @@ constexpr int kTaps = 16, kPhases = 256;
 constexpr int kAcqLines = 48;
 constexpr double kTimingSlope = 1.2;   // midpoint deviation per bit of timing error (duobinary, measured on the test signal)
 
-double sinc(double x) { return std::fabs(x) < 1e-12 ? 1.0 : std::sin(kPi * x) / (kPi * x); }
 double kaiserW(double x, double beta) { if (std::fabs(x) >= 1) return 0; return atvdsp::besselI0(beta * std::sqrt(1 - x * x)) / atvdsp::besselI0(beta); }
 } // namespace
 
@@ -89,7 +89,7 @@ struct MacReceiver::Impl {
             double s = 0;
             for (int t = 0; t < kTaps; t++) {
                 const double tau = (t - (kTaps / 2 - 1)) - fr;
-                const double v = 2 * fc * sinc(2 * fc * tau) * kaiserW(tau / (kTaps / 2 + 0.5), 5.0);
+                const double v = 2 * fc * dsp::sinc(2 * fc * tau) * kaiserW(tau / (kTaps / 2 + 0.5), 5.0);
                 ptab[(size_t)p * kTaps + t] = (float)v; s += v;
             }
             for (int t = 0; t < kTaps; t++) ptab[(size_t)p * kTaps + t] = (float)(ptab[(size_t)p * kTaps + t] / s);
@@ -612,7 +612,7 @@ struct MacReceiver::Impl {
             for (int p = 0; p < 3; p++) {
                 double sum = 0;
                 for (int t = 0; t < kUpTaps; t++) {
-                    const double tau = (kUpTaps / 2 - t) - 1 + p / 3.0, v = sinc(0.97 * tau) * kaiserW(tau / (kUpTaps / 2 + 0.5), 7.0);
+                    const double tau = (kUpTaps / 2 - t) - 1 + p / 3.0, v = dsp::sinc(0.97 * tau) * kaiserW(tau / (kUpTaps / 2 + 0.5), 7.0);
                     upTab[(size_t)p * kUpTaps + t] = (float)v; sum += v;
                 }
                 for (int t = 0; t < kUpTaps; t++) upTab[(size_t)p * kUpTaps + t] = (float)(upTab[(size_t)p * kUpTaps + t] / sum);

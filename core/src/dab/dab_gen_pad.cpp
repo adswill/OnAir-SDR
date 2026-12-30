@@ -18,13 +18,12 @@ constexpr uint16_t kTransportId = 0x1234;
 constexpr int kSub = 16;              // bytes of a data subfield (content indicator length index 4)
 
 uint32_t crc32(const uint8_t* d, size_t n, uint32_t crc = 0) { return dect2::crc::crc32Update(crc, d, n); }
-void put32(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putBe32(v, x); }
 void chunk(std::vector<uint8_t>& png, const char* type, const std::vector<uint8_t>& data) {
-    put32(png, (uint32_t)data.size());
+    endian::putBe32(png, (uint32_t)data.size());
     std::vector<uint8_t> td(type, type + 4);
     td.insert(td.end(), data.begin(), data.end());
     png.insert(png.end(), td.begin(), td.end());
-    put32(png, crc32(td.data(), td.size()));
+    endian::putBe32(png, crc32(td.data(), td.size()));
 }
 
 // Palette entry i: bar i / 32 of eight colours, darkening with i % 32. 254 = black, 255 = white.
@@ -63,7 +62,7 @@ void slideImage(int& w, int& h, std::vector<uint8_t>& rgba) {
 std::vector<uint8_t> slidePng() {
     std::vector<uint8_t> png = {137, 80, 78, 71, 13, 10, 26, 10};
     std::vector<uint8_t> ihdr;
-    put32(ihdr, kW); put32(ihdr, kH);
+    endian::putBe32(ihdr, kW); endian::putBe32(ihdr, kH);
     for (uint8_t b : {8, 3, 0, 0, 0}) ihdr.push_back(b);
     chunk(png, "IHDR", ihdr);
     std::vector<uint8_t> plte;
@@ -75,7 +74,7 @@ std::vector<uint8_t> slidePng() {
     z.insert(z.end(), raw.begin(), raw.end());                  // one stored deflate block
     uint32_t a = 1, b = 0;
     for (uint8_t v : raw) { a = (a + v) % 65521; b = (b + a) % 65521; }
-    put32(z, b << 16 | a);
+    endian::putBe32(z, b << 16 | a);
     chunk(png, "IDAT", z);
     chunk(png, "IEND", {});
     return png;

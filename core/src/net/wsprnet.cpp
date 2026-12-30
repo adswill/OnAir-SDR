@@ -137,7 +137,6 @@ struct WsprNet::Impl {
     int64_t lastPost = 0;
     static constexpr int kMinPostIntervalSec = 2;   // gentle on wsprnet.org
     static constexpr int kHttpTimeoutMs = 30000;
-    static int64_t nowSec() { return dect2::unixNow(); }
     bool credsOk() const { return pskr::validCallsign(cfg.call) && pskr::validLocator(cfg.locator); }
 
     void sendOne(const wsprnet::SpotFields& spot) {
@@ -146,7 +145,7 @@ struct WsprNet::Impl {
         int code = 0;
         std::string err;
         const bool ok = wsprHttpPost(cfg.host, cfg.port, body, kHttpTimeoutMs, code, err);
-        const int64_t now = nowSec();
+        const int64_t now = unixNow();
         if (ok) {
             st.active = true;
             st.lastError.clear();
@@ -171,7 +170,7 @@ struct WsprNet::Impl {
             else cv.wait_for(lk, std::chrono::milliseconds(250));
             if (quit) break;
             if (!cfg.on || queue.empty()) continue;
-            const int64_t now = nowSec();
+            const int64_t now = unixNow();
             if (lastPost && now - lastPost < kMinPostIntervalSec) continue;
             wsprnet::SpotFields spot = queue.front().spot;
             queue.erase(queue.begin());
@@ -241,7 +240,7 @@ void WsprNet::spot(double audioHz, float snrDb, float dt, const std::string& cal
     {
         std::lock_guard<std::mutex> lk(p.mu);
         if (!p.credsOk()) return;
-        const int64_t now = Impl::nowSec();
+        const int64_t now = unixNow();
         const int64_t slot = (int64_t)std::floor(slotUtc);
         if (!p.dedupe.accept(c, slot, freqHz10, now)) { p.st.duplicates++; return; }
         s.rcall = p.cfg.call;

@@ -4,6 +4,7 @@
 // ADS-L screens: one aircraft table and one map for ADS-L and for the FLARM aircraft heard in the same capture (the engine feeds both receivers in this mode, docs/ADSL-3.8.md).
 // One click: the mode tunes 868.875 MHz at 2 Msps and needs no settings. The receiver position only adds distance and bearing and lives under Advanced.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../ui/typography.h"
 #include "../adsb/adsb_map.h"
 #include "dect2/adsl/adsl_proto.h"
@@ -19,7 +20,6 @@
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -100,13 +100,6 @@ void loadState() {
     snprintf(S.posText, sizeof S.posText, "%.5f, %.5f", S.lat, S.lon);
 }
 
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(150 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
-
 const char* dir16(float deg) {
     static const char* n[16] = {"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
     return n[((int)std::lround(deg / 22.5f) % 16 + 16) % 16];
@@ -124,7 +117,8 @@ void setPosition(App& a, double lat, double lon) {
 void positionControls(App& a) {
     ImGui::TextDisabled("%s", tr("receiver position"));
     ImGui::SameLine(0, 5 * gUi);
-    ImGui::SetNextItemWidth(std::min(200 * gUi, ImGui::GetContentRegionAvail().x));
+    const float setW = ImGui::CalcTextSize(tr("Set")).x + 2 * ImGui::GetStyle().FramePadding.x;
+    ImGui::SetNextItemWidth(std::min(200 * gUi, std::max(60 * gUi, ImGui::GetContentRegionAvail().x - setW - 5 * gUi)));
     const bool enter = ImGui::InputText("##adslpos", S.posText, sizeof S.posText, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine(0, 5 * gUi);
     if (ImGui::Button(trw("Set")) || enter) {
@@ -134,7 +128,7 @@ void positionControls(App& a) {
         else S.msg = tr("not a position: try 54.687, 25.280 or a locator such as KO24");
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Optional, for distance and bearing. ADS-L positions are complete without it (FLARM needs it, or takes the position of the first ADS-L aircraft)."));
-    if (!S.msg.empty()) { ImGui::SameLine(0, 8 * gUi); ImGui::TextDisabled("%s", S.msg.c_str()); }
+    if (!S.msg.empty()) { sameLineIf(ImGui::CalcTextSize(S.msg.c_str()).x, 8 * gUi); ImGui::TextDisabled("%s", S.msg.c_str()); }
 }
 
 void tableView(App&, const std::vector<Row>& v) {
@@ -289,16 +283,16 @@ void list(App& a) {
 void receiver(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", tr(a.engine.running() ? "starting" : "stopped")); return; }
     const dect2::AdslTelemetry& t = a.rx.adsl;
-    kvRow(a, N_("state"), "%s", dect2::adslSummary(t).c_str());
-    kvRow(a, N_("packets"), "%llu good, %llu bad, %llu repaired, %.1f per second", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad, (unsigned long long)t.corrected, t.packetsPerSec);
-    kvRow(a, N_("channels"), "868.2 MHz %llu%s, 868.4 MHz %llu%s, 869.525 LDR %llu%s, 869.525 HDR %llu%s",
+    kvRowWide(a, N_("state"), "%s", dect2::adslSummary(t).c_str());
+    kvRowWide(a, N_("packets"), "%llu good, %llu bad, %llu repaired, %.1f per second", (unsigned long long)t.blocksOk, (unsigned long long)t.blocksBad, (unsigned long long)t.corrected, t.packetsPerSec);
+    kvRowWide(a, N_("channels"), "868.2 MHz %llu%s, 868.4 MHz %llu%s, 869.525 LDR %llu%s, 869.525 HDR %llu%s",
           (unsigned long long)t.perBand[0], t.bandOn[0] ? "" : " (off)", (unsigned long long)t.perBand[1], t.bandOn[1] ? "" : " (off)", (unsigned long long)t.perBand[2], t.bandOn[2] ? "" : " (off)", (unsigned long long)t.perBand[3], t.bandOn[3] ? "" : " (off)");
-    kvRow(a, N_("payloads"), "traffic %llu, status %llu, uplink %llu, FIS-B %llu, Remote ID %llu, other %llu", (unsigned long long)t.traffic, (unsigned long long)t.status, (unsigned long long)t.uplink, (unsigned long long)t.fisB, (unsigned long long)t.remoteId, (unsigned long long)t.other);
-    kvRow(a, N_("reserved key"), "%llu counted, no key is published (signed packets: %llu, not verified)", (unsigned long long)t.encrypted, (unsigned long long)t.signedPackets);
-    kvRow(a, N_("FLARM beside it"), "%u aircraft", gFlarm.aircraftCount);
-    kvRow(a, N_("signal"), "%.1f dB over the noise, noise %.1f dB", t.snrDb, t.noiseDb);
-    kvRow(a, N_("farthest"), "%.1f km", t.maxRangeKm);
-    kvRow(a, N_("input"), "%.3f Msps", t.inputRate / 1e6);
+    kvRowWide(a, N_("payloads"), "traffic %llu, status %llu, uplink %llu, FIS-B %llu, Remote ID %llu, other %llu", (unsigned long long)t.traffic, (unsigned long long)t.status, (unsigned long long)t.uplink, (unsigned long long)t.fisB, (unsigned long long)t.remoteId, (unsigned long long)t.other);
+    kvRowWide(a, N_("reserved key"), "%llu counted, no key is published (signed packets: %llu, not verified)", (unsigned long long)t.encrypted, (unsigned long long)t.signedPackets);
+    kvRowWide(a, N_("FLARM beside it"), "%u aircraft", gFlarm.aircraftCount);
+    kvRowWide(a, N_("signal"), "%.1f dB over the noise, noise %.1f dB", t.snrDb, t.noiseDb);
+    kvRowWide(a, N_("farthest"), "%.1f km", t.maxRangeKm);
+    kvRowWide(a, N_("input"), "%.3f Msps", t.inputRate / 1e6);
     ImGui::Spacing();
     note();
 }
@@ -306,21 +300,22 @@ void receiver(App& a) {
 void decoder(App& a, bool&) {
     loadState();
     if (resultsClearButton("adsl")) { a.engine.adsl().clearResults(); a.engine.flarm().clearResults(); S.sel = ~0ull; }
+    flowEnd();
     if (typo::collapsingHeader(trw("Advanced"))) positionControls(a);
 }
 
 void synth(App& a, bool& changed) {
     loadState();
     SynthConfig& sc = a.tune.synth;
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled("%s", tr("simulated aircraft around the receiver position, four made-up devices on every channel"));
+    ImGui::PopTextWrapPos();
     if (S.haveRef && (sc.modeVal[0] != S.lat || sc.modeVal[1] != S.lon)) { sc.modeVal[0] = S.lat; sc.modeVal[1] = S.lon; changed = true; }
 }
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Packets", !on ? 0 : a.rx.adsl.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

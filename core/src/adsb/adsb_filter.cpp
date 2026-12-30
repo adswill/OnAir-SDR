@@ -3,6 +3,7 @@
 
 // ADS-B filter and search: see adsb_filter.h.
 #include "dect2/adsb/adsb_filter.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -14,7 +15,6 @@
 namespace dect2 {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::vector<std::string> split(const std::string& s, const char* seps) {
     std::vector<std::string> v;
     std::string cur;
@@ -54,9 +54,9 @@ bool adsbFilterMatch(const AdsbFilter& f, const AdsbAircraft& ac, const AdsbFilt
     }
     if (!f.categories.empty()) {
         bool any = false;
-        const std::string c = lower(ac.category);
+        const std::string c = str::lower(ac.category);
         for (const std::string& w0 : split(f.categories, ", ;")) {
-            const std::string w = lower(w0);
+            const std::string w = str::lower(w0);
             if (c.empty()) continue;
             if (w.size() == 1 ? c[0] == w[0] : c == w) any = true;
         }
@@ -67,8 +67,8 @@ bool adsbFilterMatch(const AdsbFilter& f, const AdsbAircraft& ac, const AdsbFilt
     if (!f.text.empty()) {
         char hex[8];
         std::snprintf(hex, sizeof hex, "%06x", ac.icao & 0xFFFFFF);
-        const std::string hay = std::string(hex) + "\n" + lower(ac.callsign) + "\n" + lower(info.registration) + "\n" + lower(info.type) + "\n" + lower(info.operatorName);
-        for (const std::string& w : split(lower(f.text), " \t")) if (hay.find(w) == std::string::npos) return false;
+        const std::string hay = std::string(hex) + "\n" + str::lower(ac.callsign) + "\n" + str::lower(info.registration) + "\n" + str::lower(info.type) + "\n" + str::lower(info.operatorName);
+        for (const std::string& w : split(str::lower(f.text), " \t")) if (hay.find(w) == std::string::npos) return false;
     }
     return true;
 }

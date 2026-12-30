@@ -53,7 +53,6 @@ std::vector<uint8_t> makeIdFrame(const std::string& call, const std::string& loc
 std::vector<uint8_t> makeCallFrame(int code, const std::string& from, const std::string& to);   // ConReq (0x31 .. 0x38) and Ping (0x3E)
 std::vector<uint8_t> makeConAck(int code, int leaderMs, uint8_t sid);
 std::vector<uint8_t> makePingAck(int snrDb, int quality);
-std::vector<uint8_t> makeControl(int code, uint8_t sid);                // BREAK, IDLE, DISC, END, ConRejBusy, ConRejBW, ACK, NAK (no body)
 // one carrier of a 4FSK data frame: count, data (zero padded), CRC, RS. false: not a 4FSK data frame or payload too long
 bool makeDataBlock(int code, const std::vector<uint8_t>& payload, std::vector<uint8_t>& block);
 // the whole frame as bytes: [type][type ^ sid][body...]

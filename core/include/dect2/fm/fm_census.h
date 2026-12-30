@@ -43,7 +43,6 @@ public:
     void reset();                       // forget the stations (after a retune)
     void feed(const cf32* x, size_t n);
     std::vector<FmCensusRow> rows() const;   // sorted by frequency (any thread)
-    int stationsDecoding() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

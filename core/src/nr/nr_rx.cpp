@@ -34,8 +34,6 @@ namespace {
 
 constexpr double kBlockSec = 0.080;
 
-int64_t wallNow() { return dect2::unixNow(); }
-
 struct Cand { double off; int scs; int gscn; double maxCfo; };
 
 } // namespace
@@ -73,7 +71,7 @@ struct NrReceiver::Impl {
     }
 
     void event(const std::string& s, double sec) {
-        NrEvent e; e.wallTime = wallNow(); e.sec = sec; e.text = s;
+        NrEvent e; e.wallTime = unixNow(); e.sec = sec; e.text = s;
         tel.events.insert(tel.events.begin(), e);
         if (tel.events.size() > kNrLogMax) tel.events.resize(kNrLogMax);
         if (log) log("nr: " + s);
@@ -179,7 +177,7 @@ struct NrReceiver::Impl {
         if (!t) {
             tel.cells.push_back(NrCell());
             t = &tel.cells.back();
-            t->freqHz = nominal; t->gscn = cd.gscn; t->pci = r.pci; t->nid1 = r.nid1; t->nid2 = r.nid2; t->scsKhz = r.scsKhz; t->firstWall = wallNow();
+            t->freqHz = nominal; t->gscn = cd.gscn; t->pci = r.pci; t->nid1 = r.nid1; t->nid2 = r.nid2; t->scsKhz = r.scsKhz; t->firstWall = unixNow();
             t->band = cd.gscn > 0 ? nr::nrBandOfGscn(cd.gscn, r.scsKhz) : 0;
         }
         const bool firstMib = r.hasMib && !t->hasMib;
@@ -207,7 +205,7 @@ struct NrReceiver::Impl {
         std::sort(t->beams.begin(), t->beams.end(), [](const NrBeamSeen& a, const NrBeamSeen& b) { return a.ssbIdx < b.ssbIdx; });
         t->rsrpDb = r.rsrpDb; t->rsrqDb = r.rsrqDb; t->sinrDb = r.sinrDb; t->pssDb = r.pssDb;
         t->cfoHz = r.cfoHz;
-        t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+        t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
         char b[256];
         const std::string where = center > 0 ? [&] { char w[96]; snprintf(w, sizeof w, "%.2f MHz (GSCN %d, n%d)", nominal / 1e6, t->gscn, t->band); return std::string(w); }()
                                              : [&] { char w[64]; snprintf(w, sizeof w, "%+.1f kHz", nominal / 1e3); return std::string(w); }();

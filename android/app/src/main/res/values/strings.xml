@@ -439,6 +439,8 @@
     <string name="usb_status_denied">Not allowed: tap to ask again</string>
     <string name="usb_status_failed">Could not be opened: tap to try again</string>
     <string name="usb_status_no_driver">Not available in this build</string>
+    <string name="usb_status_portapack">Tap to switch it to HackRF mode</string>
+    <string name="usb_status_switching">Switching to HackRF mode</string>
     <string name="usb_up_to_rate">up to %1$s Msps</string>
     <string name="usb_bias_tee">bias tee</string>
     <string name="usb_power_high">%1$s draws about %2$d mA. Many phones give less than that over OTG: if it disconnects or the stream stops, use a powered USB hub or an OTG Y cable with its own power.</string>
@@ -449,6 +451,9 @@
     <string name="usb_msg_core_refused">The radio opened but OnAir SDR\'s driver could not use it. Unplug it, plug it in again, and share the log if it happens again.</string>
     <string name="usb_msg_no_driver">%1$s is recognised, but this build of OnAir SDR has no driver for it yet (see the USB notes in the help).</string>
     <string name="usb_msg_unplugged">The radio was unplugged (or lost power). Check the cable and the OTG adapter; a powered hub helps radios that draw a lot.</string>
+    <string name="usb_msg_portapack">A PortaPack running on its own screen. Tap it here to switch it to HackRF mode, then OnAir SDR can use it as a radio.</string>
+    <string name="usb_msg_switching">Switching to HackRF mode. Android asks again whether OnAir SDR may use the radio. If nothing happens, tap HackRF on the PortaPack\'s own screen.</string>
+    <string name="usb_msg_not_switched">The PortaPack did not switch. Tap HackRF on its own screen instead.</string>
     <string name="usb_not_ready">The radio is not ready yet: tap it and allow OnAir SDR to use it.</string>
     <string name="usb_no_host_problem">This phone has no USB host support (USB OTG): use a network radio instead.</string>
     <string name="usb_no_radio_plugged">No USB radio is plugged in. Connect it through a USB OTG adapter (USB-C or micro-USB to USB-A).</string>

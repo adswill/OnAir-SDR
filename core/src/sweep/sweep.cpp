@@ -6,6 +6,7 @@
 #include "dect2/sweep/settle_gate.h"
 #include "dect2/automation/engine.h"
 #include "dect2/common/threadpool.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/spectrum.h"
 #include <algorithm>
@@ -18,7 +19,6 @@ namespace sweep {
 
 namespace {
 using Clock = std::chrono::steady_clock;
-double wallNow() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 // inverse of the normal CDF, Abramowitz-Stegun 26.2.23 (error < 5e-4)
 double normInv(double p) {
@@ -148,7 +148,7 @@ bool runSweep(SweepSource& src, const SweepConfig& c, Sweep& out, std::string& e
     double ws = 0;
     for (int i = 0; i < N; i++) { win[i] = (float)(0.5 - 0.5 * std::cos(2 * M_PI * i / N)); ws += win[i]; }
     Sweep s;
-    s.startHz = c.startHz; s.binHz = plan.binHz; s.timeSec = wallNow(); s.rateHz = plan.rateHz;
+    s.startHz = c.startHz; s.binHz = plan.binHz; s.timeSec = systemNowSec(); s.rateHz = plan.rateHz;
     s.fftSize = N; s.averages = plan.averages; s.hops = (int)plan.centers.size(); s.binsPerHop = U;
     s.db.assign(plan.totalBins, -150.f);
     s.floorDb.assign(plan.totalBins, -150.f);

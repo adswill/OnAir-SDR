@@ -51,8 +51,6 @@ public:
     // Returns true when a symbol decision is ready: soft in [-1, 1], positive when tone 1 is stronger
     bool push(cf32 x, float& soft);
     double symbolRate() const { return rate_; }       // measured from the decisions per second of input
-    float lastE1() const { return e1_; }
-    float lastE2() const { return e2_; }
 private:
     double fs_; int sps_;
     double w1_, w2_;
@@ -129,7 +127,6 @@ public:
     void audioDb(std::vector<float>& out, double loHz, double hiHz, int bins) const;   // dB, max of the FFT bins inside each output bin
     double noisePerBin() const;                     // median power, linear
     double binHz() const { return kBaseRate / kN; }
-    double freqPower(double hz) const;
 private:
     static constexpr int kN = 8192;
     std::vector<float> avg_;

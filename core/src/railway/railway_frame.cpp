@@ -3,6 +3,7 @@
 
 // KLW and TDCS application frames.
 #include "dect2/railway/railway_proto.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -21,16 +22,6 @@ std::string bcd(const std::vector<uint8_t>& bytes) {
     for (uint8_t b : bytes) {
         s += alphabet[b >> 4];
         s += alphabet[b & 15];
-    }
-    return s;
-}
-
-std::string hex(const std::vector<uint8_t>& bytes) {
-    static const char digits[] = "0123456789abcdef";
-    std::string s;
-    for (uint8_t b : bytes) {
-        s += digits[b >> 4];
-        s += digits[b & 15];
     }
     return s;
 }
@@ -104,7 +95,7 @@ bool parseKlw(const uint8_t* p, size_t n, Message& m) {
         parameter = 9;
         if (n == 11 && p[6] == 0xAA && p[7] == 0xAA && p[8] == 0xA0) {
             loco = {p[0], p[1]};
-            m.extra = hex({p[2], p[3], p[6], p[7], p[8]});
+            m.extra = str::toHex({p[2], p[3], p[6], p[7], p[8]}, false);
         } else {
             loco = {p[0], p[1], p[2], p[3]};
             tail = {p[6], p[7], p[8]};
@@ -115,7 +106,7 @@ bool parseKlw(const uint8_t* p, size_t n, Message& m) {
         command = 2;
         parameter = 4;
         tail = {p[6], p[9], p[10]};
-        m.extra = hex({p[11], p[12], p[13], p[14]});
+        m.extra = str::toHex({p[11], p[12], p[13], p[14]}, false);
         break;
     default:
         return false;
@@ -133,7 +124,7 @@ bool parseKlw(const uint8_t* p, size_t n, Message& m) {
     m.commandReserved = p[command];
     m.actionCode = p[command + 1];
     if (const char* name = actionName(m.actionCode)) m.action = name;
-    else m.action = "Unknown 0x" + hex({uint8_t(m.actionCode)});
+    else m.action = "Unknown 0x" + str::toHex({uint8_t(m.actionCode)}, false);
     const uint8_t a = p[parameter], b = p[parameter + 1];
     if (!(a == 0xFF && (b == 0xFF || b == 0xA5))) m.parameter = bcd({a, b});
     if (carriesPressure(m.actionCode) && allDigits(m.parameter)) m.pressureKpa = std::stoi(m.parameter);

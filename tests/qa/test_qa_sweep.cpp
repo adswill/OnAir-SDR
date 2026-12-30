@@ -92,7 +92,7 @@ const Known kKnown[] = {
 constexpr double kFirstSamples = 16e6;
 // The modes that pass only on the real-time try (their decoders run on their own threads and skip what they cannot keep up with, or follow
 // the slots by the clock): in CI run 50271176249 every one of them failed the three faster tries
-const std::set<std::string> kRealTime = {"cdma2000", "cell", "dji", "ft8", "gsmr", "hfbeacon", "nbiot", "nr", "oneweb", "pactor2", "pactor3",
+const std::set<std::string> kRealTime = {"cdma2000", "cell", "dji", "ft2", "ft4", "ft8", "gsmr", "hfbeacon", "nbiot", "nr", "oneweb", "pactor2", "pactor3",
                                          "sonde", "starlink", "tdscdma", "umts"};
 
 const char* knownWhy(const std::string& id, const char* cond) {

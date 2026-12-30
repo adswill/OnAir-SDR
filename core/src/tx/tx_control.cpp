@@ -3,6 +3,7 @@
 
 // Full control over transmitting: calibration, IQ correction, timeout and schedule, and the per-driver plans (tx_control.h).
 #include "dect2/tx/tx_control.h"
+#include "dect2/common/str.h"
 #include "dect2/tx/tx.h"
 #include <algorithm>
 #include <cmath>
@@ -24,25 +25,6 @@ double num(const std::string& s) {
     char* end = nullptr;
     const double v = strtod(s.c_str(), &end);
     return end && end != s.c_str() && std::isfinite(v) ? v : 0;
-}
-
-std::vector<std::string> split(const std::string& s, char sep) {
-    std::vector<std::string> v;
-    size_t pos = 0;
-    while (pos <= s.size()) {
-        size_t e = s.find(sep, pos);
-        if (e == std::string::npos) e = s.size();
-        v.push_back(s.substr(pos, e - pos));
-        pos = e + 1;
-    }
-    return v;
-}
-
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t')) a++;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) b--;
-    return s.substr(a, b - a);
 }
 
 // the points of one amplifier setting, sorted by gain, one per gain (the last measured wins)
@@ -84,10 +66,10 @@ std::string txCalToString(const TxCalibration& c) {
 
 TxCalibration txCalFromString(const std::string& s) {
     TxCalibration c;
-    for (const std::string& item : split(s, ';')) {
+    for (const std::string& item : str::split(s, ';')) {
         const size_t eq = item.find('=');
         if (eq == std::string::npos) continue;
-        const std::string k = trim(item.substr(0, eq)), v = item.substr(eq + 1);
+        const std::string k = str::trimChars(item.substr(0, eq), " \t"), v = item.substr(eq + 1);
         if (k == "ppm") c.ppm = num(v);
         else if (k == "hz") c.offsetHz = num(v);
         else if (k == "dci") c.dcI = num(v);
@@ -95,8 +77,8 @@ TxCalibration txCalFromString(const std::string& s) {
         else if (k == "iqg") c.iqGainDb = num(v);
         else if (k == "iqp") c.iqPhaseDeg = num(v);
         else if (k == "pw") {
-            for (const std::string& pt : split(v, '/')) {
-                const std::vector<std::string> f = split(pt, ':');
+            for (const std::string& pt : str::split(v, '/')) {
+                const std::vector<std::string> f = str::split(pt, ':');
                 if (f.size() != 3 || f[0].empty() || f[2].empty()) continue;
                 c.power.push_back({num(f[0]), num(f[1]) != 0, num(f[2])});
             }
@@ -176,7 +158,7 @@ double txScheduleNext(const TxSchedule& s, double nowUtc, double lastStartUtc, i
 }
 
 double txParseUtcTime(const std::string& txt, double nowUtc) {
-    const std::vector<std::string> f = split(trim(txt), ':');
+    const std::vector<std::string> f = str::split(str::trimChars(txt, " \t"), ':');
     if (f.size() < 2 || f.size() > 3) return -1;
     int v[3] = {0, 0, 0};
     for (size_t i = 0; i < f.size(); i++) {
@@ -218,12 +200,12 @@ std::vector<std::pair<std::string, double>> txStageGains(const std::map<std::str
 
 bool txParseStageGains(const std::string& text, std::map<std::string, std::string>& radio) {
     std::map<std::string, std::string> add;
-    for (std::string item : split(text, ',')) {
-        item = trim(item);
+    for (std::string item : str::split(text, ',')) {
+        item = str::trimChars(item, " \t");
         if (item.empty()) continue;
         const size_t eq = item.find('=');
         if (eq == std::string::npos) return false;
-        const std::string name = trim(item.substr(0, eq)), val = trim(item.substr(eq + 1));
+        const std::string name = str::trimChars(item.substr(0, eq), " \t"), val = str::trimChars(item.substr(eq + 1), " \t");
         char* end = nullptr;
         const double g = strtod(val.c_str(), &end);
         if (name.empty() || val.empty() || !end || *end || !std::isfinite(g)) return false;

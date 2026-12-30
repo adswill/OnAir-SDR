@@ -3,6 +3,7 @@
 
 // Fine Offset, Ecowitt, Ambient Weather and Bresser sensors. Bytes are numbered from the start of the message, MSB first.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <cstdio>
 #include <initializer_list>
@@ -12,12 +13,6 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
 int hi(uint8_t b) { return b >> 4; }
 int lo(uint8_t b) { return b & 15; }
 int bcd(uint8_t b) { return hi(b) * 10 + lo(b); }
@@ -85,7 +80,7 @@ int ws90(BitRows& rows, const RecordSink& sink) {
     ws80Head(r, b, true);
     ws80Weather(r, b, true);
     r.add("rain_mm", be16(b, 19) / 10.0).add("rain_start", (b[16] >> 4) & 1).add("supercap_V", (b[21] & 0x3f) / 10.0).add("firmware", b[29])
-        .add("data", hexText(&b[14], 5) + "------" + hexText(&b[22], 7)).add("mic", "CRC");
+        .add("data", str::toHex(&b[14], 5, false) + "------" + str::toHex(&b[22], 7, false)).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -104,7 +99,7 @@ int ws85(BitRows& rows, const RecordSink& sink) {
     r.add("id", be24(b, 1)).add("battery_ok", mv > 2400 ? 1 : 0).add("battery_pct", pct).add("battery_mV", mv)
         .addIf(dir != 0x1ff, "wind_dir_deg", dir).addIf(avg != 0x1ff, "wind_avg_m_s", avg / 10.0).addIf(gust != 0x1ff, "wind_max_m_s", gust / 10.0)
         .add("flags", b[5]).add("rain_mm", be16(b, 15) / 10.0).add("rain_start", (b[12] >> 4) & 1).add("supercap_V", (b[17] & 0x3f) / 10.0)
-        .add("firmware", b[25]).add("data", hexText(&b[13], 2) + "---" + hexText(&b[18], 7) + "---" + hexText(&b[28], 1)).add("mic", "CRC");
+        .add("firmware", b[25]).add("data", str::toHex(&b[13], 2, false) + "---" + str::toHex(&b[18], 7, false) + "---" + str::toHex(&b[28], 1, false)).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -160,7 +155,7 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
     if (b[0] == 0x30 || b[0] == 0x37) {
         Record r = rec(b[0] == 0x30 ? "AmbientWeather-WH31E" : "AmbientWeather-WH31B");
         r.add("id", b[1]).add("channel", ((b[2] >> 4) & 7) + 1).add("battery_ok", b[2] & 4 ? 0 : 1)
-            .add("temperature_C", (((b[2] & 3) << 8 | b[3]) - 400) / 10.0).add("humidity", b[4]).add("data", hexText(&b[6], 5)).add("mic", "CRC");
+            .add("temperature_C", (((b[2] & 3) << 8 | b[3]) - 400) / 10.0).add("humidity", b[4]).add("data", str::toHex(&b[6], 5, false)).add("mic", "CRC");
         return one(sink, r);
     }
     if (b[0] == 0x52) {
@@ -177,7 +172,7 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
         if (level > 100) level = 100;
         Record r = rec("EcoWitt-WH40");
         r.add("id", (b[1] & 15) << 16 | be16(b, 2)).addIf(v != 0, "battery_V", v / 10.0).addIf(v != 0, "battery_ok", level / 100.0).add("rain_mm", be16(b, 5) * 0.1)
-            .add("data", hexText(&b[9], 5)).add("mic", "CRC");
+            .add("data", str::toHex(&b[9], 5, false)).add("mic", "CRC");
         return one(sink, r);
     }
     if (b[0] == 0x20) {
@@ -185,7 +180,7 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
         if (pct > 100) pct = 100;
         Record r = rec("EcoWitt-WN20");
         r.add("id", be16(b, 2)).add("battery_V", b[4] * 0.02).add("battery_ok", pct > 0 ? 1 : 0).add("battery_pct", pct).add("rain_mm", be16(b, 5) * 0.1)
-            .add("data", hexText(&b[10], 5)).add("mic", "CRC");
+            .add("data", str::toHex(&b[10], 5, false)).add("mic", "CRC");
         return one(sink, r);
     }
     const int avg = ((b[7] >> 4) & 1) << 8 | b[10];
@@ -194,7 +189,7 @@ int wh31Message(const Bytes& b, const RecordSink& sink) {
     Record r = rec("EcoWitt-WS68");
     r.add("id", be16(b, 2)).add("battery_raw", b[6]).add("battery_ok", b[6] > 0x20 ? 1 : 0).add("light_lux", be16(b, 4) * 10)
         .add("wind_avg_m_s", avg / 10.0).add("wind_max_m_s", gust / 10.0).add("uvi", (double)(b[13] / 10)).add("wind_dir_deg", dir)
-        .add("data", hexText(&b[16], 2).substr(0, 3)).add("mic", "CRC");
+        .add("data", str::toHex(&b[16], 2, false).substr(0, 3)).add("mic", "CRC");
     return one(sink, r);
 }
 

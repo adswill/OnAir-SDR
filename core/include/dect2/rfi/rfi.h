@@ -84,7 +84,6 @@ public:
     const MonitorConfig& config() const { return cfg_; }
     void setConfig(const MonitorConfig& c) { cfg_ = c; }
     const std::vector<float>& baseline() const { return base_; }
-    const Sweep& baselineSweep() const { return baseSweep_; }
     float baselineFloorDb() const { return floorBase_; }
     const std::vector<Spur>& baselineSpurs() const { return baseSpurs_; }
     const std::deque<FloorPoint>& history() const { return hist_; }
@@ -137,7 +136,6 @@ public:
     void setReferenceNow();                          // the quiet level: the present smoothed power is 0 dB
     void clearReference() { manualRef_ = false; }    // the quietest reading so far is the reference again
     void ignoreNow();                                // spurs seen now are normal (broadcast carriers, known devices): left out of the power from now on
-    void clearIgnore() { ignore_.clear(); }
     void clear();
     float meter() const { return meter_; }           // 0 (quiet) .. 1 (loud)
     float smoothedDb() const { return smoothed_; }

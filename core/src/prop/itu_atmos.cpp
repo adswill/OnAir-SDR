@@ -74,8 +74,6 @@ double gammaGasDbKm(double f, double pTot, double T, double rho) {
     return gammaOxygenDbKm(f, p, e, T) + gammaWaterDbKm(f, p, e, T);
 }
 
-double terrestrialGasDb(double f, double dKm, double pTot, double T, double rho) { return gammaGasDbKm(f, pTot, T, rho) * std::max(dKm, 0.0); }
-
 double refractivityN(double pTot, double T, double e) { return 77.6 / T * (pTot + 4810.0 * e / T); }
 
 double slantGasDb(double f, double hs, double elevDeg, double rho0) {

@@ -6,6 +6,8 @@
 // the chat log (IFKP) or the table of messages with sender, addressee and command (FSQ). Callsigns are highlighted.
 #pragma once
 #include "app.h"
+#include "call_text.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/cw/cw_morse.h"
@@ -20,35 +22,8 @@
 
 namespace kbd33ui {
 
-const ImVec4 kCallCol(1.0f, 0.82f, 0.36f, 1);
-
-// words in a row, callsigns in colour, wrapped at the right edge; a line end starts a new row
-inline void richText(const std::string& text, float maxX) {
-    const float spaceW = ImGui::CalcTextSize(" ").x;
-    const float x0 = ImGui::GetCursorScreenPos().x;
-    float x = x0;
-    bool first = true, newLine = false;
-    size_t i = 0;
-    while (i < text.size()) {
-        while (i < text.size() && (text[i] == ' ' || text[i] == '\n')) { if (text[i] == '\n') newLine = true; i++; }
-        size_t e = i;
-        while (e < text.size() && text[e] != ' ' && text[e] != '\n') e++;
-        if (e == i) break;
-        const std::string w = text.substr(i, e - i);
-        const float ww = ImGui::CalcTextSize(w.c_str()).x;
-        if (!first) {
-            if (newLine || (x + spaceW + ww > maxX && x > x0)) x = x0;
-            else { ImGui::SameLine(0, spaceW); x += spaceW; }
-        }
-        newLine = false;
-        if (dect2::cw::isCallsign(w)) ImGui::TextColored(kCallCol, "%s", w.c_str());
-        else ImGui::TextUnformatted(tr(w.c_str()));
-        x += ww;
-        first = false;
-        i = e;
-    }
-    if (first) ImGui::TextUnformatted("");
-}
+using calltext::kCallCol;
+using calltext::richText;
 
 // Tr: name(), key (prefs prefix), standard (the engine reports it minus one: live()), tel(a), setSpeed(a, s), setCall(a, c), setListen..., presets
 template <class Tr>
@@ -346,9 +321,7 @@ struct Ui {
 
     static void status(App& a) {
         const bool run = a.engine.running(), on = live(a);
-        const SignalStats& st = a.spec.stats;
-        const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-        lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+        statusIqLamp(a);
         lamp(tr("Signal"), !on ? 0 : Tr::tel(a).state >= 1 ? 1 : 0); flowNext(10 * gUi);
         lamp(tr("Text"), !on ? 0 : Tr::tel(a).dataValid ? 1 : 0); flowNext(10 * gUi);
         ImGui::TextDisabled("|"); flowNext(10 * gUi);

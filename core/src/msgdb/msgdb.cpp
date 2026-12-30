@@ -1,5 +1,6 @@
 #include "dect2/common/incognito.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/str.h"
 #include "dect2/msgdb/msgdb.h"
 #include <sqlite3.h>
 #include <algorithm>
@@ -43,24 +44,6 @@ std::string fld(const Event& e, const char* k) {
 std::string first(const Event& e, std::initializer_list<const char*> keys) {
     for (const char* k : keys) { std::string s = fld(e, k); if (!s.empty()) return s; }
     return {};
-}
-
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
-
-std::string jesc(const std::string& s) {
-    std::string o;
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\r': o += "\\r"; break;
-        case '\t': o += "\\t"; break;
-        default:
-            if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; } else o += (char)c;
-        }
-    }
-    return o;
 }
 
 std::string csvq(const std::string& s) {
@@ -224,10 +207,10 @@ struct Db::Impl {
         else if (!fq.empty()) { andw("m.id IN (SELECT rowid FROM msgs_fts WHERE msgs_fts MATCH ?)"); b.push_back({false, 0, fq}); }
         if (f.freqLo > 0) { andw("m.freq >= ?"); b.push_back({true, f.freqLo, ""}); }
         if (f.freqHi > 0) { andw("m.freq > 0 AND m.freq <= ?"); b.push_back({true, f.freqHi, ""}); }
-        if (!f.source.empty()) { andw("instr(lower(m.src), ?) > 0"); b.push_back({false, 0, lower(f.source)}); }
+        if (!f.source.empty()) { andw("instr(lower(m.src), ?) > 0"); b.push_back({false, 0, str::lower(f.source)}); }
         if (!f.mode.empty()) { andw("m.mode = ?"); b.push_back({false, 0, f.mode}); }
         if (!f.type.empty()) { andw("m.type = ?"); b.push_back({false, 0, f.type}); }
-        if (!f.ident.empty()) { andw("instr(lower(m.ident), ?) > 0"); b.push_back({false, 0, lower(f.ident)}); }
+        if (!f.ident.empty()) { andw("instr(lower(m.ident), ?) > 0"); b.push_back({false, 0, str::lower(f.ident)}); }
         if (f.since > 0) { andw("m.t >= ?"); b.push_back({true, f.since, ""}); }
         if (f.until > 0) { andw("m.t <= ?"); b.push_back({true, f.until, ""}); }
         if (f.posOnly) andw("m.lat IS NOT NULL");
@@ -432,7 +415,7 @@ std::string Db::path() const { std::lock_guard<std::mutex> lk(p_->mu); return p_
 
 bool Db::add(const Record& r) {
     if (r.type.rfind("voice", 0) == 0 || r.type.rfind("audio", 0) == 0) return false;
-    if (lower(r.extra).find("encrypted=true") != std::string::npos) return false;
+    if (str::lower(r.extra).find("encrypted=true") != std::string::npos) return false;
     std::lock_guard<std::mutex> lk(p_->mu);
     return p_->db && p_->insert(r);
 }
@@ -522,7 +505,7 @@ std::vector<std::string> Db::modes() const {
 std::string Db::exportAs(const Filter& f, const std::string& format) const {
     std::vector<Record> rows;
     { std::lock_guard<std::mutex> lk(p_->mu); rows = p_->select(f, true); }
-    const std::string fmt = lower(format);
+    const std::string fmt = str::lower(format);
     std::string o;
     if (fmt == "json") {
         o = "[";
@@ -530,8 +513,8 @@ std::string Db::exportAs(const Filter& f, const std::string& format) const {
         for (const Record& r : rows) {
             o += firstRow ? "\n" : ",\n";
             firstRow = false;
-            o += "{\"time\":\"" + isoTime(r.time) + "\",\"type\":\"" + jesc(r.type) + "\",\"mode\":\"" + jesc(r.mode) + "\",\"freq_hz\":" + num(r.freqHz, 0) +
-                 ",\"ident\":\"" + jesc(r.ident) + "\",\"text\":\"" + jesc(r.text) + "\"";
+            o += "{\"time\":\"" + isoTime(r.time) + "\",\"type\":\"" + str::jsonEscape(r.type) + "\",\"mode\":\"" + str::jsonEscape(r.mode) + "\",\"freq_hz\":" + num(r.freqHz, 0) +
+                 ",\"ident\":\"" + str::jsonEscape(r.ident) + "\",\"text\":\"" + str::jsonEscape(r.text) + "\"";
             if (r.hasPos) o += ",\"lat\":" + num(r.lat, 6) + ",\"lon\":" + num(r.lon, 6);
             o += ",\"fields\":{";
             bool fk = true;
@@ -544,7 +527,7 @@ std::string Db::exportAs(const Filter& f, const std::string& format) const {
                 if (eq != std::string::npos) {
                     if (!fk) o += ",";
                     fk = false;
-                    o += "\"" + jesc(line.substr(0, eq)) + "\":\"" + jesc(line.substr(eq + 1)) + "\"";
+                    o += "\"" + str::jsonEscape(line.substr(0, eq)) + "\":\"" + str::jsonEscape(line.substr(eq + 1)) + "\"";
                 }
                 i = e + 1;
             }

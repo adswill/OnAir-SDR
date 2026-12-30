@@ -9,7 +9,6 @@
 namespace dect2::xband {
 
 int viirsCount();
-const char* viirsName(int c);
 void viirsChannelInfo(int c, int& apid, int& zh, const int*& zw, const int*& os, int& ref, int& scale, int& decim);
 std::vector<uint8_t> viirsBuildSegmentHeader(const uint8_t time[8], int nPackets);
 std::vector<uint8_t> viirsBuildBody(int det, uint32_t syncPat, const std::vector<std::vector<uint16_t>>& zones);

@@ -46,7 +46,6 @@ public:
     std::string shortTag(uint16_t mode, const std::string& id, const char* label = "id") const;
 
     // ---- per mode
-    void setClass(uint16_t mode, IdClass c);
     IdClass classOf(uint16_t mode) const;
     void setKeepRealIds(uint16_t mode, bool keep);
     bool keepRealIds(uint16_t mode) const;

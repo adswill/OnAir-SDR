@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The annex tables and the pseudo random sequences of GY/T 220.1-2006.
+#include "dect2/cmmb/cmmb_defs.h"   // annexes C and D
 #include "dect2/cmmb2/layout.h"
 #include "dect2/cmmb2/tables.h"
 #include <cstdio>
@@ -13,8 +14,8 @@ using namespace dect2::cmmb2;
 int main() {
     for (LdpcRate rate : {LdpcRate::Half, LdpcRate::ThreeQuarters}) {
         const bool half = rate == LdpcRate::Half;
-        const uint16_t* order = half ? tables::kColOrderHalf : tables::kColOrderThreeQuarters;
-        const uint16_t* h = half ? tables::kCheckRowsHalf : tables::kCheckRowsThreeQuarters;
+        const uint16_t* order = half ? dect2::cmmb::kColOrderHalf : dect2::cmmb::kColOrderThreeQuarters;
+        const uint16_t* h = dect2::cmmb::ldpcCheckRow(half ? dect2::cmmb::LdpcRate::Half : dect2::cmmb::LdpcRate::ThreeQuarters, 0);
         const int rows = ldpcParityBits(rate), w = ldpcRowWeight(rate);
         std::vector<int> seen(kLdpcN, 0), weight(kLdpcN, 0);
         for (int i = 0; i < kLdpcN; ++i)
@@ -30,8 +31,9 @@ int main() {
         CHECK(ascending, "annex D: %d distinct columns per row", w);
         CHECK(weight == std::vector<int>(kLdpcN, 3), "annex D: column weight 3");
     }
-    CHECK(tables::kCheckRowsHalf[0] == 0 && tables::kCheckRowsHalf[5] == 30 && tables::kCheckRowsHalf[2304 * 6] == 4608, "annex D rows 0 and 2304");
-    CHECK(tables::kColOrderHalf[6] == 9 && tables::kColOrderHalf[9215] == 9215, "annex C ends");
+    const uint16_t* firstRow = dect2::cmmb::ldpcCheckRow(dect2::cmmb::LdpcRate::Half, 0);
+    CHECK(firstRow[0] == 0 && firstRow[5] == 30 && dect2::cmmb::ldpcCheckRow(dect2::cmmb::LdpcRate::Half, 2304)[0] == 4608, "annex D rows 0 and 2304");
+    CHECK(dect2::cmmb::kColOrderHalf[6] == 9 && dect2::cmmb::kColOrderHalf[9215] == 9215, "annex C ends");
 
     for (Bandwidth b : {Bandwidth::Mhz8, Bandwidth::Mhz2}) {
         std::set<std::vector<uint8_t>> ids;

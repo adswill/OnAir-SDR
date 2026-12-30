@@ -262,24 +262,6 @@ private:
     size_t hpos_ = 0;
 };
 
-class MixSynth : public ModeSynth {
-public:
-    MixSynth(std::unique_ptr<ModeSynth> a, std::unique_ptr<ModeSynth> b, double rate)
-        : a_(std::move(a)), b_(std::move(b)), rate_(rate) {}
-    double sampleRate() const override { return rate_; }
-    void generate(cf32* out, size_t n) override {
-        if (a_) a_->generate(out, n);
-        else for (size_t i = 0; i < n; i++) out[i] = cf32(0.f, 0.f);
-        if (!b_) return;
-        tmp_.resize(n);
-        b_->generate(tmp_.data(), n);
-        for (size_t i = 0; i < n; i++) out[i] += tmp_[i];
-    }
-private:
-    std::unique_ptr<ModeSynth> a_, b_;
-    double rate_;
-    std::vector<cf32> tmp_;
-};
 }
 
 double txCtcssToneHz(int idx) { return idx >= 1 && idx <= 50 ? (double)actl::kCtcssHz[idx - 1] : 0.0; }
@@ -335,10 +317,6 @@ std::unique_ptr<ModeSynth> makeTxVoiceSynth(const TxModeSpec& m, const TxRequest
     if (id == "qo100") return std::make_unique<AnalogVoice>(rate, dialOff, 3, r);
     (void)id;
     return std::make_unique<AnalogVoice>(rate, dialOff, 1, r);
-}
-
-std::unique_ptr<ModeSynth> makeTxMixSynth(std::unique_ptr<ModeSynth> a, std::unique_ptr<ModeSynth> b, double rate) {
-    return std::make_unique<MixSynth>(std::move(a), std::move(b), rate);
 }
 
 void txPullPcm8k(const TxRequest& r, int16_t* pcm, int n) {

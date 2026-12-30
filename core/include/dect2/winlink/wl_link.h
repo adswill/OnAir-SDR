@@ -140,7 +140,6 @@ public:
     void tick(double now) override;
     size_t pendingTx() const override { return txq_.size() + cur_.size(); }
     std::string remoteCall() const override { return c_.peer; }
-    bool isIss() const { return iss_; }
     uint8_t sid() const { return sid_; }
 private:
     void send(int code, std::vector<uint8_t> body = {});

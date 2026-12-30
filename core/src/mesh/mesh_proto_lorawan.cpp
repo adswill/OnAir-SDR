@@ -13,8 +13,6 @@ namespace dect2 {
 
 namespace {
 
-void put32(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putLe32(v, x); }
-void putMic(std::vector<uint8_t>& v, uint32_t mic) { for (int i = 3; i >= 0; i--) v.push_back((uint8_t)(mic >> (8 * i))); }
 
 
 } // namespace
@@ -44,15 +42,15 @@ std::vector<MeshLoraSettings> lorawanPresets(int region) {
 std::vector<uint8_t> lorawanBuild(const LorawanTx& t) {
     std::vector<uint8_t> v;
     v.push_back((uint8_t)((t.mtype & 7) << 5));
-    if (t.mtype == 7) { v.insert(v.end(), t.frm.begin(), t.frm.end()); putMic(v, t.mic); return v; }
+    if (t.mtype == 7) { v.insert(v.end(), t.frm.begin(), t.frm.end()); endian::putBe32(v, t.mic); return v; }
     const bool up = t.mtype == 2 || t.mtype == 4;
-    put32(v, t.devAddr);
+    endian::putLe32(v, t.devAddr);
     const size_t fl = std::min<size_t>(15, t.fopts.size());
     v.push_back((uint8_t)((t.adr ? 0x80 : 0) | (up && t.adrAckReq ? 0x40 : 0) | (t.ack ? 0x20 : 0) | (!up && t.fpending ? 0x10 : 0) | fl));
     v.push_back((uint8_t)(t.fcnt & 0xFF)); v.push_back((uint8_t)(t.fcnt >> 8));
     v.insert(v.end(), t.fopts.begin(), t.fopts.begin() + (long)fl);
     if (t.fport >= 0) { v.push_back((uint8_t)t.fport); v.insert(v.end(), t.frm.begin(), t.frm.end()); }
-    putMic(v, t.mic);
+    endian::putBe32(v, t.mic);
     return v;
 }
 
@@ -62,7 +60,7 @@ std::vector<uint8_t> lorawanJoinRequest(uint64_t joinEui, uint64_t devEui, uint1
     for (int i = 0; i < 8; i++) v.push_back((uint8_t)(joinEui >> (8 * i)));
     for (int i = 0; i < 8; i++) v.push_back((uint8_t)(devEui >> (8 * i)));
     v.push_back((uint8_t)(devNonce & 0xFF)); v.push_back((uint8_t)(devNonce >> 8));
-    putMic(v, mic);
+    endian::putBe32(v, mic);
     return v;
 }
 

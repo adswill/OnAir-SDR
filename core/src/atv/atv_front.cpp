@@ -135,6 +135,79 @@ void AtvCarrierSearch::spectrumDb(std::vector<float>& db, double& binHz) const {
     }
 }
 
+double AtvCarrierSearch::noiseFloor() const {
+    // the 5th percentile of the means of 64 bins: what lies between and beside the signals
+    const long n = (long)nfft_, e = (long)(edgeHz() / (fs_ / (double)nfft_));
+    std::vector<double> m;
+    for (long k = -e; k + 64 <= e; k += 64) { double s = 0; for (long j = 0; j < 64; j++) s += acc_[(size_t)((k + j + n) % n)]; m.push_back(s / 64); }
+    if (m.empty()) return 0;
+    const size_t q = m.size() / 20;
+    std::nth_element(m.begin(), m.begin() + (long)q, m.end());
+    return m[q];
+}
+
+double AtvCarrierSearch::around(double hz, bool quieter) const {
+    const long n = (long)nfft_;
+    const double bin = fs_ / (double)n;
+    const long k = std::lround(hz / bin);
+    double u = 0, l = 0; int c = 0;
+    for (long d = std::lround(0.25e6 / bin); d <= std::lround(0.9e6 / bin); d += 2, c++) { u += acc_[(size_t)(((k + d) % n + n) % n)]; l += acc_[(size_t)(((k - d) % n + n) % n)]; }
+    return (quieter ? std::min(u, l) : 0.5 * (u + l)) / std::max(c, 1);
+}
+
+AtvCarrierSearch::Sound AtvCarrierSearch::soundOf(double visionHz) const {
+    Sound best;
+    if (count_ < 4) return best;
+    const long n = (long)nfft_;
+    const double bin = fs_ / (double)n, edge = edgeHz();
+    auto pw = [&](long k) { return (double)acc_[(size_t)((k % n + n) % n)]; };
+    const long kv = std::lround(visionHz / bin);
+    double vis = 1e-30;
+    for (long d = -3; d <= 3; d++) vis = std::max(vis, pw(kv + d));
+    const double noise = noiseFloor(), mine = std::max(around(visionHz, true) - 1.1 * noise, 0.05 * noise);
+    for (int s = 0; s < (only_ > 0 ? 1 : kAtvSpacingCount); s++) {
+        const double spc = only_ > 0 ? only_ : atvSpacingMhz(s), f0 = visionHz + spc * 1e6;
+        if (std::fabs(f0) > edge) continue;
+        // Home senders and converters are up to 100 kHz off. Not below 4.5 MHz (the colour is at 4.43), nor in the systems before 1950
+        const bool cont = only_ <= 0 && spc > 5 && spc < 7, us = only_ <= 0 && spc > 4 && spc < 5;
+        const double lo = cont ? -110e3 : us ? -35e3 : -30e3, hi = cont ? 110e3 : us ? 60e3 : 30e3;
+        const long k0 = std::lround((f0 + lo) / bin), k1 = std::lround((f0 + hi) / bin);
+        double peak = 0, line = 0; long kp = k0;
+        for (long k = k0; k <= k1; k++) {
+            double sm = 0;
+            for (long e = -3; e <= 3; e++) sm += pw(k + e);
+            if (sm > peak) { peak = sm; kp = k; }
+        }
+        peak /= 7;
+        // the floor: the quieter side (a second sound carrier, as A2 has 242 kHz above the first, would lift the floor on one side)
+        auto floorAt = [&](long k) {
+            double u = 0, l = 0; int c = 0;
+            for (long d = std::lround(150e3 / bin); d <= std::lround(320e3 / bin); d += 3, c++) { u += pw(k + d); l += pw(k - d); }
+            return std::max(std::min(u, l) / c, 1e-30);
+        };
+        // the middle of the bump: wide FM is strongest at the ends of its swing
+        double c = (double)kp, fl = floorAt(kp), tot = 0;
+        for (int it = 0; it < 4; it++) {
+            double sw = 0, sk = 0;
+            const long h = std::lround(130e3 / bin), m = std::lround(c);     // holds a swing of 100 kHz, and ends before the second carrier of A2
+            for (long k = m - h; k <= m + h; k++) { const double p = std::max(0.0, pw(k) - 2 * fl); sw += p; sk += p * (double)k; }
+            if (sw <= 0) break;
+            c = sk / sw; tot = sw;
+        }
+        fl = floorAt(std::lround(c));
+        for (long k = kp - 3; k <= kp + 3; k++) line = std::max(line, pw(k));
+        const double prom = 10 * std::log10(peak / fl), rel = 10 * std::log10(std::max(tot, 1e-30) / (1.5 * vis));
+        double off = c * bin - f0;
+        if (std::fabs(off) < 30e3) off = 0;                                   // the sound channel follows that much by itself
+        if (prom < (off != 0 ? 22 : 16) || rel < -45 || off < lo - 10e3 || off > hi + 10e3) continue;
+        // A line stronger than this one, with more video around it: that is the vision carrier of a channel turned round (A, L') and this one
+        // its sound carrier. A stronger line without video is a sound carrier in a pause (over a bright picture the vision carrier is weak)
+        if (line > vis && std::max(around((double)kp * bin, false) - 1.1 * noise, 0.05 * noise) > 2 * mine) continue;
+        if (prom > best.promDb) { best.spacingMhz = spc; best.offsetHz = off; best.promDb = prom; best.relDb = rel; }
+    }
+    return best;
+}
+
 std::vector<AtvCarrier> AtvCarrierSearch::candidates() const {
     const int nSpc = only_ > 0 ? 1 : kAtvSpacingCount;                       // the sound spacings to look for
     auto spc = [&](int i) { return only_ > 0 ? only_ : atvSpacingMhz(i); };
@@ -142,7 +215,7 @@ std::vector<AtvCarrier> AtvCarrierSearch::candidates() const {
     if (count_ < 4) return out;
     const int n = (int)nfft_;
     const double binHz = fs_ / n;
-    const double edge = (band_ > 0 ? std::min(band_, fs_ / 2) : fs_ / 2) - 150e3;
+    const double edge = edgeHz(), noise = noiseFloor();
     std::vector<float> db((size_t)n);
     for (int k = 0; k < n; k++) db[(size_t)k] = 10 * std::log10(std::max(acc_[(size_t)k] / (float)count_, 1e-20f));
     auto at = [&](int k) { return db[(size_t)((k % n + n) % n)]; };
@@ -174,39 +247,15 @@ std::vector<AtvCarrier> AtvCarrierSearch::candidates() const {
         const double delta = den < 0 ? 0.5 * (a - d) / den : 0.0;
         r.visionHz = freqOf(c.k) + delta * binHz;
         r.visionDb = c.prom;
-        // the sound carrier: an FM carrier at one of the standard spacings, a bump above its surroundings
-        double bestProm = 0;
-        bool soundOfTurned = false;                                          // a stronger carrier sits a sound spacing away: this is a sound carrier
-        for (int s = 0; s < nSpc; s++) {
-            const double fsnd = r.visionHz + spc(s) * 1e6;
-            if (std::fabs(fsnd) > edge) continue;
-            const int kc = bin(fsnd < 0 ? fsnd + fs_ : fsnd);
-            double peak = -200, line = -200;
-            for (int d = -bin(30e3); d <= bin(30e3); d++) {                  // the carrier moves a little with the modulation
-                double sm = 0;
-                for (int e = -3; e <= 3; e++) sm += pw(kc + d + e);
-                peak = std::max(peak, 10 * std::log10(sm / 7));
-                line = std::max(line, (double)at(kc + d));
-            }
-            // the floor: the quieter side (a second sound carrier, as A2 has 242 kHz above the first, would lift the floor on one side)
-            double flU = 0, flL = 0; int cnt = 0;
-            for (int d = bin(150e3); d <= bin(320e3); d += 3) { flU += pw(kc + d); flL += pw(kc - d); cnt++; }
-            const double prom = peak - 10 * std::log10(std::min(flU, flL) / cnt);
-            // a line there stronger than the one taken for the vision carrier: that one is the sound carrier of a channel turned round (A, L')
-            // and this is its vision carrier, not a sound carrier
-            if (prom > bestProm && line <= at(c.k)) { bestProm = prom; r.spacingMhz = spc(s); r.soundHz = fsnd; r.soundDb = prom; r.soundRelDb = peak - at(c.k); }
-        }
-        // A line a sound spacing above or below that is about as strong and has the picture around it: this one is the sound carrier (an AM
-        // sound carrier is a line as clean as a vision carrier, and with nothing but its audio around it stands out more), of a channel the
+        const Sound snd = soundOf(r.visionHz);
+        if (snd.spacingMhz > 0) { r.spacingMhz = snd.spacingMhz; r.soundHz = r.visionHz + snd.spacingMhz * 1e6 + snd.offsetHz; r.soundDb = snd.promDb; r.soundRelDb = snd.relDb; }
+        bool soundOfTurned = false;                                          // a line with the picture around it sits a sound spacing away: this is a sound carrier
+        // A line a sound spacing above or below that has the picture around it: this one is the sound carrier (an AM sound carrier, or an FM one in
+        // a pause, is a line as clean as a vision carrier, and with nothing but its audio around it stands out more), of a channel the
         // right way round (vision below) or turned round (vision above, systems A and L')
-        // The mean power 0.25 to 0.9 MHz either side: the video of a vision carrier. This line's own is taken on its quieter side: a vision
-        // carrier has video on both, while the colour subcarrier can sit on one side of a sound carrier (0.84 MHz off in NTSC on 405 lines)
-        auto around = [&](int k, bool quieter) {
-            double u = 0, l = 0; int cn = 0;
-            for (int d = bin(0.25e6); d <= bin(0.9e6); d += 2) { u += pw(k + d); l += pw(k - d); cn++; }
-            return 10 * std::log10(std::max((quieter ? std::min(u, l) : 0.5 * (u + l)) / cn, 1e-30));
-        };
-        const double myAround = around(c.k, true);
+        // This line's own surroundings are taken on their quieter side: a vision carrier has video on both, while the colour subcarrier can sit
+        // on one side of a sound carrier (0.84 MHz off in NTSC on 405 lines). The noise is taken off first: it is the same around both
+        const double mine = std::max(around(r.visionHz, true) - 1.1 * noise, 0.05 * noise);
         for (int s = 0; s < nSpc && !soundOfTurned; s++)
             for (int sg = -1; sg <= 1; sg += 2) {
                 const double f2 = r.visionHz + sg * spc(s) * 1e6;
@@ -215,15 +264,14 @@ std::vector<AtvCarrier> AtvCarrierSearch::candidates() const {
                 double line = -200;
                 int kl = k2;
                 for (int d = -bin(30e3); d <= bin(30e3); d++) if (at(k2 + d) > line) { line = at(k2 + d); kl = k2 + d; }
-                if (line > at(c.k) - 6 && around(kl, false) > myAround + 8) { soundOfTurned = true; break; }
+                const double other = around(freqOf((kl % n + n) % n), false) - 1.1 * noise;
+                if (line > at(c.k) - 20 && other > 6.3 * mine && other > 0.1 * noise) { soundOfTurned = true; break; }
             }
-        // The FM carrier is a strong line (40 dB above its surroundings; the line of the colour subcarrier is 10 to 15 dB, and well below the vision carrier)
-        if (bestProm < 16 || r.soundRelDb < -30) { r.spacingMhz = 0; r.soundHz = 0; r.soundDb = 0; r.soundRelDb = -99; }
         // flat double sideband or Nyquist slope
         double lo = 0, hi = 0;
         for (int d = bin(0.3e6); d <= bin(0.6e6); d++) { lo += pw(c.k - d); hi += pw(c.k + d); }
         r.dsbDb = 10 * std::log10(std::max(lo, 1e-20) / std::max(hi, 1e-20));
-        r.score = std::min(r.visionDb, 40.0) + (r.spacingMhz > 0 ? 10 : 0) - (soundOfTurned ? 15 : 0);   // a bare carrier stands out more than a modulated one: do not let that win
+        r.score = std::min(r.visionDb, 40.0) + (soundOfTurned ? -15 : r.spacingMhz > 0 ? 10 : 0);   // a bare carrier stands out more than a modulated one: do not let that win
         out.push_back(r);
     }
     std::sort(out.begin(), out.end(), [](const AtvCarrier& a, const AtvCarrier& b) { return a.score > b.score; });
@@ -268,6 +316,12 @@ struct AtvSound::Impl {
     double envSum = 0, envSq = 0, devMax = 0, audSq = 0, meanSum = 0, fSq = 0; size_t statN = 0, audN = 0, meanN = 0;
     double envEma = 0;                       // AM: the carrier level the envelope is divided by
     float gain = 0;                          // fade in and out with the carrier
+    // Full scale follows the sender: a home sender may swing two or three times as far as the standard says. In steps, up at once, down after half a minute
+    static constexpr int kSteps = 6;
+    static constexpr float kStep[kSteps] = {1.f, 1.35f, 1.8f, 2.4f, 3.2f, 4.2f};
+    int step = 0, over[kSteps] = {}, overN = 0, calm = 0;
+    float scale = 1;
+    double dcX = 0, dcY = 0;                 // takes out what is left of the carrier's offset
     AtvSoundGate gate;                       // FM: noise gate and click suppressor on the audio (atv_soundgate.h)
     AtvFmPll pll;                            // FM: optional phase-locked loop in place of the discriminator (atv_fm_pll.h)
     bool pllOn = false;
@@ -332,6 +386,8 @@ void AtvSound::reset() {
     s.envSum = s.envSq = s.devMax = s.audSq = s.meanSum = s.fSq = 0; s.statN = s.audN = s.meanN = 0;
     s.envEma = 0;
     s.gain = 0;
+    s.step = 0; std::fill(s.over, s.over + Impl::kSteps, 0); s.overN = s.calm = 0; s.scale = 1; s.dcX = s.dcY = 0;
+    votes_ = 0;
     s.gate.reset();
     s.pll.reset();
     s.ifbw.reset();
@@ -411,7 +467,11 @@ void AtvSound::process(const cf32* x, size_t n, std::vector<float>& out) {
             const double fr = std::sqrt(std::max(0.0, s.fSq / s.meanN - mean * mean));
             present_ = fr < (present_ ? 12e3 : 8e3);
         } else present_ = cv < (present_ ? 0.45 : 0.35);
-        if (present_) trim_ = std::max(-20e3, std::min(20e3, trim_ + 0.3 * mean));
+        // noise moves both: its frequency by more than half the band for each unit of its envelope
+        const double fr = std::sqrt(std::max(0.0, s.fSq / s.meanN - mean * mean));
+        if (cv > 0.1 && fr < 0.12 * cv * s.fs2) votes_ = std::min(10, votes_ + 1);
+        else if (cv < 0.3 && fr > 4e3 && fr > 0.3 * cv * s.fs2) votes_ = std::max(-10, votes_ - 1);
+        if (present_) trim_ = std::max(-60e3, std::min(60e3, trim_ + 0.3 * mean));      // well short of the second carrier of A2, 242 kHz above
         devKhz_ = am_ ? 0.f : (float)(s.devMax / 1e3);
         s.envSum = s.envSq = s.devMax = s.meanSum = s.fSq = 0; s.statN = s.meanN = 0;
     }
@@ -442,7 +502,11 @@ void AtvSound::process(const cf32* x, size_t n, std::vector<float>& out) {
         s.aud[j] = (float)s.deemY;
     }
     // FM only: the noise gate and click suppressor run on the audio (the gate tracks the audio level against its noise floor)
-    if (!am_) s.gate.process(s.aud.data(), n2);
+    if (!am_) {
+        const double r = 1 - 2 * kPi * 5 / s.fs2;            // 5 Hz: a carrier off its place is a constant here
+        for (size_t j = 0; j < n2; j++) { const double v = s.aud[j]; s.dcY = v - s.dcX + r * s.dcY; s.dcX = v; s.aud[j] = (float)s.dcY; }
+        s.gate.process(s.aud.data(), n2);
+    }
     std::vector<float>& zero = s.zero;
     zero.assign(n2, 0.f);
     s.t3i.resize(n2 / (size_t)s.d3 + 4); s.t3q.resize(s.t3i.size());
@@ -454,7 +518,20 @@ void AtvSound::process(const cf32* x, size_t n, std::vector<float>& out) {
     const float target = present_ ? 1.f : 0.f;
     for (const cf32& v : s.rout) {
         s.gain += (target - s.gain) * 0.002f;
-        const float a = v.real() * s.gain;
+        if (!am_ && present_) {
+            const float m = std::fabs(v.real());
+            for (int q = 0; q < Impl::kSteps; q++) s.over[q] += m > 1.03f * Impl::kStep[q];
+            if (++s.overN >= 1200) {                        // 25 ms: more than one sample in fifty over full scale is no click
+                int need = 0;
+                while (need + 1 < Impl::kSteps && s.over[need] > 24) need++;
+                if (need > s.step) { s.step = need; s.calm = 0; }
+                else if (need == s.step) s.calm = 0;
+                else if (++s.calm >= 1200) { s.step--; s.calm = 0; }
+                std::fill(s.over, s.over + Impl::kSteps, 0); s.overN = 0;
+            }
+        }
+        s.scale += (Impl::kStep[am_ ? 0 : s.step] - s.scale) * 0.01f;
+        const float a = v.real() * s.gain / s.scale;
         out.push_back(a);
         s.audSq += (double)a * a; s.audN++;
     }

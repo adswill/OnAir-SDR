@@ -497,15 +497,16 @@ void vesselTable(App& a, bool compact) {
         resexp::saveButton(x, "ais", note, "svais");
         {
             static std::string tnote;
-            ImGui::SameLine();
+            flowNext();
             const char* tip = tr("Every vessel with a position as a point and every track as a line, for Google Earth (KML) or a GPS app (GPX)");
             const int r1 = kit::exportButton(tr("Tracks KML..."), tip, "ais-tracks", ".kml", [&] { const auto g = dect2::xport::aisGeo(t.vessels); return dect2::xport::toKml(g.points, g.tracks, "AIS"); }, tnote);
-            ImGui::SameLine();
+            flowNext();
             const int r2 = kit::exportButton(tr("Tracks GPX..."), tip, "ais-tracks", ".gpx", [&] { const auto g = dect2::xport::aisGeo(t.vessels); return dect2::xport::toGpx(g.points, g.tracks, "AIS"); }, tnote);
             if (r1 < 0 || r2 < 0) DIAG(481201, "The AIS tracks file could not be written (%s).", tnote.c_str());
             if (!tnote.empty()) note = tnote;
         }
-        if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+        if (!note.empty()) { flowNext(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+        flowEnd();
     }
     // the full table scrolls sideways with the name kept at the left: fixed widths, so a narrow panel never squeezes the name and type to
     // nothing (the stretch columns used to give way to the fixed ones)

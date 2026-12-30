@@ -7,6 +7,7 @@
 // confidence, never a certain identification; only a DroneID packet that passes its CRC is one. The standard Remote ID broadcast (Wi-Fi / BLE) is the
 // Drone Remote ID mode.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/dji/dji_gen.h"
 #include "dect2/dji/dji_rx.h"
 #include "dect2/dji/dji_tel.h"
@@ -18,7 +19,6 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -59,13 +59,6 @@ std::string clock(int64_t t, double sigSec) {
 #endif
     snprintf(b, sizeof b, "%02d:%02d:%02d", g.tm_hour, g.tm_min, g.tm_sec);
     return b;
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 const char* kShapeNote = "Detected by signal shape, not a certain identification: a class is a guess from the width, burst timing and OFDM-like structure, with a confidence. "
@@ -432,18 +425,13 @@ void synth(App& a, bool& changed) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Bursts", !on ? 0 : a.rx.dji.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("DJI-like", !on ? 0 : a.rx.dji.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     lamp("DroneID", !on ? 0 : a.rx.dji.state >= 3 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::djiSummary(a.rx.dji).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::djiSummary(a.rx.dji); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

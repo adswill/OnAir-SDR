@@ -66,7 +66,6 @@ struct BandSegment { double loHz, hiHz; SegUse use; const char* label; };
 // A simplified IARU band plan (region 1, 2 or 3; 0 = region 1), HF to 70 cm. National plans can be narrower or differ: this is a hint.
 const std::vector<BandSegment>& bandSegments(int region);
 const BandSegment* segmentAt(int region, double hz);
-const char* segUseName(SegUse u);
 // "" when the mode class ("CW", "DIGI", "PHONE": ham_log.h modeClass) fits the segment at hz, else one plain sentence. The caller still sends.
 std::string segmentWarning(int region, double hz, const std::string& modeClass);
 

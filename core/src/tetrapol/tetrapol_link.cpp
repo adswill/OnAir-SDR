@@ -3,6 +3,7 @@
 
 // TETRAPOL data blocks, HDLC, TPDU and the signalling messages OnAir reads (tetrapol_link.h).
 #include "dect2/tetrapol/tetrapol_link.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -379,12 +380,6 @@ std::string rtiText(int z, int y, int x) {
 }
 
 namespace {
-std::string hexOf(const uint8_t* p, int n) {
-    std::string o;
-    char b[4];
-    for (int i = 0; i < n; i++) { snprintf(b, sizeof b, i ? " %02x" : "%02x", p[i]); o += b; }
-    return o;
-}
 // KEY_REFERENCE (PAS 0001-3-2 5.3.41): key type in bits 5..8, key index in bits 1..4
 std::string keyText(int k) {
     if (k < 0) return "";
@@ -583,12 +578,12 @@ std::string describeTsdu(const uint8_t* t, int len, int* keyRef) {
         add(": priority %d message ref %d", (t[1] >> 4) & 15, (t[2] << 8) | t[3]);
         key(t[4]);
         if (c == 0x4a) {
-            if ((t[4] & 15) == 0) o += ", data " + hexOf(t + 5, len - 5);
+            if ((t[4] & 15) == 0) o += ", data " + str::toHex(t + 5, len - 5, false, ' ');
             else add(", %d data bytes (encrypted, not shown)", len - 5);
         }
         return o;
     case 0x46: case 0x45: case 0x42: case 0x4b: case 0x77: case 0x67:   // short data, data, broadcast: the bytes as sent
-        if (len > 1) o += ": " + hexOf(t + 1, len - 1);
+        if (len > 1) o += ": " + str::toHex(t + 1, len - 1, false, ' ');
         return o;
     case 0x0c: case 0x08: case 0x09: case 0x10: case 0x0f: case 0x58: case 0x48:
         if (len >= 2) add(": cause %d", t[1]);
@@ -614,7 +609,7 @@ std::string describeTsdu(const uint8_t* t, int len, int* keyRef) {
     default:
         break;
     }
-    if (len > 1) o += ": " + hexOf(t + 1, std::min(len - 1, 40));
+    if (len > 1) o += ": " + str::toHex(t + 1, std::min(len - 1, 40), false, ' ');
     return o;
 }
 
@@ -649,7 +644,7 @@ std::string describeCd(const uint8_t* d, int n, std::string* talker) {
         o += ": alias " + al;
         if (talker) *talker = al;
     } else if (n > 1) {
-        o += ": " + hexOf(d + 1, n - 1);
+        o += ": " + str::toHex(d + 1, n - 1, false, ' ');
     }
     return o;
 }
@@ -670,7 +665,7 @@ std::string describePch(const std::vector<uint8_t>& b) {
     bool any = false;
     for (int i = 0; i < 8; i++) any |= b[(size_t)i] != 0;
     if (o.empty() && !any) return "";
-    return "PCH: activation bitmap " + hexOf(b.data(), 8) + (o.empty() ? "" : ", paged " + o);
+    return "PCH: activation bitmap " + str::toHex(b.data(), 8, false, ' ') + (o.empty() ? "" : ", paged " + o);
 }
 
 bool describeRch(const std::vector<uint8_t>& b, std::string& text) {

@@ -190,4 +190,3 @@ const std::string& memoryFilePath() {
     if (gPath.empty()) gPath = plat::dataDir() + "/memories.json";
     return gPath;
 }
-void memoryTestSetPath(const std::string& path) { gPath = path; gLoaded = false; gBank.clear(); }

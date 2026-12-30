@@ -23,7 +23,6 @@ class AisCoverage {
 public:
     explicit AisCoverage(int sectors = 36) : n_(sectors < 4 ? 4 : sectors > 360 ? 360 : sectors), s_(n_) {}
     void setStation(double lat, double lon) { lat_ = lat; lon_ = lon; has_ = true; }
-    bool hasStation() const { return has_; }
     // one position report; ignored without a station or with a position of 0/0 or out of range
     void add(double lat, double lon, double nowS) {
         if (!has_ || (lat == 0 && lon == 0) || std::fabs(lat) > 90 || std::fabs(lon) > 180) return;

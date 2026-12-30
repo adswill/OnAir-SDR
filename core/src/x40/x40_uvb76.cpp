@@ -6,6 +6,7 @@
 // regularity are measured, a break in the train and any long transmission are logged. It does not decode or interpret the voice and makes no claim on
 // what a message means. The AM audio is the carrier envelope with the carrier (mean) removed, so a tuning error of a few hundred Hz does not matter.
 #include "x40_dsp.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/x40/uvb76_notify.h"
 #include <deque>
 
@@ -53,13 +54,12 @@ public:
         t.facts.push_back({"long transmissions", fmt("%d", longTx_)});
     }
 private:
-    static double median(std::vector<double> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
-    double medianPeriod() const { return median({periods_.begin(), periods_.end()}); }
-    double medianLen() const { return median({lens_.begin(), lens_.end()}); }
+    double medianPeriod() const { return dsp::upperMedian({periods_.begin(), periods_.end()}); }
+    double medianLen() const { return dsp::upperMedian({lens_.begin(), lens_.end()}); }
     double rate() const { const double p = medianPeriod(); return p > 0 ? 60.0 / p : 0; }
     double spreadMs() const {
         const double m = medianPeriod(); std::vector<double> d; for (double p : periods_) d.push_back(std::fabs(p - m));
-        return median(d) * 1e3;
+        return dsp::upperMedian(d) * 1e3;
     }
     void block(float p, float carrier) {
         if (!gate_.present()) { on_ = false; note(notify_.update(t_, false)); return; }   // no carrier on the channel: noise makes no buzz

@@ -266,15 +266,6 @@ Text textOf(CodecHelp c) {
 
 } // namespace
 
-const char* codecNeedMbe() {
-    static const std::string t = [] {
-        std::string n;
-        for (const auto& f : dect2::codecFileNameList(false)) n += (n.empty() ? "" : ", ") + f;
-        return "voice: needs mbelib (" + n + ")";
-    }();
-    return t.c_str();
-}
-
 // the plug-in codec id a help topic belongs to (the AMBE / IMBE family), or null
 static const char* pluginIdFor(CodecHelp c) {
     return c == CodecHelp::DmrAmbe || c == CodecHelp::NxdnAmbe || c == CodecHelp::DpmrAmbe ? "ambe2" : c == CodecHelp::DstarAmbe ? "ambe" : c == CodecHelp::P25Imbe ? "imbe" : c == CodecHelp::IridiumAmbe ? "iridium" : nullptr;

@@ -3,6 +3,7 @@
 
 // The reader of the web panel JSON (dect2/results/web_import.h): a small JSON parser, the PNG of the exporter's pictures, and the panel.
 #include "dect2/results/web_import.h"
+#include "dect2/common/endian.h"
 #include "dect2/t2/t2rx.h"
 #include <cstdlib>
 #include <cstring>
@@ -143,8 +144,6 @@ struct Parser {
     }
 };
 
-uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-
 bool unbase64(const char* s, size_t n, std::vector<uint8_t>& out) {
     out.clear();
     out.reserve(n / 4 * 3);
@@ -190,13 +189,13 @@ bool decodeImageUrl(const std::string& url, std::vector<uint8_t>& px, int& w, in
     w = h = 0;
     std::vector<uint8_t> z;
     while (at + 12 <= png.size()) {
-        const uint32_t len = be32(&png[at]);
+        const uint32_t len = endian::loadBe32(&png[at]);
         if (len > png.size() - at - 12) return false;
         const uint8_t* type = &png[at + 4];
         const uint8_t* d = &png[at + 8];
         if (std::memcmp(type, "IHDR", 4) == 0) {
             if (len < 13 || d[8] != 8 || (d[9] != 0 && d[9] != 2) || d[12] != 0) return false;   // 8 bits, grey or RGB, not interlaced
-            w = (int)be32(d); h = (int)be32(d + 4);
+            w = (int)endian::loadBe32(d); h = (int)endian::loadBe32(d + 4);
             ch = d[9] == 2 ? 3 : 1;
         } else if (std::memcmp(type, "IDAT", 4) == 0) z.insert(z.end(), d, d + len);
         else if (std::memcmp(type, "IEND", 4) == 0) break;

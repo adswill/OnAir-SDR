@@ -1,5 +1,6 @@
 // MIL-STD-188-110 serial tone and STANAG 4285 receivers and test generators; see hfu_serial.h.
 #include "dect2/hfutil/hfu_serial.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -99,7 +100,6 @@ std::vector<int> scr4285() {
 // frame position: 1 when data, 0 when reference (of the 176 scrambled symbols): blocks 32 data + 16 reference, three times, then 32 data
 inline bool isData4285(int k) { return k < 144 ? (k % 48) < 32 : true; }
 const int k3bit4285[8] = {1, 0, 2, 3, 6, 7, 5, 4};     // tribit (oldest bit first) to symbol
-int bitsPerSym4285(int bps, bool coded) { return coded ? (bps == 2400 ? 3 : bps == 1200 ? 2 : 1) : (bps == 3600 ? 3 : bps == 2400 ? 2 : 1); }
 
 struct Prof4285 { int bps; bool coded; int j; int rep; int phyBits; const char* name; };
 // the deinterleaver delay increment is per 4800 / 2400 / 1200 bit/s coded rate; short values: 4 / 2 / 1, long: 48 / 24 / 12
@@ -132,8 +132,6 @@ struct Delay4285 {
 // ---- Viterbi ----
 void Viterbi::reset() { m_.assign(64, 0.f); n_.assign(64, 0.f); dec_.clear(); emitted_ = 0; good_ = total_ = gain_ = lo_ = live_ = 0; }
 
-static inline int par(uint32_t v) { return __builtin_parity(v); }
-
 void Viterbi::push(float a, float b) {
     // state: the six previous bits, the newest in bit 5; the encoder register has the input bit above them
     std::fill(n_.begin(), n_.end(), -1e30f);
@@ -142,7 +140,7 @@ void Viterbi::push(float a, float b) {
     for (int s = 0; s < 64; s++) {
         for (int bit = 0; bit < 2; bit++) {
             const uint32_t reg = ((uint32_t)bit << 6) | (uint32_t)s;   // bit 6 is the input (delay 0), bit 6 - k is delay k
-            const int t1 = par(reg & 0b1011011u), t2 = par(reg & 0b1111001u);
+            const int t1 = bits::parity32(reg & 0b1011011u), t2 = bits::parity32(reg & 0b1111001u);
             const float add = (t1 ? -a : a) + (t2 ? -b : b);
             const float v = m_[(size_t)s] + add;
             const int ns = (int)(reg >> 1);
@@ -161,12 +159,6 @@ void Viterbi::push(float a, float b) {
     if (total_ > 20000) { total_ *= 0.5; good_ *= 0.5; gain_ *= 0.5; lo_ *= 0.5; live_ *= 0.5; }
     for (size_t i = 0; i < 64; i++) m_[i] = n_[i] - best;
     dec_.push_back(d);
-}
-
-float Viterbi::gainRatio() const { return lo_ > 0 ? (float)(gain_ / lo_) : 0; }
-
-float Viterbi::metricPerStep() const {
-    return total_ > 0 ? (float)(good_ / total_) : 0;
 }
 
 void Viterbi::trace(size_t endStep, size_t keep, int state, std::vector<uint8_t>* out) {
@@ -317,7 +309,7 @@ void sym75(int val, bool excep, int* out32) {
     for (int i = 0; i < 32; i++) out32[i] = excep ? e[val][i & 7] : n[val][i & 3];
 }
 
-struct Enc { uint32_t r = 0; void bit(int b, uint8_t& t1, uint8_t& t2) { r = (r >> 1) | ((uint32_t)b << 6); t1 = (uint8_t)par(r & 0b1011011u); t2 = (uint8_t)par(r & 0b1111001u); } };
+struct Enc { uint32_t r = 0; void bit(int b, uint8_t& t1, uint8_t& t2) { r = (r >> 1) | ((uint32_t)b << 6); t1 = (uint8_t)bits::parity32(r & 0b1011011u); t2 = (uint8_t)bits::parity32(r & 0b1111001u); } };
 
 void modulate(const std::vector<int>& syms, std::vector<cf32>& out) {
     static const std::vector<float> h = rrc();
@@ -713,9 +705,9 @@ struct SerialRx::Impl {
         // refine the channel on what is left of the preamble (every symbol is now known)
         pos = p + 2 * 288;
         {
-            int dsym = 0, rem = count;
+            int rem = count;
             // this segment's tail
-            for (int qq = 9; qq < 15; qq++) { int ch; if (qq == 9) ch = d1; else if (qq == 10) ch = d2; else if (qq == 14) ch = 0; else ch = dec[qq - 9]; for (int k = 0; k < 32; k++) { const cf r = tribit(preTribit(ch, k) + kSyncScr[(qq * 32 + k) % 32]); if (pos + (size_t)NF / 2 + 2 >= x.size()) goto waitMore; eqStep(pos, &r, nullptr, true); pos += 2; dsym++; } }
+            for (int qq = 9; qq < 15; qq++) { int ch; if (qq == 9) ch = d1; else if (qq == 10) ch = d2; else if (qq == 14) ch = 0; else ch = dec[qq - 9]; for (int k = 0; k < 32; k++) { const cf r = tribit(preTribit(ch, k) + kSyncScr[(qq * 32 + k) % 32]); if (pos + (size_t)NF / 2 + 2 >= x.size()) goto waitMore; eqStep(pos, &r, nullptr, true); pos += 2; } }
             while (rem > 0) {
                 const int s = rem - 1;
                 const int cc[3] = {countSym(s >> 4), countSym(s >> 2), countSym(s)};
@@ -1007,7 +999,7 @@ struct SerialRx::Impl {
                     const auto pr = h.pend.front();
                     h.pend.pop_front();
                     h.enc = (h.enc >> 1) | ((uint32_t)b2 << 6);
-                    const int t1 = par(h.enc & 0b1011011u), t2 = par(h.enc & 0b1111001u);
+                    const int t1 = bits::parity32(h.enc & 0b1011011u), t2 = bits::parity32(h.enc & 0b1111001u);
                     if (pr.first != 0.f) { h.cmp += 1; if ((t1 == 0) == (pr.first > 0.f)) h.agree += 1; }
                     if (pr.second != 0.f) { h.cmp += 1; if ((t2 == 0) == (pr.second > 0.f)) h.agree += 1; }
                     if (h.cmp > 20000) { h.cmp *= 0.5; h.agree *= 0.5; }

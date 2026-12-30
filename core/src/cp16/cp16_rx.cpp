@@ -33,6 +33,7 @@ constexpr int kMaxShift = 4;                   // the comb can sit this many car
 constexpr int kPos = cp16::kCarriers + 2 * kMaxShift;   // comb positions read
 constexpr float kCombMin = 0.12f;              // comb contrast (log10 units) to take the carriers as found
 constexpr float kTimeRatio = 6.f;              // the row line over the median of the slope spectrum, to take the rows as found
+constexpr double kClarityMin = 0.985;           // dots this clearly on or off prove the row length (others stay at 0.98 or below)
 constexpr double kConcMin = 0.25;              // concentration of the folded edges to take the rows as found
 constexpr float kSure = 0.62f, kSureMargin = 0.03f, kShow = 0.40f;
 
@@ -247,6 +248,26 @@ struct Cp16Receiver::Impl {
             }
         tel.combScore = 10 * bestS;
         if (bestS < kCombMin) return false;
+        // the score is flat on top of strong carriers: a straight line through the centres of the 16 spectral lines places them exactly
+        {
+            double S = 0, Sj = 0, Sjj = 0, Sf = 0, Sjf = 0;
+            for (int j = 0; j < cp16::kCarriers; j++) {
+                const double at0 = (cF + j * cD) / kBin + kN / 2, half = 0.3 * cD / kBin;
+                double e = 0, ef = 0;
+                for (int i = std::max(0, (int)std::ceil(at0 - half)); i <= std::min(kN - 1, (int)std::floor(at0 + half)); i++) {
+                    const double p = std::max(0.0, P[(size_t)i] - floorP);
+                    e += p; ef += p * (i - kN / 2) * kBin;
+                }
+                if (e < 20 * floorP) continue;
+                const double w = std::log10(e / floorP), fj = ef / e;
+                S += w; Sj += w * j; Sjj += w * j * j; Sf += w * fj; Sjf += w * j * fj;
+            }
+            const double det = S * Sjj - Sj * Sj;
+            if (S > 0 && det > S * S) {   // lines well spread over the comb
+                const double d = (S * Sjf - Sj * Sf) / det, f0 = (Sf - d * Sj) / S;
+                if (std::fabs(d - cD) < 0.25 && std::fabs(f0 + 7.5 * d - cF - 7.5 * cD) < 0.1 * cD) { cF = f0; cD = d; }
+            }
+        }
         if (combOk) {   // the same carriers: keep the numbering (the outer columns come and go with the text), so the rows already read stay valid
             const double k = std::round((cF - combF) / cD);
             if (std::fabs(k) <= kMaxShift) cF -= k * cD;
@@ -256,6 +277,7 @@ struct Cp16Receiver::Impl {
         return true;
     }
 
+    int clarityRuns = 0;
     // ------------------------------------------------------------ rows
     // The rows: each carrier's envelope through a box filter 1 / spacing long (zeros on the neighbours, so no beats), the squared slopes of all 16
     // summed: a pulse train at the row edges. The strongest lines in 2 .. 40 Hz and a half and a third of them are the candidates for the row rate; each
@@ -272,6 +294,7 @@ struct Cp16Receiver::Impl {
         std::vector<cf32> mixed((size_t)n);
         const int64_t ks = n / kStep;
         std::vector<float> e((size_t)ks);
+        std::vector<double> cum((size_t)(cp16::kCarriers * (ks + 1)), 0.0);   // running sums of the 16 envelopes, for dotClarity
         for (int j = 0; j < cp16::kCarriers; j++) {
             const double f = combF + j * combD;
             const cf32 st = std::polar(1.f, (float)(-2 * kPi * f / kFs));
@@ -284,6 +307,7 @@ struct Cp16Receiver::Impl {
                 if (i >= L) acc -= mixed[(size_t)(i - L)];
                 if (i % kStep == kStep - 1) e[(size_t)(i / kStep)] = std::abs(acc) / (float)L;
             }
+            { double* c = &cum[(size_t)(j * (ks + 1))]; for (int64_t k = 0; k < ks; k++) c[k + 1] = c[k] + e[(size_t)k]; }
             for (int64_t k = kBinSteps; k < ks; k++) {
                 const int64_t b = k / kBinSteps;
                 if (b >= m) break;
@@ -349,6 +373,31 @@ struct Cp16Receiver::Impl {
         double cmax = 0;
         for (const Cn& c : tried) cmax = std::max(cmax, c.conc);
         if (cmax <= 0) return false;
+        // rows a little longer than the filter (2 s a character at 10 Hz) smear the slopes, and the fold then likes twice the row. There the dots
+        // themselves tell: at the true row every dot is clearly on or off. The usual speeds are tried too, as the row's own line can be missing.
+        if (manC <= 0) {
+            std::vector<double> us;
+            for (const Cn& c : tried) us.push_back(c.u);
+            for (double cs : cp16::kCharSecChoices) us.push_back(cp16::kCellRows / cs);
+            double top = kClarityMin, topU = 0, clearU = 0, edge = 0, foldEdge = 0;
+            std::vector<double> cl, at(us.size(), 0.0);
+            // once the rows are found, the other lengths are only tried now and then: enough to leave a wrong one, and it saves most of the work
+            const bool all = !timeOk || period <= 0 || ++clarityRuns % 5 == 0;
+            for (size_t i = 0; i < us.size(); i++) {
+                const bool skip = !all && std::fabs(us[i] * period / kFs - 1) > 0.03;
+                cl.push_back(skip ? 0 : dotClarity(cum, ks, kFs / us[i] / kStep, (double)L / kStep, at[i]));
+                top = std::max(top, cl.back());
+            }
+            // the clearest one, or twice or three times it when that reads clearly too (half a row is as clear as a whole one)
+            for (int mult = 1; mult <= 3; mult++) {
+                double best = kClarityMin, u = 0;
+                for (size_t i = 0; i < us.size(); i++)
+                    if (cl[i] >= best && (mult == 1 ? cl[i] >= top : std::fabs(topU / us[i] - mult) < 0.02 * mult)) { best = cl[i]; u = us[i]; edge = at[i] * kStep; }
+                if (u > 0) { clearU = u; if (mult == 1) topU = u; }
+            }
+            const double conc = clearU > 0 ? fold(g, mean, kFs / clearU, L, kBinS, foldEdge) : -2;
+            if (conc > -1) { score = (float)conc; P = kFs / clearU; b0 = (double)w0 + edge; return true; }
+        }
         const Cn* pick = nullptr;
         for (const Cn& c : tried) if (c.conc >= 0.85 * cmax && (!pick || c.u < pick->u)) pick = &c;
         score = (float)pick->conc;
@@ -356,6 +405,40 @@ struct Cp16Receiver::Impl {
         P = kFs / pick->u;
         b0 = (double)w0 + pick->edge;
         return true;
+    }
+
+    // How clearly the dots are on or off when read as rows of Ps envelope steps (each envelope step holds the filter's last Ls steps): the share of the
+    // spread of all dot levels that lies between the two classes, at the best row edge. 1: only two levels; 0 when the filter does not fit into the row.
+    // edge: that row edge, envelope steps from the start (the middle of the edges that are as good).
+    static double dotClarity(const std::vector<double>& cum, int64_t ks, double Ps, double Ls, double& edge) {
+        if (Ps < 1.05 * Ls) return 0;
+        double best = 0, at[32] = {};
+        std::vector<float> v;
+        for (int ph = 0; ph < 32; ph++) {
+            v.clear();
+            for (double s0 = Ps * ph / 32; s0 + Ps < (double)ks; s0 += Ps) {
+                const int64_t a = (int64_t)std::ceil(s0 + Ls), b = std::max(a + 1, (int64_t)std::floor(s0 + Ps));
+                if (b > ks) break;
+                for (int j = 0; j < cp16::kCarriers; j++) { const double* c = &cum[(size_t)(j * (ks + 1))]; v.push_back((float)((c[b] - c[a]) / (double)(b - a))); }
+            }
+            if (v.size() < 16 * cp16::kCarriers) continue;
+            std::sort(v.begin(), v.end());
+            const double N = (double)v.size();
+            double S = 0, SS = 0, low = 0, between = 0;
+            for (float x : v) { S += x; SS += (double)x * x; }
+            for (size_t k = 1; k < v.size(); k++) {
+                low += v[k - 1];
+                const double n0 = (double)k, n1 = N - n0, d = low / n0 - (S - low) / n1;
+                between = std::max(between, n0 * n1 / N * d * d);
+            }
+            const double total = SS - S * S / N;
+            if (total > 0) { at[ph] = between / total; best = std::max(best, at[ph]); }
+        }
+        double re = 0, im = 0;   // the edges near the best, weighted by how close they come to it (circular)
+        for (int ph = 0; ph < 32; ph++) { const double w = std::max(0.0, at[ph] - best + 0.02); re += w * std::cos(2 * kPi * ph / 32); im += w * std::sin(2 * kPi * ph / 32); }
+        edge = std::atan2(im, re) / (2 * kPi) * Ps;
+        if (edge < 0) edge += Ps;
+        return best;
     }
 
     // The slopes folded at period P (samples): the share of their energy in the best window one filter long, against what a flat fold would give (0 flat, 1 all
@@ -526,7 +609,7 @@ struct Cp16Receiver::Impl {
             uint64_t r = readPtr;
             const uint64_t last = rows.back().serial;
             while (r <= last && !inked(*rowBySerial(r))) r++;
-            if (r > last) { readPtr = r; return; }
+            if (r > last) { readPtr = std::max(readPtr, r >= 15 ? r - 15 : 0); return; }   // blank so far: these rows can be the top of the next character
             if (r + 15 > last) { readPtr = r >= 15 && r - 15 > readPtr ? r - 15 : readPtr; return; }
             Try t;
             if (!arrFixed) {
@@ -615,6 +698,7 @@ struct Cp16Receiver::Impl {
         const bool t = findTiming(w0, w1, P, b0, coh);
         tel.timingScore = coh;
         if (!t) return;
+        if (timeOk && std::fabs(P / period - 1) > 0.03) { timeOk = false; say("CP16: another row length reads clearly"); }   // the first lock was wrong
         if (!timeOk) {
             period = P;
             markLock();

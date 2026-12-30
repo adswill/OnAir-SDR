@@ -37,7 +37,6 @@ public:
     double timeSec() const { return rate_ > 0 ? (double)fed_ / rate_ : 0.0; }
     float noiseDbfs() const { return noiseDb_; }
     uint64_t candidates() const { return candidates_; }
-    uint64_t erasureFixes() const { return erasureFixes_; }
     void setSoft(bool on) { soft_ = on; }
     // 0: no input filter and bit decisions from the plain discriminator. 1 (default), 2 (narrower): low-pass and 5-bit detection.
     void setPrefilter(int level);

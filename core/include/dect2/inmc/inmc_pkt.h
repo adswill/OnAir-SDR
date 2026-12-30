@@ -78,7 +78,6 @@ public:
     // Copies what the parser knows into the telemetry (ncs, messages, packet counts); the channel members are the caller's.
     void fill(InmcTelemetry& t) const;
     uint32_t lastFrameNo() const { return frameNo_; }
-    bool haveBulletinBoard() const { return ncs_.valid; }
 
 private:
     struct Slot {

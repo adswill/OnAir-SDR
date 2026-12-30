@@ -6,6 +6,8 @@
 #include "dect2/common/diag.h"
 #include "dect2/automation/json_mini.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -17,10 +19,9 @@ namespace fs = std::filesystem;
 namespace js = dect2::automation::json;
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 bool endsWith(const std::string& s, const std::string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; }
 std::string ext(const std::string& p) {
-    const std::string n = lower(fs::path(u8file(p)).filename().string());
+    const std::string n = str::lower(fs::path(u8file(p)).filename().string());
     if (endsWith(n, ".sigmf-meta")) return ".sigmf-meta";
     if (endsWith(n, ".sigmf-data")) return ".sigmf-data";
     const size_t d = n.rfind('.');
@@ -50,8 +51,6 @@ int64_t fileTime(const std::string& p) {
     const auto sys = std::chrono::time_point_cast<std::chrono::seconds>(t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
     return (int64_t)sys.time_since_epoch().count();
 }
-uint32_t rd32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint16_t rd16(const unsigned char* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 void wr32(std::string& s, uint32_t v) { for (int i = 0; i < 4; i++) s += (char)(v >> (8 * i)); }
 void wr16(std::string& s, uint16_t v) { s += (char)v; s += (char)(v >> 8); }
 }  // namespace
@@ -82,7 +81,7 @@ Kind classify(const std::string& path) {
 
 bool Entry::isProtected() const {
     if (favourite) return true;
-    for (const std::string& t : tags) { const std::string l = lower(t); if (l == "favourite" || l == "favorite" || l == "keep") return true; }
+    for (const std::string& t : tags) { const std::string l = str::lower(t); if (l == "favourite" || l == "favorite" || l == "keep") return true; }
     return false;
 }
 
@@ -142,7 +141,7 @@ std::string relKey(const std::string& root, const std::string& path) {
 }
 
 static double rateFromName(const std::string& name) {
-    const std::string n = lower(name);
+    const std::string n = str::lower(name);
     for (size_t i = 0; i < n.size(); i++) {
         if (!isdigit((unsigned char)n[i])) continue;
         size_t j = i;
@@ -238,7 +237,7 @@ bool parseQty(const std::string& t, double& v, char& what) {   // "100MB" bytes,
     char* e = nullptr;
     v = strtod(t.c_str(), &e);
     if (e == t.c_str()) return false;
-    const std::string u = lower(e);
+    const std::string u = str::lower(e);
     if (u == "kb") { v *= 1e3; what = 'b'; } else if (u == "mb") { v *= 1e6; what = 'b'; } else if (u == "gb") { v *= 1e9; what = 'b'; }
     else if (u == "s") what = 't'; else if (u == "min" || u == "m") { v *= 60; what = 't'; } else if (u == "h") { v *= 3600; what = 't'; }
     else return false;
@@ -248,23 +247,23 @@ bool parseQty(const std::string& t, double& v, char& what) {   // "100MB" bytes,
 
 bool matches(const Entry& e, const std::string& query) {
     size_t i = 0;
-    const std::string hay = lower(e.name + " " + e.mode + " " + e.notes + " " + e.folder);
+    const std::string hay = str::lower(e.name + " " + e.mode + " " + e.notes + " " + e.folder);
     while (i < query.size()) {
         while (i < query.size() && isspace((unsigned char)query[i])) i++;
         size_t j = i;
         while (j < query.size() && !isspace((unsigned char)query[j])) j++;
         if (j == i) break;
-        const std::string w = lower(query.substr(i, j - i));
+        const std::string w = str::lower(query.substr(i, j - i));
         i = j;
         if (w == "fav") { if (!e.isProtected()) return false; continue; }
         if (w.rfind("tag:", 0) == 0) {
             bool ok = false;
-            for (const std::string& t : e.tags) if (lower(t) == w.substr(4)) ok = true;
+            for (const std::string& t : e.tags) if (str::lower(t) == w.substr(4)) ok = true;
             if (!ok) return false;
             continue;
         }
-        if (w.rfind("kind:", 0) == 0) { if (lower(kindName(e.kind)) != w.substr(5)) return false; continue; }
-        if (w.rfind("mode:", 0) == 0) { if (lower(e.mode).find(w.substr(5)) == std::string::npos) return false; continue; }
+        if (w.rfind("kind:", 0) == 0) { if (str::lower(kindName(e.kind)) != w.substr(5)) return false; continue; }
+        if (w.rfind("mode:", 0) == 0) { if (str::lower(e.mode).find(w.substr(5)) == std::string::npos) return false; continue; }
         if ((w[0] == '>' || w[0] == '<') && w.size() > 1) {
             double v; char what;
             if (parseQty(w.substr(1), v, what)) {
@@ -274,7 +273,7 @@ bool matches(const Entry& e, const std::string& query) {
             }
         }
         bool inTag = false;
-        for (const std::string& t : e.tags) if (lower(t).find(w) != std::string::npos) inTag = true;
+        for (const std::string& t : e.tags) if (str::lower(t).find(w) != std::string::npos) inTag = true;
         if (!inTag && hay.find(w) == std::string::npos) return false;
     }
     return true;
@@ -283,9 +282,9 @@ bool matches(const Entry& e, const std::string& query) {
 void sortEntries(std::vector<Entry>& v, Column c, bool asc) {
     auto key = [c](const Entry& a, const Entry& b) {   // a before b when "less"
         switch (c) {
-        case Column::Name: return lower(a.name) < lower(b.name);
+        case Column::Name: return str::lower(a.name) < str::lower(b.name);
         case Column::Date: return a.mtime < b.mtime;
-        case Column::Mode: return lower(a.mode) < lower(b.mode);
+        case Column::Mode: return str::lower(a.mode) < str::lower(b.mode);
         case Column::Frequency: return a.freqHz < b.freqHz;
         case Column::Length: return a.seconds < b.seconds;
         case Column::Size: return a.bytes < b.bytes;
@@ -426,12 +425,12 @@ bool readWavInfo(const std::string& path, WavInfo& w, std::string& err) {
     w = WavInfo();
     unsigned char c[8];
     while (fread(c, 1, 8, f) == 8) {
-        const uint32_t len = rd32(c + 4);
+        const uint32_t len = endian::loadLe32(c + 4);
         pos += 8;
         if (!memcmp(c, "fmt ", 4) && len >= 16) {
             unsigned char b[16];
             if (fread(b, 1, 16, f) != 16) break;
-            w.format = rd16(b); w.channels = rd16(b + 2); w.rate = rd32(b + 4); w.bits = rd16(b + 14);
+            w.format = endian::loadLe16(b); w.channels = endian::loadLe16(b + 2); w.rate = endian::loadLe32(b + 4); w.bits = endian::loadLe16(b + 14);
             haveFmt = true;
             if (len > 16) fseek(f, (long)(len - 16), SEEK_CUR);
         } else if (!memcmp(c, "data", 4)) {
@@ -500,8 +499,8 @@ bool convertIq(const std::string& src, const std::string& sf, const std::string&
             const unsigned char* p = ib.data() + k * (sb / 2);
             if (sf == "cs8") x = (int8_t)p[0] / 127.0f;
             else if (sf == "cu8") x = (p[0] - 127.5f) / 127.5f;
-            else if (sf == "ci16") x = (int16_t)rd16(p) / 32768.0f;
-            else { uint32_t u = rd32(p); memcpy(&x, &u, 4); }
+            else if (sf == "ci16") x = (int16_t)endian::loadLe16(p) / 32768.0f;
+            else { uint32_t u = endian::loadLe32(p); memcpy(&x, &u, 4); }
             unsigned char* q = ob.data() + k * (db / 2);
             if (df == "cs8") q[0] = (unsigned char)(int8_t)std::lround(std::max(-1.0f, std::min(1.0f, x)) * 127.0f);
             else if (df == "cu8") q[0] = (unsigned char)std::lround(std::max(-1.0f, std::min(1.0f, x)) * 127.5f + 127.5f);

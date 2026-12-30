@@ -27,12 +27,9 @@ struct AvhrrCal {
 };
 // Channel 3b (index 0), 4 (1) or 5 (2) counts of a line to brightness temperature in kelvin, 0 when the targets are missing
 double avhrrTemperature(const AvhrrCal& cal, int y, int ch, int count10);
-double avhrrPlanckRadiance(double t, double vc);
 
 // All products the channels of this profile allow; maxWidth: reduced for the screen (0: full size).
 std::vector<XbProduct> makeProducts(const Store& s, int profile, const AvhrrCal* cal, int maxWidth);
-// The names of the products a profile can make, without computing them (for the screen)
-std::vector<std::string> productNames(int profile);
 // A weather loop: frames of equal size (others are skipped) as an animated GIF, 6 x 6 x 6 colour cube, delay in 1/100 s
 std::vector<uint8_t> makeLoopGif(const std::vector<XbProduct>& frames, int delayCs);
 

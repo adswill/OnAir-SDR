@@ -120,8 +120,6 @@ struct GnssReceiver::Impl {
     struct Hatch { int n = 0; double prS = 0, prRaw = 0, phaseM = 0; int clockOf = -1; };   // clockOf: the system whose clock unknown the range was taken against
     std::map<int, Hatch> hatch;
     void smoothPseudoranges(std::vector<GnssObs>& obs, std::vector<GnssMeasurement>& meas, const std::vector<size_t>& idx);
-    std::atomic<double> hintLat{0}, hintLon{0};
-    std::atomic<bool> hintValid{false};
     std::atomic<uint32_t> settingsGen{1};
     std::atomic<double> rateAt{0};
     uint32_t planGen = 0;

@@ -356,7 +356,6 @@ void AeroSynth::record(bool on) { p_->rec = on; }
 std::vector<AeroSynth::SentFrame> AeroSynth::takeFrames() { return std::move(p_->sentFrames); }
 std::vector<AeroSynth::SentMessage> AeroSynth::takeMessages() { return std::move(p_->sentMsgs); }
 std::vector<AeroSynth::SentLogon> AeroSynth::takeLogons() { return std::move(p_->sentLogons); }
-double AeroSynth::signalAmplitude(int channel) const { return channel >= 0 && channel < (int)p_->ch.size() ? p_->ch[channel].amp : 0; }
 double AeroSynth::noiseSigma() const { return p_->sigma; }
 
 std::unique_ptr<ModeSynth> makeAeroSynth(const SynthConfig& cfg, double sampleRate) {

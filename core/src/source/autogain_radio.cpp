@@ -11,17 +11,6 @@
 
 namespace dect2::ag {
 
-const char* stageKindName(StageKind k) {
-    switch (k) {
-    case StageKind::Lna: return "LNA";
-    case StageKind::Mixer: return "mixer";
-    case StageKind::Vga: return "VGA";
-    case StageKind::If: return "IF";
-    case StageKind::Amp: return "amp";
-    case StageKind::Atten: return "attenuator";
-    default: return "gain";
-    }
-}
 const char* policyName(Policy p) {
     switch (p) {
     case Policy::Sensitivity: return "sensitivity";

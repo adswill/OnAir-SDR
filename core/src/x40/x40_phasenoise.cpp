@@ -76,7 +76,6 @@ private:
         if (nAvg_ >= kMinBlocks) evaluate();
         out->good(0, fc_);
     }
-    double dbcPerHz(const std::vector<double>& S, double C, int k) const { return 10 * std::log10(std::max(S[k], 1e-30) / (kN * sw2_) / binHz_ / C); }
     void evaluate() {
         const std::vector<double>& S = acc_;
         double C = 0; { const int lim = (int)(0.45 * rate_ / binHz_); for (int d = -lim; d <= lim; d++) C += S[(d + kN) % kN]; } C /= (kN * sw2_);   // all the power in the channel: the carrier with its phase-noise skirts (the noise in it is a part per thousand or less)

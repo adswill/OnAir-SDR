@@ -3,6 +3,7 @@
 
 // WirelessHART DLPDU and network header reader (see whart_proto.h).
 #include "dect2/whart/whart_proto.h"
+#include "dect2/common/endian.h"
 #include "dect2/zigbee/zigbee_proto.h"
 #include <cstdio>
 
@@ -10,10 +11,6 @@ namespace dect2 {
 namespace whart {
 
 namespace {
-inline uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
-inline uint64_t rd64(const uint8_t* p) { uint64_t v = 0; for (int i = 7; i >= 0; i--) v = v << 8 | p[i]; return v; }
-inline void wr16(std::vector<uint8_t>& v, uint16_t x) { v.push_back((uint8_t)x); v.push_back((uint8_t)(x >> 8)); }
-inline void wr64(std::vector<uint8_t>& v, uint64_t x) { for (int i = 0; i < 8; i++) v.push_back((uint8_t)(x >> (8 * i))); }
 constexpr size_t kMic = 4, kFcs = 2;
 }
 
@@ -40,9 +37,9 @@ bool analyse(const uint8_t* p, size_t n, Dlpdu& d) {
     const size_t dl = d.destLong ? 8 : 2, sl = d.srcLong ? 8 : 2;
     const size_t hdr = 5 + dl + sl;
     if (n < hdr + 1 + kMic + kFcs) return false;
-    d.seq = p[2]; d.networkId = rd16(p + 3);
-    if (d.destLong) d.destExt = rd64(p + 5); else d.destShort = rd16(p + 5);
-    if (d.srcLong) d.srcExt = rd64(p + 5 + dl); else d.srcShort = rd16(p + 5 + dl);
+    d.seq = p[2]; d.networkId = endian::loadLe16(p + 3);
+    if (d.destLong) d.destExt = endian::loadLe64(p + 5); else d.destShort = endian::loadLe16(p + 5);
+    if (d.srcLong) d.srcExt = endian::loadLe64(p + 5 + dl); else d.srcShort = endian::loadLe16(p + 5 + dl);
     d.broadcast = !d.destLong && d.destShort == 0xFFFF;
     d.specifier = p[hdr];
     if (d.specifier & 0xC0) return false;
@@ -72,7 +69,7 @@ bool analyse(const uint8_t* p, size_t n, Dlpdu& d) {
         for (int i = 4; i >= 0; i--) asn = asn << 8 | pl[i];
         const int mapBits = pl[6], mapBytes = (mapBits + 7) / 8;
         if (mapBits < 1 || mapBits > 16 || d.payloadLen < (size_t)(7 + mapBytes)) return false;
-        const uint16_t map = mapBytes == 1 ? pl[7] : rd16(pl + 7);
+        const uint16_t map = mapBytes == 1 ? pl[7] : endian::loadLe16(pl + 7);
         // the sequence number is the low byte of the ASN of the slot the advertisement is sent in; the ASN is a 40-bit slot count from the network's start
         const int diff = (int)((asn - (uint64_t)d.seq) & 0xFF);
         if (!(diff == 0 || diff == 1 || diff == 0xFF)) return false;
@@ -87,22 +84,22 @@ bool analyse(const uint8_t* p, size_t n, Dlpdu& d) {
         if (d.payloadLen >= 10) {
             const int c = pl[0];
             size_t at = 6;
-            d.netControl = c; d.ttl = pl[1]; d.asnSnippet = rd16(pl + 2); d.graphId = rd16(pl + 4);
+            d.netControl = c; d.ttl = pl[1]; d.asnSnippet = endian::loadLe16(pl + 2); d.graphId = endian::loadLe16(pl + 4);
             d.netDestLong = (c & 0x80) != 0; d.netSrcLong = (c & 0x40) != 0;
             const size_t nd = d.netDestLong ? 8 : 2, ns = d.netSrcLong ? 8 : 2;
             bool good = at + nd + ns <= d.payloadLen;
             if (good) {
-                if (d.netDestLong) d.netDestExt = rd64(pl + at); else d.netDestShort = rd16(pl + at);
+                if (d.netDestLong) d.netDestExt = endian::loadLe64(pl + at); else d.netDestShort = endian::loadLe16(pl + at);
                 at += nd;
-                if (d.netSrcLong) d.netSrcExt = rd64(pl + at); else d.netSrcShort = rd16(pl + at);
+                if (d.netSrcLong) d.netSrcExt = endian::loadLe64(pl + at); else d.netSrcShort = endian::loadLe16(pl + at);
                 at += ns;
-                if (c & 0x20) { if (at + 2 <= d.payloadLen) { d.proxyRoute = true; d.proxy = rd16(pl + at); at += 2; } else good = false; }
+                if (c & 0x20) { if (at + 2 <= d.payloadLen) { d.proxyRoute = true; d.proxy = endian::loadLe16(pl + at); at += 2; } else good = false; }
             }
             if (good && (c & 0x10)) {
                 const int cnt = at < d.payloadLen ? pl[at] : 99;
                 if (cnt <= 15 && at + 1 + 2 * (size_t)cnt <= d.payloadLen) {
                     d.sourceRoute = true;
-                    for (int i = 0; i < cnt; i++) d.route.push_back(rd16(pl + at + 1 + 2 * (size_t)i));
+                    for (int i = 0; i < cnt; i++) d.route.push_back(endian::loadLe16(pl + at + 1 + 2 * (size_t)i));
                 } else good = false;
             }
             d.npdu = good;
@@ -132,14 +129,14 @@ std::vector<uint8_t> build(const DlBuild& b) {
     v.push_back(0x41);
     v.push_back((uint8_t)(0x88 | (b.srcLong ? 0x40 : 0) | (b.destLong ? 0x04 : 0)));
     v.push_back(b.seq);
-    wr16(v, b.networkId);
-    if (b.destLong) wr64(v, b.destExt); else wr16(v, b.destShort);
-    if (b.srcLong) wr64(v, b.srcExt); else wr16(v, b.srcShort);
+    endian::putLe16(v, b.networkId);
+    if (b.destLong) endian::putLe64(v, b.destExt); else endian::putLe16(v, b.destShort);
+    if (b.srcLong) endian::putLe64(v, b.srcExt); else endian::putLe16(v, b.srcShort);
     v.push_back((uint8_t)((b.priority & 3) << 4 | (b.networkKey ? 8 : 0) | (b.type & 7)));
     v.insert(v.end(), b.payload.begin(), b.payload.end());
     for (int i = 0; i < 4; i++) v.push_back((uint8_t)(b.mic >> (8 * i)));
     const uint16_t fcs = zigbee::crc16(v.data(), v.size());
-    wr16(v, fcs);
+    endian::putLe16(v, fcs);
     return v;
 }
 
@@ -148,8 +145,8 @@ std::vector<uint8_t> buildAdvertise(uint64_t asn, int joinControl, uint16_t chan
     for (int i = 0; i < 5; i++) v.push_back((uint8_t)(asn >> (8 * i)));
     v.push_back((uint8_t)joinControl);
     v.push_back(16);   // channel map size in bits
-    wr16(v, channelMap);
-    wr16(v, 0x0001);   // graph ID
+    endian::putLe16(v, channelMap);
+    endian::putLe16(v, 0x0001);   // graph ID
     return v;
 }
 
@@ -157,12 +154,12 @@ std::vector<uint8_t> buildNpdu(const NpduBuild& b) {
     std::vector<uint8_t> v;
     v.push_back((uint8_t)((b.destLong ? 0x80 : 0) | (b.srcLong ? 0x40 : 0) | (b.proxy ? 0x20 : 0) | (b.sourceRoute ? 0x10 : 0)));
     v.push_back((uint8_t)b.ttl);
-    wr16(v, b.asnSnippet);
-    wr16(v, (uint16_t)b.graphId);
-    if (b.destLong) wr64(v, b.destExt); else wr16(v, b.destShort);
-    if (b.srcLong) wr64(v, b.srcExt); else wr16(v, b.srcShort);
-    if (b.proxy) wr16(v, b.proxyNick);
-    if (b.sourceRoute) { v.push_back((uint8_t)b.route.size()); for (uint16_t r : b.route) wr16(v, r); }
+    endian::putLe16(v, b.asnSnippet);
+    endian::putLe16(v, (uint16_t)b.graphId);
+    if (b.destLong) endian::putLe64(v, b.destExt); else endian::putLe16(v, b.destShort);
+    if (b.srcLong) endian::putLe64(v, b.srcExt); else endian::putLe16(v, b.srcShort);
+    if (b.proxy) endian::putLe16(v, b.proxyNick);
+    if (b.sourceRoute) { v.push_back((uint8_t)b.route.size()); for (uint16_t r : b.route) endian::putLe16(v, r); }
     v.insert(v.end(), b.secured.begin(), b.secured.end());
     return v;
 }

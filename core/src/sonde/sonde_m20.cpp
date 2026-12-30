@@ -28,10 +28,7 @@ namespace {
 constexpr int kStdLen = 0x45;
 constexpr int kLeap = 18;                       // GPS - UTC: dxlAPRS sondeudp.c subtracts 18 s from the M20 time of week
 
-inline uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
 inline int16_t be16s(const uint8_t* p) { return (int16_t)(((unsigned)p[0] << 8) | p[1]); }
-inline void putBe32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
-inline void putBe16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 inline void putBe24(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 16); p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)v; }
 inline int16_t clamp16(double v) { return (int16_t)std::max(-32768.0, std::min(32767.0, std::round(v))); }
 
@@ -95,7 +92,7 @@ bool m20ParseFrame(const uint8_t* f, size_t n, SondeFix& o) {
     if (flen < 0x25) return true;
     o.serial = m20SerialText((uint32_t)f[0x14] << 16 | (uint32_t)f[0x13] << 8 | f[0x12]);
 
-    const double lat = (int32_t)be32(f + 0x1C) / 1e6, lon = (int32_t)be32(f + 0x20) / 1e6;
+    const double lat = (int32_t)endian::loadBe32(f + 0x1C) / 1e6, lon = (int32_t)endian::loadBe32(f + 0x20) / 1e6;
     int alt24 = (f[0x08] << 16) | (f[0x09] << 8) | f[0x0A];
     if (alt24 & 0x800000) alt24 -= 0x1000000;                  // signed: dxlAPRS and rdz_ttgo_sonde read it so
     const double alt = alt24 / 100.0;
@@ -128,8 +125,8 @@ std::vector<uint8_t> m20FrameBytes(const SondeTruth& t) {
     f[6] = 0xD0; f[7] = 0x07;                       // humidity sensor temperature ADC (not decoded)
     putBe24(&f[0x08], (uint32_t)((int32_t)std::max(-8388608.0, std::min(8388607.0, std::round(t.altM * 100.0))) & 0xFFFFFF));
     const double hs = t.hSpeed, hd = t.headingDeg * M_PI / 180.0;
-    putBe16(&f[0x0B], (uint16_t)clamp16(hs * std::sin(hd) * 100.0));
-    putBe16(&f[0x0D], (uint16_t)clamp16(hs * std::cos(hd) * 100.0));
+    endian::storeBe16(&f[0x0B], (uint16_t)clamp16(hs * std::sin(hd) * 100.0));
+    endian::storeBe16(&f[0x0D], (uint16_t)clamp16(hs * std::cos(hd) * 100.0));
     const double unixT = t.unixTime > 0 ? t.unixTime : 1767225600.0;
     int week; double tow;
     unixToGps(unixT, kLeap, week, tow);
@@ -137,10 +134,10 @@ std::vector<uint8_t> m20FrameBytes(const SondeTruth& t) {
     const uint32_t sn = m20SerialFromText(t.serial);
     f[0x12] = sn & 0xFF; f[0x13] = (sn >> 8) & 0xFF; f[0x14] = (sn >> 16) & 0xFF;
     f[0x15] = (uint8_t)(t.frame & 0xFF);
-    putBe16(&f[0x18], (uint16_t)clamp16(t.vSpeed * 100.0));
-    putBe16(&f[0x1A], (uint32_t)week);
-    putBe32(&f[0x1C], (uint32_t)(int32_t)std::llround(t.lat * 1e6));
-    putBe32(&f[0x20], (uint32_t)(int32_t)std::llround(t.lon * 1e6));
+    endian::storeBe16(&f[0x18], (uint16_t)clamp16(t.vSpeed * 100.0));
+    endian::storeBe16(&f[0x1A], (uint32_t)week);
+    endian::storeBe32(&f[0x1C], (uint32_t)(int32_t)std::llround(t.lat * 1e6));
+    endian::storeBe32(&f[0x20], (uint32_t)(int32_t)std::llround(t.lon * 1e6));
     f[0x26] = (uint8_t)std::max(0.0, std::min(255.0, std::round(t.batteryV * 255.0 / 3.3)));
     f[0x43] = 0x06;                                 // firmware below 7: the block checksum sits at 0x16
     const uint16_t bc = m10BlockCheck(0x16, f.data() + 2);

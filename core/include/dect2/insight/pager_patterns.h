@@ -129,12 +129,6 @@ public:
         return i;
     }
     bool automatic(const std::string& capcode) const { return info(capcode).automatic; }   // for "Hide automatic pages"
-    // the capcodes sending automatic pages, with their interval
-    std::vector<std::pair<std::string, double>> automaticList() const {
-        std::vector<std::pair<std::string, double>> v;
-        for (const auto& kv : cap_) if (kv.second.automatic) v.push_back({kv.first, kv.second.interval});
-        return v;
-    }
     void clear() { cap_.clear(); ch_.clear(); }
 
     static std::string dur(double s) {

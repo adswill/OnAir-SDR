@@ -7,10 +7,14 @@
 // on a real recording (test_aero_cchan_real); no real call has been played through a real codec in a test.
 #include "dect2/inmsat/inmsat_manager.h"
 #include "dect2/aero/aero_cgen.h"
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <mutex>
+#include <thread>
 using namespace dect2;
 using namespace dect2::inmsat;
 #include "../common/test_util.h"
@@ -47,7 +51,14 @@ int main() {
     mix.setRecording(dir);
     std::map<uint32_t, int> framesPerAes;
     std::map<uint32_t, uint64_t> voicePerAes;
+    // the two calls sit in two windows, and each window is decoded on a thread of its own: the frames must still come one after the other
+    std::atomic<int> inSink{0}, overlaps{0};
+    std::mutex sinkMu;   // for this test's own tables, should they ever overlap
     mgr.setVoiceSink([&](const CFrameInfo& f, const uint8_t* v) {
+        if (inSink.fetch_add(1) > 0) overlaps++;
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        struct Out { std::atomic<int>& n; ~Out() { n--; } } out{inSink};
+        std::lock_guard<std::mutex> lk(sinkMu);
         mix.pushCFrame(f, v);
         if (f.haveCall) framesPerAes[f.aesId]++;
         voicePerAes[f.id]++;
@@ -84,6 +95,7 @@ int main() {
     printf("C channels: %d running, %d locked; frames per call unit: ", snap.cChannels, snap.cLocked);
     for (auto& kv : framesPerAes) printf("%06x:%d ", kv.first, kv.second);
     printf("\n");
+    CHECK(overlaps == 0, "voice frames of two calls at the same time, %d times", overlaps.load());
     CHECK(sawRow1 && sawRow2, "carrier rows of type Aero C: %d %d", sawRow1, sawRow2);
     CHECK(framesPerAes[0x7812E7] >= 8, "call 1 call-progress units: %d", framesPerAes[0x7812E7]);
     CHECK(framesPerAes[0xABCDEF] >= 8, "call 2 call-progress units: %d", framesPerAes[0xABCDEF]);

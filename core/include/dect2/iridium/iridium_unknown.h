@@ -55,7 +55,6 @@ public:
     uint64_t capBytes() const { return cap_.load(); }
     bool clipsFull() const { return full_.load(); }          // the size cap stopped the clips; lines go on
     std::string path() const;
-    std::string clipPath() const;
 private:
     mutable std::mutex mu_;
     FILE* f_ = nullptr;

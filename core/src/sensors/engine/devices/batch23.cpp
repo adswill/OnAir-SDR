@@ -3,6 +3,7 @@
 
 // Security, smoke and soil sensors. Bit 0 is the first bit of a row.
 #include "../decoders.h"
+#include "dect2/common/endian.h"
 #include "dect2/sensors/subghz_check.h"
 #include <cstdio>
 #include <cstdlib>
@@ -49,8 +50,6 @@ std::string hexBytes(const uint8_t* d, size_t n) {
     for (size_t i = 0; i < n; i++) s += fmt("%02x", d[i]);
     return s;
 }
-
-uint32_t be32(const uint8_t* d) { return (uint32_t)d[0] << 24 | (uint32_t)d[1] << 16 | (uint32_t)d[2] << 8 | d[3]; }
 
 unsigned grayToBinary(unsigned x) {
     for (unsigned s = x >> 1; s; s >>= 1) x ^= s;
@@ -147,7 +146,7 @@ int vivint(BitRows& rows, const RecordSink& sink) {
     if (pos >= row.size()) return kRejectNotMine;
     if (pos + 92 > row.size()) return kRejectLength;
     const Bytes b = row.extract(pos + 12, 80);
-    const uint32_t id = be32(&b[4]);
+    const uint32_t id = endian::loadBe32(&b[4]);
     if (!id || id == 0xffffffffu) return kRejectContent;
     if (b[0] == 0xd0) {
         if (crc16(b.data(), 8, 0x8050, 0) != (b[8] << 8 | b[9])) return kRejectIntegrity;
@@ -226,7 +225,7 @@ bool cwpircHalf(const uint8_t* d, uint32_t& fixed, unsigned t[9]) {
     // indexed by the code; the complement mask is P0 P1 P2, high bit first
     static const int complement[11] = {6, 2, 1, -1, 7, 5, 3, -1, 4, 0, 5};
     static const char* const order[11] = {"021", "201", "012", nullptr, "120", "102", "210", nullptr, "120", "210", "012"};
-    const uint64_t v = (uint64_t)d[0] << 32 | be32(d + 1);
+    const uint64_t v = (uint64_t)d[0] << 32 | endian::loadBe32(d + 1);
     const unsigned o = (unsigned)(v >> 34) & 15, inv = (unsigned)(v >> 30) & 15;
     if (o > 10 || inv > 10 || !order[o] || complement[inv] < 0) return false;
     unsigned p[3] = {0, 0, 0};
@@ -332,7 +331,7 @@ int caviusAlarm(BitRows& rows, const RecordSink& sink) {
     const char* text = message == 0x20 ? "Fire alarm" : message == 0x04 ? "Alarm muted" : message == 0x80 ? "Pairing"
                        : message == 0x40 ? "Test alarm" : message == 0x10 ? "Warning/Water detected"
                        : b[4] & 8 ? "Battery low" : "Unknown";
-    const uint32_t net = be32(&b[0]), id = be32(&b[7]);
+    const uint32_t net = endian::loadBe32(&b[0]), id = endian::loadBe32(&b[7]);
     Record r = rec("Cavius-Security");
     r.add("id", id).add("battery_ok", b[4] & 8 ? 0 : 1).add("net_id", net).add("message", message).add("text", text).add("mic", "CRC");
     return one(sink, r);

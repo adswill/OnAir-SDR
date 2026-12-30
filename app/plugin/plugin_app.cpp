@@ -236,8 +236,6 @@ void stopActive() {
     P.activeId.clear(); P.activeMode.clear();
 }
 
-dp::Entry entryOf(const std::string& id) { dp::Entry e; P.mgr->find(id, e); return e; }
-
 // The prompt shown the first time a plugin that asks for permissions is turned on.
 bool permissionPrompt(const dp::Entry& e) {
     if (!e.needsPrompt()) return false;

@@ -5,6 +5,7 @@
 // squawk (Mode A), altitude (Mode C, 100 ft steps), the ident pulse, how often and how strong, and the Mode S aircraft each code was matched to.
 // The map, the aircraft readout and the antenna position are the ADS-B screen's: this file borrows them for the ADS-B front end that runs inside the mode.
 #include "../adsb/adsb_internal.h"
+#include "ui/ui_common.h"
 #include "dect2/modeac/modeac_live.h"
 #include "dect2/modeac/modeac_proto.h"
 #include "dect2/modeac/modeac_tel.h"
@@ -186,10 +187,8 @@ void panels(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = mlive(a);
     const ModeAcTelemetry& t = a.rx.modeac;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Replies", !on ? 0 : t.state == 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("Mode S", !on ? 0 : t.adsb.state == 2 ? 1 : t.adsb.state == 1 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

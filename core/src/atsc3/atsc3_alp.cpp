@@ -11,16 +11,14 @@ namespace atsc3 {
 
 namespace {
 
-void put16(std::vector<uint8_t>& v, int x) { dect2::endian::putBe16(v, x); }
-
 // Base header: packet_type(3) PC(1) HM or S/C (1) length(11)
 void baseHeader(std::vector<uint8_t>& v, int type, int pc, int hmOrSc, int length11) {
-    put16(v, (type << 13) | (pc << 12) | (hmOrSc << 11) | (length11 & 0x7FF));
+    endian::putBe16(v, (type << 13) | (pc << 12) | (hmOrSc << 11) | (length11 & 0x7FF));
 }
 
 void signalingHeader(std::vector<uint8_t>& v, const AlpPacket& p) {
     v.push_back((uint8_t)p.signalingType);
-    put16(v, p.signalingExt);
+    endian::putBe16(v, p.signalingExt);
     v.push_back((uint8_t)p.signalingVersion);
     v.push_back((uint8_t)((p.signalingFormat << 6) | (p.signalingEncoding << 4) | 0x0F));
 }
@@ -36,7 +34,7 @@ std::vector<uint8_t> alpSingle(const AlpPacket& p) {
     baseHeader(v, p.type, 0, hm ? 1 : 0, len);
     if (hm) v.push_back((uint8_t)(((len >> 11) & 0x1F) << 3 | 0x04 | (extra ? 2 : 0)));   // length_MSB, reserved 1, SIF, HEF = 0
     if (p.type == AlpSignaling) signalingHeader(v, p);
-    if (p.type == AlpTypeExt) put16(v, p.extendedType);
+    if (p.type == AlpTypeExt) endian::putBe16(v, p.extendedType);
     if (extra) v.push_back((uint8_t)p.sid);
     v.insert(v.end(), p.data.begin(), p.data.end());
     return v;
@@ -55,7 +53,7 @@ std::vector<std::vector<uint8_t>> alpSegments(const AlpPacket& p, int segBytes, 
         v.push_back((uint8_t)((seq & 0x1F) << 3 | (last ? 4 : 0) | (extra ? 2 : 0)));   // seg_SN, LSI, SIF, HEF
         if (seq == seq0) {   // type specific headers and the sub-stream id belong to the first segment
             if (p.type == AlpSignaling) signalingHeader(v, p);
-            if (p.type == AlpTypeExt) put16(v, p.extendedType);
+            if (p.type == AlpTypeExt) endian::putBe16(v, p.extendedType);
         }
         if (extra) v.push_back((uint8_t)p.sid);
         v.insert(v.end(), p.data.begin() + pos, p.data.begin() + pos + n);

@@ -79,7 +79,8 @@ static void testUsbSetup() {
     writeSetup({8, 0xf380}, v, i);
     CHECK(v == 0x8008 && i == 0x00f3);
     CHECK(usbFdKindForId(0x1df7, 0x2500) == "mirics" && usbFdKindForId(0x2040, 0xd300) == "mirics" && usbFdKindForId(0x0511, 0x0037) == "mirics");
-    CHECK(usbFdKindForId(0x1df7, 0x3000).empty() && usbFdKindForId(0x1df7, 0x3010).empty());   // RSP1A / RSP2: other chips, the SDRplay API
+    CHECK(usbFdKindForId(0x1df7, 0x3000) == "mirics" && usbModel(0x1df7, 0x3000) && usbModel(0x1df7, 0x3000)->flavour == Flavour::Generic);   // RSP1A clones (#1049)
+    CHECK(usbFdKindForId(0x1df7, 0x3010).empty());   // RSP2: another tuner set-up, the SDRplay API
     CHECK(usbModel(0x1df7, 0x2500) && usbModel(0x1df7, 0x2500)->flavour == Flavour::Rsp1);
     CHECK(usbModel(0x2040, 0xd300) && usbModel(0x2040, 0xd300)->flavour == Flavour::Generic);
     for (const auto& m : usbModels()) CHECK(usbFdKindForId(m.vid, m.pid) == "mirics");   // the driver's table and the descriptor registry agree

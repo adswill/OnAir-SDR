@@ -41,6 +41,7 @@ DmrScore dmrScore(const std::vector<DmrTruth>& truth, const DmrTelemetry& t, dou
                     else if (!tr.alias.empty()) { snprintf(b, sizeof b, "  call at %.2f s: alias sent \"%s\", logged \"%s\"\n", tr.startSec, tr.alias.c_str(), c.alias.c_str()); s.report += b; }
                 } else {
                     s.idsWrong++;
+                    if (c.idsKnown && (c.src != tr.src || c.dst != tr.dst)) s.idsFalse++;
                     snprintf(b, sizeof b, "  call at %.2f s (%u -> %u, kind %d, %d bursts): logged %u -> %u kind %d ids %d frames %d\n", tr.startSec, tr.src, tr.dst, tr.kind, tr.voiceBursts, c.src, c.dst, c.kind, c.idsKnown, c.voiceFrames);
                     s.report += b;
                 }

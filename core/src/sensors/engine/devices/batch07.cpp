@@ -3,6 +3,7 @@
 
 // ThermoPro thermometers and Govee detectors. Bytes are numbered from the first bit of a row (or after the sync), MSB first.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <initializer_list>
 
@@ -18,13 +19,6 @@ Bytes head(const Row& r, unsigned n, unsigned from = 0) { return r.extract(from,
 bool allAre(const Bytes& b, unsigned n, uint8_t v) {
     for (unsigned i = 0; i < n; i++) if (b[i] != v) return false;
     return true;
-}
-
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
 }
 
 int signed12(int v) { return v & 0x800 ? v - 0x1000 : v; }
@@ -239,7 +233,7 @@ int govee(BitRows& rows, const RecordSink& sink) {
     const bool battery = (b[2] & 15) == 0xc && b[3];
     Record r = rec(model);
     r.add("id", b[0] << 8 | b[1]).addIf(battery, "battery_ok", b[3] / 100.0).addIf(battery, "battery_mV", 1800 + 12 * b[3])
-        .addIf(wet >= 0, "detect_wet", wet).add("event", event).add("code", hexText(sent.data(), 6)).add("mic", "PARITY");
+        .addIf(wet >= 0, "detect_wet", wet).add("event", event).add("code", str::toHex(sent.data(), 6, false)).add("mic", "PARITY");
     return one(sink, r);
 }
 
@@ -252,7 +246,7 @@ int govee2021(BitRows& rows, const RecordSink& sink) {
     r.add("id", b[0] << 8 | b[1]).addIf(event == 1, "battery_ok", data / 100.0).addIf(event == 1, "battery_mV", 1800 + 12 * data)
         .add("event", event == 0 ? "Button Press" : event == 1 ? "Battery Report" : event == 2 ? "Water Leak" : "Unknown")
         .addIf(event == 0 || event == 2, "detect_wet", event == 2 ? 1 : 0).addIf(event == 2, "leak_num", data)
-        .add("code", hexText(b.data(), 6)).add("mic", "CRC");
+        .add("code", str::toHex(b.data(), 6, false)).add("mic", "CRC");
     return one(sink, r);
 }
 

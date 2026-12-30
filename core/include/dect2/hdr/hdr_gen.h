@@ -60,6 +60,10 @@ struct HdrTestContent {
     std::function<void(float* stereo, int frames)> pull48k;
     int soundSplit = 0;            // FM P1: 0 HD1 48 and HD2 32 kbit/s, 1 HD1 64 and HD2 16 kbit/s
     std::vector<uint8_t> logo;     // the picture sent as HD1's album art, PNG or JPEG; empty: the built-in one
+    struct Picture { std::vector<uint8_t> bytes; std::string name; };   // PNG or JPEG; empty: not sent
+    Picture pictures[3];           // of HD2, HD3 and HD4, on artPort + 1 .. 3 with the object numbers artLot + 1 .. 3
+    Picture stationLogo;           // the logo service every programme names, on artPort + kLogoOffset with artLot + kLogoOffset
+    static constexpr int kLogoOffset = 16;
 };
 const HdrTestContent& hdrTestContent();
 std::unique_ptr<ModeSynth> makeHdrSynth(const SynthConfig& cfg, double sampleRate, const HdrTestContent& content);   // the transmitter: the user's own texts

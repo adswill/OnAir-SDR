@@ -18,7 +18,6 @@ constexpr double kPiD = 3.14159265358979323846;
 constexpr int kHalfWidth = 8;   // resampling filter half-width in samples of the audio rate
 constexpr int kFifo = 4096;     // power of two
 
-double bessel0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
 std::mutex& createMu() { static std::mutex* m = new std::mutex; return *m; }   // rnnoise builds shared tables the first time a state is made; never destroyed, so an AudioOut freed at exit can still lock it (#807)
 }
 
@@ -85,13 +84,13 @@ NeuralNr::NeuralNr(int sampleRateHz) : p_(new Impl), rate_(sampleRateHz) {
     lat_ = m.D;
     if (m.L > 1) {
         m.h.resize((size_t)m.T);
-        const double fc = 0.45 / m.L, beta = 8.0, c = (m.T - 1) * 0.5, i0b = bessel0(beta);
+        const double fc = 0.45 / m.L, beta = 8.0, c = (m.T - 1) * 0.5, i0b = window::besselI0(beta);
         double sum = 0;
         std::vector<double> t((size_t)m.T);
         for (int k = 0; k < m.T; k++) {
             const double x = k - c, r = x / c;
             const double sinc = x == 0 ? 2 * fc : std::sin(2 * kPiD * fc * x) / (kPiD * x);
-            t[(size_t)k] = sinc * bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
+            t[(size_t)k] = sinc * window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
             sum += t[(size_t)k];
         }
         for (int k = 0; k < m.T; k++) m.h[(size_t)k] = (float)(t[(size_t)k] / sum);

@@ -2593,24 +2593,7 @@ Skip silence in the recording
 Nothing is recorded while the silence gate holds the sound off.
 Reset to the preset
 Auto gain
-AGC settings
-Let AGC turn the amp on/off by itself
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.
-This radio has no amp for the AGC to switch.
-The amp can fry itself on strong signals while on
-Aims for: %s
-wide channel: ADC headroom
-narrow channel: lowest noise, neighbours kept out
-pulsed signals: peaks decide
-strong stations: front end protected
 Now: %s
-cut after an overload
-lowering the gain
-raising the gain
-strong neighbour: front gain limited
-decoder locked: gain frozen
-at the end of the gain range
-holding the level
 0 is the normal suppressed carrier. A little carrier helps a receiver lock on; the top of the range is as strong as the loudest audio.
 A second tone added to the first (0 = off). Two tones make a two-tone linearity test.
 AM (carrier and sidebands)
@@ -4273,7 +4256,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.
 Frequency MHz
 Pages
 no pages yet
-least attenuation: this radio sets its own level
 can be damaged by strong signals
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.
 IP datagrams

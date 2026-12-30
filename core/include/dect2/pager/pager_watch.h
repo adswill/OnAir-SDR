@@ -9,6 +9,7 @@
 //    group list tells "these 14 capcodes are one unit" without the user building the list by hand.
 #pragma once
 #include "dect2/pager/pager_tel.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <map>
@@ -25,13 +26,13 @@ public:
         for (auto s : words) {
             Kw k;
             if (!s.empty() && s[0] == '*') { k.inside = true; s.erase(0, 1); }
-            k.text = lower(trim(s));
+            k.text = str::lower(str::trimSpace(s));
             if (!k.text.empty()) { k.shown = (k.inside ? "*" : "") + k.text; w_.push_back(k); }
         }
     }
     std::vector<std::string> match(const std::string& message) const {
         std::vector<std::string> hit;
-        const std::string t = lower(message);
+        const std::string t = str::lower(message);
         for (const auto& k : w_) {
             size_t p = 0; bool ok = false;
             while ((p = t.find(k.text, p)) != std::string::npos) {
@@ -48,8 +49,6 @@ public:
     size_t size() const { return w_.size(); }
 private:
     struct Kw { std::string text, shown; bool inside = false; };
-    static std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-    static std::string trim(const std::string& s) { size_t a = 0, b = s.size(); while (a < b && std::isspace((unsigned char)s[a])) a++; while (b > a && std::isspace((unsigned char)s[b - 1])) b--; return s.substr(a, b - a); }
     std::vector<Kw> w_;
 };
 

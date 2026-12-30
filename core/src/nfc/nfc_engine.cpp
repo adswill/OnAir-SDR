@@ -4,6 +4,7 @@
 // NFC / RFID (13.56 MHz) in the engine: mixes the carrier to 0 Hz and runs the demodulator, then turns recovered frames into a
 // frame log, a tag table and decoded NDEF. Receive only. See nfc_engine.h / nfc_rx.h / nfc_proto.h.
 #include "dect2/nfc/nfc_engine.h"
+#include "dect2/common/str.h"
 #include <atomic>
 #include <set>
 #include <algorithm>
@@ -17,11 +18,6 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr size_t kMaxLog = 200;
 
-std::string toHex(const std::vector<uint8_t>& b) {
-    std::string s; char c[4];
-    for (size_t i = 0; i < b.size(); i++) { snprintf(c, sizeof c, "%02X", b[i]); s += c; if (i + 1 < b.size()) s += ' '; }
-    return s;
-}
 }  // namespace
 
 struct NfcReceiver::Impl {
@@ -77,7 +73,7 @@ struct NfcReceiver::Impl {
         le.timeSec = f.timeSec;
         le.fromReader = f.fromReader;
         le.proto = f.proto == nfc::Proto::TypeA ? 0 : f.proto == nfc::Proto::TypeB ? 1 : 2;
-        le.hex = toHex(f.bytes);
+        le.hex = str::toHex(f.bytes, true, ' ');
         le.parityOk = f.parityOk;
         le.levelDb = f.levelDb;
 
@@ -143,7 +139,7 @@ struct NfcReceiver::Impl {
                 if (a.cascadeTag) { for (int i = 1; i < 4; i++) selAcc.push_back(a.uidPart[(size_t)i]); }
                 else {
                     for (uint8_t v : a.uidPart) selAcc.push_back(v);
-                    NfcTag nt; nt.uid = toHex(selAcc); nt.uid.erase(std::remove(nt.uid.begin(), nt.uid.end(), ' '), nt.uid.end());
+                    NfcTag nt; nt.uid = str::toHex(selAcc, true, ' '); nt.uid.erase(std::remove(nt.uid.begin(), nt.uid.end(), ' '), nt.uid.end());
                     nt.type = "ISO 14443-A (UID from the reader's SELECT)"; nt.firstSeen = nt.lastSeen = t;
                     upsertTag(nt);
                     char b[96]; snprintf(b, sizeof b, "NFC: tag %s selected by the reader", nt.uid.c_str()); emit(b);
@@ -167,7 +163,7 @@ struct NfcReceiver::Impl {
             build.lastSeen = t;
             if (!build.uid.empty()) { upsertTag(build); char b[96]; snprintf(b, sizeof b, "NFC: tag %s, SAK 0x%02X", build.uid.c_str(), build.sak); emit(b); }
         } else if (a.kind == K::Ats) {
-            build.ats = toHex(a.historical);
+            build.ats = str::toHex(a.historical, true, ' ');
             if (!build.uid.empty()) upsertTag(build);
         } else if (a.kind == K::Apdu) {
             // a Type 2 READ answer carries 16 bytes of tag memory; try to read an NDEF message from it

@@ -12,12 +12,11 @@ namespace dect2 {
 namespace sondedsp {
 
 namespace {
-double bessel0(double x) { return dect2::window::besselI0(x, 60, 1e-12); }
 }
 
 std::vector<float> kaiserLowpass(int taps, double fc, double beta) {
     std::vector<float> h((size_t)taps);
-    const double mid = (taps - 1) / 2.0, i0b = bessel0(beta);
+    const double mid = (taps - 1) / 2.0, i0b = window::besselI0(beta, 60, 1e-12);
     double sum = 0;
     std::vector<double> t((size_t)taps);
     for (int k = 0; k < taps; k++) {
@@ -25,7 +24,7 @@ std::vector<float> kaiserLowpass(int taps, double fc, double beta) {
         const double a = 2 * M_PI * fc * x;
         const double sinc = std::fabs(a) < 1e-12 ? 1.0 : std::sin(a) / a;
         const double r = mid > 0 ? x / mid : 0;
-        const double win = bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
+        const double win = window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r)), 60, 1e-12) / i0b;
         t[(size_t)k] = sinc * win;
         sum += t[(size_t)k];
     }

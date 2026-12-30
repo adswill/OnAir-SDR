@@ -93,10 +93,6 @@ inline uint16_t rcrc(uint64_t v48) {
 }
 
 enum TailType { TaCt0 = 0, TaCt1 = 1, TaNt = 2, TaNtCl = 3, TaQt = 4, TaEscape = 5, TaMt = 6, TaPt = 7 };
-inline const char* tailName(int ta) {
-    static const char* const n[8] = {"Ct (data 0)", "Ct (data 1)", "Nt (identity)", "Nt (connectionless)", "Qt (system info)", "escape", "Mt (MAC control)", "Pt (paging)"};
-    return n[ta & 7];
-}
 
 struct AField {
     uint64_t raw = 0;        // the 64 bits, first bit sent = bit 63

@@ -27,7 +27,6 @@ enum S2Mod { kQpsk = 0, k8psk = 1, k16apsk = 2, k32apsk = 3, k64apsk = 4, k128ap
 constexpr int kS2Mods = 7;
 const char* s2ModName(int mod);
 const char* s2ModNameFor(int mod, int rate);       // the canonical name: "8APSK" for the S2X 8-point MODCODs that are not 8PSK, else s2ModName
-inline int s2BitsPerSymbol(int mod) { return mod + 2; }
 // S2X MODCODs of one modulation and frame size, in the order of table 17a: how many, and the rate index of the nth (0-based; -1 when there is none)
 int s2xRateCount(int mod, bool shortFrame);
 int s2xRate(int mod, bool shortFrame, int nth);

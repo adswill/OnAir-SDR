@@ -70,7 +70,6 @@ public:
     // Appends the bursts that ended within these samples.
     void feed(const cf32* x, size_t n, std::vector<DetectedBurst>& out);
     double binHz() const { return rate_ / fft_; }
-    double noisePerHz() const;               // mean noise floor (power per Hz of the input, for SNR figures)
     uint64_t samples() const { return pos_; }
     int fftSize() const { return fft_; }
 private:
@@ -117,7 +116,6 @@ public:
     // x: input samples of one detected burst (margins included), freqHz: its centre relative to 0 Hz of the input,
     // maxSymbols: data symbols after the unique word at most.
     void demod(const cf32* x, size_t n, double freqHz, int maxSymbols, DemodResult& out);
-    double innerRate() const { return fs2_; }
 private:
     void prepare(const cf32* x, size_t n, double freqHz);
     void demodAt(const cf32* x, size_t n, double freqHz, int maxSymbols, DemodResult& out);

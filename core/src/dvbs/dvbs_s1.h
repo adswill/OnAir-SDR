@@ -39,9 +39,6 @@ int s1FindSync(const std::vector<uint8_t>& bits, int& bitOffset, int& bytePos, b
 // error: each hypothesis is decoded and the one whose output has the sync bytes of a transport stream wins. rateHint: -1 tries all five rates.
 S1Hypothesis s1Search(const cf32* y, size_t n, int rateHint = -1);
 
-// number of symbols in a puncturing period for the rate (and the serial bits per period)
-int s1PeriodSymbols(int rate);
-
 // Streaming decoder for one hypothesis. Symbols in (after carrier recovery, unit scale), whole 188-byte packets out.
 class S1Decoder {
 public:
@@ -64,7 +61,6 @@ public:
     uint64_t symbols = 0;
     uint64_t syncLosses = 0;
     int consecutiveBad() const { return consecBad_; }
-    double viterbiScore() const { return score_; }
     // fraction of bytes the Reed-Solomon decoder had to change over the last blocks: a stand-in for the bit error rate before the outer code
     double byteErrorRate() const { return ber_; }
 

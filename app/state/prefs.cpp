@@ -165,7 +165,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagB("dockOn", AT(a.dockOn), false, true)),
         shared(flagB("videoGenOpen", AT(a.videoGenOpen), false)),   // Advanced > Signal generators > Digital video generator
         shared(scaled("splitSide", AT(a.splitSide), 1, 0, 1, 0, false)), shared(scaled("splitRight", AT(a.splitRight), 1, 0, 1, 0, false)),
-        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)),
+        shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)), shared(scaled("splitStage", AT(a.splitStage), 1, 0, 1, 0, false)), shared(flagB("stageOn", AT(a.stageOn), true)),
         shared(text("modeHidden", AT(a.modeHidden))), shared(text("modeHiddenGroups", AT(a.modeHiddenGroups))), shared(text("modeFavs", AT(a.modeFavs))),
         shared(text("modeRecent", AT(a.modeRecent))),
         shared(flagB("modeFavsOnly", AT(a.modeFavsOnly), false)),
@@ -234,7 +234,7 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagB("popTop", AT(a.popTop), true)),
         shared(flagB("subsOn", AT(a.subsOn), true)), shared(text("subsPick", AT(a.subsPick))), shared(text("tvLang", AT(a.tvLang))), shared(num("ttxPage", AT(a.ttxPage), 100, 100, 899)),
         shared(flagB("updCheck", AT(a.updCheck), true)), shared(flagB("updAuto", AT(a.updAuto), false)), shared(flagB("updBeta", AT(a.updPre), false)),
-        shared(dbl("updLast", AT(a.updLast), 0)), shared(text("updSkip", AT(a.updSkip))),
+        shared(dbl("updLast", AT(a.updLast), 0)), shared(text("updSkip", AT(a.updSkip))), shared(text("updShown", AT(a.updShown))),
         shared(num("updSrc", AT(a.updSrc), 0, 0, 2)), shared(flagB("updMirrorOn", AT(a.updMirrorOn), false)), shared(text("updMirror", AT(a.updMirror))),
     };
     return t;

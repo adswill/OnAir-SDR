@@ -18,6 +18,10 @@ inline ImVec4 incognitoLabel() { return ImVec4(1, 1, 1, 1); }
 inline ImVec4 badRed() { return ImVec4(224 / 255.f, 86 / 255.f, 76 / 255.f, 1); }
 inline ImVec4 onAirFill() { return ImVec4(74 / 255.f, 35 / 255.f, 32 / 255.f, 1); }   // a button while it records or transmits
 inline ImVec4 heading() { return ImVec4(0.94f, 0.94f, 0.94f, 1); }   // heading text in panels
+inline ImVec4 tvKey(int i) {   // the red, green, yellow and blue key of a TV remote control
+    static const ImVec4 c[4] = {ImVec4(200 / 255.f, 48 / 255.f, 44 / 255.f, 1), ImVec4(46 / 255.f, 150 / 255.f, 70 / 255.f, 1), ImVec4(226 / 255.f, 190 / 255.f, 40 / 255.f, 1), ImVec4(44 / 255.f, 104 / 255.f, 204 / 255.f, 1)};
+    return c[i & 3];
+}
 // Reduce motion (Settings > Appearance): pulsing indicators stay steady at their bright value instead of breathing. Set by settingsFrame().
 inline bool& reduceMotion() { static bool v = false; return v; }
 // a breathing value between lo and 1 at hz cycles per second, or a steady 1 with reduced motion

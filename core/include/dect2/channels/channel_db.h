@@ -36,7 +36,6 @@ std::vector<std::string> splitServices(const std::string& s, char sep);   // "a|
 std::vector<Row> parseChannels(const std::string& csv);   // <mode>/<ISO2>.csv, header city,freq_mhz,bw_mhz,standard,network,services,snr_db,reports,first_seen,last_seen
 std::string writeChannels(std::vector<Row> rows);         // sorted by city then frequency
 std::vector<City> parseCities(const std::string& csv);    // name,admin1,lat,lon,population
-std::vector<Country> parseCountries(const std::string& csv);   // iso2,name
 
 // Folds the rows of one submission (all for `city`) into db. Same city and frequency within 0.05 MHz: reports +1, last_seen = date, best SNR,
 // services merged; otherwise a new row. Rows of one submission that sit on the same frequency count once.

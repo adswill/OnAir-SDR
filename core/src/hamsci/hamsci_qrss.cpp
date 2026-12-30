@@ -234,27 +234,6 @@ std::string morseText(const std::vector<Run>& runs, double dot, bool dfcw, bool 
 }
 }  // namespace
 
-// ---------------------------------------------------------------------------------------------------------------------------------- offline helpers
-bool qrssReadTrack(const std::vector<float>& level, const std::vector<float>& freq, double frameSec, bool dfcw, bool dfcwRev, double dotFixed, double& dotSec, std::string& text) {
-    Track t;
-    t.level = level; t.freq = freq; t.hopSec = frameSec;
-    std::vector<Run> runs;
-    if (!runsOf(t, runs, nullptr, dfcw)) return false;
-    double bestDot = dotFixed, bestE = 1e9, bestB = 0;
-    if (dotFixed <= 0) {
-        for (double d : kDots) {
-            if (d < 2.0 * frameSec) continue;
-            double b = 0;
-            const double t = refineDot(runs, d, dfcw, &b);
-            const double e = fitError(corrected(runs, b), t, dfcw) + 0.0005 * t;
-            if (e < bestE) { bestE = e; bestDot = t; bestB = b; }
-        }
-    }
-    dotSec = bestDot;
-    text = morseText(corrected(runs, bestB), bestDot, dfcw, dfcwRev, nullptr);
-    return !text.empty();
-}
-
 std::vector<float> qrssGenerate(const std::string& text, double dotSec, double fs, double toneHz, bool dfcw, double shiftHz, double amp, double leadSec) {
     // key list: (on, units, freqOffset)
     struct K { bool on; double u; double df; };

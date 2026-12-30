@@ -5,6 +5,7 @@
 // MQTT-over-WebSocket connection as a pure state machine (sonde_extpred.h).
 #include "dect2/sonde/sonde_extpred.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/common/str.h"
 #include "dect2/integrations/mqtt.h"
 #include "dect2/mcp/mcp.h"
 #include "dect2/net/net_proto.h"
@@ -36,7 +37,6 @@ double wrapLon(double lon) {
     return lon;
 }
 bool plausible(double lat, double lon, double alt) { return std::fabs(lat) <= 90 && std::fabs(lon) <= 360 && std::fabs(alt) <= 1e6; }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 }  // namespace
 
 bool parseRfc3339(const std::string& s, double& unixT) {
@@ -75,7 +75,7 @@ std::string formatRfc3339(double unixT) {
 bool tawhiriBaseAllowed(const std::string& base) {
     const size_t se = base.find("://");
     if (se == std::string::npos) return false;
-    const std::string scheme = lower(base.substr(0, se));
+    const std::string scheme = str::lower(base.substr(0, se));
     if (scheme != "http" && scheme != "https") return false;
     size_t a = se + 3;
     const size_t e = base.find_first_of("/?#", a);
@@ -90,7 +90,7 @@ bool tawhiriBaseAllowed(const std::string& base) {
     } else {
         host = auth.substr(0, auth.rfind(':'));
     }
-    host = lower(host);
+    host = str::lower(host);
     while (!host.empty() && host.back() == '.') host.pop_back();
     if (host.empty() || host.find_first_of(" \t\r\n") != std::string::npos) return false;
     if (host == "api.v2.sondehub.org" || host == "predict.cusf.co.uk" || host == "sondehub.org") return false;
@@ -171,7 +171,7 @@ bool parseWssUrl(const std::string& body, WssTarget& t) {
     while (a < b && (std::isspace((unsigned char)body[a]) || body[a] == '"')) a++;
     while (b > a && (std::isspace((unsigned char)body[b - 1]) || body[b - 1] == '"')) b--;
     const std::string u = body.substr(a, b - a);
-    if (lower(u.substr(0, 6)) != "wss://") return false;
+    if (str::lower(u.substr(0, 6)) != "wss://") return false;
     const size_t slash = u.find('/', 6);
     std::string hp = u.substr(6, slash == std::string::npos ? std::string::npos : slash - 6);
     const std::string path = slash == std::string::npos ? "/" : u.substr(slash);
@@ -370,7 +370,7 @@ bool PredictionFeed::receive(const std::string& bytes, double nowS, std::string&
         }
         const std::string head = in_.substr(0, e);
         in_.erase(0, e + 4);
-        const std::string lh = lower(head);
+        const std::string lh = str::lower(head);
         if (head.compare(0, 5, "HTTP/") != 0 || head.find(" 101") == std::string::npos || head.find(" 101") > 12) {
             err = "the feed refused the WebSocket upgrade: " + head.substr(0, std::min<size_t>(head.find("\r\n"), 60));
             return false;

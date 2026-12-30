@@ -2,17 +2,15 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // dPMR receiver (see dpmr_rx.h).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/common/payload_hex.h"
 #include "dect2/dpmr/dpmr_rx.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/dsp/mean_afc.h"
 #include "dect2/results/results_io.h"
 #include "dect2/dpmr/dpmr_tel.h"
 #include "dect2/dpmr/dpmr_proto.h"
 #include "dect2/nxdn/nxdn_ambe.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -30,28 +28,14 @@ namespace dect2 {
 namespace {
 using dect2::math::kPi;
 constexpr double kFs = 48000;            // demodulator rate: 20 samples per symbol
+using voice::nearestLevel;
+using voice::pearson;
+using voice::lsFit;
 constexpr int kSps = 20;
 constexpr int kYMask = 32767;
 constexpr size_t kMaxEvents = 200;
 constexpr double kUnit = 350.0;          // Hz per symbol level (+3 = 1050 Hz)
 
-float pearson(const float* v, const int* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
-void lsFit(const float* v, const int* s, int n, double& g, double& d) {   // v = g * s + d
-    double ms = 0, mv = 0;
-    for (int i = 0; i < n; i++) { ms += s[i]; mv += v[i]; }
-    ms /= n; mv /= n;
-    double c = 0, a = 0;
-    for (int i = 0; i < n; i++) { c += (s[i] - ms) * (v[i] - mv); a += (s[i] - ms) * (s[i] - ms); }
-    g = a > 0 ? c / a : 0; d = mv - g * ms;
-}
-int nearestLevel(double v) { return v >= 2 ? 3 : v >= 0 ? 1 : v >= -2 ? -1 : -3; }
 int pmrChannelOf(double mhz) {
     const double k = (mhz - 446.103125) / 0.00625;
     const long r = std::lround(k);
@@ -59,19 +43,14 @@ int pmrChannelOf(double mhz) {
 }
 } // namespace
 
-struct DpmrReceiver::Impl {
+struct DpmrReceiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("dpmr") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0, tunedSet = 0;
     std::atomic<bool> resetReq{true}, scanSet{false};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::function<void(const uint8_t*)> vtapSet, vtap;
     std::atomic<bool> tapReq{false};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
-    voice::Monitor* monSet = nullptr;   // setVoiceMonitor; else voice::monitor("dpmr") while not silent
-    voice::CallInfo playing;            // the call whose voice is in aud8
-    voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("dpmr"); }
     DpmrTelemetry pub, tel;
 
     double rate = 0, offset = 0;
@@ -82,84 +61,34 @@ struct DpmrReceiver::Impl {
     double sigSec() const { return rate > 0 ? (double)nIn / rate : 0; }
 
     // ------------------------------------------------------------ front end: mix, CIC, windowed-sinc to 48 kHz, FM discriminator
-    int D = 1;
-    double fd = 0, inv = 1;
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
-    Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
-    int decCount = 0;
-    std::vector<cf32> dbuf;
-    int64_t dN = 0;
-    double rp = 0, rstep = 0;
-    int M = 0, nPh = 64;
-    std::vector<float> fir;
+    voice::ChannelFront front;
+    std::vector<float> fir;          // the channel filter
     cf32 prevZ{0, 0};
     MeanAfc afc;
     double afcHz = 0;   // frequency capture while searching: the oscillator's move to follow a carrier that is a few kHz off
 
     double hopHz() const { return baseCh && curCh ? (curCh - baseCh) * 6250.0 : 0; }
     void initFront() {
-        D = std::max(1, (int)std::floor(rate / 100000.0));
-        fd = rate > 0 ? rate / D : 0;
-        inv = 1.0 / ((double)D * D * D);
-        lo = 1; loCount = 0;
         afc.reset(); afc.enableFine(true, 1200.0); afcHz = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * (offset + hopHz()) / rate) : std::complex<double>(1, 0);
-        cic.reset();
-        decCount = 0;
-        dbuf.assign(8192, cf32(0, 0)); dN = 0;
-        rstep = fd / kFs;
-        M = std::max(8, (int)std::ceil(5.5 * fd / 3000.0 / 2));   // a 6.25 kHz raster: the next channel must stay out
-        fir.assign((size_t)nPh * 2 * M, 0.f);
-        const double fc = 3600.0 / std::max(1.0, fd);
-        for (int ph = 0; ph < nPh; ph++) {
-            const double frac = (double)ph / nPh;
-            double sum = 0;
-            for (int k = 0; k < 2 * M; k++) {
-                const double t = (double)(k - M + 1) - frac;
-                const double x = 2 * fc * t;
-                const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                fir[(size_t)ph * 2 * M + k] = (float)v;
-                sum += v;
-            }
-            for (int k = 0; k < 2 * M; k++) fir[(size_t)ph * 2 * M + k] /= (float)sum;
-        }
-        rp = M + 2;
+        front.start(rate, offset + hopHz(), 5.5, 3000.0);   // a 6.25 kHz raster: the next channel must stay out
+        front.design(fir, 3600.0 / std::max(1.0, front.midRate()));
         prevZ = cf32(0, 0);
     }
 
     void input(std::complex<double> x) {
-        const std::complex<double> v = x * lo;
-        lo *= loStep;
-        if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-        cic.integrate(v);
-        if (++decCount < D) return;
-        decCount = 0;
-        const std::complex<double> c = cic.comb();
-        dbuf[(size_t)(dN & 8191)] = cf32((float)(c.real() * inv), (float)(c.imag() * inv));
-        dN++;
-        while (dN > (int64_t)std::floor(rp) + M) {
-            const int64_t base = (int64_t)std::floor(rp);
-            const int ph = std::min(nPh - 1, (int)std::lround((rp - (double)base) * nPh));
-            const float* h = &fir[(size_t)ph * 2 * M];
-            cf32 acc(0, 0);
-            const int64_t i0 = base - M + 1;
-            for (int k = 0; k < 2 * M; k++) acc += dbuf[(size_t)((i0 + k) & 8191)] * h[k];
-            rp += rstep;
-            const cf32 d = acc * std::conj(prevZ);
-            prevZ = acc;
-            const float fq = (float)(std::atan2(d.imag(), d.real()) * kFs / (2 * kPi));
+        cf32 z;
+        if (!front.decimate(x, z)) return;
+        front.resample(z, [&](int64_t first, int phase) {
+            const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
             if (mode == Search) {   // never mid-call: a move there upsets the level tracking
                 if (const double a = afc.push(fq, kFs); a != 0 && std::fabs(afcHz + a) <= MeanAfc::kMaxTotalHz) {
                     afcHz += a;
-                    loStep = std::polar(1.0, -2 * kPi * (offset + hopHz() + afcHz) / rate);
+                    front.tune(offset + hopHz() + afcHz);
                 }
             }
             push(fq);
             step();
-        }
+        });
     }
 
     // ------------------------------------------------------------ symbol filter and the frame state machine
@@ -303,9 +232,6 @@ struct DpmrReceiver::Impl {
     int idHalves[4] = {-1, -1, -1, -1};
     bool sdOn = false; DpmrCall sd; int sdBlocks = 0; std::vector<int> sdRaw; bool sdBinary = false;
     std::unique_ptr<NxdnAmbe> ambe;
-    std::vector<float> aud8, pcmOut;
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
-    std::unique_ptr<AudioOut> audioOut;
 
     void addBer(int e, int n) { if (e < 0) return; berErr += e; berBits += n; callBer += (uint32_t)e; callBits += (uint32_t)n; }
     void event(const std::string& s) {
@@ -557,24 +483,6 @@ struct DpmrReceiver::Impl {
         tel.voiceDecoded++;
         tel.now.voice = true;
         if (aud8.size() >= 1600) flushAudio();
-    }
-
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
-            }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
     }
 
     void resetChain() { mode = Search; candN = -1; candR = 0; g = kUnit; d = 0; std::fill(y.begin(), y.end(), 0.f); yN = 0; initSym(); }

@@ -67,7 +67,6 @@ public:
     int beams() const { return (int)cfg_.beams.size(); }
     // One block x[channel][t]: updates the covariance, recomputes weights (and auto-steered looks), returns out[beam][t]
     std::vector<std::vector<cd>> process(const Frame& x);
-    void setBeam(int i, const BeamSpec& s);
     const BeamSpec& beam(int i) const { return cfg_.beams[i]; }
     const std::vector<cd>& weights(int i) const { return w_[i]; }
     const CMat& covariance() const { return r_; }

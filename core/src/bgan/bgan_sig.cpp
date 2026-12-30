@@ -182,10 +182,6 @@ std::string fbearerTypeName(int t) {
     static const char* const n[] = { "?", "F80T1Q-4B", "F80T1X-4B", "F80T4.5X-8B", "F80T1Q-1B", "FR80T2.5X4/16-5B", "FR80T2.5X16-5B", "FR80T2.5X32-6B", "FR80T2.5X64-7B", "FR80T5X4/16-9B", "FR80T5X16-9B", "FR80T5X32-11B", "FR80T5X64-13B" };
     return t >= 0 && t <= 12 ? n[t] : "?";
 }
-std::string returnBearerTypeName(int t) {
-    static const char* const n[] = { "R20/80T0.5Q", "R20T1Q", "R5/20T2Q", "R5/20T4.5Q", "R20/80T1Q", "R5/20T1X", "R5/20T2X", "R5/20T4.5X", "R80T2.5X4", "R80T5X4", "R80T2.5X16", "R80T5X16", "R80T2.5X32", "R80T5X32", "R80T2.5X64", "R80T5X64" };
-    return t >= 0 && t < 16 ? n[t] : "?";
-}
 std::string describeSatellite(double lon) {
     static const struct { double l; const char* n; } k[] = { {-98.0, "Inmarsat-4 F3 / Alphasat"}, {-53.0, "Inmarsat-3 / Atlantic West"}, {24.9, "Alphasat (25 E)"}, {63.9, "Inmarsat-4 F1 (64 E)"}, {143.5, "Inmarsat-4 F2 (143.5 E)"}, {-15.0, "Inmarsat-5 region"} };
     for (const auto& e : k) if (std::fabs(lon - e.l) < 1.5) { char b[80]; snprintf(b, sizeof b, "%s (%.1f %s)", e.n, std::fabs(lon), lon >= 0 ? "E" : "W"); return b; }

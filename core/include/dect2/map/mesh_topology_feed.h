@@ -37,6 +37,4 @@ void topoFeedZwave(MeshTopology& t, const zwave::Frame& f, float snrDb, double n
 // One 802.15.4 frame (Zigbee, or Thread when `th` is given). `pan` is the PAN the frame was seen in.
 void topoFeedIeee(MeshTopology& t, const zigbee::Frame& f, const thread::Frame* th, uint16_t pan, float snrDb, double now);
 
-std::string topoGroupName(const std::string& group);   // "PAN 1A2B" for a bare 4 hex digits, else as given
-
 } // namespace dect2

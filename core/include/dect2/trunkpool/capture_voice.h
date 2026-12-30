@@ -46,12 +46,7 @@ public:
     bool dcNotchOn() const { return dcOn_; }
 
     bool sliceOpen(int slice) const;
-    bool sliceDigital(int slice) const;
-    double sliceHz(int slice) const;
-    Proto sliceProto(int slice) const;
-    const P25Receiver* sliceP25(int slice) const;
     uint64_t sliceVoiceFrames(int slice) const;   // digital voice frames heard on it since it opened (analog: 10 ms blocks with a carrier)
-    double sliceRateHz(int slice) const;          // the narrow rate its decoder runs at
     // Processing time of the slices against signal time (1 = one core at real time), measured over the samples fed; reset by configure()
     double cpuShare(int slice) const;
     double cpuShareAll() const;

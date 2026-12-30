@@ -44,7 +44,6 @@ const std::map<uint32_t, int>& codeTable() {
     return t;
 }
 
-int parity(uint32_t v) { return dect2::bits::parity((uint32_t)v); }
 } // namespace
 
 const char* varicode(int c) { return c >= 0 && c < 128 ? kVaricode[c] : ""; }
@@ -76,7 +75,7 @@ int VaricodeRx::bit(int b) {
 
 int ConvEncoder::encode(int bit) {
     sh_ = ((sh_ << 1) | (uint32_t)(bit & 1)) & 0x1F;
-    return parity(sh_ & 0x17) | (parity(sh_ & 0x19) << 1);
+    return bits::parity32(sh_ & 0x17) | (bits::parity32(sh_ & 0x19) << 1);
 }
 
 void Viterbi::reset() {
@@ -94,7 +93,7 @@ int Viterbi::decode(float s0, float s1) {
         for (int x = 0; x < 2; x++) {
             const int ps = (ns >> 1) | (x << 3);
             const uint32_t reg = (uint32_t)((ps << 1) | b) & 0x1F;
-            const int e0 = parity(reg & 0x17), e1 = parity(reg & 0x19);
+            const int e0 = bits::parity32(reg & 0x17), e1 = bits::parity32(reg & 0x19);
             const float m = metric_[ps] + (e0 ? s0 : -s0) + (e1 ? s1 : -s1);
             if (m > best) { best = m; bx = x; }
         }

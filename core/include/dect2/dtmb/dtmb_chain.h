@@ -58,7 +58,6 @@ public:
     // Waits for the queue to drain (tools and tests)
     void flush(const PacketCb& cb);
     bool aligned() const { return aligned_; }
-    int framesUntilPrimed() const { return primed_ > frames_ ? (int)(primed_ - frames_) : 0; }
     ChainStats stats() const;
     // soft output of the last decoded codeword, for the display: mean LLR magnitude
     const Profile& profile() const { return prof_; }

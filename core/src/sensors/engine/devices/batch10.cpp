@@ -3,19 +3,13 @@
 
 // More tyre pressure sensors. Bytes are numbered from the first decoded bit, MSB first.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 
 namespace dect2::subghz {
 namespace {
 
 using Bytes = std::vector<uint8_t>;
-
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
 
 Record rec(const char* model) {
     Record r;
@@ -60,9 +54,9 @@ int ford(BitRows& rows, const RecordSink& sink) {
         if ((mode != 0x08 && mode != 0x04 && mode != 0x44) || (b[6] & 0x90)) return kRejectContent;
         const char low[2] = {"0123"[b[6] & 3], 0};
         Record r = rec("Ford");
-        r.add("id", hexText(b.data(), 4)).add("pressure_PSI", (b[4] + (b[6] & 0x20 ? 256 : 0)) * 0.25)
+        r.add("id", str::toHex(b.data(), 4, false)).add("pressure_PSI", (b[4] + (b[6] & 0x20 ? 256 : 0)) * 0.25)
             .addIf(!(b[5] & 0x80), "temperature_C", (double)(b[5] - 56)).add("moving", mode == 0x44 ? 1 : 0).add("learn", mode == 0x08 ? 1 : 0)
-            .add("code", hexText(&b[4], 3)).add("unknown", "00").add("unknown_3", low).add("mic", "CHECKSUM");
+            .add("code", str::toHex(&b[4], 3, false)).add("unknown", "00").add("unknown_3", low).add("mic", "CHECKSUM");
         return one(sink, r);
     });
 }
@@ -77,7 +71,7 @@ int gearHive(BitRows& rows, const RecordSink& sink) {
         if ((p[6] & 0x3c) != 0x20 || (p[7] & 0x3f) != 0x35) return kRejectIntegrity;
         const int k = p[1] & 15;
         Record r = rec("Gear-Hive");
-        r.add("id", hexText(&p[2], 3)).add("counter", (p[1] >> 4) << 8 | p[0]).add("pressure_kPa", ((p[5] - (80 + 64 * k)) & 0xff) * 6.25)
+        r.add("id", str::toHex(&p[2], 3, false)).add("counter", (p[1] >> 4) << 8 | p[0]).add("pressure_kPa", ((p[5] - (80 + 64 * k)) & 0xff) * 6.25)
             .add("temperature_C", (double)(((p[6] & 3) << 2 | p[7] >> 6) + 21)).add("mic", "CHECKSUM");
         return one(sink, r);
     });
@@ -109,7 +103,7 @@ int honda(BitRows& rows, const RecordSink& sink) {
     if (crc8(b.data(), 7, 0x07, 0) != b[7]) return kRejectIntegrity;
     if (b[0] >= 1 && b[0] <= 49) return kRejectContent;
     Record r = rec("Honda-TRW");
-    r.add("id", hexText(&b[2], 4)).add("pressure_PSI", b[0] * 0.2).add("temperature_C", b[1] - 50).add("flags", b[6]).add("mic", "CRC");
+    r.add("id", str::toHex(&b[2], 4, false)).add("pressure_PSI", b[0] * 0.2).add("temperature_C", b[1] - 50).add("flags", b[6]).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -120,7 +114,7 @@ int hyundaiVdo(BitRows& rows, const RecordSink& sink) {
         if (b.empty()) return kRejectLength;
         if (crc8(b.data(), 9, 0x07, 0xaa) != b[9]) return kRejectIntegrity;
         Record r = rec("Hyundai-VDO");
-        r.add("id", hexText(&b[1], 4)).add("state", b[0]).add("flags", b[5] >> 4).add("repeat", b[5] & 15)
+        r.add("id", str::toHex(&b[1], 4, false)).add("state", b[0]).add("flags", b[5] >> 4).add("repeat", b[5] & 15)
             .add("pressure_kPa", b[6] * 1.375).add("temperature_C", (double)(b[7] - 50)).add("maybe_battery", b[8]).add("mic", "CRC");
         return one(sink, r);
     });
@@ -148,7 +142,7 @@ int imarsT240(BitRows& rows, const RecordSink& sink) {
     const int s = (b[3] + b[4]) & 0xff;
     if (s != 0x41 && s != 0x3c) return kRejectIntegrity;
     Record r = rec("iMars-T240");
-    r.add("code", hexText(b.data(), 7)).add("mic", "CHECKSUM");
+    r.add("code", str::toHex(b.data(), 7, false)).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -161,7 +155,7 @@ int jansiteTy468(BitRows& rows, const RecordSink& sink) {
     const int tc = s == 0xfb ? 224 : 153, pc = s == 0xfb ? 273 : 201;
     Record r = rec("Jansite-TY468");
     r.add("temperature_C", (double)(tc - ((b[2] + b[5]) & 0xff))).add("pressure_kPa", (pc - ((b[5] + b[6]) & 0xff)) * 2.5)
-        .add("code", hexText(b.data(), 7)).add("mic", "CHECKSUM");
+        .add("code", str::toHex(b.data(), 7, false)).add("mic", "CHECKSUM");
     return one(sink, r);
 }
 
@@ -172,8 +166,8 @@ int jansite(BitRows& rows, const RecordSink& sink) {
         const Bytes b = manchester(row, pos + 24, 7);
         if (b.empty()) return kRejectLength;
         Record r = rec("Jansite");
-        r.add("id", hexText(b.data(), 4).substr(0, 7)).add("flags", b[3] & 15).add("pressure_kPa", b[4] * 1.7)
-            .add("temperature_C", (double)(b[5] - 50)).add("code", hexText(b.data(), 7));
+        r.add("id", str::toHex(b.data(), 4, false).substr(0, 7)).add("flags", b[3] & 15).add("pressure_kPa", b[4] * 1.7)
+            .add("temperature_C", (double)(b[5] - 50)).add("code", str::toHex(b.data(), 7, false));
         return one(sink, r);
     });
 }
@@ -186,8 +180,8 @@ int jansiteSolar(BitRows& rows, const RecordSink& sink) {
         if (b[0] != 0xdd || b[1] != 0x33) return kRejectNotMine;
         if (crc16(&b[2], 7, 0x8005, 0) != (b[9] << 8 | b[10])) return kRejectIntegrity;
         Record r = rec("Jansite-Solar");
-        r.add("id", hexText(&b[2], 3)).add("flags", b[5]).add("pressure_kPa", b[7] * 1.6).add("temperature_C", (double)(b[6] - 55))
-            .add("code", hexText(&b[2], 9)).add("mic", "CRC");
+        r.add("id", str::toHex(&b[2], 3, false)).add("flags", b[5]).add("pressure_kPa", b[7] * 1.6).add("temperature_C", (double)(b[6] - 55))
+            .add("code", str::toHex(&b[2], 9, false)).add("mic", "CRC");
         return one(sink, r);
     });
 }

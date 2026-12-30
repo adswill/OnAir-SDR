@@ -6,6 +6,7 @@
 // other projects. Receive only: nothing here builds a frame.
 #include "dect2/x40/scada_proto.h"
 #include "dect2/common/evict_oldest.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -24,9 +25,6 @@ std::string fmt(const char* f, ...) {
     return b;
 }
 
-int le16(const uint8_t* p) { return p[0] | (p[1] << 8); }
-int be16(const uint8_t* p) { return (p[0] << 8) | p[1]; }
-uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 
 // days since 1970-01-01 to a civil date (H. Hinnant's algorithm)
 void civil(int64_t z, int& y, int& m, int& d) {
@@ -134,18 +132,18 @@ std::string decodeVal(const ObjVal& o, const uint8_t* d) {
     const uint8_t* p = d + o.flag;
     std::string s;
     switch (o.type) {
-    case 1: s = fmt("%u", le32(p)); break;
-    case 2: s = fmt("%u", (unsigned)le16(p)); break;
-    case 3: s = fmt("%d", (int32_t)le32(p)); break;
-    case 4: s = fmt("%d", (int)(int16_t)le16(p)); break;
-    case 5: { float f; uint32_t u = le32(p); std::memcpy(&f, &u, 4); s = fmt("%g", (double)f); break; }
-    case 6: { double f; uint64_t u = (uint64_t)le32(p) | ((uint64_t)le32(p + 4) << 32); std::memcpy(&f, &u, 8); s = fmt("%g", f); break; }
+    case 1: s = fmt("%u", endian::loadLe32(p)); break;
+    case 2: s = fmt("%u", (unsigned)endian::loadLe16(p)); break;
+    case 3: s = fmt("%d", (int32_t)endian::loadLe32(p)); break;
+    case 4: s = fmt("%d", (int)(int16_t)endian::loadLe16(p)); break;
+    case 5: { float f; uint32_t u = endian::loadLe32(p); std::memcpy(&f, &u, 4); s = fmt("%g", (double)f); break; }
+    case 6: { double f; uint64_t u = (uint64_t)endian::loadLe32(p) | ((uint64_t)endian::loadLe32(p + 4) << 32); std::memcpy(&f, &u, 8); s = fmt("%g", f); break; }
     case 7: return (d[0] & 0x80) ? "1" : "0";
     case 8: { static const char* const k[4] = {"intermediate", "off", "on", "indeterminate"}; return k[(d[0] >> 6) & 3]; }
     case 9: {
         static const char* const op[5] = {"null", "pulse on", "pulse off", "latch on", "latch off"};
         const int code = d[0] & 0x0F, tc = d[0] >> 6;
-        return fmt("%s%s, count %d, on %u ms, off %u ms", code <= 4 ? op[code] : "operation ?", tc == 1 ? " close" : tc == 2 ? " trip" : "", d[1], le32(d + 2), le32(d + 6));
+        return fmt("%s%s, count %d, on %u ms, off %u ms", code <= 4 ? op[code] : "operation ?", tc == 1 ? " close" : tc == 2 ? " trip" : "", d[1], endian::loadLe32(d + 2), endian::loadLe32(d + 6));
     }
     default: return "";
     }
@@ -266,17 +264,17 @@ std::vector<size_t> modbusLengths(const uint8_t* p, size_t n) {
     case 15: case 16:
         L.push_back(8);
         if (n >= 7) {
-            const int qty = be16(p + 4), bc = p[6];
+            const int qty = endian::loadBe16(p + 4), bc = p[6];
             if (qty > 0 && bc == (fc == 15 ? (qty + 7) / 8 : 2 * qty)) L.push_back(9 + (size_t)bc);
         }
         break;
     case 20: case 21: if (n >= 3 && p[2] > 0) L.push_back(5 + (size_t)p[2]); break;
     case 22: L.push_back(10); break;
     case 23:
-        if (n >= 11 && p[10] > 0 && p[10] == 2 * be16(p + 8)) L.push_back(13 + (size_t)p[10]);
+        if (n >= 11 && p[10] > 0 && p[10] == 2 * endian::loadBe16(p + 8)) L.push_back(13 + (size_t)p[10]);
         if (n >= 3 && p[2] > 0 && p[2] % 2 == 0) L.push_back(5 + (size_t)p[2]);
         break;
-    case 24: L.push_back(6); if (n >= 4) L.push_back(6 + (size_t)be16(p + 2)); break;
+    case 24: L.push_back(6); if (n >= 4) L.push_back(6 + (size_t)endian::loadBe16(p + 2)); break;
     default: break;
     }
     std::sort(L.begin(), L.end());
@@ -289,14 +287,14 @@ std::vector<Found> findFrames(const uint8_t* p, size_t n) {
     size_t s = 0;
     while (s + 4 <= n) {
         // DNP3: start octets and the header CRC
-        if (p[s] == 0x05 && p[s + 1] == 0x64 && s + 10 <= n && p[s + 2] >= 5 && crcDnp(p + s, 8) == le16(p + s + 8)) {
+        if (p[s] == 0x05 && p[s + 1] == 0x64 && s + 10 <= n && p[s + 2] >= 5 && crcDnp(p + s, 8) == endian::loadLe16(p + s + 8)) {
             const size_t ul = (size_t)p[s + 2] - 5, total = 10 + ul + 2 * ((ul + 15) / 16);
             if (s + total <= n) {
                 Found f; f.proto = Dnp3; f.start = s; f.len = total; f.crcOk = true;
                 size_t q = s + 10, left = ul;
                 for (int blk = 0; left > 0; blk++) {
                     const size_t b = std::min<size_t>(16, left);
-                    if (crcDnp(p + q, b) != le16(p + q + b)) { f.crcOk = false; f.badBlock = blk; break; }
+                    if (crcDnp(p + q, b) != endian::loadLe16(p + q + b)) { f.crcOk = false; f.badBlock = blk; break; }
                     q += b + 2; left -= b;
                 }
                 out.push_back(f); s += total; continue;
@@ -439,43 +437,43 @@ void Tracker::addModbus(const Frame& f, Message& m) {
         auto setPoint = [&](int table, int idx, const std::string& v) { if (d && d->points.size() < kMaxPoints) d->points[{table, idx}] = Point{v, t}; };
         switch (fc) {
         case 1: case 2: case 3: case 4:
-            p.start = be16(&b[2]); p.qty = be16(&b[4]);
+            p.start = endian::loadBe16(&b[2]); p.qty = endian::loadBe16(&b[4]);
             m.summary = fmt("%d %s%s from %s", p.qty, tableName(tableOf), p.qty == 1 ? "" : "s", pl(tableOf, p.start).c_str());
             break;
         case 5: {
-            const int v = be16(&b[4]);
-            m.summary = fmt("%s = %s", pl(0, be16(&b[2])).c_str(), v == 0xFF00 ? "ON" : v == 0 ? "OFF" : "invalid value");
-            setPoint(0, be16(&b[2]), v == 0xFF00 ? "ON (written)" : "OFF (written)");
+            const int v = endian::loadBe16(&b[4]);
+            m.summary = fmt("%s = %s", pl(0, endian::loadBe16(&b[2])).c_str(), v == 0xFF00 ? "ON" : v == 0 ? "OFF" : "invalid value");
+            setPoint(0, endian::loadBe16(&b[2]), v == 0xFF00 ? "ON (written)" : "OFF (written)");
             break;
         }
         case 6:
-            m.summary = fmt("%s = %d (0x%04X)", pl(4, be16(&b[2])).c_str(), be16(&b[4]), be16(&b[4]));
-            setPoint(4, be16(&b[2]), fmt("%d (0x%04X, written)", be16(&b[4]), be16(&b[4])));
+            m.summary = fmt("%s = %d (0x%04X)", pl(4, endian::loadBe16(&b[2])).c_str(), endian::loadBe16(&b[4]), endian::loadBe16(&b[4]));
+            setPoint(4, endian::loadBe16(&b[2]), fmt("%d (0x%04X, written)", endian::loadBe16(&b[4]), endian::loadBe16(&b[4])));
             break;
-        case 8: m.summary = fmt("sub-function %d, data 0x%04X", be16(&b[2]), be16(&b[4])); break;
+        case 8: m.summary = fmt("sub-function %d, data 0x%04X", endian::loadBe16(&b[2]), endian::loadBe16(&b[4])); break;
         case 15: {
-            const int st = be16(&b[2]), q = be16(&b[4]);
+            const int st = endian::loadBe16(&b[2]), q = endian::loadBe16(&b[4]);
             std::string vs;
             for (int i = 0; i < q && 7 + i / 8 < (int)L - 2; i++) { const int v = (b[7 + i / 8] >> (i % 8)) & 1; if (i < 32) vs += v ? '1' : '0'; setPoint(0, st + i, v ? "ON (written)" : "OFF (written)"); }
             m.summary = fmt("%d coils from %s: %s%s", q, pl(0, st).c_str(), vs.c_str(), q > 32 ? "..." : "");
             break;
         }
         case 16: {
-            const int st = be16(&b[2]), q = be16(&b[4]);
+            const int st = endian::loadBe16(&b[2]), q = endian::loadBe16(&b[4]);
             std::string vs;
-            for (int i = 0; i < q && 7 + 2 * i + 1 < (int)L - 2; i++) { const int v = be16(&b[7 + 2 * i]); if (i < 12) vs += fmt("%s%d", i ? ", " : "", v); setPoint(4, st + i, fmt("%d (0x%04X, written)", v, v)); }
+            for (int i = 0; i < q && 7 + 2 * i + 1 < (int)L - 2; i++) { const int v = endian::loadBe16(&b[7 + 2 * i]); if (i < 12) vs += fmt("%s%d", i ? ", " : "", v); setPoint(4, st + i, fmt("%d (0x%04X, written)", v, v)); }
             m.summary = fmt("%d registers from %s: %s%s", q, pl(4, st).c_str(), vs.c_str(), q > 12 ? ", ..." : "");
             break;
         }
-        case 22: m.summary = fmt("%s AND 0x%04X OR 0x%04X", pl(4, be16(&b[2])).c_str(), be16(&b[4]), be16(&b[6])); break;
+        case 22: m.summary = fmt("%s AND 0x%04X OR 0x%04X", pl(4, endian::loadBe16(&b[2])).c_str(), endian::loadBe16(&b[4]), endian::loadBe16(&b[6])); break;
         case 23: {
-            p.start = be16(&b[2]); p.qty = be16(&b[4]);
-            const int ws = be16(&b[6]), wq = be16(&b[8]);
-            for (int i = 0; i < wq && 11 + 2 * i + 1 < (int)L - 2; i++) setPoint(4, ws + i, fmt("%d (written)", be16(&b[11 + 2 * i])));
+            p.start = endian::loadBe16(&b[2]); p.qty = endian::loadBe16(&b[4]);
+            const int ws = endian::loadBe16(&b[6]), wq = endian::loadBe16(&b[8]);
+            for (int i = 0; i < wq && 11 + 2 * i + 1 < (int)L - 2; i++) setPoint(4, ws + i, fmt("%d (written)", endian::loadBe16(&b[11 + 2 * i])));
             m.summary = fmt("read %d from %s, write %d from %s", p.qty, pl(4, p.start).c_str(), wq, pl(4, ws).c_str());
             break;
         }
-        case 24: m.summary = fmt("FIFO at %s", pl(4, be16(&b[2])).c_str()); break;
+        case 24: m.summary = fmt("FIFO at %s", pl(4, endian::loadBe16(&b[2])).c_str()); break;
         default: m.summary = L > 4 ? fmt("data %s", hex(&b[2], L - 4, 32).c_str()) : std::string("no data"); break;
         }
         if (a) { p.id = nextId_; if (mbPending_.size() > kMaxPending) mbPending_.clear(); mbPending_[a] = p; }
@@ -514,7 +512,7 @@ void Tracker::addModbus(const Frame& f, Message& m) {
             const int n = b[2] / 2;
             std::string vs;
             for (int i = 0; i < n; i++) {
-                const int v = be16(&b[3 + 2 * i]);
+                const int v = endian::loadBe16(&b[3 + 2 * i]);
                 if (i < 12) vs += fmt("%s%d", i ? ", " : "", v);
                 if (paired) setPoint(tableOf, pend->start + i, fmt("%d (0x%04X)", v, v));
             }
@@ -522,23 +520,23 @@ void Tracker::addModbus(const Frame& f, Message& m) {
                                : fmt("%d registers (request not heard): %s%s", n, vs.c_str(), n > 12 ? ", ..." : "");
             break;
         }
-        case 5: m.summary = fmt("confirmed: %s = %s", pl(0, be16(&b[2])).c_str(), be16(&b[4]) == 0xFF00 ? "ON" : "OFF"); setPoint(0, be16(&b[2]), be16(&b[4]) == 0xFF00 ? "ON" : "OFF"); break;
-        case 6: m.summary = fmt("confirmed: %s = %d", pl(4, be16(&b[2])).c_str(), be16(&b[4])); setPoint(4, be16(&b[2]), fmt("%d (0x%04X)", be16(&b[4]), be16(&b[4]))); break;
+        case 5: m.summary = fmt("confirmed: %s = %s", pl(0, endian::loadBe16(&b[2])).c_str(), endian::loadBe16(&b[4]) == 0xFF00 ? "ON" : "OFF"); setPoint(0, endian::loadBe16(&b[2]), endian::loadBe16(&b[4]) == 0xFF00 ? "ON" : "OFF"); break;
+        case 6: m.summary = fmt("confirmed: %s = %d", pl(4, endian::loadBe16(&b[2])).c_str(), endian::loadBe16(&b[4])); setPoint(4, endian::loadBe16(&b[2]), fmt("%d (0x%04X)", endian::loadBe16(&b[4]), endian::loadBe16(&b[4]))); break;
         case 7: m.summary = fmt("exception status 0x%02X", b[2]); break;
-        case 8: m.summary = fmt("echo: sub-function %d, data 0x%04X", be16(&b[2]), be16(&b[4])); break;
-        case 11: m.summary = fmt("status 0x%04X, %d events", be16(&b[2]), be16(&b[4])); break;
+        case 8: m.summary = fmt("echo: sub-function %d, data 0x%04X", endian::loadBe16(&b[2]), endian::loadBe16(&b[4])); break;
+        case 11: m.summary = fmt("status 0x%04X, %d events", endian::loadBe16(&b[2]), endian::loadBe16(&b[4])); break;
         case 12: m.summary = fmt("event log, %d bytes", b[2]); break;
-        case 15: case 16: m.summary = fmt("confirmed: %d %s from %s", be16(&b[4]), fc == 15 ? "coils" : "registers", pl(fc == 15 ? 0 : 4, be16(&b[2])).c_str()); break;
+        case 15: case 16: m.summary = fmt("confirmed: %d %s from %s", endian::loadBe16(&b[4]), fc == 15 ? "coils" : "registers", pl(fc == 15 ? 0 : 4, endian::loadBe16(&b[2])).c_str()); break;
         case 17: m.summary = fmt("server ID: %s", hex(&b[3], std::min<size_t>(b[2], L - 5), 32).c_str()); break;
-        case 22: m.summary = fmt("confirmed: %s AND 0x%04X OR 0x%04X", pl(4, be16(&b[2])).c_str(), be16(&b[4]), be16(&b[6])); break;
+        case 22: m.summary = fmt("confirmed: %s AND 0x%04X OR 0x%04X", pl(4, endian::loadBe16(&b[2])).c_str(), endian::loadBe16(&b[4]), endian::loadBe16(&b[6])); break;
         case 23: {
             const int n = b[2] / 2;
             std::string vs;
-            for (int i = 0; i < n; i++) { const int v = be16(&b[3 + 2 * i]); if (i < 12) vs += fmt("%s%d", i ? ", " : "", v); if (paired) setPoint(4, pend->start + i, fmt("%d (0x%04X)", v, v)); }
+            for (int i = 0; i < n; i++) { const int v = endian::loadBe16(&b[3 + 2 * i]); if (i < 12) vs += fmt("%s%d", i ? ", " : "", v); if (paired) setPoint(4, pend->start + i, fmt("%d (0x%04X)", v, v)); }
             m.summary = fmt("%d registers read: %s", n, vs.c_str());
             break;
         }
-        case 24: m.summary = fmt("FIFO: %d values", L >= 6 ? be16(&b[4]) : 0); break;
+        case 24: m.summary = fmt("FIFO: %d values", L >= 6 ? endian::loadBe16(&b[4]) : 0); break;
         default: m.summary = L > 4 ? fmt("data %s", hex(&b[2], L - 4, 32).c_str()) : std::string("no data"); break;
     }
     if (pend && pend->fc == fcBase) mbPending_.erase(a);
@@ -547,7 +545,7 @@ void Tracker::addModbus(const Frame& f, Message& m) {
 void Tracker::addDnp(const Frame& f, Message& m) {
     const std::vector<uint8_t>& b = f.bytes;
     const double t = f.timeSec;
-    const int len = b[2], ctrl = b[3], dst = le16(&b[4]), src = le16(&b[6]);
+    const int len = b[2], ctrl = b[3], dst = endian::loadLe16(&b[4]), src = endian::loadLe16(&b[6]);
     const bool fromMaster = (ctrl & 0x80) != 0, prm = (ctrl & 0x40) != 0;
     const int lfc = ctrl & 0x0F;
     m.from = fmt("%s %d", fromMaster ? "master" : "outstation", src);
@@ -642,12 +640,12 @@ void Tracker::dnpApp(const std::vector<uint8_t>& a, int src, int dst, bool fromM
         bool ok = true, unknownQ = false;
         switch (rc) {
         case 0: if (!need(2)) { ok = false; break; } start = a[pos]; stop = a[pos + 1]; pos += 2; break;
-        case 1: if (!need(4)) { ok = false; break; } start = le16(&a[pos]); stop = le16(&a[pos + 2]); pos += 4; break;
-        case 2: if (!need(8)) { ok = false; break; } start = (long)le32(&a[pos]); stop = (long)le32(&a[pos + 4]); pos += 8; break;
+        case 1: if (!need(4)) { ok = false; break; } start = endian::loadLe16(&a[pos]); stop = endian::loadLe16(&a[pos + 2]); pos += 4; break;
+        case 2: if (!need(8)) { ok = false; break; } start = (long)endian::loadLe32(&a[pos]); stop = (long)endian::loadLe32(&a[pos + 4]); pos += 8; break;
         case 6: count = 0; break;
         case 7: if (!need(1)) { ok = false; break; } count = a[pos]; pos += 1; break;
-        case 8: if (!need(2)) { ok = false; break; } count = le16(&a[pos]); pos += 2; break;
-        case 9: if (!need(4)) { ok = false; break; } count = (long)le32(&a[pos]); pos += 4; break;
+        case 8: if (!need(2)) { ok = false; break; } count = endian::loadLe16(&a[pos]); pos += 2; break;
+        case 9: if (!need(4)) { ok = false; break; } count = (long)endian::loadLe32(&a[pos]); pos += 4; break;
         case 0xB: if (!need(1)) { ok = false; break; } count = a[pos]; pos += 1; break;
         default: parts.push_back(fmt("g%dv%d qualifier 0x%02X not known: the rest is not read", g, v, q)); unknownQ = true; ok = false; break;
         }
@@ -688,16 +686,16 @@ void Tracker::dnpApp(const std::vector<uint8_t>& a, int src, int dst, bool fromM
         for (long i = 0; i < count; i++) {
             long idx = start >= 0 ? start + i : i;
             if (pos + (size_t)psz > a.size()) { cut = true; break; }
-            if (pre >= 1 && pre <= 3) idx = pre == 1 ? a[pos] : pre == 2 ? le16(&a[pos]) : (long)le32(&a[pos]);
-            const int osz = pre >= 4 ? (pre == 4 ? a[pos] : pre == 5 ? le16(&a[pos]) : (int)le32(&a[pos])) : sz;
+            if (pre >= 1 && pre <= 3) idx = pre == 1 ? a[pos] : pre == 2 ? endian::loadLe16(&a[pos]) : (long)endian::loadLe32(&a[pos]);
+            const int osz = pre >= 4 ? (pre == 4 ? a[pos] : pre == 5 ? endian::loadLe16(&a[pos]) : (int)endian::loadLe32(&a[pos])) : sz;
             pos += (size_t)psz;
             if (pos + (size_t)osz > a.size()) { cut = true; break; }
             const uint8_t* d = &a[pos];
             if (g == 50 && (v == 1 || v == 3) && osz >= 6) {
-                const int64_t ms = (int64_t)le32(d) | ((int64_t)le16(d + 4) << 32);
+                const int64_t ms = (int64_t)endian::loadLe32(d) | ((int64_t)endian::loadLe16(d + 4) << 32);
                 extra = fmt("time %s", utcMs(ms).c_str());
             } else if (g == 52 && osz >= 2) {
-                extra = fmt("delay %d %s", le16(d), v == 1 ? "s" : "ms");
+                extra = fmt("delay %d %s", endian::loadLe16(d), v == 1 ? "s" : "ms");
             } else if (ov.table >= 0 && od && od->points.size() < kMaxPoints && osz >= 1 + ov.flag) {
                 std::string val = decodeVal(ov, d);
                 if (!resp) val += " (command)";

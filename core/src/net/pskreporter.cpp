@@ -3,6 +3,7 @@
 
 #include "dect2/net/map_guard.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/endian.h"
 #include "dect2/net/pskreporter.h"
 #include "tcp_client.h"
 #include <algorithm>
@@ -23,24 +24,23 @@
 namespace dect2 {
 namespace pskr {
 namespace {
-void p16(std::vector<uint8_t>& o, unsigned v) { o.push_back((uint8_t)(v >> 8)); o.push_back((uint8_t)v); }
-void p32(std::vector<uint8_t>& o, uint32_t v) { p16(o, v >> 16); p16(o, v & 0xFFFF); }
+void p32(std::vector<uint8_t>& o, uint32_t v) { endian::putBe16(o, v >> 16); endian::putBe16(o, v & 0xFFFF); }
 void pStr(std::vector<uint8_t>& o, const std::string& s) { const size_t n = std::min<size_t>(s.size(), 254); o.push_back((uint8_t)n); o.insert(o.end(), s.begin(), s.begin() + (long)n); }
 void pad4(std::vector<uint8_t>& o, size_t start) { while ((o.size() - start) % 4) o.push_back(0); }
 void setLen(std::vector<uint8_t>& o, size_t start) { o[start + 2] = (uint8_t)((o.size() - start) >> 8); o[start + 3] = (uint8_t)(o.size() - start); }
 // an enterprise field specifier: 0x8000 | id, length, enterprise 30351
-void field(std::vector<uint8_t>& o, unsigned id, unsigned len) { p16(o, 0x8000 | id); p16(o, len); p32(o, 30351); }
+void field(std::vector<uint8_t>& o, unsigned id, unsigned len) { endian::putBe16(o, 0x8000 | id); endian::putBe16(o, len); p32(o, 30351); }
 // ids: 1 senderCallsign 2 receiverCallsign 3 senderLocator 4 receiverLocator 5 frequency 6 sNR 8 decoderSoftware 9 antenna 10 mode 11 infoSource
 void templates(std::vector<uint8_t>& o) {
     const size_t a = o.size();
-    p16(o, 3); p16(o, 0); p16(o, kReceiverTemplateId); p16(o, 4); p16(o, 1);
+    endian::putBe16(o, 3); endian::putBe16(o, 0); endian::putBe16(o, kReceiverTemplateId); endian::putBe16(o, 4); endian::putBe16(o, 1);
     field(o, 2, 0xFFFF); field(o, 4, 0xFFFF); field(o, 8, 0xFFFF); field(o, 9, 0xFFFF);
-    p16(o, 0);
+    endian::putBe16(o, 0);
     setLen(o, a);
     const size_t b = o.size();
-    p16(o, 2); p16(o, 0); p16(o, kSenderTemplateId); p16(o, 7);
+    endian::putBe16(o, 2); endian::putBe16(o, 0); endian::putBe16(o, kSenderTemplateId); endian::putBe16(o, 7);
     field(o, 1, 0xFFFF); field(o, 5, 4); field(o, 6, 1); field(o, 10, 0xFFFF); field(o, 11, 1); field(o, 3, 0xFFFF);
-    p16(o, 0x96); p16(o, 4);   // flowStartSeconds
+    endian::putBe16(o, 0x96); endian::putBe16(o, 4);   // flowStartSeconds
     setLen(o, b);
 }
 std::vector<uint8_t> senderRecord(const Spot& s) {
@@ -55,17 +55,17 @@ std::string softwareName() { return "OnAir SDR " ONAIR_VERSION; }   // decoderSo
 
 size_t encodePacket(std::vector<uint8_t>& o, const Receiver& rx, const std::vector<Spot>& spots, size_t first, int64_t now, uint32_t seq, uint32_t streamId, bool withTemplates) {
     o.clear();
-    p16(o, 0x000A); p16(o, 0); p32(o, (uint32_t)now); p32(o, seq); p32(o, streamId);
+    endian::putBe16(o, 0x000A); endian::putBe16(o, 0); p32(o, (uint32_t)now); p32(o, seq); p32(o, streamId);
     if (withTemplates) templates(o);
     const size_t r0 = o.size();
-    p16(o, kReceiverTemplateId); p16(o, 0);
+    endian::putBe16(o, kReceiverTemplateId); endian::putBe16(o, 0);
     pStr(o, rx.call); pStr(o, rx.locator); pStr(o, rx.software); pStr(o, rx.antenna);
     pad4(o, r0);
     setLen(o, r0);
     size_t used = 0;
     if (first < spots.size()) {
         const size_t s0 = o.size();
-        p16(o, kSenderTemplateId); p16(o, 0);
+        endian::putBe16(o, kSenderTemplateId); endian::putBe16(o, 0);
         for (size_t i = first; i < spots.size(); i++) {
             const std::vector<uint8_t> r = senderRecord(spots[i]);
             if (o.size() + r.size() + 3 > kMaxPacket) break;   // +3: the padding
@@ -176,7 +176,6 @@ struct PskReporter::Impl {
     int64_t lastTemplates = 0;
     sock_t sock = kBadSock; sockaddr_in to{};
     std::string toHost; int toPort = 0;
-    static int64_t nowSec() { return dect2::unixNow(); }
     bool credsOk() const { return pskr::validCallsign(cfg.call) && pskr::validLocator(cfg.locator); }
     void closeSock() { if (sock != kBadSock) sockClose(sock); sock = kBadSock; toHost.clear(); }
     bool openSock() {
@@ -214,7 +213,7 @@ struct PskReporter::Impl {
             cv.wait_for(lk, std::chrono::seconds(2));
             if (quit) break;
             if (!cfg.on) continue;
-            const int64_t now = nowSec();
+            const int64_t now = unixNow();
             if (bat.due(now)) flush(now);
         }
     }
@@ -275,7 +274,7 @@ void PskReporter::spot(const char* mode, double audioHz, float snrDb, const std:
     pskr::Spot s;
     s.call = c; s.mode = mode; s.freqHz = (uint32_t)std::max(0.0, dial + audioHz + 0.5); s.snr = (int)std::lround(snrDb);
     if (pskr::validLocator(grid)) s.locator = grid;
-    const int64_t now = Impl::nowSec();
+    const int64_t now = unixNow();
     s.time = (startUnix > 0 && startUnix <= now && now - startUnix < 3600) ? startUnix : now;   // a slot start from a sane clock, else now
     Impl& p = *impl_;
     std::lock_guard<std::mutex> lk(p.mu);

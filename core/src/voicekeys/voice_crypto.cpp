@@ -105,20 +105,6 @@ void Des::decryptBlock(const uint8_t in[8], uint8_t out[8]) const {
     store64(permute(((uint64_t)r << 32) | l, FP, 64, 64), out);
 }
 
-// ================================================================= OFB
-void desOfbKeystream(const Des& des, const uint8_t* iv, uint8_t* out, size_t n) {
-    uint8_t fb[8];
-    std::memcpy(fb, iv, 8);
-    size_t done = 0;
-    while (done < n) {
-        uint8_t blk[8];
-        des.encryptBlock(fb, blk);
-        std::memcpy(fb, blk, 8);
-        const size_t take = n - done < 8 ? n - done : 8;
-        std::memcpy(out + done, blk, take);
-        done += take;
-    }
-}
 void aesOfbKeystream(const uint8_t* key, size_t keyLen, const uint8_t iv[16], uint8_t* out, size_t n) {
     meshcrypto::Aes a;
     if (!a.setKey(key, keyLen)) { std::memset(out, 0, n); return; }

@@ -32,11 +32,15 @@ int main() {
                 printf("%d      %d          %5.0f        %4d/%4d            %4d/%4d        %.4f/%.4f\n", direct, dly * 2 / 1000, db, (int)a.tel.voiceBursts, (int)b.tel.voiceBursts,
                        (int)a.tel.embOk, (int)b.tel.embOk, a.tel.ber, b.tel.ber);
                 offSum += (int)a.tel.voiceBursts + (int)a.tel.embOk; onSum += (int)b.tel.voiceBursts + (int)b.tel.embOk; sent += 1;
-                if ((b.tel.voiceBursts + b.tel.embOk) * 100 < (a.tel.voiceBursts + a.tel.embOk) * 85) { printf("FAIL: the equaliser lost bursts\n"); fails++; }
-                if (b.sc.idsWrong > a.sc.idsWrong || b.sc.falseCalls > a.sc.falseCalls) { printf("FAIL: wrong IDs or false calls\n"); fails++; }
+                // a few bursts found by chance in a closed eye (an echo as strong as the signal: 0 to 2 of 200) are no loss
+                const int offN = (int)(a.tel.voiceBursts + a.tel.embOk), onN = (int)(b.tel.voiceBursts + b.tel.embOk);
+                if (onN + 3 < offN && onN * 100 < offN * 97) { printf("FAIL: the equaliser lost bursts\n"); fails++; }
+                // a call that is only heard with the equaliser may still lack its IDs; IDs that are not the ones sent, or a call lost, are faults
+                if (b.sc.idsFalse > a.sc.idsFalse || b.sc.falseCalls > a.sc.falseCalls) { printf("FAIL: wrong IDs or false calls\n%s", b.sc.report.c_str()); fails++; }
+                if (b.sc.voiceFound < a.sc.voiceFound) { printf("FAIL: %d complete calls, %d without the equaliser\n%s", b.sc.voiceFound, a.sc.voiceFound, b.sc.report.c_str()); fails++; }
             }
     printf("voice + embedded bursts found over %d scenarios: off %d, on %d\n", sent, offSum, onSum);
-    if (onSum * 100 < offSum * 98) { printf("FAIL: net loss over the scenarios\n"); fails++; }
+    if (onSum < offSum) { printf("FAIL: net loss over the scenarios\n"); fails++; }
     printf("%s\n", fails ? "FAILED" : "dmr_equalizer OK");
     symeq::setEnabled(false);
     return fails ? 1 : 0;

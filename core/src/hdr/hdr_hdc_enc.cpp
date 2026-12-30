@@ -46,14 +46,15 @@ struct Api {
     int (*setParam)(Handle, int, unsigned) = nullptr;
 };
 
-// An encoder that is ready to code, or nullptr
+// An encoder that is ready to code, or nullptr. HDC sends the right channel first. The library turns the two round by itself since 2026-12-25, but only in
+// the WAV channel order (1): in the MPEG order (0) every version sends them as they are given, and push() gives the right one first.
 Handle openHdc(const Api& a, int bitrate, int channels, Info& info, std::string* why = nullptr) {
     Handle h = nullptr;
     auto fail = [&](const char* w) { if (why) *why = w; if (h) a.close(&h); return (Handle) nullptr; };
     if (a.open(&h, 0, (unsigned)channels) != 0 || !h) { h = nullptr; return fail("it does not start"); }
     if (a.setParam(h, kAot, kAotHdc) != 0) return fail("it is the plain fdk-aac, not the build with the HDC encoder");
     const struct { int key; unsigned value; } need[] = {
-        {kSampleRate, 44100}, {kChannelMode, (unsigned)channels}, {kChannelOrder, 1}, {kBitrate, (unsigned)bitrate}, {kTransmux, kAdts}, {kAfterburner, 1}};
+        {kSampleRate, 44100}, {kChannelMode, (unsigned)channels}, {kChannelOrder, 0}, {kBitrate, (unsigned)bitrate}, {kTransmux, kAdts}, {kAfterburner, 1}};
     for (const auto& p : need) if (a.setParam(h, p.key, p.value) != 0) return fail("it refuses the settings of HD Radio");
     a.setParam(h, kPeakBitrate, (unsigned)bitrate);      // packets of even length: an L1 frame has no room for a peak
     info = Info{};
@@ -106,8 +107,6 @@ bool hdcEncoderRescan() {
     return gApi.load()->ok;
 }
 
-std::vector<std::string> hdcEncoderFileNames() { return native::codecFileNames(DECT2_FDKHDC_STEM, DECT2_FDKHDC_SO, DECT2_FDKHDC_WIN); }
-
 // ------------------------------------------------------------------ one programme
 
 struct HdcFeed::Impl {
@@ -138,7 +137,7 @@ void HdcFeed::push(const float* st, size_t frames) {
     if (!p_->h) return;
     auto s16 = [](float v) { return (int16_t)std::lround(std::max(-1.f, std::min(1.f, v)) * 32767.f); };
     for (size_t i = 0; i < frames; i++) {
-        if (p_->channels == 2) { p_->pcm.push_back(s16(st[2 * i])); p_->pcm.push_back(s16(st[2 * i + 1])); }
+        if (p_->channels == 2) { p_->pcm.push_back(s16(st[2 * i + 1])); p_->pcm.push_back(s16(st[2 * i])); }
         else p_->pcm.push_back(s16(0.5f * (st[2 * i] + st[2 * i + 1])));
         if (p_->pcm.size() == (size_t)kHdcFrameSamples * (size_t)p_->channels) encode();
     }

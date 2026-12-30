@@ -19,8 +19,6 @@ uint32_t parity11(uint32_t d12) {
     return r & 0x7FF;
 }
 
-int popc(uint32_t v) { return dect2::bits::popcount(v); }
-
 uint32_t syndrome(uint32_t c24) {   // the check bits received against those of the data received
     return (c24 & 0xFFF) ^ (golayEncode(c24 >> 12) & 0xFFF);
 }
@@ -53,7 +51,7 @@ int tone(int tb) { for (int i = 0; i < 8; i++) if (kGray[i] == (tb & 7)) return 
 uint32_t golayEncode(uint32_t d) {
     d &= 0xFFF;
     const uint32_t c23 = (d << 11) | parity11(d);
-    return (c23 << 1) | (uint32_t)(popc(c23) & 1);
+    return (c23 << 1) | (uint32_t)(bits::popcount32(c23) & 1);
 }
 
 int golayDecode(uint32_t rx, uint32_t& data) {
@@ -63,7 +61,7 @@ int golayDecode(uint32_t rx, uint32_t& data) {
     if (!t.set[s]) { data = rx >> 12; return -1; }
     const uint32_t c = rx ^ t.e[s];
     data = c >> 12;
-    return popc(t.e[s]);
+    return bits::popcount32(t.e[s]);
 }
 
 bool basicChar(char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '@' || c == '?'; }
@@ -79,10 +77,6 @@ void wordBits(uint32_t w, uint8_t out[147]) {
     for (int k = 0; k < 24; k++) { one[2 * k] = (uint8_t)((a >> (23 - k)) & 1); one[2 * k + 1] = (uint8_t)((b >> (23 - k)) & 1); }
     one[48] = 0;
     for (int r = 0; r < 3; r++) for (int i = 0; i < 49; i++) out[49 * r + i] = one[i];
-}
-
-void bitsToTones(const uint8_t* bits, int n, std::vector<int>& tones) {
-    for (int i = 0; i + 2 < n; i += 3) tones.push_back(tone((bits[i] << 2) | (bits[i + 1] << 1) | bits[i + 2]));
 }
 
 Word decodeBits(const uint8_t in[147]) {

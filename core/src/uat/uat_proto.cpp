@@ -18,8 +18,6 @@ namespace dect2 {
 
 namespace {
 
-std::string hexOf(const uint8_t* d, int n) { return dect2::str::toHex(d, n > 0 ? (size_t)n : 0); }
-
 void fillAircraft(const UatDownlink& m, UatAircraft& ac) {
     ac.icao = m.address;
     if (m.callSignType == UatCallSignType::CallSign) ac.callsign = m.callSign;
@@ -56,7 +54,7 @@ std::string uatFisbProductName(uint16_t productId) {
 
 std::string uatRawLine(const UatRawFrame& raw) {
     std::string s(raw.uplink ? "+" : "-");
-    s += hexOf(raw.data, raw.dataBytes);
+    s += str::toHex(raw.data, raw.dataBytes);
     s += ';';
     if (raw.rsErrors > 0) s += "rs=" + std::to_string(raw.rsErrors) + ';';
     return s;
@@ -64,7 +62,7 @@ std::string uatRawLine(const UatRawFrame& raw) {
 
 bool uatDecodeFrame(const UatRawFrame& raw, UatDecoded& out) {
     out = UatDecoded();
-    out.hex = hexOf(raw.data, raw.dataBytes);
+    out.hex = str::toHex(raw.data, raw.dataBytes);
     uint8_t frame[UAT_UPLINK_FRAME_BYTES] = {};
     if (raw.dataBytes > 0) std::memcpy(frame, raw.data, std::min((size_t)raw.dataBytes, sizeof frame));
     if (raw.uplink) {

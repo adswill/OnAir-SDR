@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
@@ -33,8 +34,6 @@ constexpr double kCentreHz = 1750;               // dial + 1750 Hz is 0 Hz of th
 constexpr double kLoHz = 200, kHiHz = 3200;      // tone 0 .. the top tone of a signal stay in here
 constexpr int kTaps = 121;
 constexpr int kSpecN = 1024;
-
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 // the time-offset search of each submode (s, against the nominal start)
 constexpr double kDtMin[3] = {-1.5, -1.2, -0.8}, kDtMax[3] = {2.5, 2.0, 1.2};
@@ -347,7 +346,7 @@ struct Js8Receiver::Impl {
         std::fill(std::begin(hist), std::end(hist), cf32(0, 0));
         nIn = 0; nextReport = 0; power = 0; nPower = 0;
         specAcc.assign(0, 0.f); specN = 0; nextSpec = kSpecN;
-        t0 = st >= 0 ? st : nowUtc();
+        t0 = st >= 0 ? st : systemNowSec();
         for (int m = 0; m < 3; m++) nextSlot[m] = (int64_t)std::floor(t0 / js8::spec(m).period);
         {
             std::lock_guard<std::mutex> lk(mu);

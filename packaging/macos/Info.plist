@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key><string>OnAir SDR</string>
     <key>CFBundleExecutable</key><string>dect2</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>5.7</string>
+    <key>CFBundleVersion</key><string>5.8</string>
     <key>NSHumanReadableCopyright</key><string>OnAir name and logo © 2026 Kristijonas Adomaitis. All rights reserved; the logo is not covered by the GPL licence of the source code.</string>
     <key>CFBundleIconFile</key><string>OnAir</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -15,5 +15,6 @@
     <key>NSCameraUsageDescription</key><string>OnAir uses a camera only when you pick it as the picture source for analog or digital TV transmit.</string>
     <key>NSLocationUsageDescription</key><string>OnAir uses the position of this computer as the antenna position on the ADS-B map.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>OnAir uses the position of this computer as the antenna position on the ADS-B map.</string>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
 </dict>
 </plist>

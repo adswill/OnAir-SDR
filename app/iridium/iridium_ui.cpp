@@ -702,9 +702,7 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const IridiumTelemetry& t = a.rx.iridium;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Bursts", !on ? 0 : t.uwPerSec > 0 ? 1 : t.burstsPerSec > 0 ? 2 : 0); flowNext(12 * gUi);
     lamp("Frames", !on ? 0 : t.state == 2 ? 1 : t.blocksOk > 0 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
@@ -802,7 +800,7 @@ void toolkitSave(App& a) {
     ImGui::SameLine(0, 4 * gUi);
     ImGui::SetNextItemWidth(std::min(110 * gUi, ImGui::GetContentRegionAvail().x));
     if (ImGui::InputText("##irnhost", S.netHost, sizeof S.netHost)) plat::prefs().setS("iridiumNetHost", S.netHost);
-    ImGui::SameLine(0, 4 * gUi);
+    sameLineIf(70 * gUi, 4 * gUi);
     ImGui::SetNextItemWidth(70 * gUi);
     if (ImGui::InputInt("##irnport", &S.netPort, 0, 0)) plat::prefs().setI("iridiumNetPort", S.netPort);
     ImGui::EndDisabled();
@@ -832,7 +830,7 @@ void unknownBursts(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("File name in the recordings folder, or a full path."));
     if (ImGui::Checkbox(tr("IQ clips##irunkclips"), &S.unkClips)) plat::prefs().setI("iridiumUnkClips", S.unkClips ? 1 : 0);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Also save the samples of each burst (500 kHz, 8 bit) to a .cs8 file with the same name."));
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::CalcTextSize(tr("max MB")).x + 74 * gUi, 8 * gUi);
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(tr("max MB")); ImGui::SameLine(0, 4 * gUi);
     ImGui::SetNextItemWidth(70 * gUi);

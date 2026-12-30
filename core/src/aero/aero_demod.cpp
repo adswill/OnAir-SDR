@@ -4,13 +4,12 @@
 #include <cmath>
 #include <cstring>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/bits.h"
 
 namespace dect2 {
 
 namespace {
 using dect2::math::kPi;
-
-int popc32(uint32_t v) { return __builtin_popcount(v); }
 
 // the 32 bits of the arm that holds bit `first` of a 64-bit window (bit 63 = oldest): first = 1 takes 63, 61, .., 1; first = 0 takes 62, .., 0
 uint32_t armWord(uint64_t w, int first) {
@@ -116,13 +115,13 @@ struct AeroFramer::Impl {
     }
     int uwErrorsWord(uint64_t w, uint64_t end, int inv[2]) const {
         if (!fmt.oqpsk()) {
-            const int e = popc32((uint32_t)w ^ kAeroUw);
+            const int e = bits::popcount32((uint32_t)w ^ kAeroUw);
             const int i = e > 16;
             inv[0] = inv[1] = i;
             return i ? 32 - e : e;
         }
         // bit 0 of the window is position `end`; bit 1 is end - 1
-        const int eB = popc32(armWord(w, 0) ^ kAeroUw), eA = popc32(armWord(w, 1) ^ kAeroUw);
+        const int eB = bits::popcount32(armWord(w, 0) ^ kAeroUw), eA = bits::popcount32(armWord(w, 1) ^ kAeroUw);
         const int iB = eB > 16, iA = eA > 16;
         inv[end & 1] = iB;
         inv[(end + 1) & 1] = iA;
@@ -518,7 +517,6 @@ void AeroDemod::setEveryBlock(bool on) { p_->everyBlock = on; }
 bool AeroDemod::synced() const { return p_->acq && (p_->rate == 8400 ? (p_->syncProbe && p_->syncProbe()) : p_->framer.synced()); }
 bool AeroDemod::dataLock() const { return p_->acq && p_->framer.dataLock(); }
 void AeroDemod::setBitSink(std::function<void(float)> sink, std::function<bool()> synced) { p_->bitSink = std::move(sink); p_->syncProbe = std::move(synced); }
-float AeroDemod::ampLevel() const { return (float)p_->mu; }
 double AeroDemod::freqHz() const { return p_->freq(); }
 float AeroDemod::ebn0Db() const { return p_->acq ? p_->ebn0() : 0.f; }
 float AeroDemod::acqMetric() const { return p_->acqMetric; }

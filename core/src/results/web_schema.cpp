@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The web panel of every mode: the hand-written part (the common block, the size cap, the value writers, PNG and base64 for pictures).
-// The per-mode exporters and schemas are generated into web_schema_gen.cpp by tools/gen_web_schema.py.
+// The field tables of the modes are generated into web_schema_gen.cpp by tools/gen_web_schema.py.
 #include "dect2/results/web_schema.h"
+#include "dect2/common/endian.h"
 #include "dect2/results/rx_json.h"
 #include "dect2/t2/t2rx.h"
 #include <cmath>
@@ -108,13 +109,12 @@ static uint32_t adler32(const uint8_t* p, size_t n) {
     for (size_t i = 0; i < n; i++) { a = (a + p[i]) % 65521; b = (b + a) % 65521; }
     return (b << 16) | a;
 }
-static void be32(std::vector<uint8_t>& v, uint32_t x) { v.push_back((uint8_t)(x >> 24)); v.push_back((uint8_t)(x >> 16)); v.push_back((uint8_t)(x >> 8)); v.push_back((uint8_t)x); }
 static void chunk(std::vector<uint8_t>& out, const char* type, const std::vector<uint8_t>& data) {
-    be32(out, (uint32_t)data.size());
+    endian::putBe32(out, (uint32_t)data.size());
     const size_t at = out.size();
     out.insert(out.end(), type, type + 4);
     out.insert(out.end(), data.begin(), data.end());
-    be32(out, crc32(out.data() + at, out.size() - at));
+    endian::putBe32(out, crc32(out.data() + at, out.size() - at));
 }
 
 std::vector<uint8_t> pngStored(const uint8_t* px, int w, int h, int channels) {
@@ -135,11 +135,11 @@ std::vector<uint8_t> pngStored(const uint8_t* px, int w, int h, int channels) {
         off += n;
         if (last) break;
     }
-    be32(z, adler32(raw.data(), raw.size()));
+    endian::putBe32(z, adler32(raw.data(), raw.size()));
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     out.insert(out.end(), sig, sig + 8);
     std::vector<uint8_t> ihdr;
-    be32(ihdr, (uint32_t)w); be32(ihdr, (uint32_t)h);
+    endian::putBe32(ihdr, (uint32_t)w); endian::putBe32(ihdr, (uint32_t)h);
     ihdr.push_back(8); ihdr.push_back(channels == 1 ? 0 : 2); ihdr.push_back(0); ihdr.push_back(0); ihdr.push_back(0);
     chunk(out, "IHDR", ihdr);
     chunk(out, "IDAT", z);
@@ -226,7 +226,7 @@ std::string webModesJson() {
         detail::vstr(o, r[i].blurb, 1000);
         o += ",\"sub\":";
         detail::vstr(o, r[i].sub, 64);
-        o += ",\"engine\":" + std::to_string(r[i].engineStd) + ",\"standard\":" + std::to_string(r[i].standard) + ",\"schema\":" + (schemaJson(r[i].standard) ? "true" : "false") + "}";
+        o += ",\"engine\":" + std::to_string(r[i].engineStd) + ",\"standard\":" + std::to_string(r[i].standard) + ",\"schema\":" + (schemaStruct(r[i].standard) ? "true" : "false") + "}";
     }
     o += "]}";
     return o;

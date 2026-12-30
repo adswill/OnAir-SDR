@@ -41,6 +41,43 @@ static BandwidthEstimate run(double fs, double bw, double snr, bool nb, bool fad
     return det.estimate();
 }
 
+// An 8 MHz channel as it came off the air on 2026-12-24 (554 MHz, 8K, a strong echo): dips of 10 to 20 dB inside the band, the level 10 dB
+// lower at the top end, and a capture barely wider than the signal. Such dips were taken for the channel's edges (4.05, 5.53, 5.83 and
+// 6.77 MHz were measured, so 5, 6 and 7 MHz were chosen in turn) and the receiver never locked.
+static std::vector<float> echoSpectrum(double fsMhz, double occ, double snrDb, double offsetMhz, double echo, double delayUs, double phase, double tiltDb) {
+    const int n = 8192;
+    std::vector<float> d(n);
+    dect2::normal_distribution<double> nd(0, 1.5);
+    for (int i = 0; i < n; i++) {
+        const double f = ((double)i / n - 0.5) * fsMhz, x = f - offsetMhz;
+        const double sig = 1.0 / (1.0 + std::exp((std::fabs(x) - occ / 2) / 0.01));
+        const double h2 = 1 + echo * echo + 2 * echo * std::cos(2 * M_PI * x * delayUs + phase);   // two paths
+        const double lev = std::pow(10.0, (snrDb - tiltDb * (x / occ + 0.5)) / 10.0);
+        d[i] = (float)(-110 + 10 * std::log10(1.0 + lev * sig * h2) + nd(rng));
+    }
+    return d;
+}
+
+static int echoes() {
+    struct W { double bw, occ; };
+    const W ws[] = {{8, 7.61}, {8, 7.77}, {7, 6.66}, {6, 5.71}, {5, 4.76}};
+    int n = 0, wrong = 0, none = 0;
+    for (double fs : {8.0, 10.0, 20.0}) for (const W& w : ws) for (double echo : {0.5, 0.85}) for (double delay : {0.15, 0.3, 0.6, 5.0})
+        for (double phase : {0.0, 1.6, 3.1}) for (double tilt : {0.0, 10.0}) for (double off : {0.0, 0.5, -1.0}) {
+            if (std::fabs(off) + w.occ / 2 > fs / 2 - 0.1) continue;   // an edge outside the capture
+            BandwidthDetector det;
+            for (int k = 0; k < 6; k++) det.add(echoSpectrum(fs, w.occ, 28, off, echo, delay, phase, tilt), fs);
+            const BandwidthEstimate e = det.estimate();
+            n++;
+            if (!e.valid) none++;
+            else if (e.bwMhz != w.bw) { wrong++; if (wrong <= 12) printf("echo: fs %.0f occ %.2f echo %.1f delay %.2f us phase %.1f tilt %.0f off %.1f -> %.2f MHz, %g\n", fs, w.occ, echo, delay, phase, tilt, off, e.occupiedMhz, e.bwMhz); }
+        }
+    printf("echoes: %d cases, %d wrong width, %d not measured\n", n, wrong, none);
+    CHECK(wrong * 100 <= n, "an echo's dips taken for the channel's edges in %d of %d cases", wrong, n);   // a wrong width never locks
+    CHECK(none * 20 <= n, "no width found in %d of %d cases", none, n);
+    return n;
+}
+
 int main() {
     CHECK(snapBandwidth(7.61) == 8 && snapBandwidth(6.66) == 7 && snapBandwidth(5.71) == 6 && snapBandwidth(4.76) == 5 && snapBandwidth(1.54) == 1.7, "snap");
     const double bws[] = {5, 6, 7, 8};
@@ -53,6 +90,7 @@ int main() {
     }
     printf("%d cases, %d wrong\n", n, bad);
     fails += bad;
+    echoes();
     {   // noise only: nothing to report
         BandwidthDetector det;
         dect2::normal_distribution<double> nd(-90, 0.8);

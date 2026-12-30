@@ -11,7 +11,5 @@ namespace dect2::plugin { class Manager; }
 struct App;
 // Draws the panel; true when the set of installed plugins changed.
 bool pluginMarketPanel(App& a, dect2::plugin::Manager& mgr, const std::function<void(const std::string&)>& stopIfActive);
-// Opens the Upload plugin window the next time the panel is drawn (for a menu entry).
-void pluginMarketOpenUpload();
 // Joins the background task; call before the plugin manager is destroyed.
 void pluginMarketShutdown();

@@ -3,6 +3,7 @@
 
 // Meteor scatter detector for the engine (see mscatter_live.h).
 #include "dect2/common/incognito.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/satmisc/line_tracker.h"
 #include "dect2/satmisc/sat_id.h"
@@ -38,8 +39,6 @@ struct MscatterLiveReceiver::Impl {
     double sessionSec = 0;
     bool dirty = true;
     MsTelemetry pub;
-
-    static int64_t nowUtc() { return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
     // GRAVES satellite echoes: lines that last, away from the beacon line, matched against elements in the bistatic geometry
     satmisc::LineTracker echoes;
@@ -92,7 +91,7 @@ struct MscatterLiveReceiver::Impl {
         }
         det.setThresholdDb(thrReq);
         const int64_t s = startReq.load();
-        baseUtc = s ? s : nowUtc();
+        baseUtc = s ? s : unixNow();
         nIn = 0; nextPub = 0;
         dirty = true;
     }

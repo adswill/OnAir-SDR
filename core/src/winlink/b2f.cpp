@@ -18,6 +18,7 @@
 #include "dect2/winlink/lzhuf.h"
 #include "dect2/winlink/wl_gzip.h"
 #include "dect2/common/inflate.h"
+#include "dect2/common/str.h"
 
 #include <algorithm>
 #include <cctype>
@@ -36,7 +37,6 @@ constexpr size_t kMaxChunk = 125;        // data bytes per STX record
 constexpr size_t kMaxIn = 4u << 20;      // a runaway stream is cut here
 
 bool startsWith(const std::string& s, const char* p) { return s.compare(0, strlen(p), p) == 0; }
-std::string upper(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 } // namespace
 
 B2Proposal makeProposal(const B2Message& m, char code) {
@@ -207,7 +207,7 @@ void B2fSession::handshakeLine(const std::string& line) {
     const bool isSid = line.front() == '[' && line.back() == ']';
     if (isSid) {
         const size_t dash = line.rfind('-');
-        remoteSid_ = upper(dash == std::string::npos ? std::string() : line.substr(dash + 1, line.size() - dash - 2));
+        remoteSid_ = str::upper(dash == std::string::npos ? std::string() : line.substr(dash + 1, line.size() - dash - 2));
         if (remoteSid_.find("B2") == std::string::npos) { fail("the other side does not offer B2F (SID " + line + ")"); return; }
         return;
     }
@@ -242,10 +242,10 @@ void B2fSession::handshakeLine(const std::string& line) {
 }
 
 void B2fSession::sendClientHandshake() {
-    sendLine(";FW: " + upper(cfg_.mycall));
+    sendLine(";FW: " + str::upper(cfg_.mycall));
     sendLine(ourSid());
     if (!challengeSeen_.empty()) sendLine(";PR: " + secureLoginResponse(challengeSeen_, cfg_.password));
-    sendLine("; " + upper(cfg_.targetCall) + " DE " + upper(cfg_.mycall) + " (" + cfg_.locator + ")");
+    sendLine("; " + str::upper(cfg_.targetCall) + " DE " + str::upper(cfg_.mycall) + " (" + cfg_.locator + ")");
     loginOk_ = true;
 }
 

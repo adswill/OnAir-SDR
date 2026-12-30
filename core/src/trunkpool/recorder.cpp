@@ -12,6 +12,7 @@
 #include <ctime>
 #include <filesystem>
 #include "dect2/common/u8file.h"
+#include "dect2/common/endian.h"
 
 namespace dect2 {
 namespace tpool {
@@ -43,7 +44,6 @@ std::string stamp(int64_t t) {
     strftime(b, sizeof b, "%Y%m%d-%H%M%S", &g);
     return b;
 }
-void le32(unsigned char* p, uint32_t v) { p[0] = v & 255; p[1] = (v >> 8) & 255; p[2] = (v >> 16) & 255; p[3] = (v >> 24) & 255; }
 }  // namespace
 
 std::string CallRecorder::fileStem(const CallMeta& m) {
@@ -68,10 +68,10 @@ void CallRecorder::header() {
     FILE* f = (FILE*)f_;
     unsigned char h[44] = {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0};
     const uint32_t bytes = (uint32_t)std::min<uint64_t>(frames_ * 2, 0xFFFFFFF0u - 36);
-    le32(h + 4, 36 + bytes);
-    le32(h + 24, (uint32_t)rate_);
-    le32(h + 28, (uint32_t)rate_ * 2);
-    le32(h + 40, bytes);
+    endian::storeLe32(h + 4, 36 + bytes);
+    endian::storeLe32(h + 24, (uint32_t)rate_);
+    endian::storeLe32(h + 28, (uint32_t)rate_ * 2);
+    endian::storeLe32(h + 40, bytes);
     std::fseek(f, 0, SEEK_SET);
     std::fwrite(h, 1, 44, f);
 }

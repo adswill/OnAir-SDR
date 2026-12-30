@@ -16,21 +16,20 @@
 #include "../../../third_party/stb/stb_image.h"   // compiled in ssdv_proto.cpp (JPEG and GIF)
 #include <iterator>
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 
 namespace dect2::ham {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 
 bool decodeBmp(const std::vector<uint8_t>& d, SstvPicture& o, std::string& err) {
     if (d.size() < 54) { err = "the BMP file is too short"; return false; }
-    const uint32_t off = le32(&d[10]), hdr = le32(&d[14]);
+    const uint32_t off = endian::loadLe32(&d[10]), hdr = endian::loadLe32(&d[14]);
     if (hdr < 40) { err = "this BMP header is not supported"; return false; }
-    const int32_t w = (int32_t)le32(&d[18]), hs = (int32_t)le32(&d[22]);
-    const int bpp = le16(&d[28]);
-    const uint32_t comp = le32(&d[30]);
+    const int32_t w = (int32_t)endian::loadLe32(&d[18]), hs = (int32_t)endian::loadLe32(&d[22]);
+    const int bpp = endian::loadLe16(&d[28]);
+    const uint32_t comp = endian::loadLe32(&d[30]);
     if (w <= 0 || hs == 0 || w > 8192 || std::abs(hs) > 8192) { err = "the BMP size is not valid"; return false; }
     if (!(bpp == 24 && comp == 0) && !(bpp == 32 && (comp == 0 || comp == 3))) { err = "only uncompressed 24 / 32 bit BMP files are supported"; return false; }
     const int h = std::abs(hs);

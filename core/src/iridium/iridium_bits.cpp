@@ -1,6 +1,7 @@
 // Iridium bursts as gr-iridium iridium-extractor "RAW:" lines (see iridium_bits.h).
 #include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/iridium/iridium_bits.h"
 #include "dect2/iridium/iridium_phy.h"
 #include <algorithm>
@@ -62,8 +63,6 @@ bool IridiumBitsWriter::active() const { std::lock_guard<std::mutex> lk(mu_); re
 bool IridiumBitsWriter::streamOpen() const { std::lock_guard<std::mutex> lk(mu_); return stream_; }
 uint64_t IridiumBitsWriter::streamLines() const { std::lock_guard<std::mutex> lk(mu_); return streamed_; }
 
-static double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
 static sock_t makeSock(bool tcp, const sockaddr_in& to) {
     netInit();
     sock_t s = socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM, 0);
@@ -111,9 +110,9 @@ void IridiumBitsWriter::streamSend(const std::string& line) {
     sockaddr_in a{};
     a.sin_family = AF_INET; a.sin_port = htons((uint16_t)port_); inet_pton(AF_INET, host_.c_str(), &a.sin_addr);
     if (tcp_ && sock_ < 0) {
-        if (nowSec() < retryAt_) return;
+        if (steadyNowSec() < retryAt_) return;
         const sock_t s = makeSock(true, a);
-        if (s == kBadSock) { retryAt_ = nowSec() + 5; return; }
+        if (s == kBadSock) { retryAt_ = steadyNowSec() + 5; return; }
         sock_ = (int)s;
     }
     if (sock_ < 0) return;
@@ -124,7 +123,7 @@ void IridiumBitsWriter::streamSend(const std::string& line) {
 #else
         r = sockSend((sock_t)sock_, line.data(), line.size());
 #endif
-        if (r != (long long)line.size()) { sockClose((sock_t)sock_); sock_ = -1; retryAt_ = nowSec() + 5; return; }
+        if (r != (long long)line.size()) { sockClose((sock_t)sock_); sock_ = -1; retryAt_ = steadyNowSec() + 5; return; }
     } else {
         r = sockSendTo((sock_t)sock_, line.data(), line.size(), a);
         if (r < 0) return;

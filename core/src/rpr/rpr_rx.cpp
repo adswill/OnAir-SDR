@@ -3,6 +3,7 @@
 
 // Robust Packet (RPR) receiver (see rpr_rx.h).
 #include "dect2/rpr/rpr_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/rpr/rpr_dsp.h"
 #include "dect2/rpr/rpr_tel.h"
 #include "dect2/marine/marine_dsp.h"
@@ -22,7 +23,6 @@ namespace dect2 {
 namespace {
 constexpr double kFs = 8000;
 constexpr size_t kBufSec = 30;
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 }
 
 struct RprReceiver::Impl {
@@ -98,7 +98,7 @@ struct RprReceiver::Impl {
         std::fill(buf.begin(), buf.end(), 0.f);
         wr = 0; na = 0; secPow = 0; secN = 0;
         nIn = 0; nextReport = 0; nextAnalysis = analysisEvery * kFs;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         {
             std::lock_guard<std::mutex> lk(mu);
             pub.inputRate = curRate; haveLast = false; sawComb = false; lastBurstAbs = -1e9;

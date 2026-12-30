@@ -72,12 +72,6 @@ inline uint32_t mix(uint32_t c1, uint32_t c2, double t) {
            (uint32_t)lerp8(c1 & 255, c2 & 255, t);
 }
 
-// the text of one layer drawn as coverage 0..255 in a box with a margin of m pixels on every side
-struct TextMask {
-    int w = 0, h = 0;   // the text box (without margin)
-    std::vector<uint8_t> a;   // (w + 2m) x (h + 2m)
-};
-
 // thick anti-aliased segment, max-combined into the mask
 void drawSegment(std::vector<uint8_t>& a, int W, int H, double x0, double y0, double x1, double y1, double thick) {
     const int bx0 = std::max(0, (int)std::floor(std::min(x0, x1) - thick - 1)), bx1 = std::min(W - 1, (int)std::ceil(std::max(x0, x1) + thick + 1));
@@ -382,7 +376,6 @@ Renderer::Renderer() : p_(new Impl) {}
 Renderer::~Renderer() = default;
 
 bool Renderer::setDefaultFont(std::shared_ptr<const std::vector<uint8_t>> ttf) { return p_->def.load(std::move(ttf)); }
-bool Renderer::hasDefaultFont() const { return p_->def.ok; }
 void Renderer::clearCaches() { p_->fonts.clear(); p_->pics.clear(); }
 
 bool Renderer::pictureSize(const std::string& path, int quarterTurns, int& w, int& h) {
@@ -468,8 +461,6 @@ Box Renderer::bounds(const Layer& l) {
     measure(l, w, h);
     return rotBox(l.x, l.y, w, h, l.kind == Layer::Text ? l.rotation : 0);
 }
-
-Box Renderer::headerBounds(const Header& h, int w) { return {0, 0, w, std::max(1, h.height)}; }
 
 void Renderer::render(const Layout& in, int W, int H, std::vector<uint8_t>& rgb, std::string* warn) {
     Layout l = in;

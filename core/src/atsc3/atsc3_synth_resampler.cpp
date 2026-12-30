@@ -12,7 +12,6 @@ namespace dect2 {
 namespace atsc3synth {
 
 namespace {
-double besselI0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
 }
 
 bool FastResampler::configure(double inRate, double outRate) {
@@ -25,13 +24,13 @@ bool FastResampler::configure(double inRate, double outRate) {
     constexpr int half = kTaps / 2;
     if (!pass_) {
         bank_.assign((size_t)(kPhases + 1) * kTaps, 0.f);
-        const double beta = 5.8, i0b = besselI0(beta), fc = 0.5;
+        const double beta = 5.8, i0b = window::besselI0(beta), fc = 0.5;
         for (int p = 0; p <= kPhases; p++) {
             const double tau = (double)p / kPhases;
             double t[kTaps], sum = 0;
             for (int k = 0; k < kTaps; k++) {
                 const double x = (k - (half - 1)) - tau;   // distance of tap k from the output position, in input samples
-                const double w = std::fabs(x) < half ? besselI0(beta * std::sqrt(1.0 - (x / half) * (x / half))) / i0b : 0.0;
+                const double w = std::fabs(x) < half ? window::besselI0(beta * std::sqrt(1.0 - (x / half) * (x / half))) / i0b : 0.0;
                 const double sc = x == 0 ? 1.0 : std::sin(2 * M_PI * fc * x) / (2 * M_PI * fc * x);
                 t[k] = 2 * fc * sc * w;
                 sum += t[k];

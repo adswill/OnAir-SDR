@@ -3,6 +3,7 @@
 
 // Search everything heard: see heard.h.
 #include "dect2/station/heard.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -13,15 +14,6 @@
 namespace dect2::station {
 
 namespace {
-
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 bool allDigits(const std::string& s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); }); }
 bool allHex(const std::string& s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c); }); }
@@ -51,7 +43,7 @@ bool parseNumberUnit(const std::string& s, double& value, double& mult, bool& ha
     value = std::strtod(b, &e);
     if (e == b || value < 0) return false;
     hasPoint = std::string(b, (size_t)(e - b)).find('.') != std::string::npos;
-    std::string u = lower(trim(std::string(e)));
+    std::string u = str::lower(str::trimSpace(std::string(e)));
     if (u.empty()) mult = 0;
     else if (u == "hz") mult = 1;
     else if (u == "k" || u == "khz") mult = 1e3;
@@ -67,7 +59,7 @@ bool isFreqStart(const std::string& s) { return !s.empty() && (std::isdigit((uns
 
 Query parseQuery(const std::string& in, double tolHz) {
     Query q;
-    q.text = trim(in);
+    q.text = str::trimSpace(in);
     if (q.text.empty()) return q;
     // a range of MHz: "144-146", "144 - 146 MHz". An -SSID call sign does not get here: it would have to start with two plain numbers.
     if (isFreqStart(q.text)) {
@@ -75,7 +67,7 @@ Query parseQuery(const std::string& in, double tolHz) {
         if (dash != std::string::npos && dash > 0) {
             double a = 0, b = 0, ma = 0, mb = 0;
             bool pa = false, pb = false;
-            if (parseNumberUnit(trim(q.text.substr(0, dash)), a, ma, pa) && parseNumberUnit(trim(q.text.substr(dash + 1)), b, mb, pb) && b > a && a > 0) {
+            if (parseNumberUnit(str::trimSpace(q.text.substr(0, dash)), a, ma, pa) && parseNumberUnit(str::trimSpace(q.text.substr(dash + 1)), b, mb, pb) && b > a && a > 0) {
                 const double m = mb > 0 ? mb : ma > 0 ? ma : 1e6;
                 q.kind = QueryKind::Frequency; q.loHz = a * (ma > 0 ? ma : m); q.hiHz = b * m;
                 return q;
@@ -121,7 +113,7 @@ std::vector<Heard> searchHeard(const msgdb::Db& db, const std::string& query, co
     struct Group { Heard h; double posT = -1; double textT = -1; std::set<std::string> modes; };
     std::map<std::string, Group> groups;
     for (const msgdb::Record& r : rows) {
-        const std::string key = r.ident.empty() ? "\x01" + r.mode : lower(r.ident);
+        const std::string key = r.ident.empty() ? "\x01" + r.mode : str::lower(r.ident);
         Group& g = groups[key];
         if (g.h.count == 0) { g.h.ident = r.ident; g.h.kind = r.ident.empty() ? QueryKind::Text : identKind(r.ident); g.h.first = g.h.last = r.time; }
         g.h.count++;
@@ -131,7 +123,7 @@ std::vector<Heard> searchHeard(const msgdb::Db& db, const std::string& query, co
         if (r.time >= g.textT) { g.textT = r.time; g.h.lastText = r.text; if (r.freqHz > 0) g.h.lastFreqHz = r.freqHz; }
         if (r.hasPos && r.time >= g.posT) { g.posT = r.time; g.h.hasPos = true; g.h.lat = r.lat; g.h.lon = r.lon; }
     }
-    const std::string wanted = lower(q.text);
+    const std::string wanted = str::lower(q.text);
     for (auto& kv : groups) {
         Heard& h = kv.second.h;
         h.modes.assign(kv.second.modes.begin(), kv.second.modes.end());
@@ -140,7 +132,7 @@ std::vector<Heard> searchHeard(const msgdb::Db& db, const std::string& query, co
         out.push_back(std::move(h));
     }
     std::sort(out.begin(), out.end(), [&](const Heard& a, const Heard& b) {
-        const bool ea = lower(a.ident) == wanted, eb = lower(b.ident) == wanted;
+        const bool ea = str::lower(a.ident) == wanted, eb = str::lower(b.ident) == wanted;
         if (ea != eb) return ea;
         return a.last > b.last;
     });

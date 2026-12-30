@@ -96,7 +96,6 @@ public:
     // Auto (JT65, JT4, Q65, FST4, FST4W, MSK144): a decoder for every sub-mode and period the mode has listens at once and the CRC says which one was right.
     // More CPU than one fixed setting (a Q65 band is 25 decoders), so only for the mode on screen.
     void setAutoOption(int mode, bool on);
-    bool autoOption(int mode) const;
     void setEarlyDecode(bool on);                    // FT8 / FT4: a first decode a few seconds before the slot ends (default on; a one-slot-at-a-time decoder only)
     bool earlyDecode() const;
     void setMirrored(bool on);                       // also look for upside-down signals (default on)

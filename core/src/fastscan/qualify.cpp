@@ -8,18 +8,6 @@
 namespace dect2 {
 namespace fastscan {
 
-const char* sigClassName(SigClass c) {
-    switch (c) {
-        case SigClass::Carrier: return "Carrier";
-        case SigClass::Voice: return "Voice";
-        case SigClass::Narrowband: return "Narrowband";
-        case SigClass::Wideband: return "Wideband";
-        case SigClass::Broadcast: return "Broadcast";
-        case SigClass::Digital: return "Digital";
-        default: return "?";
-    }
-}
-
 SigClass classify(double f, double bw, double burst) {
     if (bw < 2500) return SigClass::Carrier;
     if (bw <= 16000) return SigClass::Voice;

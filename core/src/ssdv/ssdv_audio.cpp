@@ -3,6 +3,7 @@
 #include "dect2/ssdv/ssdv_audio.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -13,8 +14,6 @@
 namespace dect2 {
 
 namespace {
-uint32_t le32(const uint8_t* p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-uint16_t le16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 constexpr double kOutRate = 192000.0;   // the front end of the receiver works from 96 kHz; 192 kHz leaves room for 19200 baud
 }
 
@@ -27,12 +26,12 @@ bool readWavAudio(const std::string& path, WavAudio& out, std::string& err) {
     bool haveFmt = false;
     uint8_t ck[8];
     while (f.read((char*)ck, 8)) {
-        uint64_t len = le32(ck + 4);
+        uint64_t len = endian::loadLe32(ck + 4);
         if (!memcmp(ck, "fmt ", 4)) {
             std::vector<uint8_t> b(std::max<uint64_t>(len, 24), 0);
             if (!f.read((char*)b.data(), (std::streamsize)len)) break;
-            tag = le16(b.data()); ch = le16(b.data() + 2); rate = le32(b.data() + 4); bits = le16(b.data() + 14);
-            if (tag == 0xFFFE && len >= 26) tag = le16(b.data() + 24);   // WAVE_FORMAT_EXTENSIBLE: the sub-format's first two bytes
+            tag = endian::loadLe16(b.data()); ch = endian::loadLe16(b.data() + 2); rate = endian::loadLe32(b.data() + 4); bits = endian::loadLe16(b.data() + 14);
+            if (tag == 0xFFFE && len >= 26) tag = endian::loadLe16(b.data() + 24);   // WAVE_FORMAT_EXTENSIBLE: the sub-format's first two bytes
             haveFmt = true;
             if (len & 1) f.seekg(1, std::ios::cur);
         } else if (!memcmp(ck, "data", 4)) {
@@ -55,9 +54,9 @@ bool readWavAudio(const std::string& path, WavAudio& out, std::string& err) {
                 float v;
                 if (flt) { if (bits == 32) { float x; memcpy(&x, p, 4); v = x; } else { double x; memcpy(&x, p, 8); v = (float)x; } }
                 else if (bits == 8) v = ((int)p[0] - 128) / 128.f;
-                else if (bits == 16) v = (int16_t)le16(p) / 32768.f;
+                else if (bits == 16) v = (int16_t)endian::loadLe16(p) / 32768.f;
                 else if (bits == 24) v = ((int32_t)((uint32_t)p[0] << 8 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 24) >> 8) / 8388608.f;
-                else v = (int32_t)le32(p) / 2147483648.f;
+                else v = (int32_t)endian::loadLe32(p) / 2147483648.f;
                 out.mono[i] = std::isfinite(v) ? v : 0.f;
             }
             return true;

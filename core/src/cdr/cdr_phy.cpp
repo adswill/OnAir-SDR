@@ -199,16 +199,6 @@ void physToLogical(int alloc, int frame, int sub, int& p, int& q) {
     } else { p = frame; q = sub; }
 }
 
-void logicalToPhys(int alloc, int p, int q, int& frame, int& sub) {
-    for (int f = 0; f < 4; f++)
-        for (int s = 0; s < 4; s++) {
-            int pp, qq;
-            physToLogical(alloc, f, s, pp, qq);
-            if (pp == p && qq == q) { frame = f; sub = s; return; }
-        }
-    frame = p; sub = q;
-}
-
 std::shared_ptr<const Layout> layoutFor(int tm, int sm) {
     static std::mutex mu;
     static std::map<int, std::shared_ptr<const Layout>> cache;

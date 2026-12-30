@@ -45,7 +45,6 @@ public:
     explicit HrdcpGenerator(const HrdcpGenConfig& c);
     ~HrdcpGenerator();
     void generate(cf32* out, size_t n);
-    double burstSeconds(size_t txIndex) const;   // length of one message of that platform on the air
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

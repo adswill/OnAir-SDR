@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/codec/optional_libs.h"
+#include "dect2/common/str.h"
 #include "dect2/codec/codec_paths.h"
 #include <cctype>
 #include <cstdlib>
@@ -13,8 +14,6 @@
 namespace dect2::codec {
 
 namespace {
-
-std::string lowerOf(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 struct Def {
     const char* id; const char* name; const char* group; const char* usedFor;
@@ -169,7 +168,7 @@ std::vector<std::string> searchDirs() {
 } // namespace
 
 bool optionalNameMatches(const std::string& pattern, const std::string& name) {
-    const std::string p = lowerOf(pattern), n = lowerOf(name);
+    const std::string p = str::lower(pattern), n = str::lower(name);
     size_t pi = 0, ni = 0, star = std::string::npos, mark = 0;
     while (ni < n.size()) {
         if (pi < p.size() && p[pi] == '*') { star = pi++; mark = ni; }

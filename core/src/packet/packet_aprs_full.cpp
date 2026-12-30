@@ -4,6 +4,7 @@
 // aprs::parseFull(): parse() plus what a receiver needs on top of it (packet_aprs.h). Written from APRS101 (chapter 5: a '!' position may
 // follow up to 40 characters of other text; chapter 17: third-party headers) and the NMEA 0183 RMC / GGA sentence layout.
 #include "dect2/packet/packet_aprs.h"
+#include "dect2/common/str.h"
 #include <cctype>
 #include <cstdlib>
 #include <vector>
@@ -12,17 +13,6 @@ namespace dect2 {
 namespace aprs {
 
 namespace {
-
-std::vector<std::string> split(const std::string& s, char c) {
-    std::vector<std::string> v;
-    size_t a = 0;
-    for (;;) {
-        const size_t b = s.find(c, a);
-        v.push_back(s.substr(a, b == std::string::npos ? std::string::npos : b - a));
-        if (b == std::string::npos) return v;
-        a = b + 1;
-    }
-}
 
 // "4807.038" "N" -> 48.1173; false when empty or malformed
 bool nmeaCoord(const std::string& v, const std::string& h, int degDigits, double& out) {
@@ -40,7 +30,7 @@ bool nmeaCoord(const std::string& v, const std::string& h, int degDigits, double
 bool nmeaPosition(const std::string& s, Info& o) {
     if (s.size() < 7 || s[0] != '$') return false;
     std::string body = s.substr(1, s.find('*') == std::string::npos ? std::string::npos : s.find('*') - 1);
-    const std::vector<std::string> f = split(body, ',');
+    const std::vector<std::string> f = str::split(body, ',');
     if (f.empty() || f[0].size() != 5) return false;
     const std::string kind = f[0].substr(2);
     double lat = 0, lon = 0;

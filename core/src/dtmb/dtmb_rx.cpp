@@ -904,7 +904,7 @@ struct DtmbReceiver::Impl {
         t.computeMode = computeMode.load(); t.gpuAvailable = FecChain::gpuUsable();
         std::lock_guard<std::mutex> lk(mu);
         t.seq = ++seq;
-        tel = std::move(t);
+        if (!resetReq.load()) tel = std::move(t);   // asked to start again meanwhile: this is the old channel's
         return true;
     }
     ChainStats statsKeep;
@@ -944,7 +944,11 @@ void DtmbReceiver::configure(double inputRateHz, double bwMhz) {
 
 bool DtmbReceiver::ready() const { return p_->rateOk; }
 
-void DtmbReceiver::reset() { p_->resetReq = true; }
+void DtmbReceiver::reset() {
+    p_->resetReq = true;   // done with the next samples
+    std::lock_guard<std::mutex> lk(p_->mu);
+    p_->tel = DtmbTelemetry();   // nothing to report until then: the last report is the old channel's (the numbers go on)
+}
 
 // Average spectrum of the input, the edges of the band above the noise: 7.56 Msym/s is 8 MHz, 5.67 is 6. Only while nothing is locked; a capture too narrow to show
 // an 8 MHz channel (under 8.5 Msps) votes only for 6 MHz, and only when the band sits clear of the capture's edges (#864: a 6 MHz
@@ -1050,7 +1054,7 @@ void DtmbReceiver::feed(const cf32* x, size_t n) {
 
 bool DtmbReceiver::telemetry(DtmbTelemetry& out, uint64_t lastSeq) {
     std::lock_guard<std::mutex> lk(p_->mu);
-    if (p_->seq <= lastSeq) return false;
+    if (p_->tel.seq <= lastSeq) return false;
     out = p_->tel;
     return true;
 }

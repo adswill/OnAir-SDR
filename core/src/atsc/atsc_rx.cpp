@@ -6,6 +6,7 @@
 #include "dect2/atsc/atsc.h"
 #include "dect2/atsc/atsc_gen.h"   // rrcValue
 #include "dect2/atsc/atsc_mh.h"
+#include "atsc_echo.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -285,7 +286,7 @@ constexpr int kMaxPre = 330;
 // R2.2's path 6 at 39.8 us). The decision feedback taps reach 128 symbols (11.9 us); 3.9 had nothing beyond them.
 constexpr int kMaxPost = 480;
 constexpr int kPostMin = 118;   // nearer post-echoes are the decision feedback equaliser's
-constexpr int kPreTail = 640;                           // symbols kept after a field (the next field sync segment has completed)
+constexpr int kPreTail = kSegSyms;                           // symbols kept after a field (the next field sync segment has completed)
 constexpr int kInterpJ = 8;                             // symbol interpolator half length
 constexpr int kInterpPh = 64;
 
@@ -466,7 +467,8 @@ struct Core {
     int pllCnt = 0;
     double dc = 0, pw = 0;
     bool dcInit = false;
-    float pilotRel = 0;
+    float pilotRel = 0, pfPow = 0;
+    int faded = 0;
     bool pilotLock = false;
     int pilotGood = 0;
     // ---- stage C: symbol clock
@@ -674,7 +676,7 @@ struct Core {
         inRe.clear(); inIm.clear(); inBase = 0; pos = J;
         omega0 = 2.0 * kPi * kPilotHz / fs2; omega = omega0; theta = 0; ph = cf32(1, 0); rot = expj(-omega); pf = cf32(0, 0);
         pfA = 1.0 - std::exp(-1.0 / (fs2 * 5e-6)); pfAt = 1.0 - std::exp(-1.0 / (fs2 * 40e-6)); tracking = false; goodRun = badRun = 0;
-        pllCnt = 0; dcInit = false; dc = 0; pw = 0; pilotLock = false; pilotGood = 0; pilotRel = 0;
+        pllCnt = 0; dcInit = false; dc = 0; pw = 0; pilotLock = false; pilotGood = 0; pilotRel = 0; pfPow = 0; faded = 0;
         d.clear(); dBase = 0; accIdx = 0; acc.assign(kSegSamples, 0.f); lastSearch = 0; lastPeak = -1; peakRun = 0;
         seg = false; tau = 0; rate = 2.0; rr = 0; segPos = 0; segSyms.clear(); lowQ = 0; syncQ = 0;
         raw.clear(); rawBase = 0; symAbs = 0; segAbs = 0; gainCorr = 1.0;
@@ -685,6 +687,17 @@ struct Core {
         keep.seq = t.seq;
         t = keep;
         t.valid = true;
+        {   // the reports start again too; their numbers go on
+            std::scoped_lock lk(mu, dmu, om);
+            epoch++;
+            const uint64_t seq = decOut.seq;
+            decOut = DecOut();
+            decOut.seq = seq;
+            t.seq = pub.seq;
+            pub = t;
+            outQ.clear();
+        }
+        ocv.notify_all();
     }
 
     // ---------------------------------------------------------------- stage A + B
@@ -761,6 +774,7 @@ struct Core {
         for (int i = kPllN - 1; i >= 0; i--) { pfw[i] = pfa * pfbN; pfbN *= pfb; }
         auto pllUpdate = [&]() {
             float e = fastAtan2(pf.imag(), pf.real());
+            pfPow += 0.001f * (std::norm(pf) - pfPow);   // over 0.7 ms
             e = std::max(-1.2f, std::min(1.2f, e));
             // tracking gain of the pilot loop: 0.0035, and 0.0015 once the pilot has been steady for about 0.1 s. The phase jitter of the wider
             // loop leaks the quadrature component into the levels and cost about 0.5 dB at the threshold (15.0 dB: 3.6 % bad packets at 0.0035,
@@ -768,8 +782,15 @@ struct Core {
             // packets against 67 %); the wide one is needed to settle (a -1.5 dB echo at 8 us never locked with the narrow loop from the start)
             static const float kPa = getenv("ATSC_PA") ? (float)atof(getenv("ATSC_PA")) : 0.0035f;
             static const float kPaN = getenv("ATSC_PAN") ? (float)atof(getenv("ATSC_PAN")) : 0.0015f;
-            const float alpha = tracking ? (goodRun > 600000 ? kPaN : kPa) * weakScale : 0.035f, beta = alpha * alpha / 4.0f / (tracking ? 1.0f : 4.0f);
-            const float xa = kPllScale * alpha * e;       // phase correction, at most about 0.17 rad: a small-angle rotation is exact enough (renormalised below)
+            // a pilot weakened by an echo (its phase then carries more of the data's noise): the loop is as much slower as the pilot is weaker
+            // (until the fields are found it goes by the pilot search: a loop whose gain moves before it has settled may never settle)
+            const float fade = !fieldLock ? weakScale : std::max(0.01f, std::min(1.f, 16.f * pfPow / (float)std::max(pw, 1e-12)));
+            const float alpha = tracking ? (goodRun > 600000 ? kPaN : kPa) * fade : 0.035f, beta = alpha * alpha / 4.0f / (tracking ? 1.0f : 4.0f);
+            float xa = kPllScale * alpha * e;       // phase correction, at most about 0.17 rad: a small-angle rotation is exact enough (renormalised below)
+            // a moving echo can turn the pilot through zero: it comes back with another phase, and the loop goes there no faster (60 Hz) than the
+            // equaliser can follow the turn of everything else
+            if (pfPow < 0.0036f * (float)pw) faded = 54000;   // 40 ms
+            if (faded > 0) { faded--; if (fieldLock) xa = std::max(-2.8e-4f, std::min(2.8e-4f, xa)); }
             ph *= cf32(1.f - 0.5f * xa * xa, -xa);
             const float xb = kPllScale * beta * e;
             omega += xb;
@@ -894,7 +915,7 @@ struct Core {
             const int nUpd = (int)(dchunk.size() / 4);
             if (good) { goodRun += nUpd; badRun = 0; } else { badRun += nUpd; goodRun = 0; }
             if (!tracking && goodRun > 60000) { tracking = true; }          // ~11 ms of a steady pilot
-            if (tracking && badRun > 120000 && !acqPilot) { tracking = false; }   // a weak pilot found by the search never locks the wide loop
+            if (tracking && badRun > 120000 && !acqPilot && !fieldLock) { tracking = false; }   // a weak pilot found by the search never locks the wide loop
             pilotLock = tracking && goodRun > 20000;
         }
         d.insert(d.end(), dchunk.begin(), dchunk.end());
@@ -905,7 +926,6 @@ struct Core {
         tCd += now() - tB;
     }
     int renorm = 0;
-    int64_t fastSegs = getenv("ATSC_FAST") ? atoi(getenv("ATSC_FAST")) : 300;
     double kpT = getenv("ATSC_KP") ? atof(getenv("ATSC_KP")) : 0.003, kiT = getenv("ATSC_KI") ? atof(getenv("ATSC_KI")) : 1e-5;
     bool dbg = getenv("ATSC_DBG") != nullptr;
     long dbgCnt = 0, stageCnt = 0;
@@ -1012,58 +1032,102 @@ struct Core {
     }
 
     // ---------------------------------------------------------------- segment / field level
+    static constexpr int kSyW = 14, kSyN = 2 * kSyW + 7, kSyR = 8;   // half samples kept before the sync pattern, in all, and searched for its best place
+    float syT[kSyN] = {};
+    static constexpr int64_t kFastSegs = 300;
     void onSegment() {
-        // timing error from the four sync symbols: early-late of the correlation with +,-,-,+
-        static const float pat[4] = {1, -1, -1, 1};
-        double e = 0, q = 0;
-        for (int j = 0; j < 4; j++) {
-            if (tauSync[j] - 0.5 - kInterpJ - 1 < (double)dBase) continue;   // not in the buffer any more
-            e += pat[j] * (interpAt(tauSync[j] + 0.5) - interpAt(tauSync[j] - 0.5));
-            q += pat[j] * segSyms[j];
+        // The clock starts on the ideal sync pattern: the early-late difference of the correlation with +,-,-,+ in a wide loop. From kFastSegs on the
+        // timing error is the shift of this segment's sync waveform against the average of the last ones, whatever shape the channel gives it: with
+        // strong echoes and a turned pilot the ideal pattern's early-late difference has its zero elsewhere, or none, and the clock ran away from the
+        // sync. The average itself is held near its strongest correlation with the pattern by a slow pull.
+        bool lost = false;
+        if (tauSync[0] - kSyW - kInterpJ - 1 >= (double)dBase) {
+            const double nSeg = (double)segAbs + 1;
+            const bool start = (int64_t)segAbs < kFastSegs;
+            float cur[kSyN];
+            for (int k = 0; k < kSyN; k++) cur[k] = interpAt(tauSync[0] + (k - kSyW));
+            // the wide loop, then narrower and narrower: the data symbols next to the sync pattern make each single measurement noisy and a wide loop
+            // would turn that into timing jitter
+            const double kp = start ? 0.12 : std::max(kpT, 12.0 / nSeg), ki = start ? 0.01 : std::max(kiT, kp * kp / 3), mu = std::max({1.0 / nSeg, start ? 1.0 / 64 : kp / 3, 1.0 / 100});
+            double err = 0;   // in half symbols, late: positive
+            if (start) {
+                static const float pat[4] = {1, -1, -1, 1};
+                double e = 0, q = 0;
+                for (int j = 0; j < 4; j++) { e += pat[j] * (interpAt(tauSync[j] + 0.5) - interpAt(tauSync[j] - 0.5)); q += pat[j] * segSyms[j]; }
+                err = -e / 16.8;
+                q /= 20.0;
+                syncQ += 0.1 * (q - syncQ);
+                lowQ = q < 0.3 ? lowQ + 1 : 0;
+                lost = lowQ > 12;
+                if ((int64_t)segAbs == kFastSegs - 1) { syncQ = 1; lowQ = 0; }
+            } else {
+                double num = 0, den = 0, cc = 0, tt = 0;
+                for (int k = 1; k + 1 < kSyN; k++) {
+                    const double dT = 0.5 * (syT[k + 1] - syT[k - 1]);
+                    num += dT * (cur[k] - syT[k]); den += dT * dT;
+                    tt += (double)syT[k] * syT[k]; cc += (double)syT[k] * cur[k];
+                }
+                err = std::max(-1.0, std::min(1.0, num / std::max(den, 8.0)));
+                // where the pattern correlates best, in half symbols from where it is sampled now
+                int bk = 0; double bc = 0, cp[2 * kSyR + 1];
+                for (int o = -kSyR; o <= kSyR; o++) { const float* q = &syT[kSyW + o]; const double c = std::fabs((double)q[0] - q[2] - q[4] + q[6]); cp[o + kSyR] = c; if (c > bc) { bc = c; bk = o; } }
+                double off = bk;
+                if (std::abs(bk) < kSyR) { const double l = cp[bk + kSyR - 1], r = cp[bk + kSyR + 1], dn = l - 2 * bc + r; if (dn < 0) off += 0.5 * (l - r) / dn; }
+                err -= 0.1 * std::max(-1.0, std::min(1.0, off));
+                // lost: the average no longer matches what comes in, or there is no pattern in it
+                tt = std::max(tt - 21.0 * (kSyN - 2) * mu / (2 - mu), 0.1 * tt);   // without the noise in the average
+                const double n = std::max(12.0, std::min(200.0, 24.0 * 130.0 / std::max(tt, 1.0)));
+                syncQ += (cc / std::max(tt, 1e-6) - syncQ) / n;
+                lowQ = bc < 2.9 ? lowQ + 1 : 0;
+                lost = syncQ < 0.2 || lowQ > 40;
+                if (lost && dbg) fprintf(stderr, "[atsc] sync waveform: match %.2f, energy %.0f, pattern %.1f\n", syncQ, tt, bc);
+            }
+            const float dtau = (float)(-kp * err);
+            tau += dtau;
+            rr -= ki * err / kSegSyms;
+            rr = std::max(-0.01, std::min(0.01, rr));
+            rate = 2.0 + rr;
+            // the average keeps its place in time: it is resampled to where the clock now samples
+            float sh[kSyN];
+            for (int k = 0; k < kSyN; k++) sh[k] = syT[k] + (float)mu * (cur[k] - syT[k]);
+            for (int k = 0; k < kSyN; k++) syT[k] = sh[k] + dtau * 0.5f * (sh[std::min(k + 1, kSyN - 1)] - sh[std::max(k - 1, 0)]);
         }
-        q /= 20.0;
-        syncQ += 0.1 * (q - syncQ);
-        const double eps = e / -16.8 * -1.0;   // estimated lateness of the sampling instant, in samples (late = positive)
-        // late sampling gives a negative e: move the next instants earlier
-        // wide loop while the clock offset is being found, then a narrow one: the data symbols next to the sync pattern make each
-        // single measurement noisy and a wide loop would turn that into timing jitter
-        const bool fastLoop = (int64_t)segAbs < fastSegs;
-        const double kp = fastLoop ? 0.12 : kpT, ki = fastLoop ? 0.01 : kiT;
-        tau += kp * (e / 16.8);
-        rr += ki * (e / 16.8) / kSegSyms;
-        rr = std::max(-0.01, std::min(0.01, rr));
-        rate = 2.0 + rr;
-        (void)eps;
-        if (q < 0.3) { if (++lowQ > 12) { if (dbg) fprintf(stderr, "[atsc] segment sync lost at segment %llu\n", (unsigned long long)segAbs); seg = false; accIdx = dEnd(); lastSearch = accIdx; std::fill(acc.begin(), acc.end(), 0.f); lastPeak = -1; peakRun = 0; fieldLock = false; workerReset(); t.lockLosses++; return; } }
-        else lowQ = 0;
+        if (lost) { if (dbg) fprintf(stderr, "[atsc] segment sync lost at segment %llu\n", (unsigned long long)segAbs); seg = false; accIdx = dEnd(); lastSearch = accIdx; std::fill(acc.begin(), acc.end(), 0.f); lastPeak = -1; peakRun = 0; fieldLock = false; workerReset(); t.lockLosses++; return; }
         raw.insert(raw.end(), segSyms.begin(), segSyms.end());
         segAbs++;
         checkFieldSync();
         publish(false);
     }
 
-    // field sync match on raw symbols of the segment that just completed
-    bool fieldSyncAt(const float* s, int* par) {
-        double m = 0;
-        for (int i = 0; i < kSegSyms; i++) m += s[i];
-        m /= kSegSyms;
-        int err = 0;
-        for (int j = 0; j < 511 && err < 175; j++) err += ((s[4 + j] - m) >= 0) != (kPn511[j] != 0);
-        if (err >= 175) return false;   // random data would give about 255 +- 11 errors, so this cannot be mistaken for a field sync even through an echo
-        int e2 = 0;
-        for (int j = 0; j < 63; j++) e2 += ((s[4 + 511 + 63 + j] - m) >= 0) != (kPn63[j] != 0);
-        *par = e2 < 32 ? 1 : 2;
+    // Field sync in the segment that just completed (the last one of raw): the correlation with its PN511 at up to 40 symbols around the place the
+    // segment sync gives, so that an echo cannot hide it. `sure`: standard deviations of random data it has to stand out by.
+    bool fieldSyncAt(int* par, double sure) {
+        constexpr int R = 40;
+        const int n = (int)raw.size();
+        if (n < 2 * kSegSyms) return false;
+        const float* s = &raw[(size_t)(n - kSegSyms)];
+        static const std::vector<float> pn = [] { std::vector<float> v; for (int j = 0; j < 511; j++) v.push_back(kPn511[j] ? 1.f : -1.f); for (int j = 0; j < 63; j++) v.push_back(kPn63[j] ? 1.f : -1.f); return v; }();
+        double m = 0, p = 0;
+        for (int i = 0; i < kSegSyms; i++) { m += s[i]; p += (double)s[i] * s[i]; }
+        m /= kSegSyms; p = p / kSegSyms - m * m;
+        float c[2 * R + 1], q[2 * R + 1];
+        convCorr(s + 4 - R, pn.data(), c, 1, 2 * R + 1, 511);
+        double mx = 0;
+        for (float& v : c) { v -= (float)m; mx = std::max(mx, (double)std::fabs(v)); }   // the sequence sums to one
+        if (mx * mx < sure * sure * 511.0 * p) return false;
+        convCorr(s + 4 + 511 + 63 - R, pn.data() + 511, q, 1, 2 * R + 1, 63);   // the middle PN63 changes its sign from field to field
+        double w = 0;
+        for (int l = 0; l <= 2 * R; l++) if (std::fabs(c[l]) > 0.4 * mx) w += (double)c[l] * (q[l] - m);
+        *par = w >= 0 ? 1 : 2;
         return true;
     }
 
     void checkFieldSync() {
         DECT2_STAGE("atsc.fieldsync");
-        const size_t n = raw.size();
-        const float* last = &raw[n - kSegSyms];
         const int64_t thisSeg = (int64_t)segAbs - 1;   // the segment that just completed
         if (!fieldLock) {
             int par = 0;
-            if (fieldSyncAt(last, &par)) {
+            if (fieldSyncAt(&par, 6.0)) {
                 if (lastFsSeg >= 0 && thisSeg - lastFsSeg == kFieldSegs) {
                     // two field syncs one field apart: the field that began at lastFsSeg is complete
                     fieldLock = true; fsMisses = 0;
@@ -1074,7 +1138,7 @@ struct Core {
             } else if (lastFsSeg >= 0 && thisSeg - lastFsSeg > 2 * kFieldSegs) lastFsSeg = -1;
         } else if (thisSeg == nextFs) {
             int par = 0;
-            if (fieldSyncAt(last, &par)) { fsMisses = 0; nextParity = par; parity = par; }
+            if (fieldSyncAt(&par, 4.5)) { fsMisses = 0; nextParity = par; parity = par; }
             else {
                 t.fieldSyncMisses++;
                 nextParity = 3 - pendingParity;   // the polarity alternates every field
@@ -1115,7 +1179,7 @@ struct Core {
     // does the resampler, the pilot loop and the symbol clock. Fields are processed strictly in order (the de-interleaver needs that).
     // afterGap: fields before this one were dropped (or the lock was lost and found again): the decoder restarts at it, the equaliser starts
     // from the taps it had. behind: the worker had at least two more fields waiting when it took this one (it then sheds optional work).
-    struct Job { int64_t f0 = 0; int parity = 1; int64_t base = 0; std::vector<float> s; bool afterGap = false, behind = false; };
+    struct Job { int64_t f0 = 0; int parity = 1; int64_t base = 0; std::vector<float> s; bool afterGap = false, behind = false; uint64_t epoch = 0; };
     struct DecOut {
         uint64_t fields = 0, segments = 0, rsClean = 0, rsCorrected = 0, rsFailed = 0;
         double snr = 0, dataSnr = 0, segErr = 0;
@@ -1133,6 +1197,10 @@ struct Core {
     std::atomic<bool> blocking{false};   // wait for the worker instead of dropping fields (files, tests)
     std::condition_variable jspace;
     DecOut decOut;
+    // Counts the resets. The worker may still be at a field of the channel before when reset() comes: what it finds must not be reported or delivered as
+    // the new channel's (the scan took the old field sync, under a new number, for that of a bare carrier). Changed under dmu and om
+    std::atomic<uint64_t> epoch{0};
+    uint64_t jobEpoch = 0;   // of the field the worker is at (worker-owned)
     std::mutex dmu;
     ~Core() { stopWorker(); }
     // The decoded packets leave on their own thread: the packet callback (demultiplexer, player, recorder) may take its time or wait on a lock
@@ -1175,11 +1243,12 @@ struct Core {
     }
     void deliver(const uint8_t* pk, size_t n, double secs) {
         static const bool syncCb = getenv("ATSC_SYNCCB") != nullptr;
-        if (syncCb) { cb(pk, n, secs); return; }
+        if (syncCb) { if (jobEpoch == epoch) cb(pk, n, secs); return; }
         {
             std::unique_lock<std::mutex> lk(om);
             // a file or a test (blocking): wait for the consumer; a radio: about ten seconds may wait, then the oldest go
             if (blocking) ocv.wait(lk, [&] { return outQ.size() < 64 || stopO; });
+            if (jobEpoch != epoch) return;
             while (outQ.size() >= 400) { packetsDropped += outQ.front().n; outQ.pop_front(); }
             OutBlk b; b.pk.assign(pk, pk + n * kTsBytes); b.n = n; b.secs = secs;
             outQ.push_back(std::move(b));
@@ -1221,8 +1290,9 @@ struct Core {
                 dec.reset();
                 cleanFields = 0; havePrev = false;
                 tsFlow = 0;
-                if (full) { eqLast = Taps(); preD = 0; postD = 0; trackOn = false; trackClean = 0; snrAvg = 0; dataSnrAvg = 0; segErr = 0; gapPending = false; }
+                if (full) { eqLast = Taps(); preD = 0; postD = 0; trackOn = false; trackClean = 0; echo.reset(); echoOn = false; echoMild = 0; echoWait = echoPause = 0; echoPrevF0 = kNoField; snrAvg = 0; dataSnrAvg = 0; segErr = 0; gapPending = false; }
                 else gapPending = true;
+                echoPrevF0 = kNoField; echoWait = 0;
             }
             if (!j.s.empty()) runJob(j);
             { std::lock_guard<std::mutex> lk(jm); working = false; }
@@ -1234,6 +1304,7 @@ struct Core {
         Job j;
         j.f0 = startSeg * kSegSyms;
         j.parity = fieldParity;
+        j.epoch = epoch;
         // far enough back for the field sync of an earlier path, and for the post-echo canceller's recursion to settle before the field starts
         // (three or more echo delays; the buffer keeps two segments, 1664 symbols, before the field)
         j.base = j.f0 - 1600;
@@ -1694,7 +1765,110 @@ struct Core {
         for (int i = kSegSyms; i < kFieldSyms; i++) out[(size_t)i] = (i % kSegSyms < 4) ? syncLv[i % kSegSyms] : levelOf(psym[(size_t)i]);
     }
 
+    // ---- heavy echoes (atsc_echo.h): takes over when the equalisers above lose a tenth of the segments or more, or do not fit at all
+    EchoEqualizer echo;
+    bool echoOn = false;        // the fields go straight to it
+    int echoMild = 0;           // clean fields in a row on a channel the usual equalisers can do as well
+    int echoWait = 0, echoPause = 0;   // fields until the next try, the pause after a try that did not help
+    std::vector<float> echoPrev;   // the decided levels of the last field, when that was the one just before
+    static constexpr int64_t kNoField = -(int64_t(1) << 40);   // far from every field, and a difference with it does not overflow
+    int64_t echoPrevF0 = kNoField, echoSeenF0 = kNoField;
+
+    // Decodes the field with it, from the decoder state `start`. Delivers the field and returns true when that is better than `rival` (the result of
+    // the usual equalisers, null: none).
+    bool runEcho(const Job& job, const float* fsLv, const FieldDecoder& start, const FieldStats* rival, double tD0) {
+        DECT2_STAGE("atsc.echo");
+        const int64_t f0 = job.f0;
+        uint8_t prev12[12] = {}, nx[kSegSyms];
+        fieldSyncSymbols(job.parity != 2, prev12, nx);
+        float fsNext[kSegSyms];
+        for (int i = 0; i < kSegSyms; i++) fsNext[i] = levelOf(nx[i]);
+        const float* x = &job.s[(size_t)(f0 - job.base - EchoEqualizer::kHead)];
+        const float* prev = (int64_t)echoPrev.size() == kFieldSyms && f0 - echoPrevF0 == kFieldSyms ? &echoPrev[(size_t)(kFieldSyms - EchoEqualizer::kHead)] : nullptr;
+        const bool fresh = !echo.valid();
+        if (fresh) { if (f0 - echoSeenF0 != kFieldSyms) echo.forget(); echoSeenF0 = f0; }
+        std::vector<float> lv, a, best, bestA;
+        std::vector<uint8_t> out((size_t)kDataSegs * kTsBytes), psym((size_t)kFieldSyms, 0), bestOut;
+        FieldStats bestSt;
+        FieldDecoder bestDec;
+        int bestNp = 0;
+        double bestMse = 1e9;
+        // up to four passes over a field that keeps damaged segments: the first field of a channel gets a second feedback pass (its response came from the
+        // sync symbols alone), the others cancel the echoes with the symbols of the pass before
+        const int passes = fresh ? 12 : job.behind ? 1 : 3;
+        int polish = fresh ? 11 : 0;   // the feedback pass is repeated up to this one, while the noise it leaves keeps falling
+        double last = 1e9;
+        for (int k = 0; k < passes; k++) {
+            if (k == 0) echo.run(x, fsLv, fsNext, prev, lv, a);
+            else if (k <= polish) echo.again(lv, a);
+            else echo.cancelPass(a, lv);
+            FieldDecoder d = start;
+            FieldStats st;
+            const int np = d.decode(lv.data(), out.data(), &st, psym.data());
+            std::vector<float> dl;
+            levelsFromPath(fsLv, psym, a, 0, dl);
+            double mse = 0;
+            for (int i = kSegSyms; i < kFieldSyms; i++) mse += (lv[(size_t)i] - dl[(size_t)i]) * (lv[(size_t)i] - dl[(size_t)i]);
+            mse /= kFieldSyms - kSegSyms;
+            if (!std::isfinite(mse) || !(mse < 6.0)) { if (k == 0) bestSt.segments = bestSt.rsFailed = kDataSegs; if (fresh && k < 2) continue; break; }
+            if (dbg) fprintf(stderr, "[atsc] echo equaliser, field start %lld pass %d: noise %.2f, distance %.2f, RS clean %d corr %d fail %d\n", (long long)(f0 / kSegSyms), k, echo.sigma2(), mse, st.rsClean, st.rsCorrected, st.rsFailed);
+            if (k == 0 || st.rsFailed < bestSt.rsFailed || (st.rsFailed == bestSt.rsFailed && mse < bestMse)) { bestSt = st; bestDec = d; bestNp = np; bestMse = mse; best = lv; bestA = dl; bestOut = out; }
+            if (k < polish) { if (echo.sigma2() > 0.97 * last || st.rsFailed * 4 < st.segments) polish = k; last = echo.sigma2(); }
+            else if (k >= polish + 2) break;
+            a = dl;
+            if (st.rsFailed == 0) break;
+        }
+        const bool good = std::isfinite(bestMse) && (bestSt.rsFailed * 2 < bestSt.segments || bestMse < 0.9);
+        echo.finish(good);
+        if (rival ? bestSt.rsFailed >= rival->rsFailed : !good) { echoPrevF0 = kNoField; return false; }
+        dec = bestDec;
+        echoPrev = bestA; echoPrevF0 = f0;
+        prevS = job.s; prevBase = job.base; prevF0 = f0; prevY = best; prevLv = bestA; havePrev = true;
+        cleanFields = bestMse < 1.6 ? cleanFields + 1 : 0;
+        const double snr = 10.0 * std::log10(21.0 / std::max(bestMse, 1e-6));
+        snrAvg = snrAvg == 0 || !echoOn ? snr : snrAvg + 0.3 * (snr - snrAvg);
+        dataSnrAvg = snrAvg;
+        eqSnrNow = snr;
+        segErr += 0.3 * ((double)bestSt.rsFailed / std::max(1, bestSt.segments) - segErr);
+        if (levelTap) levelTap(best);
+        if (bestNp > 0 && cb) { mh.feed(bestOut.data(), (size_t)bestNp); deliver(bestOut.data(), (size_t)bestNp, (double)bestNp * 0.0000774); if (jobEpoch == epoch) tsFlow = 6; }
+        // back to the usual equalisers when all echoes together are 15 dB down
+        if (bestSt.rsFailed == 0 && echo.mild()) echoMild++; else echoMild = 0;
+        std::lock_guard<std::mutex> lk(dmu);
+        if (jobEpoch != epoch) return true;
+        decOut.fields++;
+        decOut.rsClean += bestSt.rsClean; decOut.rsCorrected += bestSt.rsCorrected; decOut.rsFailed += bestSt.rsFailed; decOut.segments += bestSt.segments;
+        decOut.snr = snrAvg; decOut.dataSnr = dataSnrAvg; decOut.segErr = segErr;
+        decOut.eqTrained = true;
+        decOut.mh = mh.status();
+        decOut.taps = echo.response();
+        decOut.levels.clear();
+        for (int i = kSegSyms; i < kFieldSyms; i++) if (i % kSegSyms >= 4 && (i * 2654435761u >> 7) % 128 == 0) decOut.levels.push_back(best[(size_t)i]);
+        loadAvg += 0.05 * ((now() - tD0) / (kFieldSyms / kSymbolRate) - loadAvg);
+        decOut.load = loadAvg;
+        decOut.seq++;
+        return true;
+    }
+    // a field it does not try still adds to the measurement of the response it will start from
+    bool echoDue(const Job& job, const float* fsLv) {
+        if (echoWait <= 0) return true;
+        echoWait--;
+        uint8_t prev12[12] = {}, nx[kSegSyms];
+        fieldSyncSymbols(job.parity != 2, prev12, nx);
+        float fsNext[kSegSyms];
+        for (int i = 0; i < kSegSyms; i++) fsNext[i] = levelOf(nx[i]);
+        if (job.f0 - echoSeenF0 != kFieldSyms) echo.forget();
+        echoSeenF0 = job.f0;
+        echo.listen(&job.s[(size_t)(job.f0 - job.base - EchoEqualizer::kHead)], fsLv, fsNext);
+        return false;
+    }
+    void echoResult(bool won) {
+        if (won) { echoOn = true; echoMild = 0; echoPause = 0; }
+        else { echoOn = false; echoWait = echoPause; echoPause = std::min(16, std::max(1, echoPause * 2)); }   // a signal nothing can decode: rarely tried again
+    }
+
     void runJob(const Job& job) {
+        jobEpoch = job.epoch;
         const double tD0 = now();
         struct Timer { double& acc; double t0; ~Timer() { acc += now() - t0; } } timer{tDec, tD0};
         const int64_t f0 = job.f0;
@@ -1705,6 +1879,12 @@ struct Core {
         fieldSyncSymbols(job.parity == 2, prev12, fsSym);
         float fsLv[kSegSyms];
         for (int i = 0; i < kSegSyms; i++) fsLv[i] = levelOf(fsSym[i]);
+        static const bool noEcho = getenv("ATSC_NOECHO") != nullptr || getenv("ATSC_OLDDROP") != nullptr;   // test: without the heavy echo equaliser
+        if (echoOn) {
+            if (job.afterGap || gapPending) { gapPending = false; dec.reset(); havePrev = false; cleanFields = 0; }
+            if (runEcho(job, fsLv, dec, nullptr, tD0)) { if (echoMild >= 400) { echoOn = false; echoMild = 0; eqLast.ok = false; } return; }
+            echoResult(false); echoWait = 0;
+        }
         DECT2_STAGE_VAR(stFit, "atsc.eq.fit");
         bool preOn = false;
         if (preD > 0 && cancelPre(view, fsLv, preD, uPre)) { view.s = &uPre; preOn = true; }
@@ -1838,6 +2018,7 @@ struct Core {
         if (trained) measureData();
         auto publishDec = [&](bool ok, const FieldStats* st) {
             std::lock_guard<std::mutex> lk(dmu);
+            if (jobEpoch != epoch) return;
             decOut.fields++;
             if (st) { decOut.rsClean += st->rsClean; decOut.rsCorrected += st->rsCorrected; decOut.rsFailed += st->rsFailed; decOut.segments += st->segments; }
             decOut.snr = snrAvg; decOut.dataSnr = dataSnrAvg; decOut.segErr = segErr;
@@ -1852,6 +2033,7 @@ struct Core {
         if (!trained || !(snr >= 9.0)) {   // no usable channel estimate: do not feed the decoder garbage
             if (dbg) fprintf(stderr, "[atsc] field start %lld: equaliser SNR %.1f dB (solved %d), not decoded\n", (long long)(f0 / kSegSyms), snr, (int)trained);
             dec.reset();
+            if (!noEcho && echoDue(job, fsLv)) { const bool won = runEcho(job, fsLv, dec, nullptr, tD0); echoResult(won); if (won) return; }
             tsFlow = 0;
             cleanFields = 0; havePrev = false;
             publishDec(false, nullptr);
@@ -1917,6 +2099,11 @@ struct Core {
                 }
             }
         }
+        if (!noEcho && st.segments > 0 && st.rsFailed * 10 > st.segments && echoDue(job, fsLv)) {
+            const bool won = runEcho(job, fsLv, backup, &st, tD0);
+            echoResult(won);
+            if (won) return;
+        }
         if (trackWon) { trackOn = true; trackClean = 0; }
         else if (trackOn) { if (st.segments > 0 && st.rsFailed == 0) { if (++trackClean >= 200) trackOn = false; } else trackClean = 0; }
         tVit += now() - tM2;
@@ -1967,7 +2154,7 @@ struct Core {
             const double secs = (double)np * 0.0000774;   // one packet per data segment: 832 symbols / 10.76 MHz
             mh.feed(out.data(), (size_t)np);
             deliver(out.data(), (size_t)np, secs);
-            tsFlow = 6;
+            if (jobEpoch == epoch) tsFlow = 6;
         } else if (tsFlow > 0) tsFlow--;
         publishDec(true, &st);
     }

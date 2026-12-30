@@ -22,7 +22,6 @@ bool preambleParams(int preambleStructure, PreambleParams& out);
 
 int maxCarriers(int fftSize);                       // NoC for no carrier reduction: 6913, 13825 or 27649
 int numCarriers(int fftSize, int reducedCarriers);  // NoC with Cred_coeff 0..4 (A/322 Table 7.1)
-int preamblePilotCount(const PreambleParams& p, int cred);
 
 // Relative carrier indices of the common continual pilots for this FFT size and carrier reduction (sorted).
 std::vector<int> continualPilots(int fftSize, int cred);

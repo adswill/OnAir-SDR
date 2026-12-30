@@ -12,10 +12,8 @@ namespace dect2::fygeo {
 
 namespace {
 inline uint32_t be16(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe16(p); }
-inline uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-inline uint64_t be64(const uint8_t* p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
-inline void put16(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putBe16(v, x); }
-inline void put32(std::vector<uint8_t>& v, uint32_t x) { put16(v, x >> 16); put16(v, x & 0xFFFF); }
+inline uint64_t be64(const uint8_t* p) { return (uint64_t)endian::loadBe32(p) << 32 | endian::loadBe32(p + 4); }
+inline void put32(std::vector<uint8_t>& v, uint32_t x) { endian::putBe16(v, x >> 16); endian::putBe16(v, x & 0xFFFF); }
 inline void put64(std::vector<uint8_t>& v, uint64_t x) { put32(v, (uint32_t)(x >> 32)); put32(v, (uint32_t)x); }
 std::string text(const uint8_t* p, size_t n) {
     std::string s(reinterpret_cast<const char*>(p), n);
@@ -23,7 +21,7 @@ std::string text(const uint8_t* p, size_t n) {
     return s;
 }
 float beFloat(const uint8_t* p) {
-    const uint32_t u = be32(p);
+    const uint32_t u = endian::loadBe32(p);
     float f;
     memcpy(&f, &u, 4);
     return f;
@@ -40,7 +38,7 @@ bool parseFy4Headers(const uint8_t* p, size_t n, Fy4Headers& h) {
     h = Fy4Headers();
     if (n < 16 || p[0] != 0 || be16(p + 1) != 16) return false;
     h.fileType = p[3];
-    h.headerLength = be32(p + 4);
+    h.headerLength = endian::loadBe32(p + 4);
     h.dataBits = be64(p + 8);
     if (h.headerLength < 16 || h.headerLength > n) return false;
     size_t i = 16;
@@ -78,8 +76,8 @@ bool parseFy4Headers(const uint8_t* p, size_t n, Fy4Headers& h) {
             }
             break;
         case 4: h.annotation = text(r, rl); break;
-        case 5: if (rl >= 7) { h.hasTime = true; h.days = (int)be16(r + 1); h.msOfDay = be32(r + 3); } break;
-        case 7: if (rl >= 4) { h.hasKey = true; h.key = be32(r); } break;
+        case 5: if (rl >= 7) { h.hasTime = true; h.days = (int)be16(r + 1); h.msOfDay = endian::loadBe32(r + 3); } break;
+        case 7: if (rl >= 4) { h.hasKey = true; h.key = endian::loadBe32(r); } break;
         default: break;
         }
         i += len;
@@ -90,17 +88,17 @@ bool parseFy4Headers(const uint8_t* p, size_t n, Fy4Headers& h) {
 
 std::vector<uint8_t> buildFy4Headers(const Fy4Headers& h) {
     std::vector<uint8_t> s;
-    auto rec = [&](int type, const std::vector<uint8_t>& body) { s.push_back((uint8_t)type); put16(s, (uint32_t)(body.size() + 3)); s.insert(s.end(), body.begin(), body.end()); };
+    auto rec = [&](int type, const std::vector<uint8_t>& body) { s.push_back((uint8_t)type); endian::putBe16(s, (uint32_t)(body.size() + 3)); s.insert(s.end(), body.begin(), body.end()); };
     auto str = [](const std::string& t, size_t pad = 0) { std::vector<uint8_t> b(t.begin(), t.end()); if (pad) b.resize(pad, ' '); return b; };
     if (h.hasImage) {
         std::vector<uint8_t> b = str(h.satName, 9);
         const std::vector<uint8_t> in = str(h.instName, 7);
         b.insert(b.end(), in.begin(), in.end());
         b.push_back((uint8_t)h.bpp);
-        put16(b, (uint32_t)h.columns); put16(b, (uint32_t)h.lines);
+        endian::putBe16(b, (uint32_t)h.columns); endian::putBe16(b, (uint32_t)h.lines);
         b.push_back((uint8_t)h.compression);
         b.push_back((uint8_t)h.channel); b.push_back((uint8_t)h.totalSeg); b.push_back((uint8_t)h.segNo); b.push_back((uint8_t)h.segPos);
-        put16(b, (uint32_t)h.segLine);
+        endian::putBe16(b, (uint32_t)h.segLine);
         b.push_back((uint8_t)((h.algo & 1) << 7 | (h.lossless & 1) << 6 | (h.level & 63)));
         rec(1, b);
     }
@@ -110,10 +108,10 @@ std::vector<uint8_t> buildFy4Headers(const Fy4Headers& h) {
         rec(2, b);
     }
     if (!h.annotation.empty()) rec(4, str(h.annotation));
-    if (h.hasTime) { std::vector<uint8_t> b{0x40}; put16(b, (uint32_t)h.days); put32(b, h.msOfDay); rec(5, b); }
+    if (h.hasTime) { std::vector<uint8_t> b{0x40}; endian::putBe16(b, (uint32_t)h.days); put32(b, h.msOfDay); rec(5, b); }
     if (h.hasKey) { std::vector<uint8_t> b; put32(b, h.key); rec(7, b); }
     std::vector<uint8_t> out{0};
-    put16(out, 16);
+    endian::putBe16(out, 16);
     out.push_back((uint8_t)h.fileType);
     put32(out, (uint32_t)(16 + s.size()));
     put64(out, h.dataBits);
@@ -320,7 +318,7 @@ size_t TsCaduExtractor::push(const uint8_t* ts, size_t nPackets, const std::func
             if (p.cur.size() < 40 + kCaduBytes) return;
             const size_t lim = std::min<size_t>(p.cur.size() - kCaduBytes, 128);
             for (size_t k = 0; k <= lim; k++)
-                if (be32(p.cur.data() + k) == kAsm) { caduCount++; n++; cb(p.cur.data() + k, pid); break; }
+                if (endian::loadBe32(p.cur.data() + k) == kAsm) { caduCount++; n++; cb(p.cur.data() + k, pid); break; }
         };
         if (t[1] & 0x40) {
             const size_t ptr = t[off];

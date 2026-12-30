@@ -1,4 +1,5 @@
 #include "dect2/acars/acars_log.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -14,12 +15,6 @@ const LabelCat kLabelCats[] = {
 };
 
 bool isAlnum(unsigned char c) { return std::isalnum(c) != 0; }
-
-std::string upper(const std::string& s) {
-    std::string o = s;
-    for (auto& c : o) c = (char)std::toupper((unsigned char)c);
-    return o;
-}
 
 bool hasWord(const std::string& up, const char* w) { return up.find(w) != std::string::npos; }
 
@@ -92,7 +87,7 @@ AcarsCat acarsClassify(const std::string& label, const std::string& text) {
     if (printable < 4) return AcarsCat::Ignore;
     if (binaryish(text)) return AcarsCat::Ignore;
     const bool ok = readable(text);
-    const std::string up = upper(text);
+    const std::string up = str::upper(text);
     if (hasWord(up, "FAULT") || hasWord(up, "FAIL") || hasWord(up, "WARN") || hasWord(up, "ECAM") || hasWord(up, "CAUTION")) return ok || base != AcarsCat::Free ? AcarsCat::Fault : AcarsCat::Ignore;
     if (hasWord(up, "CFDS") || hasWord(up, "MAINT") || hasWord(up, "MEL ") || hasWord(up, "DEFECT") || hasWord(up, "PFR") || hasWord(up, "ATA "))
         return ok || base != AcarsCat::Free ? AcarsCat::Maint : AcarsCat::Ignore;

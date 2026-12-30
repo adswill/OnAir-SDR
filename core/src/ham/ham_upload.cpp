@@ -16,6 +16,7 @@
 #include <fstream>
 #include <sstream>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #if defined(__EMSCRIPTEN__)
 #include "../engine/http_web.h"
 #endif
@@ -28,7 +29,6 @@ namespace dect2::ham {
 namespace {
 std::string enc(const std::string& s) { return wsprnet::urlEncodeForm(s); }
 std::string pair(const char* k, const std::string& v) { return std::string(k) + "=" + enc(v); }
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 std::string clean(std::string s) { for (char& c : s) if (c == '\t' || c == '\n' || c == '\r') c = ' '; return s; }
 std::string adifField(const char* n, const std::string& v) { return std::string("<") + n + ":" + std::to_string(v.size()) + ">" + v; }
 bool isHttps(const std::string& u) { return u.compare(0, 8, "https://") == 0; }
@@ -67,7 +67,7 @@ UpRequest buildUpRequest(UpService s, const UpConfig& c, const QsoRecord& q) {
 UpOutcome parseUpResponse(UpService s, const UpResponse& r) {
     UpOutcome o;
     if (r.status == 0) { o.reason = r.err.empty() ? "no answer" : r.err; return o; }   // transport failure: retry
-    const std::string b = lower(r.body);
+    const std::string b = str::lower(r.body);
     if (s == UpService::Qrz) {
         if (b.find("result=ok") != std::string::npos || b.find("result=replace") != std::string::npos) { o.ok = true; return o; }
         const size_t p = b.find("reason=");

@@ -19,10 +19,8 @@ namespace dect2::goes {
 
 namespace {
 inline uint32_t be16(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe16(p); }
-inline uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
-inline uint64_t be64(const uint8_t* p) { return (uint64_t)be32(p) << 32 | be32(p + 4); }
-inline void put16(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putBe16(v, x); }
-inline void put32(std::vector<uint8_t>& v, uint32_t x) { put16(v, x >> 16); put16(v, x & 0xFFFF); }
+inline uint64_t be64(const uint8_t* p) { return (uint64_t)endian::loadBe32(p) << 32 | endian::loadBe32(p + 4); }
+inline void put32(std::vector<uint8_t>& v, uint32_t x) { endian::putBe16(v, x >> 16); endian::putBe16(v, x & 0xFFFF); }
 inline void put64(std::vector<uint8_t>& v, uint64_t x) { put32(v, (uint32_t)(x >> 32)); put32(v, (uint32_t)x); }
 std::string text(const uint8_t* p, size_t n) {
     std::string s(reinterpret_cast<const char*>(p), n);
@@ -37,7 +35,7 @@ bool parseHeaders(const uint8_t* p, size_t n, Headers& h, int dialect) {
     h = Headers();
     if (n < 16 || p[0] != 0 || be16(p + 1) != 16) return false;
     h.fileType = p[3];
-    h.headerLength = be32(p + 4);
+    h.headerLength = endian::loadBe32(p + 4);
     h.dataBits = be64(p + 8);
     if (h.headerLength < 16 || h.headerLength > n) return false;
     size_t i = 16;
@@ -49,11 +47,11 @@ bool parseHeaders(const uint8_t* p, size_t n, Headers& h, int dialect) {
         const size_t rl = len - 3;
         switch (type) {
         case 1: if (rl >= 6) { h.hasImage = true; h.bpp = r[0]; h.columns = (int)be16(r + 1); h.lines = (int)be16(r + 3); h.compression = r[5]; } break;
-        case 2: if (rl >= 48) { h.hasNav = true; h.projection = text(r, 32); h.cfac = (int32_t)be32(r + 32); h.lfac = (int32_t)be32(r + 36); h.coff = (int32_t)be32(r + 40); h.loff = (int32_t)be32(r + 44); } break;
+        case 2: if (rl >= 48) { h.hasNav = true; h.projection = text(r, 32); h.cfac = (int32_t)endian::loadBe32(r + 32); h.lfac = (int32_t)endian::loadBe32(r + 36); h.coff = (int32_t)endian::loadBe32(r + 40); h.loff = (int32_t)endian::loadBe32(r + 44); } break;
         case 4: h.annotation = text(r, rl); break;
-        case 5: if (rl >= 7) { h.hasTime = true; h.days = (int)be16(r + 1); h.msOfDay = be32(r + 3); } break;
+        case 5: if (rl >= 7) { h.hasTime = true; h.days = (int)be16(r + 1); h.msOfDay = endian::loadBe32(r + 3); } break;
         case 6: h.ancillary = text(r, rl); break;
-        case 7: if (dialect == 1 && rl >= 4) h.keyNo = (int)(be32(r) & 0xFFFF); break;
+        case 7: if (dialect == 1 && rl >= 4) h.keyNo = (int)(endian::loadBe32(r) & 0xFFFF); break;
         case 128:
             if (dialect == 1) { if (rl >= 4) { h.hasSeg = true; h.segSeq = r[0]; h.maxSeg = r[1]; h.startLine = (int)be16(r + 2); } break; }
             if (rl >= 14) { h.hasSeg = true; h.imageId = (int)be16(r); h.segSeq = (int)be16(r + 2); h.startCol = (int)be16(r + 4); h.startLine = (int)be16(r + 6); h.maxSeg = (int)be16(r + 8); h.maxCol = (int)be16(r + 10); h.maxRow = (int)be16(r + 12); } break;
@@ -72,22 +70,22 @@ bool parseHeaders(const uint8_t* p, size_t n, Headers& h, int dialect) {
 
 std::vector<uint8_t> buildHeaders(const Headers& h, int dialect) {
     std::vector<uint8_t> s;
-    auto rec = [&](int type, const std::vector<uint8_t>& body) { s.push_back((uint8_t)type); put16(s, (uint32_t)(body.size() + 3)); s.insert(s.end(), body.begin(), body.end()); };
+    auto rec = [&](int type, const std::vector<uint8_t>& body) { s.push_back((uint8_t)type); endian::putBe16(s, (uint32_t)(body.size() + 3)); s.insert(s.end(), body.begin(), body.end()); };
     auto str = [](const std::string& t, size_t pad = 0) { std::vector<uint8_t> b(t.begin(), t.end()); if (pad) b.resize(pad, ' '); return b; };
-    if (h.hasImage) { std::vector<uint8_t> b{(uint8_t)h.bpp}; put16(b, (uint32_t)h.columns); put16(b, (uint32_t)h.lines); b.push_back((uint8_t)h.compression); rec(1, b); }
+    if (h.hasImage) { std::vector<uint8_t> b{(uint8_t)h.bpp}; endian::putBe16(b, (uint32_t)h.columns); endian::putBe16(b, (uint32_t)h.lines); b.push_back((uint8_t)h.compression); rec(1, b); }
     if (h.hasNav) { std::vector<uint8_t> b = str(h.projection, 32); put32(b, (uint32_t)h.cfac); put32(b, (uint32_t)h.lfac); put32(b, (uint32_t)h.coff); put32(b, (uint32_t)h.loff); rec(2, b); }
     if (!h.annotation.empty()) rec(4, str(h.annotation));
-    if (h.hasTime) { std::vector<uint8_t> b{0x40}; put16(b, (uint32_t)h.days); put32(b, h.msOfDay); rec(5, b); }
+    if (h.hasTime) { std::vector<uint8_t> b{0x40}; endian::putBe16(b, (uint32_t)h.days); put32(b, h.msOfDay); rec(5, b); }
     if (!h.ancillary.empty()) rec(6, str(h.ancillary));
     if (dialect == 1) {
         if (h.hasImage || h.keyNo) { std::vector<uint8_t> b; put32(b, (uint32_t)h.keyNo); rec(7, b); }
-        if (h.hasSeg) { std::vector<uint8_t> b{(uint8_t)h.segSeq, (uint8_t)h.maxSeg}; put16(b, (uint32_t)h.startLine); rec(128, b); }
-    } else if (h.hasSeg) { std::vector<uint8_t> b; for (int v : {h.imageId, h.segSeq, h.startCol, h.startLine, h.maxSeg, h.maxCol, h.maxRow}) put16(b, (uint32_t)v); rec(128, b); }
-    if (h.hasNoaa) { std::vector<uint8_t> b{'N', 'O', 'A', 'A'}; put16(b, (uint32_t)h.productId); put16(b, (uint32_t)h.subId); put16(b, (uint32_t)h.parameter); b.push_back((uint8_t)h.noaaCompression); rec(129, b); }
+        if (h.hasSeg) { std::vector<uint8_t> b{(uint8_t)h.segSeq, (uint8_t)h.maxSeg}; endian::putBe16(b, (uint32_t)h.startLine); rec(128, b); }
+    } else if (h.hasSeg) { std::vector<uint8_t> b; for (int v : {h.imageId, h.segSeq, h.startCol, h.startLine, h.maxSeg, h.maxCol, h.maxRow}) endian::putBe16(b, (uint32_t)v); rec(128, b); }
+    if (h.hasNoaa) { std::vector<uint8_t> b{'N', 'O', 'A', 'A'}; endian::putBe16(b, (uint32_t)h.productId); endian::putBe16(b, (uint32_t)h.subId); endian::putBe16(b, (uint32_t)h.parameter); b.push_back((uint8_t)h.noaaCompression); rec(129, b); }
     if (!h.headerText.empty()) rec(130, str(h.headerText));
-    if (h.hasRice) { std::vector<uint8_t> b; put16(b, (uint32_t)h.riceFlags); b.push_back((uint8_t)h.ricePpb); b.push_back((uint8_t)h.riceLines); rec(131, b); }
+    if (h.hasRice) { std::vector<uint8_t> b; endian::putBe16(b, (uint32_t)h.riceFlags); b.push_back((uint8_t)h.ricePpb); b.push_back((uint8_t)h.riceLines); rec(131, b); }
     std::vector<uint8_t> out{0};
-    put16(out, 16);
+    endian::putBe16(out, 16);
     out.push_back((uint8_t)h.fileType);
     put32(out, (uint32_t)(16 + s.size()));
     put64(out, h.dataBits);
@@ -544,7 +542,7 @@ struct Assembler::Impl {
         }
         if (!f.headersDone && f.file.size() >= 16) {
             Headers h;
-            const uint32_t hl = be32(f.file.data() + 4);
+            const uint32_t hl = endian::loadBe32(f.file.data() + 4);
             if (f.file[0] != 0 || hl < 16 || hl > (1u << 20)) { f.active = false; return; }
             if (f.file.size() >= hl) {
                 if (!parseHeaders(f.file.data(), f.file.size(), h, dialect)) { f.active = false; return; }
@@ -638,7 +636,6 @@ void Assembler::adopt(std::vector<std::shared_ptr<Product>> v) {
     if (v.size() > p_->maxProducts) v.resize(p_->maxProducts);
     p_->list = std::move(v);
 }
-void Assembler::setMaxProducts(size_t n) { std::lock_guard<std::mutex> lk(p_->listMu); p_->maxProducts = std::max<size_t>(1, n); }
 
 // ---------------------------------------------------------------- mux (test signals)
 std::vector<uint8_t> makeFile(Headers h, const std::vector<uint8_t>& data, int dialect) {
@@ -661,9 +658,9 @@ void Mux::addFile(int vcid, const FileOut& f) {
         v.q.push_back((uint8_t)(flags << 6 | ((sq >> 8) & 0x3F)));
         v.q.push_back((uint8_t)sq);
         sq = (sq + 1) & 0x3FFF;
-        put16(v.q, (uint32_t)(u.size() + 2 - 1));
+        endian::putBe16(v.q, (uint32_t)(u.size() + 2 - 1));
         v.q.insert(v.q.end(), u.begin(), u.end());
-        put16(v.q, ccsds::crc16(u.data(), u.size()));
+        endian::putBe16(v.q, ccsds::crc16(u.data(), u.size()));
     }
     flushVc(v);
     if (std::find(order_.begin(), order_.end(), vcid & 63) == order_.end()) order_.push_back(vcid & 63);
@@ -678,7 +675,7 @@ void Mux::flushVc(Vc& v) {
     v.q.push_back((uint8_t)kIdleApid);
     v.q.push_back(0xC0);
     v.q.push_back(0);
-    put16(v.q, (uint32_t)(rem - 7));
+    endian::putBe16(v.q, (uint32_t)(rem - 7));
     v.q.insert(v.q.end(), rem - 6, 0x55);
 }
 

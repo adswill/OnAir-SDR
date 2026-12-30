@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-"""Writes the table sources of core/src/cmmb2 from the text of GY/T 220.1-2006.
+"""Writes core/src/cmmb2/tables_txid.cpp from the text of GY/T 220.1-2006.
 
     python3 tools/dev/gen_cmmb2_tables.py GYT-220.1-2006.pdf   (macOS: the text comes from PDFKit)
     python3 tools/dev/gen_cmmb2_tables.py part1.txt            (a dump with a "=====PAGE n" line before every page)
 
 Annex A (transmitter identification sequences), annex C (LDPC codeword bit order), annex D (LDPC parity check
-matrix). Nothing is written unless every count and weight below holds.
+matrix). Nothing is written unless every count and weight below holds. The tables of annexes C and D are those of
+core/src/cmmb/cmmb_ldpc_tables.cpp (tools/dev/gen_cmmb_tables.py); here they are only read and checked.
 """
 import os
 import re
@@ -127,11 +128,6 @@ def emit(name, what, body):
     print("wrote", path)
 
 
-def rows_of(values, per_line, fmt="%d"):
-    return "".join("    " + ",".join(fmt % v for v in values[i:i + per_line]) + ",\n"
-                   for i in range(0, len(values), per_line))
-
-
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -151,13 +147,6 @@ def main():
         rank = parity_rank(h, order)
         print("rate %s: %d rows, rank of the parity columns %d" % (name, rows, rank))
         assert rank == rows, "the parity bits cannot be solved"
-
-    body = '#include "dect2/cmmb2/tables.h"\n\nnamespace dect2::cmmb2::tables {\n'
-    for (name, rows, weight), h, order in zip(RATES, matrices, orders):
-        body += "\nconst uint16_t kColOrder%s[%d] = {\n%s};\n" % (name, N, rows_of(order, 16))
-        body += "\nconst uint16_t kCheckRows%s[%d] = {   // %d rows of %d column numbers\n%s};\n" % (
-            name, rows * weight, rows, weight, rows_of([c for r in h for c in r], weight))
-    emit("tables_ldpc.cpp", "annexes C and D", body + "\n}  // namespace dect2::cmmb2::tables\n")
 
     body = '#include "dect2/cmmb2/tables.h"\n\nnamespace dect2::cmmb2::tables {\n'
     for suffix, seqs, size in (("8", wide, 24), ("2", narrow, 5)):

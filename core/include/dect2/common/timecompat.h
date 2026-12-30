@@ -33,6 +33,8 @@ inline int64_t unixNow() { return (int64_t)std::chrono::duration_cast<std::chron
 inline double systemNowSec() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 // Monotonic seconds (steady clock) for measuring intervals; the epoch is arbitrary.
 inline double steadyNowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+// Monotonic milliseconds (steady clock), truncated.
+inline int64_t steadyNowMs() { return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 // "HH:MM:SS UTC" for a Unix time (clock part only).
 inline std::string utcClockText(int64_t t) {
     const time_t tt = (time_t)t;

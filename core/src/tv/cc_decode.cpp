@@ -136,7 +136,7 @@ void CaptionDecoder::pair608(uint8_t b1, uint8_t b2, double t) {
     }
 }
 
-void CaptionDecoder::text708(const std::string& s, double t) { if (line708_.empty()) line708Start_ = t; line708_ += s; text708_ = true; }
+void CaptionDecoder::text708(const std::string& s, double t) { if (line708_.empty()) line708Start_ = t; line708_ += s; }
 
 void CaptionDecoder::packet708(const std::vector<uint8_t>& p, double t) {
     pkts_++;

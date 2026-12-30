@@ -216,7 +216,6 @@ void TdmGenerator::buildFrame() {
         buildEframe(pk, c, ef.data());
         encodeCodeword(ef.data(), p_.pat, cw);
         data.insert(data.end(), cw.begin(), cw.end());
-        codewords_++;
     }
     for (size_t i = 0; i + kIuBits <= data.size(); i += kIuBits) ti_.process(data.data() + i, frameBits_.data() + at + i);
     at += data.size();
@@ -337,8 +336,6 @@ struct TdmReceiver::Impl {
     long badFields = 0;
     double lastPhase = 0, goodRate = 0;
     double amp = 1, sigma2 = 0.1;
-    // data symbols of the current slot (descrambled, phase corrected), waiting for the second sub-slot
-    std::vector<cf32> slotData;
     long long slotIdx = 0;         // slots since the slot lock
     std::vector<cf32> pendingSub2; // raw (NCO-corrected) second sub-slot of the previous slot, until the next pilot field
     long long pendingSub2Start = -1;
@@ -474,11 +471,6 @@ struct TdmReceiver::Impl {
         a = std::abs(z) / std::sqrt(0.5 * 2);   // the pilot has unit magnitude after the reference (|pref| = 1)
         var = std::max(1e-9, p - std::norm(z));
         return std::abs(z) * std::abs(z) > 0.25 * p;
-    }
-
-    void emitData(const cf32* y, int n) {
-        // n data symbols of slot slotIdx (in order), to the frame / bit stream
-        slotData.insert(slotData.end(), y, y + n);
     }
 
     // one slot: called when the slot's two fields and the next slot's first field are in the buffer
@@ -756,7 +748,6 @@ TdmReceiver::~TdmReceiver() = default;
 void TdmReceiver::configure(double fs, double bw) { d_->configure(fs, bw); }
 void TdmReceiver::setSymbolRate(double r) { d_->fixedRate = r; if (d_->fs > 0) d_->setupFront(); }
 void TdmReceiver::setGoldCode(int n) { d_->goldN = n; if (d_->fs > 0) d_->configure(d_->fs, d_->bw); }
-void TdmReceiver::setMaxInterleaverBytes(size_t b) { d_->maxTiBytes = b; }
 void TdmReceiver::setPacketCallback(std::function<void(const uint8_t*, size_t)> cb) { d_->cb = std::move(cb); }
 void TdmReceiver::reset() { if (d_->fs > 0) d_->configure(d_->fs, d_->bw); }
 void TdmReceiver::feed(const cf32* x, size_t n) { d_->feed(x, n); }

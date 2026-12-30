@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/track/track_route.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -34,11 +35,10 @@ int hhmm(const std::string& s, size_t i) {   // 4 digits, valid time -> seconds,
     return h < 24 && m < 60 ? h * 3600 + m * 60 : -1;
 }
 size_t skipSep(const std::string& s, size_t i) { while (i < s.size() && (s[i] == ' ' || s[i] == '/' || s[i] == ':' || s[i] == '=')) i++; return i; }
-std::string upper(std::string s) { for (auto& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 }  // namespace
 
 bool parseRouteText(const std::string& label, const std::string& textIn, RouteInfo& o) {
-    const std::string text = upper(textIn);
+    const std::string text = str::upper(textIn);
     bool any = false;
     // Q labels: the layouts of acarsDecodeText: origin/destination 4 letters, times 4 digits
     if (label.size() == 2 && label[0] == 'Q') {
@@ -121,7 +121,7 @@ bool parseRouteText(const std::string& label, const std::string& textIn, RouteIn
 
 TextPosition parseTextPosition(const std::string& hint, const std::string& textIn) {
     TextPosition r;
-    const std::string s = upper(textIn);
+    const std::string s = str::upper(textIn);
     for (size_t i = 0; i < s.size(); i++) {
         if ((s[i] != 'N' && s[i] != 'S') || (i > 0 && isDig(s[i - 1]))) continue;
         size_t j = i + 1;

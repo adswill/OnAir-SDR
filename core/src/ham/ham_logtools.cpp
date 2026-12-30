@@ -5,6 +5,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/ham/ham_logtools.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham.h"
 #include <algorithm>
 #include <cctype>
@@ -21,13 +22,6 @@ namespace dect2::ham {
 namespace fs = std::filesystem;
 
 namespace {
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::vector<std::string> words(const std::string& s) {
     std::vector<std::string> w;
     std::stringstream ss(s);
@@ -36,7 +30,7 @@ std::vector<std::string> words(const std::string& s) {
     return w;
 }
 bool rstLike(const std::string& s) {
-    const std::string u = upper(s);
+    const std::string u = str::upper(s);
     if (u == "5NN" || u == "599" || u == "59") return true;
     if (u.size() < 2 || u.size() > 3) return false;
     if (u[0] < '1' || u[0] > '5') return false;
@@ -54,7 +48,7 @@ std::string dayOf(double utc) { return adifDate(utc); }
 
 // ---- Cabrillo ----
 std::string cabrilloToAdifMode(const std::string& mo) {
-    const std::string u = upper(trim(mo));
+    const std::string u = str::upper(str::trimSpace(mo));
     if (u == "CW") return "CW";
     if (u == "RY") return "RTTY";
     if (u == "PH") return "SSB";
@@ -70,7 +64,7 @@ CabrilloLog cabrilloParse(const std::string& text) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const size_t colon = line.find(':');
         if (colon == std::string::npos) continue;
-        const std::string tag = upper(trim(line.substr(0, colon))), val = trim(line.substr(colon + 1));
+        const std::string tag = str::upper(str::trimSpace(line.substr(0, colon))), val = str::trimSpace(line.substr(colon + 1));
         if (tag != "QSO" && tag != "X-QSO") {
             if (tag == "SOAPBOX" && L.header.count(tag)) L.header[tag] += "\n" + val;
             else L.header[tag] = val;
@@ -93,14 +87,14 @@ CabrilloLog cabrilloParse(const std::string& text) {
         d.erase(std::remove(d.begin(), d.end(), '-'), d.end());
         q.startUtc = adifUtc(d, w[3]);
         if (q.startUtc <= 0) { L.bad++; continue; }
-        q.myCall = upper(w[4]);
+        q.myCall = str::upper(w[4]);
         std::vector<std::string> rest(w.begin() + 5, w.end());
         if (rest.size() % 2 == 0 && (rest.back() == "0" || rest.back() == "1")) rest.pop_back();   // transmitter id
         if (rest.size() < 1 || rest.size() % 2 == 0) { L.bad++; continue; }
         const size_t n = (rest.size() - 1) / 2;
-        q.call = upper(rest[n]);
+        q.call = str::upper(rest[n]);
         auto half = [&](size_t a, size_t b, std::string& rst, std::string& x) {
-            if (b > a && rstLike(rest[a])) { rst = upper(rest[a]); x = join(rest, a + 1, b); }
+            if (b > a && rstLike(rest[a])) { rst = str::upper(rest[a]); x = join(rest, a + 1, b); }
             else x = join(rest, a, b);
         };
         half(0, n, q.rstSent, q.stx);
@@ -135,7 +129,7 @@ MergeResult mergeConfirmations(Logbook& log, const std::string& text, QslSource 
         if (best < 0) { r.unmatched++; continue; }
         r.matched++;
         LogQso q = qs[(size_t)best];
-        auto has = [&](const char* k) { const auto it = f.find(k); return it != f.end() && (upper(it->second) == "Y" || upper(it->second) == "V"); };
+        auto has = [&](const char* k) { const auto it = f.find(k); return it != f.end() && (str::upper(it->second) == "Y" || str::upper(it->second) == "V"); };
         bool changed = false;
         const bool wasConf = q.confirmed();
         switch (src) {
@@ -218,8 +212,8 @@ bool logBackupDue(const std::string& dir, double now, double minGap) {
 // ---- TQSL ----
 std::string tqslCommand(const std::string& tqsl, const std::string& location, const std::string& file) {
     auto q = [](const std::string& v) { std::string o; for (char c : v) if (c != '"' && c != '\n' && c != '\r') o += c; return "\"" + o + "\""; };
-    std::string c = q(trim(tqsl).empty() ? "tqsl" : trim(tqsl)) + " -q -d -u -a compliant -x";
-    if (!trim(location).empty()) c += " -l " + q(trim(location));
+    std::string c = q(str::trimSpace(tqsl).empty() ? "tqsl" : str::trimSpace(tqsl)) + " -q -d -u -a compliant -x";
+    if (!str::trimSpace(location).empty()) c += " -l " + q(str::trimSpace(location));
     return c + " " + q(file);
 }
 bool tqslOk(int code) { return code == 0 || code == 9; }
@@ -235,7 +229,7 @@ const char* programName(Program p) {
     }
 }
 Program programFromName(const std::string& s) {
-    const std::string u = upper(trim(s));
+    const std::string u = str::upper(str::trimSpace(s));
     if (u == "POTA") return Program::Pota;
     if (u == "SOTA") return Program::Sota;
     if (u == "WWFF") return Program::Wwff;
@@ -315,7 +309,7 @@ ActivationProgress activationProgress(const std::vector<LogQso>& log, const Acti
         if (!carries(q, a.prog, ref) || dayOf(q.startUtc) != day) continue;
         if (a.prog == Program::Sota && a.startUtc > 0 && q.startUtc < a.startUtc) continue;
         const std::string band = q.band.empty() ? bandNameFor(q.freqHz) : q.band;
-        const std::string key = a.prog == Program::Sota ? baseCall(q.call) : baseCall(q.call) + "|" + band + "|" + upper(q.mode);
+        const std::string key = a.prog == Program::Sota ? baseCall(q.call) : baseCall(q.call) + "|" + band + "|" + str::upper(q.mode);
         if (!seen.insert(key).second) continue;
         pr.qsos++;
         pr.perBand[band]++;
@@ -324,7 +318,7 @@ ActivationProgress activationProgress(const std::vector<LogQso>& log, const Acti
     return pr;
 }
 std::string potaFileName(const std::string& myCall, const std::string& ref, double utc) {
-    std::string c = upper(myCall);
+    std::string c = str::upper(myCall);
     std::replace(c.begin(), c.end(), '/', '_');
     return c + "@" + refNormal(ref) + "-" + adifDate(utc) + ".adi";
 }
@@ -343,10 +337,10 @@ std::string sotaCsv(const std::vector<LogQso>& log, const std::string& summit, c
         char f[32];
         if (q.freqHz > 0) snprintf(f, sizeof f, "%gMHz", std::round(q.freqHz / 100.0) / 1e4);   // 100 Hz steps: 7.0325MHz
         else snprintf(f, sizeof f, "%s", "");
-        const std::string mode = modeClass(q.mode) == "PHONE" ? (upper(q.mode) == "FM" ? "FM" : "SSB") : upper(q.mode);
+        const std::string mode = modeClass(q.mode) == "PHONE" ? (str::upper(q.mode) == "FM" ? "FM" : "SSB") : str::upper(q.mode);
         const std::string theirs = extraOf(q, "SOTA_REF");
-        o += "V2," + upper(q.myCall.empty() ? myCall : q.myCall) + "," + refNormal(summit) + "," + d.substr(6, 2) + "/" + d.substr(4, 2) + "/" + d.substr(2, 2) +
-             "," + t.substr(0, 4) + "," + f + "," + mode + "," + upper(q.call) + "," + theirs + ",\n";
+        o += "V2," + str::upper(q.myCall.empty() ? myCall : q.myCall) + "," + refNormal(summit) + "," + d.substr(6, 2) + "/" + d.substr(4, 2) + "/" + d.substr(2, 2) +
+             "," + t.substr(0, 4) + "," + f + "," + mode + "," + str::upper(q.call) + "," + theirs + ",\n";
     }
     return o;
 }

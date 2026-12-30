@@ -2480,24 +2480,7 @@ Nothing is recorded while the silence gate holds the sound off.	Er wordt niets o
 Reset to the preset	Terug naar de voorinstelling
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Automatische versterking
-AGC settings	AGC-instellingen
-Let AGC turn the amp on/off by itself	AGC mag de versterker zelf aan- en uitzetten
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Standaard uit. Als dit uit staat, verstelt de AGC alleen LNA en VGA en komt hij nooit aan de versterker: die blijft zoals jij hem hebt ingesteld. De versterker is de eerste trap en kan door sterke signalen beschadigd raken.
-This radio has no amp for the AGC to switch.	Deze radio heeft geen versterker die de AGC kan schakelen.
-The amp can fry itself on strong signals while on	De versterker kan bij sterke signalen doorbranden zolang hij aan staat
-Aims for: %s	Doel: %s
-wide channel: ADC headroom	breed kanaal: ADC-ruimte
-narrow channel: lowest noise, neighbours kept out	smal kanaal: laagste ruis, buren buiten
-pulsed signals: peaks decide	gepulste signalen: de pieken beslissen
-strong stations: front end protected	sterke zenders: ingang beschermd
 Now: %s	Nu: %s
-cut after an overload	verlaagd na een overbelasting
-lowering the gain	versterking wordt verlaagd
-raising the gain	versterking wordt verhoogd
-strong neighbour: front gain limited	sterke buur: ingangsversterking beperkt
-decoder locked: gain frozen	decoder vergrendeld: versterking bevroren
-at the end of the gain range	aan het eind van het versterkingsbereik
-holding the level	niveau wordt vastgehouden
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	CTCSS-toon
 Choose a signal in the list.	Kies een signaal in de lijst.
@@ -6960,7 +6943,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Frequentie MHz
 Pages	Pagina's
 no pages yet	nog geen pagina's
-least attenuation: this radio sets its own level	minste demping: deze radio stelt zijn eigen niveau in
 can be damaged by strong signals	kan beschadigd raken door sterke signalen
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	De versterker kan zichzelf stukbranden bij sterke signalen terwijl hij aan staat. Laat hem uit tenzij de antenne zwak is en er niets sterks in de buurt is.
 IP datagrams	IP-datagrammen

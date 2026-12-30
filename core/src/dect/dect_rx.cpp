@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DECT monitor (see dect_rx.h).
+#include "../dsp/gfsk_front.h"
 #include "dect2/dect/dect_rx.h"
 #include "dect2/dsp/gen_util.h"
 #include <algorithm>
@@ -39,15 +40,8 @@ struct DectReceiver::Impl {
     std::atomic<double> centerHz{0};
 
     double rate = 0, offset = 0;
-    int64_t nIn = 0;
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
-    int L = 1;
-    std::vector<float> taps, hr, hi;
-    int hp = 0;
-    double step = 1;
-    int64_t outK = 0;
-    std::complex<float> yF{0, 0}, prevY{0, 0};
+    GfskFront front;
+    std::complex<float> prevY{0, 0};
     float box[kSps] = {}; int boxPos = 0; float boxSum = 0;
     std::vector<float> meanBuf; int meanPos = 0; double meanSum = 0;
     float pwBuf[kMean] = {}; int pwPos = 0; double pwSum = 0, noiseFloor = 1e30;
@@ -62,28 +56,11 @@ struct DectReceiver::Impl {
     double nextReport = 0, lastGood = -100;
     double snrAvg = 0, thrAvg = 0;
 
-    double sigSec() const { return rate > 0 ? nIn / rate : 0; }
+    double sigSec() const { return rate > 0 ? front.nIn / rate : 0; }
 
     void initFront() {
-        lo = 1; loCount = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-        step = rate / kOut;
-        L = std::max(15, (int)std::ceil(13.0 * rate / 1e6)) | 1;
-        taps.assign((size_t)L, 0.f);
-        const double fc = 650e3 / rate;   // the GFSK main lobe (about +-0.7 MHz) passes
-        double sum = 0;
-        for (int i = 0; i < L; i++) {
-            const double m = i - (L - 1) / 2.0;
-            const double s = m == 0 ? 2 * fc : std::sin(2 * kPi * fc * m) / (kPi * m);
-            const double w = 0.54 - 0.46 * std::cos(2 * kPi * i / (L - 1));
-            taps[(size_t)i] = (float)(s * w);
-            sum += s * w;
-        }
-        for (float& t : taps) t = (float)(t / sum);
-        std::reverse(taps.begin(), taps.end());
-        hr.assign((size_t)L * 2, 0.f); hi.assign((size_t)L * 2, 0.f); hp = 0;
-        outK = 0; nIn = 0;
-        yF = prevY = std::complex<float>(0, 0);
+        front.start(rate, offset, kOut, 13.0);
+        prevY = std::complex<float>(0, 0);
     }
     void resetDemod() {
         for (float& b : box) b = 0;
@@ -107,35 +84,6 @@ struct DectReceiver::Impl {
         const uint64_t seq = tel.seq;
         tel = DectTelemetry(); tel.seq = seq; tel.inputRate = rate;
         baseIdx.clear(); phase.clear(); lastBase = -1; snrAvg = thrAvg = 0;
-    }
-
-    void input(float re, float im) {
-        // the two complex products written out (the same bits as std::complex<double>, without its NaN-recovery call)
-        const double lr = lo.real(), li = lo.imag(), sr = loStep.real(), si = loStep.imag();
-        const std::complex<double> v((double)re * lr - (double)im * li, (double)re * li + (double)im * lr);
-        lo = std::complex<double>(lr * sr - li * si, lr * si + li * sr);
-        if (++loCount >= 4096) { lo /= std::abs(lo); loCount = 0; }
-        hr[(size_t)hp] = hr[(size_t)(hp + L)] = (float)v.real();
-        hi[(size_t)hp] = hi[(size_t)(hp + L)] = (float)v.imag();
-        hp = hp + 1 == L ? 0 : hp + 1;
-        const int64_t i = nIn;
-        double t = outK * step;
-        int64_t f = (int64_t)std::floor(t);
-        if (i != f && i != f + 1) return;
-        float o[2];
-        genutil::dot2(taps.data(), hr.data() + hp, hi.data() + hp, L, o);
-        const std::complex<float> y(o[0], o[1]);
-        for (;;) {
-            t = outK * step; f = (int64_t)std::floor(t);
-            const float fr = (float)(t - (double)f);
-            if (i == f) {
-                yF = y;
-                if (fr < 1e-6f) { outK++; demod(y); continue; }
-                break;
-            }
-            if (i == f + 1) { outK++; demod(yF * (1 - fr) + y * fr); continue; }
-            break;
-        }
     }
 
     bool burstOn = false;
@@ -336,16 +284,16 @@ void DectReceiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false)) m.resetState();
     if (m.clearReq.exchange(false)) m.clearAll();
     if (m.rate < dectTuning().minSampleRate - 1 || n == 0) {
-        if (m.rate > 0) { m.nIn += (int64_t)n; if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); } }
+        if (m.rate > 0) { m.front.nIn += (int64_t)n; if ((double)m.front.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); } }
         return;
     }
     for (size_t i = 0; i < n; i++) {
         float re = x[i].real(), im = x[i].imag();
         if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
         m.power += (double)re * re + (double)im * im;
-        m.input(re, im);
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.process(); m.nextReport += 0.25 * m.rate; m.report(); }
+        m.front.input(re, im, [&m](std::complex<float> y) { m.demod(y); });
+        m.front.nIn++;
+        if ((double)m.front.nIn >= m.nextReport) { m.process(); m.nextReport += 0.25 * m.rate; m.report(); }
     }
     m.nPower += (int64_t)n;
     m.process();

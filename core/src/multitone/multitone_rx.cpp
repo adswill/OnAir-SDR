@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Multitone paging detector (see multitone_rx.h): the front end of the pager receiver, an FM discriminator, then a per-transmission analysis.
+#include "../dsp/decimation.h"
 #include "dect2/multitone/multitone_rx.h"
 #include "dect2/multitone/multitone_tel.h"
 #include "dect2/dmr/dmr_dsp.h"
@@ -29,28 +30,6 @@ constexpr int kAudDecim = 6;                  // 48 kHz -> 8 kHz audio for the s
 constexpr int kWin = 512, kHop = 256, kFftN = 1024;
 constexpr double kAudRate = kWork / kAudDecim;
 constexpr double kLoHz = 60, kHiHz = 3300;
-
-int pickDecimation(double fs) {
-    const int hi = std::max(1, (int)std::floor(fs / kMidRate));
-    const int lo = std::max(1, (int)std::floor(fs / 130000.0));
-    auto largestPrime = [](int v) { int lp = 1; for (int p = 2; p <= v; p++) while (v % p == 0) { lp = p; v /= p; } return lp; };
-    int best = hi, bestPrime = largestPrime(hi);
-    for (int d = hi; d >= lo; d--) {
-        const int lp = largestPrime(d);
-        if (lp <= 7) { best = d; break; }
-        if (lp < bestPrime) { best = d; bestPrime = lp; }
-    }
-    return best;
-}
-
-std::vector<int> splitFactors(int d) {
-    std::vector<int> primes;
-    for (int p = 2; d > 1;) { if (d % p == 0) { primes.push_back(p); d /= p; } else p++; }
-    std::sort(primes.rbegin(), primes.rend());
-    std::vector<int> stages;
-    for (int p : primes) { if (!stages.empty() && stages.back() * p <= 8) stages.back() *= p; else stages.push_back(p); }
-    return stages;
-}
 
 float pctF(std::vector<float> v, double q) {
     if (v.empty()) return 0;
@@ -121,7 +100,7 @@ struct MultitoneReceiver::Impl {
         stages.clear();
         offPhase = 0;
         if (r >= multitoneTuning().minSampleRate - 1) {
-            const int d = pickDecimation(r);
+            const int d = pickDecimation(r, kMidRate, 130000.0);
             double rr = r;
             for (int f : splitFactors(d)) {
                 stages.emplace_back();

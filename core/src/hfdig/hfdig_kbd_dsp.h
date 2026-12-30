@@ -104,13 +104,11 @@ private:
 };
 
 // ------------------------------------------------------------------ convolutional code
-inline int parity32(unsigned v) { return dect2::bits::parity((uint32_t)v); }
-
 class ConvEnc {
 public:
     ConvEnc(int k, unsigned p1, unsigned p2) : mask_((1u << k) - 1), p1_(p1), p2_(p2) {}
     // two bits: bit 0 from the first polynomial, bit 1 from the second
-    int encode(int bit) { sh_ = (sh_ << 1) | (bit ? 1u : 0u); const unsigned s = sh_ & mask_; return parity32(p1_ & s) | (parity32(p2_ & s) << 1); }
+    int encode(int bit) { sh_ = (sh_ << 1) | (bit ? 1u : 0u); const unsigned s = sh_ & mask_; return bits::parity32(p1_ & s) | (bits::parity32(p2_ & s) << 1); }
     void reset() { sh_ = 0; }
 private:
     unsigned sh_ = 0, mask_, p1_, p2_;
@@ -122,7 +120,7 @@ public:
     static constexpr int kPath = 256;
     Viterbi(int k, unsigned p1, unsigned p2, int traceback) : nst_(1 << (k - 1)), trace_(traceback) {
         out_.resize((size_t)1 << k);
-        for (unsigned i = 0; i < out_.size(); i++) out_[i] = (uint8_t)(parity32(p1 & i) | (parity32(p2 & i) << 1));
+        for (unsigned i = 0; i < out_.size(); i++) out_[i] = (uint8_t)(bits::parity32(p1 & i) | (bits::parity32(p2 & i) << 1));
         met_.assign((size_t)kPath * nst_, 0);
         hist_.assign((size_t)kPath * nst_, 0);
         seq_.assign(kPath, 0);

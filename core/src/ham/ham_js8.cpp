@@ -3,6 +3,7 @@
 
 // Ham JS8: messages to frames, frames to slot audio, the sender queue and the gated send (ham_js8.h).
 #include "dect2/ham/ham_js8.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -11,7 +12,6 @@ namespace dect2::ham {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-std::string up(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 bool groupOk(const std::string& s) {   // "@ALLCALL", "@HB" ...
     if (s.size() < 2 || s[0] != '@') return false;
     for (size_t i = 1; i < s.size(); i++) if (!isalnum((unsigned char)s[i])) return false;
@@ -23,7 +23,7 @@ bool js8Heartbeat(const std::string& call, const std::string& grid, std::vector<
     out.clear();
     if (!hamCallValid(call)) { err = "enter a valid callsign"; return false; }
     js8::TxFrame f{};
-    if (!js8::packHeartbeat(up(call), up(grid).substr(0, 4), f.bits)) { err = "this callsign or grid cannot be sent in a heartbeat"; return false; }
+    if (!js8::packHeartbeat(str::upper(call), str::upper(grid).substr(0, 4), f.bits)) { err = "this callsign or grid cannot be sent in a heartbeat"; return false; }
     f.flags = js8::kFirst | js8::kLast;
     out.push_back(f);
     err.clear();
@@ -34,7 +34,7 @@ bool js8Cq(const std::string& call, const std::string& grid, std::vector<js8::Tx
     out.clear();
     if (!hamCallValid(call)) { err = "enter a valid callsign"; return false; }
     js8::TxFrame f{};
-    if (!js8::packCq(up(call), up(grid).substr(0, 4), 0, f.bits)) { err = "this callsign or grid cannot be sent in a CQ"; return false; }
+    if (!js8::packCq(str::upper(call), str::upper(grid).substr(0, 4), 0, f.bits)) { err = "this callsign or grid cannot be sent in a CQ"; return false; }
     f.flags = js8::kFirst | js8::kLast;
     out.push_back(f);
     err.clear();
@@ -44,12 +44,12 @@ bool js8Cq(const std::string& call, const std::string& grid, std::vector<js8::Tx
 bool js8Directed(const std::string& from, const std::string& toIn, const std::string& cmd, int num, const std::string& text,
                  std::vector<js8::TxFrame>& out, std::string& err) {
     out.clear();
-    const std::string to = up(toIn);
+    const std::string to = str::upper(toIn);
     if (!hamCallValid(from)) { err = "enter a valid callsign"; return false; }
     if (!hamCallValid(to) && !groupOk(to)) { err = "\"" + toIn + "\" is not a callsign or @GROUP"; return false; }
     int code = js8::commandCode(cmd.empty() ? " " : cmd);
     if (code < 0) { err = "unknown JS8 command \"" + cmd + "\""; return false; }
-    out = js8::buildMessage(up(from), to, code, num, up(text));
+    out = js8::buildMessage(str::upper(from), to, code, num, str::upper(text));
     if (out.empty()) { err = "the message cannot be sent in JS8"; return false; }
     if ((int)out.size() > kJs8MaxFrames) { err = "the message is too long (" + std::to_string(out.size()) + " frames, " + std::to_string(kJs8MaxFrames) + " at most)"; out.clear(); return false; }
     err.clear();

@@ -5,6 +5,7 @@
 #include "dect2/net/netgate.h"
 #include "../app.h"
 #include "../state/results_export.h"
+#include "tv_scan_rows.h"
 #include <random>
 
 void scanTabCommon(App& a);
@@ -15,24 +16,47 @@ static void scanTabMode(App& a);
 void scanTab(App& a) { scanDbHost(a, scanTabMode); }
 
 static void scanTabMode(App& a) {
+    tabsWantRoom();   // the list of what is found needs the height; the services of the tuned channel below it stay as a strip
     if (const ModeUi* mu = modeUi(a.family)) { if (mu->scan) mu->scan(a); else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Scanning is not available for this mode yet. Tune with the frequency field.")); ImGui::PopTextWrapPos(); } return; }
     if (a.dabMode) { dabScanTab(a); return; }
     if (a.fmMode) { fmScanTab(a); return; }
     scanTabCommon(a);
 }
 
+static void scanDemo(ScanProgress& p, std::vector<ScanRow>& live, std::vector<ScanResult>& res) {
+    auto add = [&](double mhz, ScanState st, const char* std, bool lock, const char* mode, std::vector<std::string> sv) {
+        ScanRow w; w.state = st;
+        w.result.freqMHz = mhz; w.result.standard = std; w.result.t2 = w.result.seen = lock; w.result.levelDbfs = -48 - std::fmod(mhz, 7); w.result.mode = mode;
+        w.result.snrDb = lock ? 24.5f : 0; w.result.services = std::move(sv);
+        live.push_back(w);
+        if (st == ScanState::Final) res.push_back(w.result);
+    };
+    live.clear(); res.clear();
+    add(474, ScanState::Final, "DVB-T2", true, "T2-Base SISO 32K 1/128 PP7 ext", {"News One [HD]", "Sport One [HD]", "Film One"});
+    add(482, ScanState::Final, "DVB-T2", false, "", {});
+    add(490, ScanState::Decoding, "DVB-T", true, "8K 1/4 64-QAM 2/3", {});
+    add(514, ScanState::NamesPending, "DVB-T", true, "8K 1/4 64-QAM 3/4", {"service 101", "service 102"});
+    add(538, ScanState::Doubtful, "DVB-T2", false, "", {});
+    add(562, ScanState::Named, "DVB-T", false, "", {});
+    p = ScanProgress(); p.running = true; p.total = 49; p.index = 17; p.currentMHz = 490; p.phase = "reading services";
+}
+
 // The scan tab of the TV modes: DVB, ATSC, ATSC 3.0, ISDB-T and (through its ModeUi) DTMB share it. The scanner picks the standard from the flags.
 void scanTabCommon(App& a) {
     const bool dtmb = a.family == 7;   // the DTMB family, see engineStd()
     ScanProgress pr = a.scanner.progress();
+    auto live = a.scanner.rows();      // before the results: a channel finished in between is then in both, never in neither
     auto res = a.scanner.results();
+    static const bool demo = getenv("DECT2_SCANDEMO") != nullptr;   // dev/test only: a made-up running scan for --shot runs, no radio needed
+    if (demo) scanDemo(pr, live, res);
+    const std::vector<ScanRow> shown = tvscan::rows(pr.running, live, res);
     if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) a.devIdx = 0;   // a rescan that found fewer radios must not leave the choice dangling
     int hw = -1;
     // the radio chosen in the toolbar, else the first one in the list (a radio's first entry is its default input; the later ones are
     // its other antenna sockets)
     if (a.devices[a.devIdx].isRadio()) hw = a.devIdx;
     else for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[i].isRadio()) { hw = i; break; }
-    if (hw < 0) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Scanning needs a radio (HackRF, Airspy, SDRplay, ...).")); ImGui::PopTextWrapPos(); } return; }
+    if (hw < 0 && !demo) { { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Scanning needs a radio (HackRF, Airspy, SDRplay, ...).")); ImGui::PopTextWrapPos(); } return; }
     static std::string scanErr;
     ImGui::BeginDisabled(pr.running);
     // The ranges come from the band plan (Scan tab > Band plan: a country, or the user's own file); "None" keeps the lists below.
@@ -93,7 +117,7 @@ void scanTabCommon(App& a) {
     flowNext(); ImGui::Checkbox(tr("detect bandwidth"), &a.scanCfg.autoBandwidth);
     flowEnd();
     ImGui::EndDisabled();
-    ImGui::Checkbox(tr("read service names (slower, ~9 s per mux)"), &a.scanCfg.identifyServices);
+    ImGui::Checkbox(tr("read service names (slower)"), &a.scanCfg.identifyServices);
     ImGui::Checkbox(tr("optimise the gain on every signal found (up to ~12 s each)"), &a.scanCfg.autoGain);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Auto gain's \"Optimise once\" on each occupied channel before it is decoded: the gain with the best MER that does not overload.\n"
                                                         "The next channel starts from it. The amp and the antenna power stay as you set them.");
@@ -120,14 +144,18 @@ void scanTabCommon(App& a) {
             }
         }
         ImGui::SameLine();
-        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%s  (uses the gains from the toolbar; stops the receiver while scanning)"), pr.phase.c_str()); ImGui::PopTextWrapPos(); }
+        { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%s  (uses the gains from the toolbar; stops the receiver while scanning)"), pr.phase == "finished" ? tr("finished") : tr(pr.phase.c_str())); ImGui::PopTextWrapPos(); }
         if (!scanErr.empty()) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.3f, 1), tr("Cannot scan: %s"), scanErr.c_str());
     } else {
         if (ImGui::Button(tr("  Stop scan  "))) a.scanner.stop();
         ImGui::SameLine();
-        ImGui::ProgressBar(pr.total ? (float)pr.index / pr.total : 0, ImVec2(260 * gUi, 0));
-        ImGui::SameLine();
-        ImGui::Text("%.1f MHz - %s", pr.currentMHz, pr.phase.c_str());
+        ImGui::ProgressBar(pr.total ? (float)pr.index / pr.total : 0, ImVec2(std::min(260 * gUi, ImGui::GetContentRegionAvail().x), 0));
+        const tvscan::Say say = tvscan::progressText(pr, shown, a.scanCfg.identifyServices);
+        char line[200];
+        if (say.counted) snprintf(line, sizeof line, tr(say.text), say.done, say.total); else snprintf(line, sizeof line, "%s", tr(say.text));
+        ImGui::PushTextWrapPos(0);   // its own line: beside the bar it was cut off in a narrow panel
+        if (pr.currentMHz > 0) ImGui::Text("%s - %.1f MHz", line, pr.currentMHz); else ImGui::TextUnformatted(line);
+        ImGui::PopTextWrapPos();
     }
     {
         static std::string note;
@@ -152,26 +180,28 @@ void scanTabCommon(App& a) {
     ImGui::SameLine();
     ImGui::Checkbox(tr("Show services from all scanned transponders"), &a.scanShowAll);
     bool satScan = false;   // "Transponder" only for a satellite scan; a terrestrial one lists channels
-    for (const auto& r : res) if (r.seen && r.standard.rfind("DVB-S", 0) == 0) satScan = true;
+    for (const auto& w : shown) if (w.result.standard.rfind("DVB-S", 0) == 0) satScan = true;
     // scrolls sideways in a narrow panel instead of squeezing the headers to "m..."
-    if (ImGui::BeginTable("scan", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit)) {
+    if (ImGui::BeginTable("scan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupScrollFreeze(1, 1);
         ImGui::TableSetupColumn(tr(satScan ? "Transponder MHz" : "Channel MHz"), ImGuiTableColumnFlags_WidthFixed, 110 * gUi);
         ImGui::TableSetupColumn(tr("level"), ImGuiTableColumnFlags_WidthFixed, 90 * gUi);
         ImGui::TableSetupColumn(tr("result"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
+        ImGui::TableSetupColumn(tr("state"), ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
         ImGui::TableSetupColumn(tr("mode"), ImGuiTableColumnFlags_WidthFixed, 240 * gUi);
         ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
         ImGui::TableSetupColumn("PLP", ImGuiTableColumnFlags_WidthFixed, 180 * gUi);
         ImGui::TableSetupColumn(tr("services"), ImGuiTableColumnFlags_WidthFixed, 320 * gUi);
         ImGui::TableHeadersRow();
-        for (size_t i = 0; i < res.size(); i++) {
-            auto& r = res[i];
-            if (!r.seen) continue;   // only the channels where the scanned standard was found: not the empty ones, nor signals of another kind
-            if (!a.scanShowAll && std::fabs(r.freqMHz - a.freqMhz) > std::max(0.5, r.bwMhz * 0.5)) continue;   // only the transponder being received
+        for (const ScanRow& w : shown) {
+            const ScanResult& r = w.result;
+            const bool done = w.state == ScanState::Final;
+            if (!a.scanShowAll && !pr.running && std::fabs(r.freqMHz - a.freqMhz) > std::max(0.5, r.bwMhz * 0.5)) continue;   // only the transponder being received
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            char lbl[32]; snprintf(lbl, sizeof lbl, "%.1f##%zu", r.freqMHz, i);
-            if (ImGui::Selectable(lbl, false, ImGuiSelectableFlags_SpanAllColumns) && !pr.running) {
+            char lbl[48]; snprintf(lbl, sizeof lbl, "%.1f##%.0f", r.freqMHz, r.freqMHz * 1e6);   // by frequency: rows appear above this one while the scan runs
+            if (ImGui::Selectable(lbl, false, ImGuiSelectableFlags_SpanAllColumns) && hw >= 0) {
+                if (pr.running) { a.scanner.stop(); a.scanWasRunning = false; }   // the scan holds the radio; this channel is started, not the receiver the scan stopped
                 a.freqMhz = r.freqMHz; a.bwIdx = r.bwMhz >= 7.5 ? 0 : 1;
                 for (int k = 0; k < (int)(sizeof(kBw) / sizeof(kBw[0])); k++) if (kBw[k].mhz == r.bwMhz) a.bwIdx = k;
                 a.tune.centerHz = a.freqMhz * 1e6; applyBandwidth(a);
@@ -182,14 +212,16 @@ void scanTabCommon(App& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Click to tune the receiver to this channel"));
             ImGui::TableNextColumn(); ImGui::Text("%.1f dBFS", r.levelDbfs);
             ImGui::TableNextColumn();
-            if (r.t2) ImGui::TextColored(ImVec4(0.4f, 1, 0.5f, 1), "%s", r.standard.c_str()); else ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), tr("too weak"));
+            if (r.t2) ImGui::TextColored(ImVec4(0.4f, 1, 0.5f, 1), "%s", r.standard.c_str()); else if (!done) ImGui::TextUnformatted(r.standard.c_str()); else ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), tr("too weak"));
+            ImGui::TableNextColumn();
+            { const char* st = tr(tvscan::stateText(w, a.scanCfg.identifyServices, tvscan::readingGuides(pr))); if (done) ImGui::TextDisabled("%s", st); else ImGui::TextUnformatted(st); }
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.mode.c_str());
             ImGui::TableNextColumn(); if (r.t2) { if (r.snrDb != 0 || r.standard != "ATSC 3.0") ImGui::Text("%.1f dB", r.snrDb); else ImGui::TextDisabled("-"); }   // the ATSC 3.0 receiver reports no SNR
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.plpInfo.c_str());
             ImGui::TableNextColumn();
             std::string sv;
             for (auto& x : r.services) { if (!sv.empty()) sv += ",  "; sv += x; }
-            if (sv.empty() && !r.t2) sv = r.note;
+            if (sv.empty() && !r.t2 && done) sv = r.note;
             if (!r.unsupported.empty()) sv = (sv.empty() ? "" : sv + "  ") + "! " + r.unsupported[0];
             ImGui::TextWrapped("%s", tr(sv.c_str()));
         }

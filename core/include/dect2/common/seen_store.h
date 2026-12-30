@@ -56,7 +56,6 @@ public:
     const std::unordered_map<std::string, SeenId>& ids() const { return ids_; }
     double farthestKm() const { return farKm_; }
     const std::string& farthestId() const { return farId_; }
-    int64_t farthestUtc() const { return farUtc_; }
     bool dirty() const { return dirty_; }
     void clearDirty() { dirty_ = false; }
     // text form: one record per line; parse() replaces everything (false on a file that is not a store)

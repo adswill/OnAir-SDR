@@ -191,7 +191,6 @@ public:
     void advance(double dtSeconds);
     int64_t utcNow() const;
     bool haveStreamTime() const;
-    ServiceKey currentTs() const;      // onid / tsid seen on the SDT, sid 0
     std::string serviceName(const ServiceKey& k) const;
     std::vector<LocalTimeOffset> zones() const;
     uint64_t sections() const;         // EIT sections accepted

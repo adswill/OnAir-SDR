@@ -67,7 +67,6 @@ public:
     // Blocking (run it on a worker thread): the cache when fresh, else the online service when it is switched on and has an account
     // (logs in when there is no session yet, and once more when the session has expired), stored in the cache. False + err when nothing was found.
     bool lookup(const std::string& call, double nowUtc, CallbookEntry& out, std::string& err);
-    void forgetSession();                              // the account changed
     int requests() const { return requests_; }        // made since start (tests)
 private:
     bool store(const CallbookEntry& e);

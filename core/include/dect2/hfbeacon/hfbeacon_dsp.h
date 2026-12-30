@@ -41,7 +41,6 @@ public:
     bool loadResults(const std::string& blob);
     const std::vector<Beacon>& beacons() const;
     double rate1() const;                                 // the stage 1 output rate, Hz
-    std::string debugRuns(int beacon) const;              // the channel's latest on / off runs, for diagnosis
     uint64_t falseRuns() const;                           // runs started in channels with no beacon of the right kind active (tests)
 
 private:

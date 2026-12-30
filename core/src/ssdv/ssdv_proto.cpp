@@ -1,5 +1,6 @@
 // SSDV packet check, picture assembly and the test-signal side, see ssdv_proto.h. Uses stb_image / stb_image_write.
 #include "dect2/ssdv/ssdv_proto.h"
+#include "dect2/common/endian.h"
 #include "ssdv_jpeg.h"
 #include "ssdv_rs.h"
 #include <algorithm>
@@ -39,12 +40,10 @@ uint32_t crc32(const uint8_t* d, int n) {
     return ~c;
 }
 
-uint32_t be32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
-void putBe32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 
 bool crcGood(const uint8_t* pkt) {
     const int end = kHeader + payloadSize(pkt);
-    return crc32(pkt + 1, end - 1) == be32(pkt + end) && pkt[9] && pkt[10];
+    return crc32(pkt + 1, end - 1) == endian::loadBe32(pkt + end) && pkt[9] && pkt[10];
 }
 
 // Callsign: up to six characters in base 40, the first one in the lowest digit; 0 is '-', 1 .. 10 the digits, 14 .. 39 the letters
@@ -75,7 +74,7 @@ std::string unpackCall(uint32_t v) {
 Info header(const uint8_t* p) {
     Info i;
     i.type = p[1] == kTypeNoFec ? 1 : 0;
-    i.call = unpackCall(be32(p + 2));
+    i.call = unpackCall(endian::loadBe32(p + 2));
     i.imageId = p[6];
     i.packetId = (p[7] << 8) | p[8];
     i.width = p[9] * 16; i.height = p[10] * 16;
@@ -324,7 +323,7 @@ std::vector<std::array<uint8_t, kPktSize>> encodePackets(const std::vector<uint8
         const int mcu = s == starts.end() ? 0xFFFF : s->second.second;
         p[0] = kSync;
         p[1] = noFec ? kTypeNoFec : kTypeFec;
-        putBe32(&p[2], cs);
+        endian::storeBe32(&p[2], cs);
         p[6] = (uint8_t)imageId;
         p[7] = (uint8_t)(n >> 8); p[8] = (uint8_t)n;
         p[9] = (uint8_t)(src.width / 16); p[10] = (uint8_t)(src.height / 16);
@@ -332,7 +331,7 @@ std::vector<std::array<uint8_t, kPktSize>> encodePackets(const std::vector<uint8
         p[12] = (uint8_t)offset;
         p[13] = (uint8_t)(mcu >> 8); p[14] = (uint8_t)mcu;
         std::memcpy(&p[kHeader], &w.out[(size_t)n * size], (size_t)size);
-        putBe32(&p[kHeader + size], crc32(&p[1], kHeader + size - 1));
+        endian::storeBe32(&p[kHeader + size], crc32(&p[1], kHeader + size - 1));
         if (!noFec) rsParity(&p[1], &p[1 + kRsData]);
         out.push_back(p);
     }

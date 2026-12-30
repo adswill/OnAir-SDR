@@ -12,6 +12,7 @@
 #include "dect2/goesdcs/goesdcs_tel.h"
 #include "dcs_cic.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <atomic>
@@ -138,8 +139,6 @@ struct GoesDcsReceiver::Impl {
 
     dcs::Plan plan() const { const int p = planReq.load(); return p < 0 ? dcs::planForCentre(centreReq.load()) : (dcs::Plan)p; }
 
-    static int64_t nowUtc() { return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-
     void resetState() {
         fw = 0;
         slots.clear(); cands.clear(); black.clear();
@@ -161,7 +160,7 @@ struct GoesDcsReceiver::Impl {
         wf.assign((size_t)kDcsWfRows * kDcsWfCols, 0);
         spec.assign(kDcsWfCols, 0.f);
         const int64_t s = startReq.load();
-        baseUtc = s ? s : nowUtc();
+        baseUtc = s ? s : unixNow();
         nIn = 0; nextPub = 0; timeSec = 0;
         bestSnr = 0;
         dirty = true;

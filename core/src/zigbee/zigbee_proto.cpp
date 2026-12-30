@@ -160,9 +160,6 @@ const char* vendorOfExt(uint64_t ext) {
 }
 
 namespace {
-uint16_t le16(const uint8_t* p) { return (uint16_t)dect2::endian::loadLe16(p); }
-uint32_t le32(const uint8_t* p) { return (uint32_t)dect2::endian::loadLe32(p); }
-uint64_t le64(const uint8_t* p) { return (uint64_t)dect2::endian::loadLe64(p); }
 }
 
 std::string srcText(const Frame& f) {
@@ -190,8 +187,8 @@ void parseAps(Frame& f, const uint8_t* p, size_t n) {
         if (f.apsDelivery == 0 || f.apsDelivery == 2) { if (n < i + 1) return; f.apsDestEp = p[i++]; }
         else if (f.apsDelivery == 3) { if (n < i + 2) return; f.apsDestEp = -1; i += 2; }
         if (n < i + 6) return;
-        f.apsCluster = le16(p + i); i += 2;
-        f.apsProfile = le16(p + i); i += 2;
+        f.apsCluster = endian::loadLe16(p + i); i += 2;
+        f.apsProfile = endian::loadLe16(p + i); i += 2;
         f.apsSrcEp = p[i++];
         f.apsCounter = p[i++];
         (void)ext;
@@ -205,8 +202,8 @@ void parseAps(Frame& f, const uint8_t* p, size_t n) {
             if (n > i) f.apsCounter = p[i];
         } else if (n >= i + 6) {
             f.apsDestEp = p[i]; i += 1;
-            f.apsCluster = le16(p + i); i += 2;
-            f.apsProfile = le16(p + i); i += 2;
+            f.apsCluster = endian::loadLe16(p + i); i += 2;
+            f.apsProfile = endian::loadLe16(p + i); i += 2;
             f.apsSrcEp = p[i++];
             if (n > i) f.apsCounter = p[i];
         }
@@ -217,7 +214,7 @@ void parseAps(Frame& f, const uint8_t* p, size_t n) {
 
 bool parseNwk(Frame& f, const uint8_t* p, size_t n) {
     if (n < 8) return false;
-    const int fc = le16(p);
+    const int fc = endian::loadLe16(p);
     const int proto = fc >> 2 & 15;
     if (proto != 1 && proto != 2) return false;
     f.nwkType = fc & 3;
@@ -229,20 +226,20 @@ bool parseNwk(Frame& f, const uint8_t* p, size_t n) {
     f.nwkSourceRoute = (fc >> 10 & 1) != 0;
     f.nwkHasDestExt = (fc >> 11 & 1) != 0;
     f.nwkHasSrcExt = (fc >> 12 & 1) != 0;
-    f.nwkDest = le16(p + 2);
-    f.nwkSrc = le16(p + 4);
+    f.nwkDest = endian::loadLe16(p + 2);
+    f.nwkSrc = endian::loadLe16(p + 4);
     f.nwkRadius = p[6];
     f.nwkSeq = p[7];
     size_t i = 8;
-    if (f.nwkHasDestExt) { if (n < i + 8) return false; f.nwkDestExt = le64(p + i); i += 8; }
-    if (f.nwkHasSrcExt) { if (n < i + 8) return false; f.nwkSrcExt = le64(p + i); i += 8; }
+    if (f.nwkHasDestExt) { if (n < i + 8) return false; f.nwkDestExt = endian::loadLe64(p + i); i += 8; }
+    if (f.nwkHasSrcExt) { if (n < i + 8) return false; f.nwkSrcExt = endian::loadLe64(p + i); i += 8; }
     if (f.nwkMulticast) { if (n < i + 1) return false; i += 1; }
     if (f.nwkSourceRoute) {
         if (n < i + 2) return false;
         const size_t cnt = p[i];
         if (n < i + 2 + 2 * cnt) return false;
         f.nwkRelayIndex = p[i + 1];
-        for (size_t k = 0; k < cnt; k++) f.nwkRelays.push_back(le16(p + i + 2 + 2 * k));
+        for (size_t k = 0; k < cnt; k++) f.nwkRelays.push_back(endian::loadLe16(p + i + 2 + 2 * k));
         i += 2 + 2 * cnt;
     }
     f.hasNwk = true;
@@ -265,7 +262,7 @@ void parseBeaconPayload(Frame& f, const uint8_t* p, size_t n) {
     f.routerCapacity = (p[2] >> 2 & 1) != 0;
     f.depth = p[2] >> 3 & 15;
     f.endDeviceCapacity = (p[2] >> 7 & 1) != 0;
-    f.extPanId = le64(p + 3);
+    f.extPanId = endian::loadLe64(p + 3);
     f.nwkUpdateId = p[14];
 }
 
@@ -306,7 +303,7 @@ Frame parse(const uint8_t* d, size_t total) {
     Frame f;
     if (total < 3) return f;
     const size_t n = total >= 2 ? total - 2 : total;   // without the FCS
-    const int fc = le16(d);
+    const int fc = endian::loadLe16(d);
     f.type = fc & 7;
     f.secured = (fc >> 3 & 1) != 0;
     f.pending = (fc >> 4 & 1) != 0;
@@ -334,20 +331,20 @@ Frame parse(const uint8_t* d, size_t total) {
         else if (f.destMode == 3 && f.srcMode == 3) destPan = c;
         else { destPan = true; srcPan = !c; }
     }
-    if (destPan) { if (n < i + 2) return f; f.destPan = le16(d + i); i += 2; f.hasDestPan = true; }
-    if (f.destMode == 2) { if (n < i + 2) return f; f.destShort = le16(d + i); i += 2; }
-    else if (f.destMode == 3) { if (n < i + 8) return f; f.destExt = le64(d + i); i += 8; }
-    if (srcPan) { if (n < i + 2) return f; f.srcPan = le16(d + i); i += 2; f.hasSrcPan = true; }
+    if (destPan) { if (n < i + 2) return f; f.destPan = endian::loadLe16(d + i); i += 2; f.hasDestPan = true; }
+    if (f.destMode == 2) { if (n < i + 2) return f; f.destShort = endian::loadLe16(d + i); i += 2; }
+    else if (f.destMode == 3) { if (n < i + 8) return f; f.destExt = endian::loadLe64(d + i); i += 8; }
+    if (srcPan) { if (n < i + 2) return f; f.srcPan = endian::loadLe16(d + i); i += 2; f.hasSrcPan = true; }
     else if (f.srcMode != 0 && f.hasDestPan) { f.srcPan = f.destPan; f.hasSrcPan = true; }
-    if (f.srcMode == 2) { if (n < i + 2) return f; f.srcShort = le16(d + i); i += 2; }
-    else if (f.srcMode == 3) { if (n < i + 8) return f; f.srcExt = le64(d + i); i += 8; }
+    if (f.srcMode == 2) { if (n < i + 2) return f; f.srcShort = endian::loadLe16(d + i); i += 2; }
+    else if (f.srcMode == 3) { if (n < i + 8) return f; f.srcExt = endian::loadLe64(d + i); i += 8; }
     size_t mic = 0;
     if (f.secured) {   // auxiliary security header
         if (n < i + 1) return f;
         const int sc = d[i++];
         const int level = sc & 7, keyMode = sc >> 3 & 3;
         const bool noCounter = f.version >= 2 && (sc >> 5 & 1);
-        if (!noCounter) { if (n < i + 4) return f; f.frameCounter = le32(d + i); i += 4; }
+        if (!noCounter) { if (n < i + 4) return f; f.frameCounter = endian::loadLe32(d + i); i += 4; }
         i += keyMode == 0 ? 0 : keyMode == 1 ? 1 : keyMode == 2 ? 5 : 9;
         if (n < i) return f;
         f.secLevel = level; f.secKeyMode = keyMode;
@@ -374,7 +371,7 @@ Frame parse(const uint8_t* d, size_t total) {
     if (f.type == Beacon) {
         size_t k = 0;
         if (pl >= 2) {
-            const int sf = le16(p);
+            const int sf = endian::loadLe16(p);
             f.superframe = true;
             f.beaconOrder = sf & 15; f.superframeOrder = sf >> 4 & 15;
             f.panCoordinator = (sf >> 14 & 1) != 0;   // bit 14 = PAN coordinator, bit 15 = association permit (2006)
@@ -410,7 +407,7 @@ Frame parse(const uint8_t* d, size_t total) {
             extra = b;
         } else if (f.command == 2 && pl >= 4) {
             const int st = p[3];
-            snprintf(b, sizeof b, ": address 0x%04X, %s", le16(p + 1), st == 0 ? "joined" : st == 1 ? "PAN at capacity" : st == 2 ? "access denied" : "refused");
+            snprintf(b, sizeof b, ": address 0x%04X, %s", endian::loadLe16(p + 1), st == 0 ? "joined" : st == 1 ? "PAN at capacity" : st == 2 ? "access denied" : "refused");
             extra = b;
         }
         f.info = std::string(macCommandName(f.command)) + extra;
@@ -444,8 +441,6 @@ Frame parse(const uint8_t* d, size_t total) {
 // ------------------------------------------------------------------ builders
 
 namespace {
-void put16(std::vector<uint8_t>& v, uint16_t x) { dect2::endian::putLe16(v, x); }
-void put64(std::vector<uint8_t>& v, uint64_t x) { dect2::endian::putLe64(v, x); }
 }
 
 std::vector<uint8_t> buildMac(const MacBuild& b) {
@@ -458,21 +453,21 @@ std::vector<uint8_t> buildMac(const MacBuild& b) {
     const bool comp = b.panCompress && both;
     if (comp) fc |= 1 << 6;
     fc |= (b.destMode & 3) << 10 | (b.version & 3) << 12 | (b.srcMode & 3) << 14;
-    put16(v, (uint16_t)fc);
+    endian::putLe16(v, (uint16_t)fc);
     v.push_back(b.seq);
-    if (b.destMode) put16(v, b.destPan);
-    if (b.destMode == 2) put16(v, b.destShort); else if (b.destMode == 3) put64(v, b.destExt);
-    if (b.srcMode && !comp) put16(v, b.srcPan);
-    if (b.srcMode == 2) put16(v, b.srcShort); else if (b.srcMode == 3) put64(v, b.srcExt);
+    if (b.destMode) endian::putLe16(v, b.destPan);
+    if (b.destMode == 2) endian::putLe16(v, b.destShort); else if (b.destMode == 3) endian::putLe64(v, b.destExt);
+    if (b.srcMode && !comp) endian::putLe16(v, b.srcPan);
+    if (b.srcMode == 2) endian::putLe16(v, b.srcShort); else if (b.srcMode == 3) endian::putLe64(v, b.srcExt);
     v.insert(v.end(), b.payload.begin(), b.payload.end());
     const uint16_t c = crc16(v.data(), v.size());
-    put16(v, c);
+    endian::putLe16(v, c);
     return v;
 }
 
 std::vector<uint8_t> zbBeaconPayload(int sp, int ver, bool router, bool endDev, int depth, uint64_t extPan, int upd) {
     std::vector<uint8_t> v = {0, (uint8_t)(sp & 15 | (ver & 15) << 4), (uint8_t)((router ? 4 : 0) | (depth & 15) << 3 | (endDev ? 0x80 : 0))};
-    put64(v, extPan);
+    endian::putLe64(v, extPan);
     v.push_back(0xFF); v.push_back(0xFF); v.push_back(0xFF);   // tx offset
     v.push_back((uint8_t)upd);
     return v;
@@ -485,14 +480,14 @@ std::vector<uint8_t> buildNwk(const NwkBuild& b) {
     if (b.destExt) fc |= 1 << 11;
     if (b.srcExt) fc |= 1 << 12;
     if (!b.relays.empty()) fc |= 1 << 10;
-    put16(v, (uint16_t)fc);
-    put16(v, b.dest); put16(v, b.src);
+    endian::putLe16(v, (uint16_t)fc);
+    endian::putLe16(v, b.dest); endian::putLe16(v, b.src);
     v.push_back((uint8_t)b.radius); v.push_back((uint8_t)b.seq);
-    if (b.destExt) put64(v, b.destExtAddr);
-    if (b.srcExt) put64(v, b.srcExtAddr);
+    if (b.destExt) endian::putLe64(v, b.destExtAddr);
+    if (b.srcExt) endian::putLe64(v, b.srcExtAddr);
     if (!b.relays.empty()) {
         v.push_back((uint8_t)b.relays.size()); v.push_back((uint8_t)b.relayIndex);
-        for (uint16_t r : b.relays) put16(v, r);
+        for (uint16_t r : b.relays) endian::putLe16(v, r);
     }
     v.insert(v.end(), b.payload.begin(), b.payload.end());
     return v;

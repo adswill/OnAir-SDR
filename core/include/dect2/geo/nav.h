@@ -312,7 +312,7 @@ inline std::string navEtaText(double s) {
 }
 inline const char* navCompass(double deg) {
     static const char* const n[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-    return n[(int)std::lround(kinWrap360(deg) / 45.0) % 8];
+    return n[(int)std::lround(dsp::wrap360(deg) / 45.0) % 8];
 }
 
 } // namespace dect2::geo

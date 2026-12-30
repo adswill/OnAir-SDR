@@ -78,18 +78,6 @@ static const std::vector<uint8_t>& referenceCached(int count) {
 
 std::vector<uint8_t> referenceSequence(int count) { return referenceCached(count); }
 
-std::vector<uint8_t> referenceSequenceSlow(int count) {
-    std::vector<uint8_t> r(count);
-    int x[13] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1};   // x1 .. x13
-    for (int i = 0; i < count; i++) {
-        r[i] = x[12];
-        int fb = x[8] ^ x[9] ^ x[11] ^ x[12];   // 1 + X^9 + X^10 + X^12 + X^13
-        for (int j = 12; j > 0; j--) x[j] = x[j - 1];
-        x[0] = fb;
-    }
-    return r;
-}
-
 double preamblePilotAmplitude(const PreambleParams& p) {
     double db = 0;
     if (p.fftSize == 8192) db = p.dx == 16 ? 5.3 : p.dx == 8 ? 3.6 : p.dx == 6 ? 2.9 : p.dx == 4 ? 1.8 : 0.9;
@@ -118,13 +106,6 @@ std::vector<int> preambleDataCarriers(const PreambleParams& p, int cred) {
     std::vector<int> v;
     for (int k = 0; k < (int)kind.size(); k++) if (kind[k] == 0) v.push_back(k);
     return v;
-}
-
-int preamblePilotCount(const PreambleParams& p, int cred) {
-    auto kind = carrierKinds(p, cred);
-    int n = 0;
-    for (auto k : kind) n += k != 0;
-    return n;
 }
 
 static std::vector<int> interleaverUncached(int fftSize, int nData, int l);

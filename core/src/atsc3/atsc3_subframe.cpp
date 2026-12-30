@@ -77,8 +77,6 @@ std::vector<int> additionalCps(const SubframeParams& s) {
     return v;
 }
 
-int cunitOf(int fft) { return fft == 8192 ? 96 : fft == 16384 ? 192 : 384; }
-
 } // namespace
 
 int spDx(int p) { return kDx[p & 15]; }

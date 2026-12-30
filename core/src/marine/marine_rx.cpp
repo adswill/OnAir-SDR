@@ -43,7 +43,6 @@ Enabled chooseServices(int service, double f) {
     return e;
 }
 
-int64_t wallNow() { return dect2::unixNow(); }
 } // namespace
 
 namespace {
@@ -128,7 +127,7 @@ struct MarineReceiver::Impl {
 
     void onNavtex(const NavtexMessage& m0) {
         NavtexMessage m = m0;
-        m.rxSec = secs(); m.rxTime = wallNow();
+        m.rxSec = secs(); m.rxTime = unixNow();
         std::lock_guard<std::mutex> lk(telMu);
         for (auto& e : tel.navtex) {
             if (e.header == m.header && e.text == m.text && !e.textCut && e.complete == m.complete) { e.repeats++; e.rxSec = m.rxSec; e.rxTime = m.rxTime; return; }
@@ -162,7 +161,7 @@ struct MarineReceiver::Impl {
         DscCall c = c0;
         c.vhf = vhfPath;
         c.freqHz = carrierHz >= 0 ? carrierHz : (vhfPath ? 156.525e6 : freqHz.load());
-        c.rxSec = secs(); c.rxTime = wallNow();
+        c.rxSec = secs(); c.rxTime = unixNow();
         if (automation::wants(automation::FDsc)) {   // the automations (automation/engine.h)
             automation::Event ev("dsc.call");
             ev.at(automation::wallNow(), "Marine", c.freqHz);

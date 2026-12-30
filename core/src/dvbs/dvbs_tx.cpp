@@ -20,7 +20,7 @@ bool isNull(const uint8_t* p) { return p[0] == 0x47 && ((p[1] & 0x1F) << 8 | p[2
 // ============================================================================ DVB-S
 class TxS1 : public DvbsTxSource {
 public:
-    TxS1(const DvbsTxConfig& c, std::function<void(uint8_t*)> ts) : rate_(c.rate), ts_(std::move(ts)), enc_(c.rate), inter_(false) {}
+    TxS1(const DvbsTxConfig& c, std::function<void(uint8_t*)> ts) : ts_(std::move(ts)), enc_(c.rate), inter_(false) {}
     void generate(cf32* out, size_t n) override {
         for (size_t i = 0; i < n; i++) {
             while (pos_ >= syms_.size()) refill();
@@ -50,7 +50,6 @@ private:
         pos_ = 0;
         for (size_t i = 0; i < syms_.size(); i++) syms_[i] = cf32((1 - 2 * all[2 * i]) * dect2::math::k1OverSqrt2f, (1 - 2 * all[2 * i + 1]) * dect2::math::k1OverSqrt2f);
     }
-    int rate_;
     std::function<void(uint8_t*)> ts_;
     dvbt::InnerEncoder enc_;
     dvbt::ConvInterleaver inter_;
@@ -239,8 +238,6 @@ private:
 };
 
 } // namespace
-
-const std::vector<VcmStep>& dvbsVcmCycle() { return kVcm; }
 
 std::unique_ptr<DvbsTxSource> makeDvbsTx(const DvbsTxConfig& cfg, std::function<void(uint8_t*)> ts) {
     if (cfg.standard == 1) return std::make_unique<TxS1>(cfg, std::move(ts));

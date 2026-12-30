@@ -19,7 +19,6 @@ struct DscFreq {
     int weight;               // dwell weight in the scanner: distress channels are visited more often
 };
 const std::vector<DscFreq>& dscFrequencies();      // 47 CFR 80.359 / RR Appendix 17: distress and safety, worldwide and series A / B calling channels
-const char* dscGroupName(DscGroup g);
 
 // One row of the "Marine bands" table.
 struct MarineBand {

@@ -3,6 +3,7 @@
 
 // Channel plan and access rules of the trunk pool: parsing, lookup and CSV (see trunkpool.h).
 #include "dect2/trunkpool/trunkpool.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -29,17 +30,9 @@ const char* protoName(Proto p) {
     default: return "other";
     }
 }
-bool protoDigitalVoice(Proto p) { return p != Proto::Mpt1327 && p != Proto::Ltr && p != Proto::Other && p != Proto::MotorolaTypeII; }   // EDACS: the analog calls are followed as carriers; both need the radio only
 
 namespace {
 
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 // Quoted fields, "" escapes; the line is one record
 std::vector<std::string> splitCsv(const std::string& line) {
     std::vector<std::string> out;
@@ -51,10 +44,10 @@ std::vector<std::string> splitCsv(const std::string& line) {
             if (c == '"') { if (i + 1 < line.size() && line[i + 1] == '"') { cur += '"'; i++; } else q = false; }
             else cur += c;
         } else if (c == '"') q = true;
-        else if (c == ',' || c == '\t' || c == ';') { out.push_back(trim(cur)); cur.clear(); }
+        else if (c == ',' || c == '\t' || c == ';') { out.push_back(str::trimSpace(cur)); cur.clear(); }
         else cur += c;
     }
-    out.push_back(trim(cur));
+    out.push_back(str::trimSpace(cur));
     return out;
 }
 std::vector<std::string> lines(const std::string& t) {
@@ -106,7 +99,7 @@ void addErr(std::string* err, int* skipped, int line, const char* why) {
     if (err && err->size() < 300) *err += "line " + std::to_string(line) + ": " + why + "; ";
 }
 int col(const std::vector<std::string>& h, std::initializer_list<const char*> names) {
-    for (size_t i = 0; i < h.size(); i++) for (const char* n : names) if (lower(h[i]) == n) return (int)i;
+    for (size_t i = 0; i < h.size(); i++) for (const char* n : names) if (str::lower(h[i]) == n) return (int)i;
     return -1;
 }
 
@@ -133,10 +126,10 @@ int ChannelPlan::importCsv(const std::string& text, std::string* err, int* skipp
     int cChan = -1, cFreq = -1;   // a table with a header row
     for (const std::string& raw : lines(text)) {
         lineNo++;
-        const std::string ln = trim(raw);
+        const std::string ln = str::trimSpace(raw);
         if (ln.empty() || ln[0] == '#') continue;
         const std::vector<std::string> f = splitCsv(ln);
-        const std::string k = lower(f[0]);
+        const std::string k = str::lower(f[0]);
         if (k == "system") {
             long long w = -1, s = -1, n = -1;
             if (f.size() < 2) { addErr(err, skipped, lineNo, "system row needs a name"); continue; }
@@ -222,7 +215,7 @@ int AccessList::importCsv(const std::string& text, std::string* err, int* skippe
     bool header = false;
     for (const std::string& raw : lines(text)) {
         lineNo++;
-        const std::string ln = trim(raw);
+        const std::string ln = str::trimSpace(raw);
         if (ln.empty() || ln[0] == '#') continue;
         const std::vector<std::string> f = splitCsv(ln);
         if (!header) {   // the first row names the columns
@@ -248,9 +241,9 @@ int AccessList::importCsv(const std::string& text, std::string* err, int* skippe
         if (lo < 0 || hi < lo || hi > 0xFFFFFF) { addErr(err, skipped, lineNo, "id out of range"); continue; }
         AccessRule r;
         r.lo = (int)lo; r.hi = (int)hi;
-        const std::string kind = lower(cell(cKind));
+        const std::string kind = str::lower(cell(cKind));
         r.kind = (kind == "unit" || kind == "radio" || kind == "id") ? AccessRule::Unit : AccessRule::Talkgroup;
-        const std::string act = lower(cell(cAct));
+        const std::string act = str::lower(cell(cAct));
         if (!act.empty() && act != "allow" && act != "deny") { addErr(err, skipped, lineNo, "action is allow or deny"); continue; }
         r.act = act == "deny" ? AccessRule::Deny : AccessRule::Allow;
         const std::string mode = cell(cMode);
@@ -258,7 +251,7 @@ int AccessList::importCsv(const std::string& text, std::string* err, int* skippe
         long long pr = 0;
         if (!cell(cPri).empty() && (!integer(cell(cPri), pr) || pr < 0 || pr > 10)) { addErr(err, skipped, lineNo, "priority is 0 to 10"); continue; }
         r.priority = (int)pr;
-        const std::string rec = lower(cell(cRec));
+        const std::string rec = str::lower(cell(cRec));
         r.record = !(rec == "0" || rec == "no" || rec == "false" || rec == "off");
         r.label = cell(cLab);
         add(r);

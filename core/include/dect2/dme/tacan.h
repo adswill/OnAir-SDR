@@ -21,7 +21,6 @@ public:
     double radialDeg() const { return radial_; }    // 0..360: the radial of the beacon the receiver sits on
     float depth15() const { return d15_; }
     float depth135() const { return d135_; }
-    int mainBursts() const { return nMain_; }
 private:
     struct P { double t; float a; };
     struct Cycle { double a[5][5] = {}, b[5] = {}, n = 0; };

@@ -24,26 +24,16 @@ struct YFactor { double y = 0, trx = 0, gainPerK = 0; bool ok = false; };
 // hot / cold load powers (linear, same units) with their physical temperatures: Y = Phot / Pcold, Trx = (Thot - Y Tcold) / (Y - 1),
 // gainPerK = (Phot - Pcold) / (Thot - Tcold) (power units per kelvin of system noise)
 YFactor yFactor(double pHot, double pCold, double tHotK, double tColdK);
-// the same per bin; trx and gain per bin are returned in the vectors
-struct YFactorSpec { std::vector<double> trx, gainPerK; double trxMedian = 0; bool ok = false; };
-YFactorSpec yFactorSpectrum(const std::vector<double>& hot, const std::vector<double>& cold, double tHotK, double tColdK);
 // Tsys = Trx + Tsky + Tspill (the cold sky about 3 K + atmosphere + ground spill; the caller says how much)
 inline double tsysFromTrx(double trx, double tSkyAndSpill) { return trx + tSkyAndSpill; }
 
 // position switching: Ta = Tsys (on - off) / off per bin
 std::vector<double> antennaTemperature(const std::vector<double>& on, const std::vector<double>& off, double tsysK);
-// total power calibrated with a Y-factor gain: Ta = (P - Poff) / gainPerK
-std::vector<double> antennaTemperaturePower(const std::vector<double>& p, const std::vector<double>& off, const std::vector<double>& gainPerK);
-// dB above the baseline (10 log10 of the ratio of y to its baseline)
-std::vector<double> dbAboveBaseline(const std::vector<double>& y, const std::vector<double>& baseline);
 // running median of window w (odd, edges shortened); the median-filter baseline is this with a wide window
 std::vector<double> medianFilter(const std::vector<double>& y, int w);
 // per-bin gain (ripple) from a flat-field spectrum (a noise source or a long off-source average): flat / medianFilter(flat, smoothW), 1 = flat
 std::vector<double> perBinGain(const std::vector<double>& flat, int smoothW);
 std::vector<double> applyGain(const std::vector<double>& s, const std::vector<double>& gain);   // s[i] / gain[i]
-// frequency switching with two phases a, b (b = shifted by shiftBins): (a - b) / b, then folded: the line appears positive at its place and
-// negative a shift away; the fold adds the negative image back (at +shiftBins), halving noise power. Returns the folded spectrum.
-std::vector<double> frequencySwitchFold(const std::vector<double>& a, const std::vector<double>& b, int shiftBins);
 
 // ------------------------------------------------------------------------------------------------------------------------ RFI
 struct RfiParams { int medianW = 31; double sigma = 5.0; double skLimit = 5.0; };
@@ -74,15 +64,12 @@ Hor horizontal(const Eq& eDate, double jd, double latDeg, double lonEastDeg, boo
 struct ObserverVelocity { double rotation = 0, orbit = 0, sun = 0, total = 0; };
 enum class Lsr { Kinematic /* IAU standard solar motion */, Dynamical /* Schoenrich et al. 2010 */ };
 ObserverVelocity observerVelocity(const Eq& srcJ2000, double jd, double latDeg, double lonEastDeg, Lsr lsr = Lsr::Kinematic);
-// the radio-convention radial velocity measured at the antenna (v_topo, positive receding) -> LSR frame
-inline double lsrVelocity(double vTopoKms, const ObserverVelocity& o) { return vTopoKms + o.total; }
 // Earth's barycentric-ish velocity (heliocentric orbit, Sun's reflex neglected: <= 0.015 km/s) as equatorial components, km/s
 void earthVelocity(double jd, double v[3]);
 Eq solarApexJ2000(Lsr lsr = Lsr::Kinematic, double* speedKms = nullptr);
 
 // ------------------------------------------------------------------------------------------------------------------ pointing
 enum class Body { Galactic, Sun, Moon, CasA, CygA, SgrA, Custom };
-const char* bodyName(Body b);
 // where a body is, in equatorial coordinates of the date (galactic and custom bodies from `target`)
 Eq bodyPosition(Body b, double jd, const Eq& targetJ2000, double* distanceKm = nullptr);
 Hor bodyHorizontal(Body b, double jd, double latDeg, double lonEastDeg, const Eq& targetJ2000, bool refraction = false);

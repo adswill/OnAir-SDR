@@ -28,17 +28,6 @@ const char* timeSrcName(TimeSrc s) {
     default: return "none";
     }
 }
-int timeSrcRank(TimeSrc s) {
-    switch (s) {
-    case TimeSrc::GpsHw: return 1;
-    case TimeSrc::Gnss: return 2;
-    case TimeSrc::CommonView: return 3;
-    case TimeSrc::Ptp: return 4;
-    case TimeSrc::Ntp: return 5;
-    case TimeSrc::System: return 6;
-    default: return 99;
-    }
-}
 double timeSrcTypicalNs(TimeSrc s) {
     switch (s) {
     case TimeSrc::GpsHw: return 100;
@@ -62,19 +51,6 @@ TimeMark systemClockMark(int kind, double sampleS, int64_t nowNs, double userSig
     m.sigmaNs = std::max(1000.0, buf * 0.5e9);
     m.biasNs = userSigmaUs > 0 ? userSigmaUs * 1e3 : timeSrcTypicalNs(m.src);
     return m;
-}
-
-bool gnssMark(const GnssTime& g, double streamToLocalS, double alignSigmaNs, TimeMark& out) {
-    if (!g.valid || !(g.unixAtSignal > 0) || !std::isfinite(g.unixAtSignal)) return false;
-    const double sec = std::floor(g.unixAtSignal);
-    out.src = TimeSrc::Gnss;
-    out.sampleS = g.signalS + streamToLocalS;
-    out.utcNs = (int64_t)sec * 1000000000LL + (int64_t)std::llround((g.unixAtSignal - sec) * 1e9);
-    const double tdop = g.tdop > 0 ? g.tdop : 1.5;
-    const double rms = g.residualRmsM > 0 ? g.residualRmsM : 5.0;
-    out.sigmaNs = std::max(20.0, tdop * rms / kC * 1e9);
-    out.biasNs = std::max(0.0, alignSigmaNs);
-    return true;
 }
 
 // ---------------------------------------------------------------- sample clock

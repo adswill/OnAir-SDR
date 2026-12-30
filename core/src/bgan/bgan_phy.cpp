@@ -131,10 +131,6 @@ int bearerCount() { return int(sizeof kBearers / sizeof kBearers[0]); }
 const Bearer& bearer(int i) { return kBearers[i]; }
 const char* subtypeName(int s) { return s >= 0 && s < kSubtypes ? kSub[s] : "?"; }
 const uint64_t* uniqueWords() { return kUw; }
-int bearerUwIndexFromName(const char* name) {
-    for (int i = 0; i < bearerCount(); i++) if (!std::strcmp(kBearers[i].name, name)) return i;
-    return -1;
-}
 
 const Table* table(int family, int subtype) {
     if (family < 0 || family >= 12 || subtype < 0 || subtype >= kSubtypes) return nullptr;

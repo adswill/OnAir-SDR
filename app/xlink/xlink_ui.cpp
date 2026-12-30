@@ -3,6 +3,7 @@
 
 // Extra links screens: the links heard and their frames. Receive only; encrypted payloads stay structure only.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/xlink/xlink_proto.h"
@@ -99,10 +100,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Frame"), !on ? 0 : a.rx.xlink.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

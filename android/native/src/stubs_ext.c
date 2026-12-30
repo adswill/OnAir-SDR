@@ -143,6 +143,7 @@ KEEP long libusb_free_device_list(void) { return -1; }
 KEEP long libusb_free_transfer(void) { return -1; }
 KEEP long libusb_get_active_config_descriptor(void) { return -1; }
 KEEP long libusb_get_bus_number(void) { return -1; }
+KEEP void* libusb_get_device(void) { return NULL; }   /* DVB-T by the RTL-SDR's own chip (source_rtltv.cpp) */
 KEEP long libusb_get_device_address(void) { return -1; }
 KEEP long libusb_get_device_descriptor(void) { return -1; }
 KEEP long libusb_get_device_list(void) { return -1; }
@@ -157,6 +158,7 @@ KEEP long libusb_kernel_driver_active(void) { return -1; }
 KEEP long libusb_open(void) { return -1; }
 KEEP long libusb_release_interface(void) { return -1; }
 KEEP long libusb_set_configuration(void) { return -1; }
+KEEP long libusb_reset_device(void) { return -1; }   /* the same */
 KEEP long libusb_submit_transfer(void) { return -1; }
 #endif
 KEEP long swr_alloc_set_opts2(void) { return -1; }

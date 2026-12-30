@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <set>
 #include "dect2/common/diag.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
@@ -380,7 +381,6 @@ bool exportRecording(const RecordingEntry& e, const std::string& destDir, std::s
 
 // ---- the recorder ------------------------------------------------------------------------------------------------------------------------------
 namespace {
-double steadyNow() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 int systemUtcOffset(int64_t t) {
     const std::time_t tt = (std::time_t)t;
     std::tm g{};
@@ -425,9 +425,9 @@ uint64_t Recorder::freeBytes() const {
 void Recorder::feed(const uint8_t* pkts, size_t n, const TsSnapshot& snap, int muxKey) {
     std::lock_guard<std::mutex> lk(mu_);
     curMux_ = muxKey;
-    lastFeedWall_ = steadyNow();
+    lastFeedWall_ = steadyNowSec();
     lastSnap_ = snap;
-    const double now = steadyNow();
+    const double now = steadyNowSec();
     for (auto& sp : sessions_) {
         Session& s = *sp;
         if (s.muxKey != muxKey && s.muxKey != 0) continue;
@@ -460,7 +460,7 @@ void Recorder::startLocked(RecJob& j, int64_t now) {
         j.state = RecJob::Failed;
         return;
     }
-    s->startWall = s->lastData = steadyNow();
+    s->startWall = s->lastData = steadyNowSec();
     RecordingEntry& e = s->entry;
     e.tsPath = s->path; e.title = j.title; e.description = !j.epg.extended.empty() ? j.epg.extended : j.epg.text; e.serviceName = j.serviceName;
     e.svc = j.svc; e.start = j.start; e.end = j.end; e.recStart = now; e.status = "recording"; e.epg = j.epg;
@@ -486,7 +486,7 @@ void Recorder::startLocked(RecJob& j, int64_t now) {
 void Recorder::finishLocked(Session& s, RecJob::State st, const std::string& err) {
     s.writer.close();
     s.entry.recEnd = (int64_t)std::time(nullptr);
-    s.entry.seconds = steadyNow() - s.startWall;
+    s.entry.seconds = steadyNowSec() - s.startWall;
     s.entry.bytes = s.writer.bytes();
     s.entry.droppedPackets = s.writer.droppedPackets();
     s.entry.error = err;
@@ -510,7 +510,7 @@ void Recorder::finishLocked(Session& s, RecJob::State st, const std::string& err
 bool Recorder::tick(int64_t now) {
     std::lock_guard<std::mutex> lk(mu_);
     bool changed = false;
-    const double wall = steadyNow();
+    const double wall = steadyNowSec();
     // running sessions
     for (size_t i = 0; i < sessions_.size();) {
         Session& s = *sessions_[i];
@@ -585,7 +585,7 @@ int Recorder::wantedMux(int64_t now) const {
 std::vector<RecSessionInfo> Recorder::active() const {
     std::lock_guard<std::mutex> lk(mu_);
     std::vector<RecSessionInfo> r;
-    for (auto& s : sessions_) r.push_back({s->jobId, s->path, s->writer.bytes(), s->writer.droppedPackets(), steadyNow() - s->startWall, s->writer.failed()});
+    for (auto& s : sessions_) r.push_back({s->jobId, s->path, s->writer.bytes(), s->writer.droppedPackets(), steadyNowSec() - s->startWall, s->writer.failed()});
     return r;
 }
 

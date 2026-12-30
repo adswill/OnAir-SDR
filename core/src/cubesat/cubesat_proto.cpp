@@ -11,6 +11,7 @@
 #include <sstream>
 #include "dect2/common/bits.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 
 namespace dect2 {
 namespace cubesat {
@@ -187,13 +188,11 @@ namespace {
 
 const uint16_t kGolayP[12] = {0x8ed, 0x1db, 0x3b5, 0x769, 0xed1, 0xda3, 0xb47, 0x68f, 0xd1d, 0xa3b, 0x477, 0xffe};
 
-int parity(uint32_t v) { return dect2::bits::parity(v); }
-int popcount(uint32_t v) { return dect2::bits::popcount(v); }
 
 uint32_t golaySyndrome(uint32_t w) {
     const uint32_t data = w & 0xFFF, par = (w >> 12) & 0xFFF;
     uint32_t s = 0;
-    for (int i = 0; i < 12; i++) s |= (uint32_t)(parity(kGolayP[i] & data) ^ ((par >> (11 - i)) & 1)) << (11 - i);
+    for (int i = 0; i < 12; i++) s |= (uint32_t)(bits::parity32(kGolayP[i] & data) ^ ((par >> (11 - i)) & 1)) << (11 - i);
     return s;
 }
 
@@ -221,7 +220,7 @@ struct GolayTable {
 uint32_t golayEncode(uint32_t d) {
     d &= 0xFFF;
     uint32_t p = 0;
-    for (int i = 0; i < 12; i++) p |= (uint32_t)parity(kGolayP[i] & d) << (11 - i);
+    for (int i = 0; i < 12; i++) p |= (uint32_t)bits::parity32(kGolayP[i] & d) << (11 - i);
     return (p << 12) | d;
 }
 
@@ -230,7 +229,7 @@ int golayDecode(uint32_t w, int* errs) {
     w &= 0xFFFFFF;
     const int32_t e = T.err[golaySyndrome(w)];
     if (e < 0) return -1;
-    if (errs) *errs = popcount((uint32_t)e);
+    if (errs) *errs = bits::popcount32((uint32_t)e);
     return (int)((w ^ (uint32_t)e) & 0xFFF);
 }
 
@@ -252,8 +251,6 @@ void ccsdsRandomize(uint8_t* d, size_t n) {
 
 // ---------------------------------------------------------------- frames
 
-static void putAsm(std::vector<uint8_t>& v, uint32_t a) { for (int k = 3; k >= 0; k--) v.push_back((uint8_t)(a >> (8 * k))); }
-
 static std::vector<uint8_t> rsBlock(const std::vector<uint8_t>& d) {
     std::vector<uint8_t> b(d.begin(), d.begin() + (ptrdiff_t)std::min(d.size(), (size_t)kRsMaxData));
     uint8_t p[kRsParity];
@@ -266,7 +263,7 @@ std::vector<uint8_t> ax100Mode5Encode(const std::vector<uint8_t>& csp) {
     std::vector<uint8_t> b = rsBlock(csp);
     ccsdsRandomize(b.data(), b.size());
     std::vector<uint8_t> v;
-    putAsm(v, kAsmAx100);
+    endian::putBe32(v, kAsmAx100);
     const uint32_t g = golayEncode((uint32_t)(b.size() & 0xFF) | kAx100Scrambler | kAx100Rs);
     v.push_back((uint8_t)(g >> 16)); v.push_back((uint8_t)(g >> 8)); v.push_back((uint8_t)g);
     v.insert(v.end(), b.begin(), b.end());
@@ -284,7 +281,7 @@ std::vector<uint8_t> ccsdsEncode(const std::vector<uint8_t>& data, int frameLen)
     d.insert(d.end(), p, p + kRsParity);
     ccsdsRandomize(d.data(), d.size());
     std::vector<uint8_t> v;
-    putAsm(v, kAsmCcsds);
+    endian::putBe32(v, kAsmCcsds);
     v.insert(v.end(), d.begin(), d.end());
     return v;
 }

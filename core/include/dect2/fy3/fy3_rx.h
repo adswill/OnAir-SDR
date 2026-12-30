@@ -55,7 +55,6 @@ private:
 
 // One class a product, for the places that make a receiver with a default constructor (the sensitivity harness, the tests)
 struct Fy3AhrptReceiver : Fy3Receiver { Fy3AhrptReceiver() : Fy3Receiver(0) {} };
-struct Fy3MptReceiver : Fy3Receiver { Fy3MptReceiver() : Fy3Receiver(1) {} };
 
 ModeTuning fy3AhrptTuning();   // engine standard 237 (family 235)
 ModeTuning fy3MptTuning();     // engine standard 238 (family 236)

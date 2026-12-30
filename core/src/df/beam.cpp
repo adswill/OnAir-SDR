@@ -116,13 +116,6 @@ BeamBank::BeamBank(BeamBankConfig c) : cfg_(std::move(c)), r_((int)cfg_.array.po
     recompute();
 }
 
-void BeamBank::setBeam(int i, const BeamSpec& s) {
-    if (i < 0 || i >= kMaxBeams) return;
-    if (i >= (int)cfg_.beams.size()) cfg_.beams.resize(i + 1);
-    cfg_.beams[i] = s;
-    recompute();
-}
-
 void BeamBank::recompute() {
     const int n = cfg_.array.n();
     CMat r = r_;

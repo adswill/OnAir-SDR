@@ -38,9 +38,7 @@ struct FmDxAlert {
 
 class FmDxLog {
 public:
-    void setHomeCountry(const std::string& iso) { home_ = iso; }   // "" : learned from what is heard most
     std::string homeCountry() const;
-    void setMinAboveDb(float db) { minAbove_ = db; }
     void setLearnSeconds(int64_t s) { learnSec_ = s; }    // no alerts before this much listening (the first look at the band)
     // A station heard now. aboveDb: over the noise floor. Returns an alert the first time a foreign PI shows up on a frequency, once learned.
     FmDxAlert observe(int64_t now, double mhz, int pi, int ecc, const std::string& ps, float aboveDb);

@@ -7,6 +7,7 @@
 // file is in the data folder (the Satellites tab downloads them), and the instruments heard.
 // Both modes use the same code; the template argument is the product (0 AHRPT, 1 MPT).
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "dect2/fy3/fy3_proto.h"
@@ -16,7 +17,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -75,13 +75,6 @@ void loadState(int p) {
 
 bool live(const App& a, int p) { return a.engine.running() && a.rx.standard == (p ? 237 : 236); }   // the engine reports its standard code minus one
 const Fy3Telemetry& tel(const App& a, int p) { return p ? a.rx.fy3m : a.rx.fy3a; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 // --- colour composites and channels ---------------------------------------------------------------------------------------------------------
 struct Comp { int r, g, b; bool invB; const char* label; };
@@ -405,19 +398,14 @@ template <int P> void panels(App& a) {
 }
 
 template <int P> void status(App& a) {
-    const bool run = a.engine.running(), on = live(a, P);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a, P);
     const Fy3Telemetry& t = tel(a, P);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Code", !on ? 0 : t.railLock ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : t.state >= 3 ? 1 : t.state == 2 ? 2 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::fy3Summary(t).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::fy3Summary(t); });
 }
 
 template <int P> void summary(const App& a, std::string& l1, std::string& l2) {

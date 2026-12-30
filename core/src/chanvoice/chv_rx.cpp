@@ -979,7 +979,6 @@ void ChanVoiceReceiver::setVolume(float v) { p_->volume = std::max(0.f, std::min
 void ChanVoiceReceiver::setMuted(bool m) { p_->muted = m; }
 void ChanVoiceReceiver::setSilent(bool s) { p_->silent = s; }
 void ChanVoiceReceiver::setChannelTap(std::function<void(int, int, const float*, size_t)> cb) { p_->ctx.tap = std::move(cb); }
-int ChanVoiceReceiver::carrierCount() const { std::lock_guard<std::mutex> lk(p_->mu); return (int)p_->slots.size(); }
 int ChanVoiceReceiver::playingKey() const { return p_->ctx.playKey.load(); }
 void ChanVoiceReceiver::setMicListen(int id) { p_->micListen = id; }
 void ChanVoiceReceiver::setMicBand(int index) { p_->micBand = index; }

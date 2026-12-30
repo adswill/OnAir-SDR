@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/session/record_rules.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -13,7 +14,6 @@
 namespace dect2::sess {
 
 namespace {
-std::string upperS(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 
 // "%7C" for '|', "%0A" for newline, "%25" for '%'
 std::string esc(const std::string& s) {
@@ -36,13 +36,6 @@ std::string unesc(const std::string& s) {
         o += s[i];
     }
     return o;
-}
-std::vector<std::string> split(const std::string& s, char sep) {
-    std::vector<std::string> v;
-    std::string cur;
-    for (char c : s) { if (c == sep) { v.push_back(cur); cur.clear(); } else cur += c; }
-    v.push_back(cur);
-    return v;
 }
 bool isNum(const std::string& s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; }) && s.size() < 12; }
 
@@ -87,19 +80,18 @@ void RecordRules::setEnabled(bool on) { std::lock_guard<std::mutex> lk(p_->mu); 
 std::vector<RecordRule> RecordRules::list() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->rules; }
 uint64_t RecordRules::gen() const { return p_->gen.load(); }
 uint64_t RecordRules::cappedCount() const { return p_->capped.load(); }
-void RecordRules::noteCapped() { p_->capped++; }
 
 bool RecordRules::has(uint16_t mode, RecField f, const std::string& match) const {
     std::lock_guard<std::mutex> lk(p_->mu);
-    const std::string m = upperS(match);
-    for (const RecordRule& r : p_->rules) if (r.mode == mode && r.field == f && upperS(r.match) == m) return true;
+    const std::string m = str::upper(match);
+    for (const RecordRule& r : p_->rules) if (r.mode == mode && r.field == f && str::upper(r.match) == m) return true;
     return false;
 }
 
 uint32_t RecordRules::add(RecordRule r) {
     std::lock_guard<std::mutex> lk(p_->mu);
     for (const RecordRule& x : p_->rules)
-        if (x.mode == r.mode && x.field == r.field && upperS(x.match) == upperS(r.match) && x.actions == r.actions && x.freqMinMHz == r.freqMinMHz && x.freqMaxMHz == r.freqMaxMHz) return x.id;
+        if (x.mode == r.mode && x.field == r.field && str::upper(x.match) == str::upper(r.match) && x.actions == r.actions && x.freqMinMHz == r.freqMinMHz && x.freqMaxMHz == r.freqMaxMHz) return x.id;
     r.id = p_->nextId++;
     if (r.name.empty()) r.name = r.match.empty() ? std::string("Everything") : r.match;
     p_->rules.push_back(std::move(r));
@@ -119,7 +111,7 @@ void RecordRules::clear() { std::lock_guard<std::mutex> lk(p_->mu); p_->rules.cl
 
 bool RecordRules::matchList(const std::string& list, const std::string& field) {
     if (list.empty()) return true;
-    const std::string f = upperS(field);
+    const std::string f = str::upper(field);
     std::vector<std::string> words;
     {
         std::string cur;
@@ -139,7 +131,7 @@ bool RecordRules::matchList(const std::string& list, const std::string& field) {
     };
     for (char c : list + ",") {
         if (c == ',' || c == ' ' || c == '\n' || c == ';' || c == '\t') {
-            if (!tok.empty()) { if (test(upperS(tok))) return true; tok.clear(); }
+            if (!tok.empty()) { if (test(str::upper(tok))) return true; tok.clear(); }
         } else tok += c;
     }
     return false;
@@ -237,7 +229,7 @@ void RecordRules::loadText(const std::string& text) {
     while (std::getline(in, line)) {
         if (line.compare(0, 8, "enabled=") == 0) { p_->on = line.size() > 8 && line[8] == '1'; continue; }
         if (line.compare(0, 5, "rule=") != 0) continue;
-        const std::vector<std::string> f = split(line.substr(5), '|');
+        const std::vector<std::string> f = str::split(line.substr(5), '|');
         if (f.size() < 13) continue;
         RecordRule r;
         r.id = (uint32_t)std::strtoul(f[0].c_str(), nullptr, 10);

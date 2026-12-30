@@ -34,8 +34,6 @@ constexpr int kLpmChoices[] = {60, 90, 100, 120, 180, 240};
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 using cplx = std::complex<double>;
 
-double bessel0(double x) { return dect2::window::besselI0(x, 40, 1e-12); }
-
 } // namespace
 
 int faxImageWidth(int ioc) { return ioc > 0 ? static_cast<int>(ioc * kPi) : 0; }
@@ -150,7 +148,7 @@ struct FaxDecoder::State {
                 const double m = i - (N - 1) / 2.0;
                 const double sinc = m == 0 ? 2 * fc : std::sin(2 * kPi * fc * m) / (kPi * m);
                 const double r = 2.0 * i / (N - 1) - 1.0;
-                h[i] = sinc * bessel0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / bessel0(beta);
+                h[i] = sinc * window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r)), 40, 1e-12) / window::besselI0(beta, 40, 1e-12);
                 sum += h[i];
             }
             for (double& t : h) t /= sum;

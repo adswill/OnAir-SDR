@@ -5,6 +5,7 @@
 // Meisei iMS-100 (biphase-S, BCH(46,34)) and MRZ (MP3-H1, Manchester). Protocol knowledge from zilog80's RS demodulators (github.com/rs1729/RS, GPL-3.0).
 // These were validated on the simulated signals of sonde_gen only: no recording of these types was available.
 #include "dect2/sonde/sonde_bits.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -15,12 +16,6 @@ namespace dect2 {
 namespace {
 
 // --------------------------------------------------------------------------------- shared
-uint16_t rd16le(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
-uint32_t rd32le(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint32_t rd32be(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
-void wr16le(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-void wr32le(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
-void wr32be(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (24 - 8 * i)); }
 float f32(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
 uint32_t u32f(float f) { uint32_t v; std::memcpy(&v, &f, 4); return v; }
 
@@ -109,21 +104,21 @@ private:
         if (buf_[1] == 0x01 || buf_[1] == 0x04) ptu(); else if (buf_[1] == 0x02 || buf_[1] == 0x05) gps(buf_[1] == 0x05, out);
     }
     void ptu() {
-        fix_.frame = rd16le(buf_ + 2);
+        fix_.frame = endian::loadLe16(buf_ + 2);
         const uint32_t p = buf_[4] | (buf_[5] << 8) | (buf_[6] << 16);
         fix_.pressureHpa = p / 100.0; fix_.hasPressure = true;
-        fix_.tempC = (int16_t)rd16le(buf_ + 7) / 100.0; fix_.hasTemp = true;
-        fix_.humidity = rd16le(buf_ + 9) / 100.0; fix_.hasHumidity = true;
+        fix_.tempC = (int16_t)endian::loadLe16(buf_ + 7) / 100.0; fix_.hasTemp = true;
+        fix_.humidity = endian::loadLe16(buf_ + 9) / 100.0; fix_.hasHumidity = true;
         fix_.batteryV = buf_[11] / 10.0;
     }
     void gps(bool ext, std::vector<SondeFix>& out) {
-        fix_.lat = f32(rd32le(buf_ + 2)); fix_.lon = f32(rd32le(buf_ + 6));
-        fix_.altM = (double)rd16le(buf_ + 10) - 5000.0;
+        fix_.lat = f32(endian::loadLe32(buf_ + 2)); fix_.lon = f32(endian::loadLe32(buf_ + 6));
+        fix_.altM = (double)endian::loadLe16(buf_ + 10) - 5000.0;
         fix_.sats = buf_[12];
         fix_.hasPos = fix_.sats > 0 && fix_.lat >= -90 && fix_.lat <= 90 && fix_.lon >= -180 && fix_.lon <= 180;
         int tp = 13;
         if (ext) {
-            const double ve = f32(rd32le(buf_ + 13)), vn = f32(rd32le(buf_ + 17)), vu = f32(rd32le(buf_ + 21));
+            const double ve = f32(endian::loadLe32(buf_ + 13)), vn = f32(endian::loadLe32(buf_ + 17)), vu = f32(endian::loadLe32(buf_ + 21));
             fix_.hasVel = true;
             fix_.vSpeed = vu; fix_.hSpeed = std::hypot(ve, vn);
             double hd = std::atan2(ve, vn) * 180.0 / M_PI; if (hd < 0) hd += 360; fix_.headingDeg = hd;
@@ -233,11 +228,11 @@ private:
         for (size_t i = 0; i < bits_.size(); i++) { const size_t b = i + 14; f[b / 8] |= (uint8_t)(bits_[i] << (7 - b % 8)); }
         SondeFix o;
         if (!mrzParseFrame(f, sizeof f, o)) return;
-        if ((f[3] & 15) == 0xC) cfgC_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
-        if ((f[3] & 15) == 0xD) cfgD_ = (int)rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
+        if ((f[3] & 15) == 0xC) cfgC_ = (int)endian::loadLe32(f + (endian::loadLe16(f + 30) == 0xFFFF ? 41 : 44));
+        if ((f[3] & 15) == 0xD) cfgD_ = (int)endian::loadLe32(f + (endian::loadLe16(f + 30) == 0xFFFF ? 41 : 44));
         if ((f[3] & 15) == 0xC || (f[3] & 15) == 0xD) cfgT_ = tPush_;
         if ((f[3] & 15) == 0xF) {
-            uint32_t c = rd32le(f + (rd16le(f + 30) == 0xFFFF ? 41 : 44));
+            uint32_t c = endian::loadLe32(f + (endian::loadLe16(f + 30) == 0xFFFF ? 41 : 44));
             const int y = (int)(c % 100) + 2000; c /= 100; const int mo = (int)(c % 100); c /= 100; const int dd = (int)c;
             if (mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) { dateY_ = y; dateM_ = mo; dateD_ = dd; }
         }
@@ -252,10 +247,10 @@ private:
         }
         // 5.0 (#733): the T and RH words some sondes send are empty or out of range; the calibrated temperature comes from the raw ADC reading and the
         // NTC and ADC polynomials sent in config sub-frames 0 to 5 (get_ptu() in mp3h1mod.c, radiosonde_auto_rx, GPL-3.0, from zilog80's RS)
-        const int ofs = rd16le(f + 30) == 0xFFFF ? -3 : 0;
-        if ((f[3] & 15) < 6) { cal_[f[3] & 15] = f32(rd32le(f + 44 + ofs)); calSeen_ |= 1 << (f[3] & 15); }
+        const int ofs = endian::loadLe16(f + 30) == 0xFFFF ? -3 : 0;
+        if ((f[3] & 15) < 6) { cal_[f[3] & 15] = f32(endian::loadLe32(f + 44 + ofs)); calSeen_ |= 1 << (f[3] & 15); }
         if (!o.hasTemp && calSeen_ == 0x3F) {
-            const double adc = rd32le(f + 35 + ofs) / 100.0;
+            const double adc = endian::loadLe32(f + 35 + ofs) / 100.0;
             const double poly = adc * adc * cal_[3] + adc * cal_[4] + cal_[5];
             const double rt = 100000.0 * poly / (32767.0 - poly);
             if (rt > 0 && cal_[0] > 0) {
@@ -523,10 +518,10 @@ private:
 
 bool mrzParseFrame(const uint8_t* f, size_t n, SondeFix& o) {
     if (n < 51) return false;
-    const bool ll = rd16le(f + 30) == 0xFFFF;
+    const bool ll = endian::loadLe16(f + 30) == 0xFFFF;
     const int crcLen = ll ? 42 : 45;
     const uint16_t c = mrzCrc(f + 3, (size_t)crcLen);
-    if (c != rd16le(f + 3 + crcLen)) return false;
+    if (c != endian::loadLe16(f + 3 + crcLen)) return false;
     o.type = "MRZ"; o.subtype = ll ? "MRZ-N1 (lat/lon)" : "MRZ-N1";
     o.crcOk = true;
     o.frame = f[3] & 15;
@@ -534,19 +529,19 @@ bool mrzParseFrame(const uint8_t* f, size_t n, SondeFix& o) {
     o.hasTime = h < 24 && m < 60 && s < 61;
     if (o.hasTime) o.unixTime = utcToday(h, m, s, (int64_t)time(nullptr));
     if (ll) {
-        o.lat = (int32_t)rd32le(f + 7) * 1e-6; o.lon = (int32_t)rd32le(f + 11) * 1e-6; o.altM = (int32_t)rd32le(f + 15) * 0.01;
-        o.hSpeed = (int16_t)rd16le(f + 19) / 100.0; o.headingDeg = rd16le(f + 21) / 100.0; o.hasVel = true;
+        o.lat = (int32_t)endian::loadLe32(f + 7) * 1e-6; o.lon = (int32_t)endian::loadLe32(f + 11) * 1e-6; o.altM = (int32_t)endian::loadLe32(f + 15) * 0.01;
+        o.hSpeed = (int16_t)endian::loadLe16(f + 19) / 100.0; o.headingDeg = endian::loadLe16(f + 21) / 100.0; o.hasVel = true;
         o.hasPos = true;
         // 4.9 (#733): the lat/lon layout carries the same T and RH words, 3 bytes earlier than the ECEF layout (mp3h1mod.c in zilog80's RS, GPL-3.0,
         // get_ptu(): T = int16 / 100 and RH = int16 / 100 at pos_T16 and pos_H16 plus the layout offset -3)
         o.sats = f[23];
-        o.tempC = (int16_t)rd16le(f + 26) / 100.0; o.hasTemp = o.tempC > -120 && o.tempC < 80;
-        o.humidity = (int16_t)rd16le(f + 28) / 100.0; o.hasHumidity = o.humidity >= 0 && o.humidity <= 100;
+        o.tempC = (int16_t)endian::loadLe16(f + 26) / 100.0; o.hasTemp = o.tempC > -120 && o.tempC < 80;
+        o.humidity = (int16_t)endian::loadLe16(f + 28) / 100.0; o.hasHumidity = o.humidity >= 0 && o.humidity <= 100;
     } else {
-        double x = (int32_t)rd32le(f + 8) * 0.01, y = (int32_t)rd32le(f + 12) * 0.01, z = (int32_t)rd32le(f + 16) * 0.01;
+        double x = (int32_t)endian::loadLe32(f + 8) * 0.01, y = (int32_t)endian::loadLe32(f + 12) * 0.01, z = (int32_t)endian::loadLe32(f + 16) * 0.01;
         o.hasPos = std::hypot(x, y) > 1e5;
         if (o.hasPos) ecefToLla(x, y, z, o.lat, o.lon, o.altM);
-        const double vx = (int16_t)rd16le(f + 20) / 100.0, vy = (int16_t)rd16le(f + 22) / 100.0, vz = (int16_t)rd16le(f + 24) / 100.0;
+        const double vx = (int16_t)endian::loadLe16(f + 20) / 100.0, vy = (int16_t)endian::loadLe16(f + 22) / 100.0, vz = (int16_t)endian::loadLe16(f + 24) / 100.0;
         if (o.hasPos) {
             const double la = o.lat * M_PI / 180, lo = o.lon * M_PI / 180;
             const double e = -std::sin(lo) * vx + std::cos(lo) * vy, nn = -std::sin(la) * std::cos(lo) * vx - std::sin(la) * std::sin(lo) * vy + std::cos(la) * vz;
@@ -556,8 +551,8 @@ bool mrzParseFrame(const uint8_t* f, size_t n, SondeFix& o) {
             o.hasVel = true;
         }
         o.sats = f[26];
-        o.tempC = (int16_t)rd16le(f + 29) / 100.0; o.hasTemp = o.tempC > -120 && o.tempC < 80;
-        o.humidity = (int16_t)rd16le(f + 31) / 100.0; o.hasHumidity = o.humidity >= 0 && o.humidity <= 100;
+        o.tempC = (int16_t)endian::loadLe16(f + 29) / 100.0; o.hasTemp = o.tempC > -120 && o.tempC < 80;
+        o.humidity = (int16_t)endian::loadLe16(f + 31) / 100.0; o.hasHumidity = o.humidity >= 0 && o.humidity <= 100;
     }
     return true;
 }
@@ -570,19 +565,19 @@ bool imet54ParseFrame(const uint8_t* f, size_t n, SondeFix& o) {
     const uint32_t x0 = a0 ^ d0 ^ 0x5000, x1 = a1 ^ d1 ^ 0x1DAD;
     if (x1 != 0 || (x0 & 0xF000) != 0) return false;
     o.type = "iMet-54"; o.subtype = "iMet-54"; o.crcOk = true;
-    const uint32_t serial = rd32be(f);
+    const uint32_t serial = endian::loadBe32(f);
     o.serial = "iMet54-" + std::to_string(serial);
-    const int32_t tv = (int32_t)rd32be(f + 4);
+    const int32_t tv = (int32_t)endian::loadBe32(f + 4);
     const int hms = tv / 1000;
     int h = hms / 10000, m = (hms / 100) % 100, s = hms % 100;
     o.hasTime = h >= 0 && h < 24 && m >= 0 && m < 60 && s >= 0 && s < 61;
     if (o.hasTime) o.unixTime = utcToday(h, m, s + (tv % 1000) / 1000.0, (int64_t)time(nullptr));
     auto geo = [](int32_t v) { const double dd = v / 1e6; const int d = (int)dd; return d + (dd - d) * 100.0 / 60.0; };
-    o.lat = geo((int32_t)rd32be(f + 8)); o.lon = geo((int32_t)rd32be(f + 12));
-    o.altM = (int32_t)rd32be(f + 16) / 10.0;
+    o.lat = geo((int32_t)endian::loadBe32(f + 8)); o.lon = geo((int32_t)endian::loadBe32(f + 12));
+    o.altM = (int32_t)endian::loadBe32(f + 16) / 10.0;
     o.hasPos = o.lat >= -90 && o.lat <= 90 && o.lon >= -180 && o.lon <= 180 && o.altM > -500;
-    const float t = f32(rd32be(f + 0x1C));
-    if (rd32be(f + 0x1C) != 0x4E6E6B28 && t > -120 && t < 80) { o.tempC = t; o.hasTemp = true; }
+    const float t = f32(endian::loadBe32(f + 0x1C));
+    if (endian::loadBe32(f + 0x1C) != 0x4E6E6B28 && t > -120 && t < 80) { o.tempC = t; o.hasTemp = true; }
     return true;
 }
 
@@ -612,14 +607,14 @@ std::vector<uint8_t> imetBits(const SondeTruth& t) {
     std::vector<uint8_t> b;
     for (int i = 0; i < 40; i++) b.push_back(1);
     std::vector<uint8_t> ptu(12);
-    ptu[0] = 1; ptu[1] = 1; wr16le(&ptu[2], (uint32_t)t.frame);
+    ptu[0] = 1; ptu[1] = 1; endian::storeLe16(&ptu[2], (uint32_t)t.frame);
     const uint32_t p = (uint32_t)std::lround(t.pressureHpa * 100);
     ptu[4] = (uint8_t)p; ptu[5] = (uint8_t)(p >> 8); ptu[6] = (uint8_t)(p >> 16);
-    wr16le(&ptu[7], (uint32_t)(int16_t)std::lround(t.tempC * 100)); wr16le(&ptu[9], (uint32_t)std::lround(t.humidity * 100)); ptu[11] = (uint8_t)std::lround(t.batteryV * 10);
+    endian::storeLe16(&ptu[7], (uint32_t)(int16_t)std::lround(t.tempC * 100)); endian::storeLe16(&ptu[9], (uint32_t)std::lround(t.humidity * 100)); ptu[11] = (uint8_t)std::lround(t.batteryV * 10);
     imetPacket(b, ptu);
     for (int i = 0; i < 8; i++) b.push_back(1);
     std::vector<uint8_t> g(16);
-    g[0] = 1; g[1] = 2; wr32le(&g[2], u32f((float)t.lat)); wr32le(&g[6], u32f((float)t.lon)); wr16le(&g[10], (uint32_t)std::lround(t.altM + 5000)); g[12] = (uint8_t)t.sats;
+    g[0] = 1; g[1] = 2; endian::storeLe32(&g[2], u32f((float)t.lat)); endian::storeLe32(&g[6], u32f((float)t.lon)); endian::storeLe16(&g[10], (uint32_t)std::lround(t.altM + 5000)); g[12] = (uint8_t)t.sats;
     const int64_t s = (int64_t)t.unixTime; g[13] = (uint8_t)((s / 3600) % 24); g[14] = (uint8_t)((s / 60) % 60); g[15] = (uint8_t)(s % 60);
     imetPacket(b, g);
     for (int i = 0; i < 8; i++) b.push_back(1);
@@ -651,24 +646,24 @@ std::vector<uint8_t> mrzFrameBytes(const SondeTruth& t, int sub, bool latLon) {
     const int64_t s = (int64_t)t.unixTime;
     f[4] = (uint8_t)((s / 3600) % 24); f[5] = (uint8_t)((s / 60) % 60); f[6] = (uint8_t)(s % 60);
     if (latLon) {
-        wr32le(f + 7, (uint32_t)(int32_t)std::lround(t.lat * 1e6)); wr32le(f + 11, (uint32_t)(int32_t)std::lround(t.lon * 1e6)); wr32le(f + 15, (uint32_t)(int32_t)std::lround(t.altM * 100));
-        wr16le(f + 19, (uint32_t)(uint16_t)std::lround(t.hSpeed * 100)); wr16le(f + 21, (uint32_t)std::lround(t.headingDeg * 100));
+        endian::storeLe32(f + 7, (uint32_t)(int32_t)std::lround(t.lat * 1e6)); endian::storeLe32(f + 11, (uint32_t)(int32_t)std::lround(t.lon * 1e6)); endian::storeLe32(f + 15, (uint32_t)(int32_t)std::lround(t.altM * 100));
+        endian::storeLe16(f + 19, (uint32_t)(uint16_t)std::lround(t.hSpeed * 100)); endian::storeLe16(f + 21, (uint32_t)std::lround(t.headingDeg * 100));
         f[23] = (uint8_t)t.sats;
-        wr16le(f + 26, (uint32_t)(int16_t)std::lround(t.tempC * 100)); wr16le(f + 28, (uint32_t)(int16_t)std::lround(t.humidity * 100));
+        endian::storeLe16(f + 26, (uint32_t)(int16_t)std::lround(t.tempC * 100)); endian::storeLe16(f + 28, (uint32_t)(int16_t)std::lround(t.humidity * 100));
         f[30] = 0xFF; f[31] = 0xFF;
         const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : sub == 0xF ? mrzDateWord(t.unixTime) : 0u;
-        wr32le(f + 41, cfg);
-        wr16le(f + 45, mrzCrc(f + 3, 42));
+        endian::storeLe32(f + 41, cfg);
+        endian::storeLe16(f + 45, mrzCrc(f + 3, 42));
     } else {
         double x, y, z;
         lla2ecef(t.lat, t.lon, t.altM, x, y, z);
-        wr32le(f + 8, (uint32_t)(int32_t)std::lround(x * 100)); wr32le(f + 12, (uint32_t)(int32_t)std::lround(y * 100)); wr32le(f + 16, (uint32_t)(int32_t)std::lround(z * 100));
-        wr16le(f + 20, 0u); wr16le(f + 22, 0u); wr16le(f + 24, 0u);
+        endian::storeLe32(f + 8, (uint32_t)(int32_t)std::lround(x * 100)); endian::storeLe32(f + 12, (uint32_t)(int32_t)std::lround(y * 100)); endian::storeLe32(f + 16, (uint32_t)(int32_t)std::lround(z * 100));
+        endian::storeLe16(f + 20, 0u); endian::storeLe16(f + 22, 0u); endian::storeLe16(f + 24, 0u);
         f[26] = (uint8_t)t.sats;
-        wr16le(f + 29, (uint32_t)(int16_t)std::lround(t.tempC * 100)); wr16le(f + 31, (uint32_t)(int16_t)std::lround(t.humidity * 100));
+        endian::storeLe16(f + 29, (uint32_t)(int16_t)std::lround(t.tempC * 100)); endian::storeLe16(f + 31, (uint32_t)(int16_t)std::lround(t.humidity * 100));
         const uint32_t cfg = sub == 0xC ? 11223u : sub == 0xD ? 4455u : sub == 0xF ? mrzDateWord(t.unixTime) : 0u;
-        wr32le(f + 44, cfg);
-        wr16le(f + 48, mrzCrc(f + 3, 45));
+        endian::storeLe32(f + 44, cfg);
+        endian::storeLe16(f + 48, mrzCrc(f + 3, 45));
     }
     return std::vector<uint8_t>(f, f + 51);
 }
@@ -689,13 +684,13 @@ std::vector<uint8_t> mrzSymbols(const SondeTruth& t, int sub, bool latLon) {
 std::vector<uint8_t> imet54FrameBytes(const SondeTruth& t, int serial) {
     uint8_t f[108];
     std::memset(f, 0, sizeof f);
-    wr32be(f, (uint32_t)serial);
+    endian::storeBe32(f, (uint32_t)serial);
     const int64_t s = (int64_t)t.unixTime;
-    wr32be(f + 4, (uint32_t)(((s / 3600) % 24) * 10000000 + ((s / 60) % 60) * 100000 + (s % 60) * 1000));
+    endian::storeBe32(f + 4, (uint32_t)(((s / 3600) % 24) * 10000000 + ((s / 60) % 60) * 100000 + (s % 60) * 1000));
     auto geo = [](double d) { const int dd = (int)d; return (int32_t)std::lround(dd * 1e6 + (d - dd) * 60.0 * 1e4); };
-    wr32be(f + 8, (uint32_t)geo(t.lat)); wr32be(f + 12, (uint32_t)geo(t.lon));
-    wr32be(f + 16, (uint32_t)(int32_t)std::lround(t.altM * 10));
-    wr32be(f + 0x1C, u32f((float)t.tempC));
+    endian::storeBe32(f + 8, (uint32_t)geo(t.lat)); endian::storeBe32(f + 12, (uint32_t)geo(t.lon));
+    endian::storeBe32(f + 16, (uint32_t)(int32_t)std::lround(t.altM * 10));
+    endian::storeBe32(f + 0x1C, u32f((float)t.tempC));
     uint32_t a0, a1;
     imet54StdCrc(f, a0, a1);
     const uint32_t d0 = (a0 ^ 0x5000) & 0xFFFF, d1 = (a1 ^ 0x1DAD) & 0xFFFF;

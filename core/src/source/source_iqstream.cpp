@@ -35,6 +35,7 @@
 #include "../net/tcp_client.h"
 #include "native_common.h"
 #include "dect2/common/platform.h"
+#include "dect2/common/endian.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/net/net_proto.h"
 #include "dect2/net/netradio.h"
@@ -128,8 +129,7 @@ sock_t udpListen(const std::string& host, int port, std::string& err) {
     return s;
 }
 
-uint32_t le32(const unsigned char* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint64_t le64(const unsigned char* p) { return (uint64_t)le32(p) | ((uint64_t)le32(p + 4) << 32); }
+uint64_t le64(const unsigned char* p) { return (uint64_t)endian::loadLe32(p) | ((uint64_t)endian::loadLe32(p + 4) << 32); }
 
 // IEEE half floats as floats, one table; infinite and not-a-number values are taken as zero
 struct HalfLut {
@@ -154,13 +154,13 @@ std::map<std::string, IqStreamState> gState;
 } // namespace
 
 bool iqStreamDecodeHeader(const unsigned char* h, IqStreamHeader& o) {
-    o.size = le32(h);
-    o.seq = le32(h + 4);
-    o.rateHz = le32(h + 8);
-    o.bandwidthHz = le32(h + 12);
-    o.centreHz = (double)(((uint64_t)(le32(h + 28) >> 16) << 32) | le32(h + 16));
+    o.size = endian::loadLe32(h);
+    o.seq = endian::loadLe32(h + 4);
+    o.rateHz = endian::loadLe32(h + 8);
+    o.bandwidthHz = endian::loadLe32(h + 12);
+    o.centreHz = (double)(((uint64_t)(endian::loadLe32(h + 28) >> 16) << 32) | endian::loadLe32(h + 16));
     o.timeNs = le64(h + 20);
-    o.bits = (int)(le32(h + 32) & 0xFF);
+    o.bits = (int)(endian::loadLe32(h + 32) & 0xFF);
     if (o.bits != 8 && o.bits != 16 && o.bits != 32) return false;
     o.payloadAt = kHeaderBytes + (o.bits == 8 ? 4 : 0);
     const size_t pair = (size_t)o.bits / 4;   // bytes per IQ pair
@@ -432,7 +432,7 @@ private:
         if (h.bits == 32) emit(d, h.samples, Fmt::F32, 1);
         else if (h.bits == 16) emit(d, h.samples, Fmt::Half, 1);
         else {
-            const float scale = std::bit_cast<float>(le32(p + kHeaderBytes));
+            const float scale = std::bit_cast<float>(endian::loadLe32(p + kHeaderBytes));
             emit(d, h.samples, Fmt::S8, std::isfinite(scale) && scale > 0 ? 1 / scale : 1 / 128.f);
         }
     }
@@ -469,7 +469,7 @@ private:
         const float g = gain_.load() * k;
         switch (f) {
         case Fmt::F32:
-            for (size_t i = 0; i < n; i++) conv_[i] = cf32(std::bit_cast<float>(le32(d + 8 * i)) * g, std::bit_cast<float>(le32(d + 8 * i + 4)) * g);
+            for (size_t i = 0; i < n; i++) conv_[i] = cf32(std::bit_cast<float>(endian::loadLe32(d + 8 * i)) * g, std::bit_cast<float>(endian::loadLe32(d + 8 * i + 4)) * g);
             break;
         case Fmt::F32be:
             for (size_t i = 0; i < n; i++) {

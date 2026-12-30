@@ -4,6 +4,7 @@
 // Encrypted-at-rest persistence for the voice key store (see key_persist.h). AES-256-CTR + HMAC-SHA256 from dect2::meshcrypto.
 // Key material is never logged and never leaves this file in the clear.
 #include "dect2/common/incognito.h"
+#include "dect2/common/endian.h"
 #include "dect2/voicekeys/key_persist.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <cstring>
@@ -27,15 +28,14 @@ void randomBytes(uint8_t* p, size_t n) {
     for (size_t i = 0; i < n; i++) p[i] = (uint8_t)(rd() & 0xFF);
 }
 void putU32(std::string& s, uint32_t v) { for (int i = 0; i < 4; i++) s.push_back((char)((v >> (8 * i)) & 0xFF)); }
-uint32_t getU32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 void putStr(std::string& s, const std::string& v) { putU32(s, (uint32_t)v.size()); s += v; }
 void putBytes(std::string& s, const std::vector<uint8_t>& v) { putU32(s, (uint32_t)v.size()); s.append((const char*)v.data(), v.size()); }
 bool getStr(const uint8_t*& p, const uint8_t* end, std::string& out) {
-    if (end - p < 4) return false; uint32_t n = getU32(p); p += 4;
+    if (end - p < 4) return false; uint32_t n = endian::loadLe32(p); p += 4;
     if ((size_t)(end - p) < n) return false; out.assign((const char*)p, n); p += n; return true;
 }
 bool getBytes(const uint8_t*& p, const uint8_t* end, std::vector<uint8_t>& out) {
-    if (end - p < 4) return false; uint32_t n = getU32(p); p += 4;
+    if (end - p < 4) return false; uint32_t n = endian::loadLe32(p); p += 4;
     if ((size_t)(end - p) < n) return false; out.assign(p, p + n); p += n; return true;
 }
 const char kMagic[6] = {'O','A','V','K','1','\n'};
@@ -111,9 +111,9 @@ bool deserializeKeys(const std::string& blob, std::vector<VoiceKey>& out) {
     const uint8_t* p = (const uint8_t*)blob.data();
     const uint8_t* end = p + blob.size();
     if (end - p < 8) return false;
-    uint32_t ver = getU32(p); p += 4;
+    uint32_t ver = endian::loadLe32(p); p += 4;
     if (ver != 1) return false;
-    uint32_t n = getU32(p); p += 4;
+    uint32_t n = endian::loadLe32(p); p += 4;
     for (uint32_t i = 0; i < n; i++) {
         VoiceKey k;
         if (!getStr(p, end, k.name)) return false;
@@ -122,12 +122,12 @@ bool deserializeKeys(const std::string& blob, std::vector<VoiceKey>& out) {
         if (!getBytes(p, end, k.key)) return false;
         if (end - p < 1 + 24) return false;
         k.enabled = *p++ != 0;
-        k.keyId = (int)(int32_t)getU32(p); p += 4;
-        k.algId = (int)(int32_t)getU32(p); p += 4;
-        k.talkgroup = (long)(int32_t)getU32(p); p += 4;
-        k.unitId = (long)(int32_t)getU32(p); p += 4;
-        k.nac = (int)(int32_t)getU32(p); p += 4;
-        k.colourCode = (int)(int32_t)getU32(p); p += 4;
+        k.keyId = (int)(int32_t)endian::loadLe32(p); p += 4;
+        k.algId = (int)(int32_t)endian::loadLe32(p); p += 4;
+        k.talkgroup = (long)(int32_t)endian::loadLe32(p); p += 4;
+        k.unitId = (long)(int32_t)endian::loadLe32(p); p += 4;
+        k.nac = (int)(int32_t)endian::loadLe32(p); p += 4;
+        k.colourCode = (int)(int32_t)endian::loadLe32(p); p += 4;
         out.push_back(std::move(k));
     }
     return true;
@@ -178,7 +178,7 @@ std::string decryptStore(const std::string& f, const std::vector<uint8_t>& maste
     const uint8_t* p = (const uint8_t*)f.data() + 6;
     const uint8_t source = *p++;
     const uint8_t* salt = p; p += 16;
-    uint32_t rounds = getU32(p); p += 4;
+    uint32_t rounds = endian::loadLe32(p); p += 4;
     const uint8_t* iv = p; p += 16;
     const uint8_t* mac = p; p += 32;
     const size_t ctLen = (const uint8_t*)f.data() + f.size() - p;

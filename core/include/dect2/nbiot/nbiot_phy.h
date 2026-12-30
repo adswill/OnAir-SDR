@@ -168,7 +168,6 @@ public:
     ~Generator();
     void nextFrame(cf32* out);   // kFrame samples at kFs
     int frame() const;           // n_f of the frame the next call produces
-    double carrierPower() const; // mean power of a fully loaded symbol
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

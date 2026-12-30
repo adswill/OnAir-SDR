@@ -5,6 +5,7 @@
 // viewer for reporting them, band presets and the privacy note.
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../d40/d40_ui.h"
 #include "ook_scatter_ui.h"
 #include "ease/ease_ui.h"
@@ -108,9 +109,10 @@ void presets(App& a) {
     ImGui::SetNextItemWidth(110 * gUi);
     ImGui::Combo("##ismkind", &S.kind, kindLabels(), IM_ARRAYSIZE(kKinds));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show only one kind of device."));
-    ImGui::SameLine(0, 10 * gUi);
+    flowNext(10 * gUi);
     if (ImGui::SmallButton(tr("Clear"))) a.engine.ism().clearDevices();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Forget the devices, the log and the unknown signals."));
+    flowEnd();
 }
 
 void privacyNote() {
@@ -559,10 +561,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Heard"), !on ? 0 : a.rx.ism.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

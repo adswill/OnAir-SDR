@@ -15,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 
@@ -37,7 +38,6 @@ void civilFromDays(int64_t z, int& y, int& m, int& d) {
     m = (int)(mp < 10 ? mp + 3 : mp - 9);
     y = (int)(yy + (m <= 2));
 }
-std::string lower(const std::string& s) { std::string o = s; for (char& c : o) c = (char)std::tolower((unsigned char)c); return o; }
 }
 
 bool dvbTime(const uint8_t* p, int64_t& unixSec) {
@@ -132,7 +132,7 @@ void eventDescriptors(const uint8_t* d, int n, EpgItem& ev, const dvbsi::TextCon
 namespace {
 std::mutex gLangMu;
 std::string gLang;
-std::string lang3(const std::string& l) { std::string o = lower(l); if (o.size() > 3) o.resize(3); return o; }
+std::string lang3(const std::string& l) { std::string o = str::lower(l); if (o.size() > 3) o.resize(3); return o; }
 }
 
 // ISO 639-2 has a bibliographic and a terminology code for some languages (ger / deu); broadcasters use both
@@ -431,14 +431,14 @@ std::vector<EpgHit> EpgDb::search(const std::string& query, size_t maxHits) cons
     std::vector<std::string> words;
     {
         std::string w;
-        for (char c : lower(query)) { if (c == ' ') { if (!w.empty()) words.push_back(w); w.clear(); } else w += c; }
+        for (char c : str::lower(query)) { if (c == ' ') { if (!w.empty()) words.push_back(w); w.clear(); } else w += c; }
         if (!w.empty()) words.push_back(w);
     }
     std::vector<EpgHit> r;
     if (words.empty()) return r;
     std::lock_guard<std::mutex> lk(mu_);
     for (auto& kv : db_) for (auto& e : kv.second) {
-        const std::string hay = lower(e.title + " " + e.text + " " + e.extended);
+        const std::string hay = str::lower(e.title + " " + e.text + " " + e.extended);
         bool all = true;
         for (auto& w : words) if (hay.find(w) == std::string::npos) { all = false; break; }
         if (all) { r.push_back({kv.first, e}); }
@@ -614,7 +614,6 @@ void EpgCollector::section(int pid, const uint8_t* s, int len) {
 void EpgCollector::advance(double dt) { std::lock_guard<std::mutex> lk(mu_); sinceTdt_ += dt; }
 int64_t EpgCollector::utcNow() const { std::lock_guard<std::mutex> lk(mu_); return nowLocked(); }
 bool EpgCollector::haveStreamTime() const { std::lock_guard<std::mutex> lk(mu_); return tdt_ != 0; }
-ServiceKey EpgCollector::currentTs() const { std::lock_guard<std::mutex> lk(mu_); return ServiceKey{onid_, tsid_, 0}; }
 std::string EpgCollector::serviceName(const ServiceKey& k) const {
     std::lock_guard<std::mutex> lk(mu_);
     auto it = names_.find(k);

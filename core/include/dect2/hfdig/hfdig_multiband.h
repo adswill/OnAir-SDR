@@ -38,7 +38,6 @@ public:
     void configure(double rateHz, double centreHz, const std::vector<MbSel>& sels, double reportDialHz = 0);   // reportDialHz: the radio's tuned frequency (spots are reported against it; 0: the centre)
     void feed(const cf32* x, size_t n);
     MbStatus status() const;
-    void setLoadClock(double (*clock)());    // tests: replaces the wall clock used to measure the load
     void testForceLoad(double busySec, double blockSec);   // tests: one guard step with an invented load
 private:
     struct Impl;

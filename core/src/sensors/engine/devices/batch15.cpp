@@ -3,6 +3,7 @@
 
 // Utility meters. Bytes are numbered from the end of the sync word, MSB first.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <cstdio>
 #include <initializer_list>
@@ -11,13 +12,6 @@ namespace dect2::subghz {
 namespace {
 
 using Bytes = std::vector<uint8_t>;
-
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
 
 uint32_t le(const uint8_t* d, int n) {
     uint32_t v = 0;
@@ -230,23 +224,23 @@ int gridstream(BitRows& rows, const RecordSink& sink) {
     uint32_t uptime = 0, stamp = 0;
     bool stamped = false;
     if (subtype == 0x55 && end >= 28) {
-        dest = hexText(&b[5], 6);
-        wan = hexText(&b[11], 6);
+        dest = str::toHex(&b[5], 6, false);
+        wan = str::toHex(&b[11], 6, false);
         uptime = be(&b[18], 4);
-        id = hexText(&b[24], 4);
+        id = str::toHex(&b[24], 4, false);
     } else if (subtype == 0xd5 && end >= 13) {
-        dest = hexText(&b[5], 4);
-        id = hexText(&b[9], 4);
+        dest = str::toHex(&b[5], 4, false);
+        id = str::toHex(&b[9], 4, false);
         if (n == 0x47 && end >= 36) {
             stamp = be(&b[14], 4);
             stamped = true;
             uptime = be(&b[22], 4);
-            wan = hexText(&b[30], 6);
+            wan = str::toHex(&b[30], 6, false);
         }
     }
     const uint8_t init[2] = {(uint8_t)(net->init >> 8), (uint8_t)net->init};
     Record r = rec("LandisGyr-GS");
-    r.add("networkID", hexText(init, 2)).add("location", net->location).add("provider", net->provider).add("subtype", subtype)
+    r.add("networkID", str::toHex(init, 2, false)).add("location", net->location).add("provider", net->provider).add("subtype", subtype)
         .add("protoversion", version).add("ci", ci).add("mic", "CRC").addIf(subtype != 0xd2, "id", id).addIf(!wan.empty(), "wanaddress", wan)
         .addIf(!dest.empty(), "destaddress", dest).addIf(stamped, "timestamp", stamp).addIf(uptime > 0, "uptime", uptime);
     return one(sink, r);
@@ -305,8 +299,8 @@ int aradDialog(BitRows& rows, const RecordSink& sink) {
     char id[24];
     std::snprintf(id, sizeof id, "%08u-%02x", (unsigned)le(&b[1], 3), suffix);
     Record r = rec("AradMsMeter-Dialog3G");
-    r.add("id", std::string(id)).add("uid", hexText(uid.data(), 6)).add("leaking", (b[0] >> 5) & 1).add("flags1", hexText(&b[5], 1))
-        .add("gear", gear).add("volume", le(&b[6], 3) * gear).add("unit", unit).add("flags2", hexText(&b[10], 1)).add("corrections", count)
+    r.add("id", std::string(id)).add("uid", str::toHex(uid.data(), 6, false)).add("leaking", (b[0] >> 5) & 1).add("flags1", str::toHex(&b[5], 1, false))
+        .add("gear", gear).add("volume", le(&b[6], 3) * gear).add("unit", unit).add("flags2", str::toHex(&b[10], 1, false)).add("corrections", count)
         .add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -335,8 +329,8 @@ void routeObjects(const uint8_t* d, size_t n, std::string& out) {
         if (size > n) break;
         if (!out.empty()) out += "; ";
         out += "hop<=" + std::to_string(d[1]) + " cost=" + std::to_string(be(d + 32, 2)) + "/" + std::to_string(be(d + 34, 2));
-        out += " egress=" + hexText(d + 20, 8);
-        for (unsigned i = 0; i < d[28]; i++) out += " next=" + hexText(d + 36 + 8 * i, 8);
+        out += " egress=" + str::toHex(d + 20, 8, false);
+        for (unsigned i = 0; i < d[28]; i++) out += " next=" + str::toHex(d + 36 + 8 * i, 8, false);
         d += size;
         n -= size;
     }
@@ -346,7 +340,7 @@ std::string ipv6Address(const uint8_t* d) {
     std::string s = "[";
     for (int i = 0; i < 8; i++) {
         if (i) s += ":";
-        s += hexText(d + 2 * i, 2);
+        s += str::toHex(d + 2 * i, 2, false);
     }
     return s + "]";
 }
@@ -407,8 +401,8 @@ int silverSpring(BitRows& rows, const RecordSink& sink) {
     const unsigned fctrl = p[0];
     size_t i = 1;
     std::string dst, src;
-    if ((fctrl & 1) && i + 8 <= len) { dst = hexText(&p[i], 8); i += 8; }
-    if ((fctrl & 2) && i + 8 <= len) { src = hexText(&p[i], 8); i += 8; }
+    if ((fctrl & 1) && i + 8 <= len) { dst = str::toHex(&p[i], 8, false); i += 8; }
+    if ((fctrl & 2) && i + 8 <= len) { src = str::toHex(&p[i], 8, false); i += 8; }
 
     long fet = -1, d2 = -1, d4 = -1, sync = -1;
     int rssi = 0;
@@ -463,7 +457,7 @@ int silverSpring(BitRows& rows, const RecordSink& sink) {
     r.addIf(fet >= 0, "fet", fet).addIf(haveRssi, "rssi", rssi);
     if (d2 >= 0) r.add("cli_tx_pri", (d2 >> 21) & 7).add("cli_tx_time", (d2 >> 12) & 0x1ff).add("cli_rx_pri", (d2 >> 9) & 7).add("cli_rx_time", d2 & 0x1ff);
     r.addIf(sync >= 0, "sync_channel", sync).addIf(!routes.empty(), "routes", routes).addIf(!ipv6.empty(), "ipv6", ipv6)
-        .addIf(!tlvs.empty(), "tlvs", tlvs).add("data", hexText(p.data(), len)).add("mic", "CRC");
+        .addIf(!tlvs.empty(), "tlvs", tlvs).add("data", str::toHex(p.data(), len, false)).add("mic", "CRC");
     return one(sink, r);
 }
 

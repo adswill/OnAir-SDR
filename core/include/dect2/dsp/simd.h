@@ -65,11 +65,9 @@ typedef float Vec8f __attribute__((vector_size(32)));
 namespace dect2 {
 #if defined(__x86_64__) && !defined(__SSE4_1__)
 inline int64_t ifloor(double x) { const int64_t i = (int64_t)x; return i - (int64_t)((double)i > x); }
-inline int32_t ifloorf(float x) { const int32_t i = (int32_t)x; return i - (int32_t)((float)i > x); }
 inline int64_t iround(double x) { const int64_t i = (int64_t)x; const double f = x - (double)i; return i + (int64_t)(f >= 0.5) - (int64_t)(f <= -0.5); }
 #else
 inline int64_t ifloor(double x) { return (int64_t)std::floor(x); }
-inline int32_t ifloorf(float x) { return (int32_t)std::floor(x); }
 inline int64_t iround(double x) { return (int64_t)std::lround(x); }
 #endif
 } // namespace dect2

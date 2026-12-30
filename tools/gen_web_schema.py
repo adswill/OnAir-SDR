@@ -5,10 +5,10 @@
 # Writes the web panel schema of every mode (docs/WEB-SCHEMA-3.9.md). It reads the telemetry structs of core/include (every struct a mode's
 # RxTelemetry member reaches: rows of its tables, nested blocks, enums), the standard -> member map of core/src/engine/engine_telemetry.cpp
 # and the mode list of app/ui/mode_table.cpp, and generates
-#   core/src/results/web_schema_gen.cpp   a JSON exporter for every reachable struct (tables, constellations, pictures, lists, nested blocks)
-#                                         and the schema the browser renders from (field names, kinds, labels, units, simple / advanced tier)
-#   core/src/results/web_import_gen.cpp   the reader of that JSON back into the structs (dect2/results/web_import.h): the desktop app
-#                                         as a client of onair-server fills its own screens from the server's results
+#   core/src/results/web_schema_gen.cpp   one table for every reachable struct (field name, label, unit; the C++ type of the member says how it
+#                                         is written and read: core/src/results/web_fields.h), the standard -> struct list and the mode rows.
+# web_fields.cpp makes three things from the tables: the panel JSON, the schema the browser renders from, and the reader of that JSON back
+# into the structs (dect2/results/web_import.h: the desktop app as a client of onair-server fills its own screens from the server's results).
 # Nothing is written by hand for a mode: a new telemetry field appears in the browser the next time this runs. The quick gate runs it with
 # --check so the generated file cannot go stale.
 #   python3 tools/gen_web_schema.py           rewrite the generated file, print a coverage report
@@ -20,7 +20,6 @@ import mode_families  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INC = os.path.join(ROOT, "core", "include")
 OUT = os.path.join(ROOT, "core", "src", "results", "web_schema_gen.cpp")
-OUT_IMPORT = os.path.join(ROOT, "core", "src", "results", "web_import_gen.cpp")   # the reader of the same JSON (a desktop app on an OnAir server)
 TEL = os.path.join(ROOT, "core", "src", "engine", "engine_telemetry.cpp")
 TABLE = os.path.join(ROOT, "app", "ui", "mode_table.cpp")
 
@@ -30,7 +29,6 @@ PRIM_NUM = {"int", "unsigned", "unsigned int", "long", "unsigned long", "long lo
 U64 = {"uint64_t", "std::uint64_t", "unsigned long long", "size_t", "std::size_t", "unsigned long"}
 I64 = {"int64_t", "std::int64_t", "long long", "long"}
 CPLX = {"cf32", "std::complex<float>", "dect2::cf32", "std::complex<double>", "cf64"}
-CAP_PRIM, CAP_ROWS, CAP_CPLX, CAP_TEXT = 2048, 200, 512, 4096
 COMMON = ["seq", "state", "cfoHz", "snrDb", "dataValid", "blocksOk", "blocksBad"]
 SIMPLE_OWN = 10   # the first own primitive fields of a mode are "simple"; the rest "advanced" (tables, pictures and constellations are always simple)
 LAT = re.compile(r"^(lat|latitude|latDeg|latdeg|lat_deg)$", re.I)
@@ -393,8 +391,9 @@ def mode_rows():
 
 
 # ---------------------------------------------------------------- emission
-def cname(q):
-    return re.sub(r"\W", "_", q)
+def c_text(text):
+    """text as a C++ string literal holding its JSON form (without the JSON quotes)"""
+    return '"%s"' % json.dumps(text)[1:-1].replace("\\", "\\\\").replace('"', '\\"')
 
 
 def humanize(name):
@@ -442,70 +441,69 @@ def label_of(name, comment):
     return c[0].upper() + c[1:]
 
 
-class Emitter:
+class Row(collections.namedtuple("Row", "name label unit newest")):
+    """one member in a struct's table; newest: a list kept oldest first, of which the size cap keeps the newest entries"""
+
+
+class Tables:
+    """The table of every struct a mode reaches, in the order they are completed (a struct after the structs it holds)."""
+
     def __init__(self, structs, enums):
         self.structs, self.enums = structs, enums
-        self.funcs = collections.OrderedDict()   # qualified struct -> C++ text
-        self.schemas = collections.OrderedDict()  # qualified struct -> schema dict
+        self.rows = collections.OrderedDict()   # qualified struct -> its Rows
         self.skipped = collections.Counter()
         self.stack = []
         self.counts = collections.Counter()
-        self.names = collections.OrderedDict()   # qualified struct -> the member names written, in order (the importer reads the same)
 
     def ensure(self, q, depth=0):
-        if q in self.funcs or q in self.stack:
-            return
-        if depth > 6:
+        if q in self.rows or q in self.stack or depth > 6:
             return
         self.stack.append(q)
         st = self.structs[q]
-        fields, lines = [], []
-        body = []
         members = []
         for b in st.bases:
             bq = lookup(b, q, self.structs)
             if bq:
                 members += self.all_members(bq, 0)
-        members += st.members
-        names = []
-        for mem in members:
-            r = self.member_value(mem, q, depth)
-            if r is None:
-                continue
-            t, v = r
-            body.append('    o.key("%s"); %s' % (mem.name, v))
-            names.append(mem.name)
-            fields.append(self.field_schema(mem, t, q))
-            self.counts[t.kind] += 1
+        rows = self.rows_of(members + st.members, q, depth)
         self.stack.pop()
-        self.names[q] = names
-        self.funcs[q] = "static void ev_%s(std::string& s, const %s& v) {\n    detail::J o(s);\n%s\n    o.end();\n}\n" % (
-            cname(q), q, "\n".join(body))
-        self.schemas[q] = fields
+        self.rows[q] = rows
 
-    def member_value(self, mem, q, depth):
-        """(type, writer code) of one member, or None when it is not written"""
+    def rows_of(self, members, q, depth):
+        rows = []
+        for mem in members:
+            t = self.written_type(mem, q, depth)
+            if t is None:
+                continue
+            self.counts[t.kind] += 1
+            rows.append(self.row(mem, t))
+        return rows
+
+    def row(self, mem, t):
+        # a list its header says is kept oldest first: the cap keeps its newest rows (the first 200 of FT8's 1000 decodes were ten minutes old)
+        newest = t.kind == "vec" and t.elem.kind != "cplx" and "oldest first" in (mem.comment or "").lower()
+        label = label_of(mem.name, mem.comment) + (" (I/Q)" if t.kind == "cplx" else "")
+        return Row(mem.name, label, unit_of(mem.name, mem.comment), newest)
+
+    def written_type(self, mem, q, depth):
+        """the type of one member, or None when it is not written"""
         t = resolve(mem.type, q, self.structs, self.enums)
         if mem.dims:
             dims = re.findall(r"\[([^\]]*)\]", mem.dims)
             if len(dims) != 1 or not dims[0].strip():
                 self.skipped[mem.type + mem.dims] += 1
                 return None
-            t = T("vec", elem=t, carray=dims[0].strip())
+            t = T("vec", elem=t)
             if t.elem.kind == "skip":
                 self.skipped[mem.type] += 1
                 return None
         if t.kind == "skip":
             self.skipped[t.why] += 1
             return None
-        # a list its header says is kept oldest first: the cap keeps its newest rows (the first 200 of FT8's 1000 decodes were ten minutes old)
-        self.tail = "oldest first" in (mem.comment or "").lower()
-        v = self.value_code("v." + mem.name, t, q, depth)
-        self.tail = False
-        if v is None:
+        if not self.reaches(t, depth):
             self.skipped[mem.type] += 1
             return None
-        return t, v
+        return t
 
     def all_members(self, q, depth):
         st = self.structs[q]
@@ -517,113 +515,39 @@ class Emitter:
                     out += self.all_members(bq, depth + 1)
         return out + st.members
 
-    def value_code(self, expr, t, here, depth):
-        k = t.kind
-        if k == "num":
-            return "detail::vnum(s, (double)(%s));" % expr
-        if k == "u64":
-            return "detail::vu64(s, (unsigned long long)(%s));" % expr
-        if k == "i64":
-            return "detail::vi64(s, (long long)(%s));" % expr
-        if k == "bool":
-            return "detail::vbool(s, %s);" % expr
-        if k == "str":
-            return "detail::vstr(s, %s, %d);" % (expr, CAP_TEXT)
-        if k == "cplx":
-            return "detail::vcplx(s, (float)(%s).real(), (float)(%s).imag());" % (expr, expr)
-        if k == "enum":
-            return "detail::vnum(s, (double)(int)(%s));" % expr
-        if k == "struct":
+    def reaches(self, t, depth):
+        """makes the tables of the structs inside a type; False when one of them has none (a struct that holds itself, or too deep)"""
+        if t.kind == "struct":
             self.ensure(t.q, depth + 1)
-            if t.q not in self.funcs:
-                return None
-            return "ev_%s(s, %s);" % (cname(t.q), expr)
-        if k == "ptr":
-            inner = self.value_code("(*(%s))" % expr, t.elem, here, depth)
-            if inner is None:
-                return None
-            return "if (%s) { %s } else s += \"null\";" % (expr, inner)
-        if k == "pair":
-            a = self.value_code("(%s).first" % expr, t.a, here, depth)
-            b = self.value_code("(%s).second" % expr, t.b, here, depth)
-            if a is None or b is None:
-                return None
-            return "s += '['; { %s } s += ','; { %s } s += ']';" % (a, b)
-        if k == "map":
-            vv = self.value_code("kv.second", t.v, here, depth)
-            if vv is None:
-                return None
-            if t.k.kind == "str":
-                return "{ detail::J m(s); size_t n = 0; for (const auto& kv : %s) { if (n++ >= %d) break; m.key(kv.first.c_str()); %s } m.end(); }" % (expr, CAP_ROWS, vv)
-            kk = self.value_code("kv.first", t.k, here, depth)
-            if kk is None:
-                return None
-            return "{ detail::Arr a(s); size_t n = 0; for (const auto& kv : %s) { if (n++ >= %d) break; a.next(); s += '['; { %s } s += ','; { %s } s += ']'; } a.end(); }" % (expr, CAP_ROWS, kk, vv)
-        if k == "vec":
-            e = t.elem
-            if e.kind == "cplx":
-                return "detail::vconst(s, (const float*)%s, (size_t)%s, %d);" % (
-                    ("(%s).data()" % expr if not getattr(t, "carray", None) else expr),
-                    ("(%s).size()" % expr if not getattr(t, "carray", None) else t.carray), CAP_CPLX)
-            cap = CAP_ROWS if e.kind in ("struct", "pair", "map", "ptr", "vec") else CAP_PRIM
-            tail = getattr(self, "tail", False)
-            self.tail = False   # the member's own list only, not the lists inside its rows
-            inner = self.value_code("(%s)[i]" % expr, e, here, depth)
-            if inner is None:
-                return None
-            n = ("(size_t)(%s)" % t.carray) if getattr(t, "carray", None) else "(%s).size()" % expr
-            if tail:
-                return "{ detail::Arr a(s); const size_t n = %s; for (size_t i = n > %d ? n - %d : 0; i < n; i++) { a.next(); %s } a.end(); }" % (n, cap, cap, inner)
-            return "{ detail::Arr a(s); const size_t n = %s; for (size_t i = 0; i < n && i < %d; i++) { a.next(); %s } a.end(); }" % (n, cap, inner)
-        return None
+            return t.q in self.rows
+        if t.kind in ("ptr", "vec"):
+            return self.reaches(t.elem, depth)
+        if t.kind == "pair":
+            return self.reaches(t.a, depth) and self.reaches(t.b, depth)
+        if t.kind == "map":
+            return self.reaches(t.v, depth) and self.reaches(t.k, depth)
+        return True
 
-    def field_schema(self, mem, t, here):
-        f = {"n": mem.name, "l": label_of(mem.name, mem.comment)}
-        u = unit_of(mem.name, mem.comment)
-        if u:
-            f["u"] = u
-        k = t.kind
-        if k in ("num", "u64", "i64", "enum"):
-            f["k"] = "num"
-        elif k == "bool":
-            f["k"] = "bool"
-        elif k == "str":
-            f["k"] = "text"
-        elif k == "cplx":
-            f["k"] = "num"; f["l"] += " (I/Q)"
-        elif k == "struct":
-            f["k"] = "obj"; f["s"] = t.q
-            if t.q in self.schemas:
-                f["f"] = self.schemas[t.q]
-        elif k == "ptr":
-            inner = self.field_schema(mem, t.elem, here)
-            inner["l"] = f["l"]
-            return inner
-        elif k == "pair":
-            f["k"] = "list"
-        elif k == "map":
-            f["k"] = "obj"
-        elif k == "vec":
-            e = t.elem
-            if e.kind == "cplx":
-                f["k"] = "const"
-            elif e.kind == "struct":
-                f["k"] = "table"; f["s"] = e.q
-                cols = self.schemas.get(e.q, [])
-                if e.q in self.schemas:
-                    f["f"] = self.schemas[e.q]
-                lat = [c["n"] for c in cols if LAT.match(c["n"])]
-                lon = [c["n"] for c in cols if LON.match(c["n"])]
-                if lat and lon:
-                    lab = [c["n"] for c in cols if c["n"].lower() in ("callsign", "name", "icao", "id", "mmsi", "call", "label", "ident", "serial")]
-                    f["map"] = {"lat": lat[0], "lon": lon[0], "label": lab[0] if lab else cols[0]["n"] if cols else ""}
-            elif e.kind == "str":
-                f["k"] = "lines"
-            else:
-                f["k"] = "list"
-        else:
-            f["k"] = "text"
-        return f
+
+def map_columns(rows):
+    """the columns that put a row on the map, as JSON, "" when the struct has no position"""
+    names = [r.name for r in rows]
+    lat = [n for n in names if LAT.match(n)]
+    lon = [n for n in names if LON.match(n)]
+    if not lat or not lon:
+        return ""
+    label = [n for n in names if n.lower() in ("callsign", "name", "icao", "id", "mmsi", "call", "label", "ident", "serial")]
+    return '{\\"lat\\":\\"%s\\",\\"lon\\":\\"%s\\",\\"label\\":\\"%s\\"}' % (lat[0], lon[0], label[0] if label else names[0])
+
+
+def table_text(q, rows, image):
+    if not rows:
+        return "WEB_TABLE_EMPTY(%s)" % q
+    o = ["WEB_TABLE(%s)" % q]
+    for r in rows:
+        o.append("    WEB_FIELD%s(%s, %s, %s)" % ("_NEWEST" if r.newest else "", r.name, c_text(r.label), c_text(r.unit)))
+    o.append('WEB_END("%s", %s)' % (map_columns(rows), "WEB_IMAGE(%s, %s, %s)" % (image[2], image[0], image[1]) if image else "nullptr"))
+    return "\n".join(o)
 
 
 def is_image(st):
@@ -637,37 +561,6 @@ def is_image(st):
     return None
 
 
-def import_text(em, structs, files, per_std, images, top_names):
-    """The reader: one rd() per written struct, the same member names; containers and numbers are the templates of web_import.h"""
-    o = ["// GENERATED by tools/gen_web_schema.py with web_schema_gen.cpp: reads back what that file writes. Do not edit: run the script.\n"
-         "// clang-format off\n#include \"dect2/results/web_import.h\"\n#include \"dect2/t2/t2rx.h\""]
-    for f in files:
-        if f != "dect2/t2/t2rx.h":
-            o.append('#include "%s"' % f)
-    o.append("namespace dect2::webimport {")
-    for q in em.funcs:
-        o.append("void rd(const JN& j, %s& v, int);" % q)
-    for q in em.funcs:
-        lines = ["void rd(const JN& j, %s& v, int) {" % q, "    if (j.k != JN::Obj) return;", "    const JN* x;"]
-        for n in em.names.get(q, []):
-            lines.append('    if ((x = j.get("%s"))) rd(*x, v.%s, 0);' % (n, n))
-        if q in images:
-            w, h, px = images[q]
-            lines.append('    if ((x = j.get("image"))) rdImage(*x, v.%s, v.%s, v.%s);' % (px, w, h))
-        lines.append("}")
-        o.append("\n".join(lines))
-    lines = ["void rdTop(const JN& j, RxTelemetry& v) {", "    if (j.k != JN::Obj) return;", "    const JN* x;"]
-    for n in top_names:
-        lines.append('    if ((x = j.get("%s"))) rd(*x, v.%s, 0);' % (n, n))
-    lines.append("}")
-    o.append("\n".join(lines))
-    o.append("bool rdMode(const JN& j, int standard, RxTelemetry& rx) {\n    switch (standard) {")
-    for sd, (mem, q) in per_std.items():
-        o.append("    case %d: rd(j, rx.%s, 0); return true;" % (sd, mem))
-    o.append("    default: return false;\n    }\n}\n} // namespace dect2::webimport")
-    return "\n".join(o) + "\n"
-
-
 def main():
     check = "--check" in sys.argv
     structs, enums = load_headers()
@@ -676,7 +569,7 @@ def main():
         print("RxTelemetry not found"); return 1
     rx_members = {m.name: m for m in rx.members}
     smap = standard_map(rx_members)
-    em = Emitter(structs, enums)
+    tables = Tables(structs, enums)
     # the common block is one struct of its own: the fields every mode has (RxTelemetry's scalars)
     # per standard: the member struct
     per_std = collections.OrderedDict()
@@ -687,27 +580,14 @@ def main():
         t = resolve(mem.type, "dect2::RxTelemetry", structs, enums)
         if t.kind != "struct":
             continue
-        em.ensure(t.q)
-        if t.q in em.funcs:
+        tables.ensure(t.q)
+        if t.q in tables.rows:
             per_std[sd] = (mem.name, t.q)
     # the top block: RxTelemetry's own members, not the modes' structs (the TV modes keep their results there); only the desktop client asks
     mode_members = set(smap.values())
-    top_body, top_names = [], []
-    for mem in rx.members:
-        if mem.name in mode_members:
-            continue
-        r = em.member_value(mem, "dect2::RxTelemetry", 1)
-        if r is None:
-            continue
-        top_body.append('    o.key("%s"); %s' % (mem.name, r[1]))
-        top_names.append(mem.name)
-    # pictures: structs with w / h / bytes get an extra "image" field (the exporter adds a PNG data URL)
-    images = {}
-    for q in list(em.funcs):
-        im = is_image(structs[q])
-        if im:
-            images[q] = im
-            em.schemas[q].append({"n": "image", "k": "image", "l": "Picture"})
+    mode_structs = list(tables.rows)
+    top_rows = tables.rows_of([m for m in rx.members if m.name not in mode_members], "dect2::RxTelemetry", 1)
+    images = {q: is_image(structs[q]) for q in mode_structs}   # a picture: the exporter adds an "image" field with a PNG data URL
     # the mode rows
     groups, rows = mode_rows()
     tv_std = {0: 0, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6}   # family -> telemetry standard of the TV / broadcast families (the common block + rx_json details)
@@ -729,51 +609,64 @@ def main():
     o = []
     o.append("// GENERATED by tools/gen_web_schema.py from core/include (the telemetry structs), core/src/engine/engine_telemetry.cpp (standard -> member)\n"
              "// and app/ui/mode_table.cpp (the mode rows). Do not edit: run the script. docs/WEB-SCHEMA-3.9.md explains the schema.\n"
-             "// clang-format off\n#include \"dect2/results/web_schema.h\"\n#include \"dect2/t2/t2rx.h\"\n")
-    files = sorted({structs[q].file for q in em.funcs} | {structs[q].file for q in em.funcs})
-    for f in files:
+             "// clang-format off\n#include \"web_fields.h\"\n#include \"dect2/t2/t2rx.h\"")
+    for f in sorted({structs[q].file for q in tables.rows}):
         if f != "dect2/t2/t2rx.h":
             o.append('#include "%s"' % f)
-    o.append("namespace dect2::webschema {\nnamespace {")
-    # forward declarations (tables refer to rows that may be emitted later)
-    for q in em.funcs:
-        o.append("static void ev_%s(std::string& s, const %s& v);" % (cname(q), q))
-    for q, code in em.funcs.items():
-        if q in images:
-            w, h, px = images[q]
-            code = code.replace("    o.end();\n}", '    o.key("image"); detail::vimage(s, v.%s.data(), v.%s.size(), (int)v.%s, (int)v.%s);\n    o.end();\n}' % (px, px, w, h))
-        o.append(code)
-    # schemas as JSON text per struct
-    for q, fields in em.schemas.items():
-        fl = fields
-        o.append('static const char kSchema_%s[] = R"JSON(%s)JSON";' % (cname(q), json.dumps(fl, separators=(",", ":"))))
-    o.append("static void ev_RxTop(std::string& s, const RxTelemetry& v) {\n    detail::J o(s);\n%s\n    o.end();\n}" % "\n".join(top_body))
-    o.append("struct StdEntry { int standard; const char* member; const char* structName; const char* schema; bool (*put)(const RxTelemetry&, std::string&); };")
+    o.append("""#include <map>
+#include <mutex>
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"   // structs with a base or private members: every compiler we use gives the plain offset
+#endif
+""")
+    o.append("namespace dect2::webfields {")
+    for q in list(tables.rows) + ["dect2::RxTelemetry"]:
+        o.append("WEB_STRUCT(%s)" % q)
+    for q, fields in tables.rows.items():
+        o.append(table_text(q, fields, images.get(q)))
+    o.append(table_text("dect2::RxTelemetry", top_rows, None))
+    o.append("} // namespace dect2::webfields\n")
+    o.append("namespace dect2::webschema {\nnamespace {\nusing webfields::StructTable;\nusing webfields::tableOf;")
+    o.append("struct StdEntry { int standard; const char* member; const StructTable& (*table)(); uint32_t offset; };")
+    o.append("#define STANDARD(number, member) {number, #member, &tableOf<decltype(RxTelemetry::member)>, (uint32_t)offsetof(RxTelemetry, member)},")
+    o.append("const StdEntry kStd[] = {")
     for sd, (mem, q) in per_std.items():
-        o.append("static bool put_%d(const RxTelemetry& rx, std::string& s) { ev_%s(s, rx.%s); return true; }" % (sd, cname(q), mem))
-    o.append("static const StdEntry kStd[] = {")
-    for sd, (mem, q) in per_std.items():
-        o.append('    {%d, "%s", "%s", kSchema_%s, put_%d},' % (sd, mem, q, cname(q), sd))
+        o.append("    STANDARD(%d, %s)" % (sd, mem))
     o.append("};")
     o.append("static const char* const kGroups[] = {%s};" % ", ".join('"%s"' % g.replace('"', '\\"') for g in groups))
     o.append("static const WebModeRow kRows[] = {")
     for r in rows:
         o.append('    {%d, "%s", %d, "%s", "%s", %d, %d, "%s"},' % (r["family"], r["name"].replace('"', '\\"'), r["group"], r["blurb"].replace('"', '\\"'),
                                                                  r["sub"], r["engine"], r["std"], r["member"]))
-    o.append("};\n} // namespace")
+    o.append("};")
     o.append("""
-void putTopFields(const RxTelemetry& rx, std::string& out) { ev_RxTop(out, rx); }
+const StdEntry* entryOf(int standard) {
+    for (const StdEntry& e : kStd) if (e.standard == standard) return &e;
+    return nullptr;
+}
+} // namespace
+
+void putTopFields(const RxTelemetry& rx, std::string& out) { webfields::putFields(out, tableOf<RxTelemetry>(), &rx); }
 bool putModeFields(const RxTelemetry& rx, int standard, std::string& out) {
-    for (const StdEntry& e : kStd) if (e.standard == standard) return e.put(rx, out);
-    return false;
+    const StdEntry* e = entryOf(standard);
+    if (!e) return false;
+    webfields::putFields(out, e->table(), reinterpret_cast<const char*>(&rx) + e->offset);
+    return true;
 }
 const char* schemaJson(int standard) {
-    for (const StdEntry& e : kStd) if (e.standard == standard) return e.schema;
-    return nullptr;
+    const StdEntry* e = entryOf(standard);
+    if (!e) return nullptr;
+    static std::mutex lock;
+    static std::map<const StructTable*, std::string> made;   // kept: the callers hold the pointer
+    const StructTable& table = e->table();
+    std::lock_guard<std::mutex> hold(lock);
+    std::string& text = made[&table];
+    if (text.empty()) webfields::putSchema(text, table);
+    return text.c_str();
 }
 const char* schemaStruct(int standard) {
-    for (const StdEntry& e : kStd) if (e.standard == standard) return e.structName;
-    return nullptr;
+    const StdEntry* e = entryOf(standard);
+    return e ? e->table().name : nullptr;
 }
 std::vector<int> schemaStandards() {
     std::vector<int> v;
@@ -783,28 +676,31 @@ std::vector<int> schemaStandards() {
 const WebModeRow* webModeRows(int& n) { n = (int)(sizeof kRows / sizeof *kRows); return kRows; }
 const char* const* webModeGroups(int& n) { n = (int)(sizeof kGroups / sizeof *kGroups); return kGroups; }
 } // namespace dect2::webschema
+
+namespace dect2::webimport {
+void rdTop(const JN& j, RxTelemetry& rx) { webfields::readFields(j, webfields::tableOf<RxTelemetry>(), &rx); }
+bool rdMode(const JN& j, int standard, RxTelemetry& rx) {
+    const webschema::StdEntry* e = webschema::entryOf(standard);
+    if (!e) return false;
+    webfields::readFields(j, e->table(), reinterpret_cast<char*>(&rx) + e->offset);
+    return true;
+}
+} // namespace dect2::webimport
 """)
     text = "\n".join(o) + "\n"
-    itext = import_text(em, structs, files, per_std, images, top_names)
     if check:
         cur = read(OUT) if os.path.exists(OUT) else ""
         if cur != text:
             print("core/src/results/web_schema_gen.cpp is out of date: run python3 tools/gen_web_schema.py")
             return 1
-        icur = read(OUT_IMPORT) if os.path.exists(OUT_IMPORT) else ""
-        if icur != itext:
-            print("core/src/results/web_import_gen.cpp is out of date: run python3 tools/gen_web_schema.py")
-            return 1
-        print("web schema: current (%d standards, %d structs, %d mode rows)" % (len(per_std), len(em.funcs), len(rows)))
+        print("web schema: current (%d standards, %d structs, %d mode rows)" % (len(per_std), len(tables.rows), len(rows)))
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(text)
-    with open(OUT_IMPORT, "w", encoding="utf-8") as f:
-        f.write(itext)
-    print("structs emitted: %d; standards: %d; mode rows: %d (covered %d; %d rows with no telemetry member)" % (len(em.funcs), len(per_std), len(rows), covered, len(uncovered)))
-    print("field kinds:", dict(em.counts))
-    print("pictures:", len(images), [q.split("::")[-1] for q in images][:12])
-    print("skipped member types:", em.skipped.most_common(20))
+    print("structs emitted: %d; standards: %d; mode rows: %d (covered %d; %d rows with no telemetry member)" % (len(tables.rows), len(per_std), len(rows), covered, len(uncovered)))
+    print("field kinds:", dict(tables.counts))
+    print("pictures:", [q.split("::")[-1] for q in images if images[q]])
+    print("skipped member types:", tables.skipped.most_common(20))
     for r in uncovered[:40]:
         print("  no member: family %d %s (standard %d)" % (r["family"], r["name"], r["std"]))
     return 0

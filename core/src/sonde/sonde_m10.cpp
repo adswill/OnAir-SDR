@@ -29,10 +29,7 @@ constexpr int kPosSN = 0x5D, kPosCnt = 0x62;
 constexpr double kB60 = 1073741824.0 / 90.0;        // 2^32 / 360, rs1729 B60B60
 constexpr int kLeap = 18;                           // GPS - UTC sent by the generator (the sonde sends its own value)
 
-inline uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
 inline int16_t be16s(const uint8_t* p) { return (int16_t)(((unsigned)p[0] << 8) | p[1]); }
-inline void putBe32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
-inline void putBe16(uint8_t* p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
 inline int16_t clamp16(double v) { return (int16_t)std::max(-32768.0, std::min(32767.0, std::round(v))); }
 
 // "310-2-11329": year/month digits as hex+decimal, a type digit, then 3 bits and 13 bits
@@ -78,13 +75,13 @@ void parseM10(const uint8_t* f, size_t n, SondeFix& o) {
     if (n > (size_t)kPosSN + 5) { std::memcpy(raw, f + kPosSN, 5); o.serial = m10SerialText(raw); }
 
     if (!gtop && flen >= 0x24 && f[2] == 0x20 && (f[0x1D] & 1) == 0) {
-        const double lat = (int32_t)be32(f + 0x0E) / kB60;
-        const double lon = (int32_t)be32(f + 0x12) / kB60;
-        const double alt = (int32_t)be32(f + 0x16) / 1000.0;
+        const double lat = (int32_t)endian::loadBe32(f + 0x0E) / kB60;
+        const double lon = (int32_t)endian::loadBe32(f + 0x12) / kB60;
+        const double alt = (int32_t)endian::loadBe32(f + 0x16) / 1000.0;
         const int sats = f[0x1E];
         const int ofs = f[0x1F] <= 40 ? f[0x1F] : kLeap;
         const int week = fixTrimbleWeek((f[0x20] << 8) | f[0x21]);
-        const uint32_t towMs = be32(f + 0x0A);
+        const uint32_t towMs = endian::loadBe32(f + 0x0A);
         if (std::fabs(lat) <= 90 && std::fabs(lon) <= 180 && !(lat == 0 && lon == 0) && alt > -1000 && alt < 100000) {
             o.hasPos = true; o.lat = lat; o.lon = lon; o.altM = alt;
             o.sats = sats;
@@ -98,7 +95,7 @@ void parseM10(const uint8_t* f, size_t n, SondeFix& o) {
         if (week > 0 && towMs < 604800000u) { o.hasTime = true; o.unixTime = gpsToUnix(week, towMs / 1000.0, ofs); }
     } else if (gtop && flen >= 0x1B) {
         // Gtop packet: lat, lon int32 in 1e-6 degrees, height int24 in 0.01 m, velocities int16 in 0.01 m/s, time and date as decimal digits
-        const double lat = (int32_t)be32(f + 0x04) / 1e6, lon = (int32_t)be32(f + 0x08) / 1e6;
+        const double lat = (int32_t)endian::loadBe32(f + 0x04) / 1e6, lon = (int32_t)endian::loadBe32(f + 0x08) / 1e6;
         int a = (f[0x0C] << 16) | (f[0x0D] << 8) | f[0x0E];
         if (a & 0x800000) a -= 0x1000000;
         const double alt = a / 100.0;
@@ -179,21 +176,21 @@ std::vector<uint8_t> m10FrameBytes(const SondeTruth& t) {
     std::vector<uint8_t> f(kStdLen + 1, 0);
     f[0] = kStdLen; f[1] = 0x9F; f[2] = 0x20;
     const double hs = t.hSpeed, hd = t.headingDeg * M_PI / 180.0;
-    putBe16(&f[4], (uint16_t)clamp16(hs * std::sin(hd) * 200.0));
-    putBe16(&f[6], (uint16_t)clamp16(hs * std::cos(hd) * 200.0));
-    putBe16(&f[8], (uint16_t)clamp16(t.vSpeed * 200.0));
+    endian::storeBe16(&f[4], (uint16_t)clamp16(hs * std::sin(hd) * 200.0));
+    endian::storeBe16(&f[6], (uint16_t)clamp16(hs * std::cos(hd) * 200.0));
+    endian::storeBe16(&f[8], (uint16_t)clamp16(t.vSpeed * 200.0));
     const double unixT = t.unixTime > 0 ? t.unixTime : 1767225600.0;   // 2026-01-01 when the caller has no clock
     int week; double tow;
     unixToGps(unixT, kLeap, week, tow);
-    putBe32(&f[0x0A], (uint32_t)std::llround(tow * 1000.0));
-    putBe32(&f[0x0E], (uint32_t)(int32_t)std::llround(t.lat * kB60));
-    putBe32(&f[0x12], (uint32_t)(int64_t)std::llround(t.lon * kB60));
-    putBe32(&f[0x16], (uint32_t)(int32_t)std::llround(t.altM * 1000.0));
+    endian::storeBe32(&f[0x0A], (uint32_t)std::llround(tow * 1000.0));
+    endian::storeBe32(&f[0x0E], (uint32_t)(int32_t)std::llround(t.lat * kB60));
+    endian::storeBe32(&f[0x12], (uint32_t)(int64_t)std::llround(t.lon * kB60));
+    endian::storeBe32(&f[0x16], (uint32_t)(int32_t)std::llround(t.altM * 1000.0));
     f[0x1C] = 1;                                   // datum WGS-84
     f[0x1D] = 0;                                   // valid 3D fix
     f[0x1E] = (uint8_t)std::max(0, std::min(255, t.sats));
     f[0x1F] = kLeap;
-    putBe16(&f[0x20], (uint32_t)week);
+    endian::storeBe16(&f[0x20], (uint32_t)week);
     // sensors
     // humidity: counts of 1000 oscillator edges; the reference is the 55 % count, the ratio carries the humidity
     double tc = t.tempC;

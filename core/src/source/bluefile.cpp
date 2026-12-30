@@ -5,6 +5,7 @@
 #include "dect2/source/bluefile.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include "dect2/dsp/sample_convert.h"
 #include <algorithm>
 #include <bit>
@@ -68,8 +69,6 @@ bool kwNumber(char t, const uint8_t* p, size_t avail, bool big, double& v) {
     }
 }
 
-std::string upper(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
-
 void parseKeywords(const uint8_t* e, size_t n, bool big, std::vector<std::pair<std::string, std::string>>& out) {
     size_t o = 0;
     int guard = 0;
@@ -93,7 +92,7 @@ void parseKeywords(const uint8_t* e, size_t n, bool big, std::vector<std::pair<s
 bool keywordNumber(const Info& i, std::initializer_list<const char*> names, double& v) {
     for (const char* nm : names)
         for (auto& kv : i.keywords)
-            if (upper(kv.first) == nm) { char* end = nullptr; const double d = strtod(kv.second.c_str(), &end); if (end != kv.second.c_str() && std::isfinite(d)) { v = d; return true; } }
+            if (str::upper(kv.first) == nm) { char* end = nullptr; const double d = strtod(kv.second.c_str(), &end); if (end != kv.second.c_str() && std::isfinite(d)) { v = d; return true; } }
     return false;
 }
 
@@ -175,7 +174,7 @@ bool parse(const uint8_t* h, size_t hl, const uint8_t* ext, size_t extLen, uint6
     double v;
     if (r.sampleRate <= 0 && keywordNumber(r, {"SAMPLE_RATE", "SAMPLERATE", "SAMPLE_RATE_HZ", "SRATE", "FS"}, v) && v > 0) r.sampleRate = v;
     if (keywordNumber(r, {"RF_FREQ", "RF_FREQUENCY", "RFFREQ", "CENTER_FREQ", "CENTER_FREQUENCY", "CENTERFREQ", "CENTRE_FREQ", "COL_FREQ", "COLLECT_FREQ", "CHAN_FREQ", "FREQ"}, v) && v > 0) r.centerHz = v;
-    for (auto& kv : r.keywords) { const std::string k = upper(kv.first); if ((k == "DESCRIPTION" || k == "COMMENT") && r.description.empty()) r.description = kv.second; }
+    for (auto& kv : r.keywords) { const std::string k = str::upper(kv.first); if ((k == "DESCRIPTION" || k == "COMMENT") && r.description.empty()) r.description = kv.second; }
     out = r;
     return true;
 }

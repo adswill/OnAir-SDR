@@ -124,8 +124,6 @@ bool baselineMode() {
     return b;
 }
 
-
-uint32_t getBits(const uint8_t* d, int pos, int n) { return (uint32_t)bits::getPackedMsb(d, (size_t)pos, n); }
 } // namespace
 
 struct DabReceiver::Impl {
@@ -415,8 +413,7 @@ struct DabReceiver::Impl {
         const size_t blocks = (kFrame + kTnull) / 64;
         for (size_t b = 0; b < blocks; b++) { double s = 0; for (int i = 0; i < 64; i++) s += std::norm(buf[b * 64 + (size_t)i]); pw[b] = s; }
         double best = 1e300; size_t bestPos = 0;
-        double run = 0; const int nb = win / 64;
-        for (int i = 0; i < nb; i++) run += pw[(size_t)i];
+        const int nb = win / 64;
         for (size_t b = 0; b + (size_t)nb <= (size_t)kFrame / 64; b += stride / 64) {
             double s = 0; for (int i = 0; i < nb; i++) s += pw[b + (size_t)i];
             if (s < best) { best = s; bestPos = b * 64; }
@@ -1395,7 +1392,6 @@ DabReceiver::SpiLink DabReceiver::spiLink() const {
     l.packets = d.packets; l.bad = d.badPackets; l.lost = d.lostPackets; l.orphan = d.orphanPackets; l.other = d.otherIdPackets; l.empty = d.emptyPackets; l.unitsOk = d.unitsOk; l.unitsDropped = d.unitsDropped;
     return l;
 }
-int DabReceiver::spiSelected() const { return p_->spiReq; }
 void DabReceiver::selectJournaline(int subId, int packetAddress, int extHeader) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->jl.reset();

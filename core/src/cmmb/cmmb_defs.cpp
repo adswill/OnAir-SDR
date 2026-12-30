@@ -109,13 +109,6 @@ bool isScatteredPilot(int symbolInSlot, int validIndex) {
     return false;
 }
 
-int scatteredPilotIndex(int symbolInSlot, int validIndex) {
-    if (!isScatteredPilot(symbolInSlot, validIndex)) return -1;
-    const bool even = (symbolInSlot % 2) == 0;
-    if (even) return validIndex <= 1529 ? validIndex / 8 : 192 + (validIndex - 1539) / 8;
-    return validIndex <= 1533 ? (validIndex - 5) / 8 : 192 + (validIndex - 1543) / 8;
-}
-
 // Annex A: the 191 bits of the transmitter identification sequence, most significant bit first.
 const std::vector<uint8_t>& txIdSequence(int index) {
     static std::vector<std::vector<uint8_t>> cache = [] {
@@ -126,20 +119,6 @@ const std::vector<uint8_t>& txIdSequence(int index) {
                 const uint64_t w = kTxIdTable8M[i][b / 64];
                 c[i][b] = uint8_t((w >> (63 - b % 64)) & 1);
             }
-        }
-        return c;
-    }();
-    static const std::vector<uint8_t> empty;
-    if (index < 0 || index > 255) return empty;
-    return cache[index];
-}
-
-const std::vector<uint8_t>& txIdSequence2M(int index) {
-    static std::vector<std::vector<uint8_t>> cache = [] {
-        std::vector<std::vector<uint8_t>> c(256);
-        for (int i = 0; i < 256; i++) {
-            c[i].resize(37);
-            for (int b = 0; b < 37; b++) c[i][b] = uint8_t((kTxIdTable2M[i] >> (36 - b)) & 1);
         }
         return c;
     }();

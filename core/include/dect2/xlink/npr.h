@@ -15,7 +15,6 @@ namespace dect2::xlink::npr {
 // The 3-byte sync word of a radio network ID 0 .. 15 (SI4463.cpp hash_netID): 0x45 0xD2 then the hash
 uint32_t syncWord(int networkId);
 // netID hash table
-int networkOfHash(uint8_t hash);            // -1: not a known network
 extern const double kSymbolRates[5];        // symbols per second of configurations 20 .. 24
 
 struct Hit { int rateIndex = 0; int network = -1; double offsetHz = 0; float metric = 0; int64_t atSample = 0; };

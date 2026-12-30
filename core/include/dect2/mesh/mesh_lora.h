@@ -91,7 +91,6 @@ public:
     void push(uint16_t bin);
     void pushSoft(const SoftSym& s);                           // the bin is s.bin[0]; the rest feeds the soft decoding of every codeword
     int pushed() const { return n_; }
-    bool headerDone() const { return n_ >= 8; }
     const Header& header() const { return hdr_; }
     int needed() const { return need_; }                       // total data symbols of the frame (8 before the header is known)
     bool done() const { return hdr_.ok && n_ >= need_; }

@@ -55,7 +55,6 @@ public:
     void prune(int64_t nowWall);                                      // retention and size; rewrites the file when something went
     // The file: loads what it holds (older than the retention is skipped), then every add() is appended. false: not writable.
     bool attachFile(const std::string& path, std::string* err = nullptr);
-    void detachFile();
     static bool matches(const TranscriptEntry& e, const TranscriptFilter& f);
 
 private:

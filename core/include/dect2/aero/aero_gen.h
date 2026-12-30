@@ -43,7 +43,6 @@ public:
     std::vector<SentFrame> takeFrames();
     std::vector<SentMessage> takeMessages();
     std::vector<SentLogon> takeLogons();
-    double signalAmplitude(int channel) const;                 // rms of that carrier in the output
     double noiseSigma() const;                                 // per component
 private:
     struct Impl;

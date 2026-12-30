@@ -3,6 +3,7 @@
 
 // application state: preferences, device list, bandwidth, ingesting spectrum and receiver telemetry, channel list
 #include "mode_slot.h"
+#include "harvest_rule.h"
 #include "freq_remember.h"
 #include "rx_width.h"
 #include "dect2/atv/atv_rx.h"
@@ -256,6 +257,7 @@ void refreshDevices(App& a) {
     a.usbHints = std::vector<std::string>();
     if (std::none_of(a.devices.begin(), a.devices.end(), [](const DeviceInfo& d) { return d.isRadio() && d.canReceive; }))
         a.usbHints = usbRadioHints();   // sound cards do not mean a USB radio was found
+    for (auto& h : portapackHints()) a.usbHints.push_back(h);
     for (auto& h : sdrplayApiHints()) a.usbHints.push_back(h);
     for (auto& h : limeLibraryHints()) a.usbHints.push_back(h);
     for (auto& h : spectranApiHints()) a.usbHints.push_back(h);
@@ -994,8 +996,7 @@ void harvestScan(App& a) {
         bool found = false;
         for (auto& c : a.channels)
             if (std::fabs(c.freqMhz - sc.freqMhz) < 0.01) {
-                if (c.favourite) { sc.name = c.name; sc.favourite = true; }
-                if (c.name != sc.name || c.nServices != sc.nServices || c.mode != sc.mode) { c = sc; changed = true; }
+                if (harvestInto(c, sc)) changed = true;
                 found = true; break;
             }
         if (!found) { a.channels.push_back(sc); changed = true; }

@@ -13,7 +13,6 @@
 namespace dect2::halow {
 
 namespace {
-int parity(uint32_t v) { return dect2::bits::parity((uint32_t)v); }
 
 // keep patterns of the rate 1/2 stream (A1 B1 A2 B2 ...): 2/3 keeps A1 B1 A2, 3/4 keeps A1 B1 A2 B3, 5/6 keeps A1 B1 A2 B3 A4 B5 (clause 17.3.5.7, 19.3.11.7)
 const uint8_t* punctPattern(int num, int den, int& period) {
@@ -81,8 +80,8 @@ std::vector<uint8_t> convEncode(const std::vector<uint8_t>& bits) {
     uint32_t reg = 0;
     for (uint8_t b : bits) {
         reg = (reg >> 1) | (uint32_t)(b & 1) << 6;
-        out.push_back((uint8_t)parity(reg & 0x5B));
-        out.push_back((uint8_t)parity(reg & 0x79));
+        out.push_back((uint8_t)bits::parity32(reg & 0x5B));
+        out.push_back((uint8_t)bits::parity32(reg & 0x79));
     }
     return out;
 }
@@ -95,7 +94,7 @@ std::vector<uint8_t> viterbi(const std::vector<float>& llr) {
     for (int s = 0; s < 64; s++) pm[s] = s == 0 ? 0.f : -1e9f;
     static const struct Tab {
         uint8_t o0[2][64], o1[2][64];   // output bits for [input][state]
-        Tab() { for (int b = 0; b < 2; b++) for (int s = 0; s < 64; s++) { const uint32_t r = (uint32_t)(b << 6 | s); o0[b][s] = (uint8_t)parity(r & 0x5B); o1[b][s] = (uint8_t)parity(r & 0x79); } }
+        Tab() { for (int b = 0; b < 2; b++) for (int s = 0; s < 64; s++) { const uint32_t r = (uint32_t)(b << 6 | s); o0[b][s] = (uint8_t)bits::parity32(r & 0x5B); o1[b][s] = (uint8_t)bits::parity32(r & 0x79); } }
     } tab;
     for (size_t i = 0; i < n; i++) {
         const float l0 = llr[2 * i], l1 = llr[2 * i + 1];

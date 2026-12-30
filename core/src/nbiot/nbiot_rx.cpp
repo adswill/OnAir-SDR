@@ -41,8 +41,6 @@ namespace {
 constexpr double kBlockSec = 1.0;
 constexpr double kRaster = 100e3;
 
-int64_t wallNow() { return dect2::unixNow(); }
-
 struct Cand { double off; bool snapped; double score; };
 
 // band 249 downlink (36.102 Table 5.4A.2-1): 1616 - 1626.5 MHz
@@ -87,7 +85,7 @@ struct NbiotReceiver::Impl {
     }
 
     void event(const std::string& s, double sec) {
-        NbEvent e; e.wallTime = wallNow(); e.sec = sec; e.text = s;
+        NbEvent e; e.wallTime = unixNow(); e.sec = sec; e.text = s;
         tel.events.insert(tel.events.begin(), e);
         if (tel.events.size() > kNbLogMax) tel.events.resize(kNbLogMax);
         if (log) log("nbiot: " + s);
@@ -190,7 +188,7 @@ struct NbiotReceiver::Impl {
         if (!t) {
             tel.cells.push_back(NbCell());
             t = &tel.cells.back();
-            t->freqHz = nominal; t->earfcn = ear; t->pci = r.found.pci; t->firstWall = wallNow();
+            t->freqHz = nominal; t->earfcn = ear; t->pci = r.found.pci; t->firstWall = unixNow();
             t->band = ear >= 0 ? lteBandOfEarfcn(ear) : 0;
         }
         t->offsetKhz = center > 0 ? (actual - nominal) / 1e3 : 0;
@@ -203,7 +201,7 @@ struct NbiotReceiver::Impl {
         t->levelDb = r.meas.levelDb; t->snrDb = r.meas.snrDb; t->npssScore = r.found.npssScore;
         t->cfoHz = center > 0 ? actual - nominal - t->offsetKhz * 1e3 : r.found.cfoHz;   // the radio's tuning error once the raster offset is taken out
         t->clockPpm = r.found.clockPpm;
-        t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+        t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
         char b[256];
         if (isNew) {
             if (center > 0) snprintf(b, sizeof b, "PCI %d at %.1f MHz (EARFCN %d)%s%s", t->pci, nominal / 1e6, ear, r.mib.ok ? ", " : ", synchronisation signals only", r.mib.ok ? nbiot::opModeName(r.mib.mib.mode) : "");

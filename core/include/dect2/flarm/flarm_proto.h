@@ -61,7 +61,6 @@ void unpackVelocity(const V6& p, double& speedMs, double& trackDeg, double& clim
 void packVelocity(double speedMs, double trackDeg, double climbMs, V6& p);
 
 const char* aircraftTypeName(int t);
-const char* addrTypeName(int t);
 
 // Frame <-> chips. chips: Manchester coded air bits (0 / 1), the sync word first. frameToChips takes 24 payload bytes and adds the CRC.
 std::vector<uint8_t> manchester(const uint8_t* bytes, size_t n);                  // 1 -> 01, 0 -> 10, MSB first, one chip per element

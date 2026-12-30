@@ -107,6 +107,9 @@ void soapyLocateModules() {
                             if (!e.empty()) fprintf(stderr, "SoapySDR: module %s failed to load: %s\n", f.c_str(), e.c_str());
                         } catch (const std::exception& ex) { fprintf(stderr, "SoapySDR: module %s failed to load: %s\n", f.c_str(), ex.what()); } catch (...) {}
                     }
+                    // A module loaded by hand, even one that failed, makes SoapySDR skip its own search: without this call the module in the app bundle and
+                    // those in SOAPY_SDR_PLUGIN_PATH were never loaded on a Mac with any SoapySDR module from Homebrew
+                    try { SoapySDR::loadModules(); } catch (...) {}
                 }
             }
         }

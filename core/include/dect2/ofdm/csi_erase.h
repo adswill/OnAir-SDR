@@ -28,7 +28,6 @@ public:
     void reset(int K) { pw_.assign((size_t)K, 0.f); nz_.assign((size_t)K, 0.f); cnt_.assign((size_t)K, 0); lastErased_ = 0; }
     bool enabled() const { return !off_; }
     void setEnabled(bool on) { off_ = !on; }
-    int lastErased() const { return lastErased_; }
     // eq: equalised cells of one symbol; n0: their noise variance per real dimension (raised in place); idx: carrier of each cell (null: 0..n-1)
     void apply(const std::complex<float>* eq, float* n0, const int* idx, int n, int K) {
         if (off_) return;

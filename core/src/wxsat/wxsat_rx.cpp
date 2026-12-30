@@ -5,6 +5,8 @@
 #include "dect2/wxsat/filecast.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/rrc.h"
 #include "dect2/dsp/fast_sincos.h"
@@ -27,10 +29,6 @@ namespace {
 using math::kPi;
 using cfp = std::complex<float>;
 constexpr double kPubSec = 0.1;
-
-double nowSec() { using namespace std::chrono; return duration<double>(steady_clock::now().time_since_epoch()).count(); }
-
-inline int8_t sat8(float v) { return (int8_t)std::clamp((int)std::lround(v), -127, 127); }
 
 // Decimating FIR, complex data, doubled ring
 struct FirDec {
@@ -472,7 +470,7 @@ struct WxsatReceiver::Impl {
         for (auto& d : def) d.reset();
         defCcsds.reset(); msu.reset(); irDef.reset(); for (auto& d : visDef) d.reset();
         pairs.clear(); pairsSince = 0; searchLock = false; vit.reset();
-        lastGood = lastAcq = nowSec();
+        lastGood = lastAcq = steadyNowSec();
         tel.state = 0; tel.frameLock = false;
     }
 
@@ -500,7 +498,7 @@ struct WxsatReceiver::Impl {
         switch (P) {
         case kWxNoaaHrpt: case kWxNoaaDsb: case kWxMeteorHrpt: chip(I); break;
         case kWxNoaaGac: case kWxElektroRdas: case kWxArktikaRdas: bit(I > 0 ? 1 : 0); break;
-        case kWxAws: case kWxMsgRaw: qpskPair(sat8(I * 40), sat8(Q * 40)); break;
+        case kWxAws: case kWxMsgRaw: qpskPair(dsp::softBit8(I * 40), dsp::softBit8(Q * 40)); break;
         default: break;
         }
     }
@@ -551,7 +549,7 @@ struct WxsatReceiver::Impl {
     }
 
     // ---- frames ----
-    void good() { tel.blocksOk++; tel.asmHits++; lastGood = nowSec(); }
+    void good() { tel.blocksOk++; tel.asmHits++; lastGood = steadyNowSec(); }
 
     void frame(const uint8_t* f) {
         switch (P) {
@@ -849,9 +847,9 @@ struct WxsatReceiver::Impl {
             for (auto& d : def) fl = fl || d.locked();
             fl = fl || defCcsds.locked();
             tel.frameLock = fl;
-            const double since = nowSec() - lastGood;
+            const double since = steadyNowSec() - lastGood;
             tel.state = tel.blocksOk > 0 && since < 3 ? 3 : fl ? 2 : (dem.acquired && dem.carrierLock > 0.3f ? 1 : 0);
-            if (!fl && nowSec() - lastAcq > 2.5 && since > 2.5) { dem.reacquire(); searchLock = false; pairs.clear(); lastAcq = nowSec(); }
+            if (!fl && steadyNowSec() - lastAcq > 2.5 && since > 2.5) { dem.reacquire(); searchLock = false; pairs.clear(); lastAcq = steadyNowSec(); }
         } else tel.hint = "the sample rate is below what this link needs";
         tel.dataValid = tel.state >= 3;
         tel.seq++;
@@ -953,7 +951,6 @@ void WxsatReceiver::setFilecastSymbolRate(double hz) { p_->fcSymbols = hz; p_->f
 void WxsatReceiver::setFilecastPid(int pid) { if (p_->files) p_->files->setPid(pid); }
 void WxsatReceiver::setAptNoiseFilter(bool on) { p_->apt.setNoiseFilter(on); }
 void WxsatReceiver::setAptFmFeedback(bool on) { p_->aptFb = on; }
-wxsat::FilecastLayer* WxsatReceiver::fileLayer() { return p_->files.get(); }
 void WxsatReceiver::setBlocking(bool b) { p_->fileBlocking = b; }
 void WxsatReceiver::flush() { if (p_->dvb) { p_->dvb->flush(); } if (p_->files) p_->files->flush(); p_->report(); }
 int WxsatReceiver::profile() const { return p_->P; }

@@ -9,17 +9,6 @@
 
 namespace dect2::ham {
 
-const char* keyerModeName(KeyerMode m) {
-    switch (m) {
-    case KeyerMode::Straight: return "Straight key";
-    case KeyerMode::IambicA: return "Iambic A";
-    case KeyerMode::IambicB: return "Iambic B";
-    case KeyerMode::Ultimatic: return "Ultimatic";
-    case KeyerMode::Bug: return "Bug";
-    }
-    return "?";
-}
-
 double CwKeyer::dotMs() const { return 1200.0 / std::max(5.0, std::min(60.0, c_.wpm)); }
 
 void CwKeyer::reset() {

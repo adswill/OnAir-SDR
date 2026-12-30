@@ -41,7 +41,6 @@ private:
     std::normal_distribution<float> nd_{0.f, 1.f};
 };
 
-std::vector<cf32> dtrScene(double rate, double centreHz, double seconds, const std::vector<DtrTx>& txs, double snrDb, unsigned seed = 7);
 std::unique_ptr<ModeSynth> makeDtrSynth(const SynthConfig& cfg, double sampleRate);
 
 } // namespace dect2

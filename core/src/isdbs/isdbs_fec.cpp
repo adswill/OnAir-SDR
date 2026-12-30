@@ -3,6 +3,7 @@
 
 // ISDB-S: the coding of a frame, see isdbs_fec.h.
 #include "isdbs_fec.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,12 +28,11 @@ const Punct& punct(int mod) {
     default: return p12;
     }
 }
-inline int parity(unsigned v) { return __builtin_popcount(v) & 1; }
 }  // namespace
 
 unsigned convOut(unsigned state, int in) {
     const unsigned w = ((unsigned)in << 6) | (state & 63);   // bit 6 the input, bit 5 the previous input .. bit 0 six inputs back
-    return (unsigned)((parity(w & 0171) << 1) | parity(w & 0133));
+    return (unsigned)((bits::parity32(w & 0171) << 1) | bits::parity32(w & 0133));
 }
 
 unsigned w1State() {

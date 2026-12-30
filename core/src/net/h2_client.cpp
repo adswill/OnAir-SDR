@@ -103,7 +103,6 @@ struct Client::Impl {
 
 Client::Client() : p_(new Impl) {}
 Client::~Client() { close(); delete p_; }
-bool Client::streamEnded() const { return p_->ended; }
 
 bool Client::open(const std::string& host, int port, std::string& err) {
     close();

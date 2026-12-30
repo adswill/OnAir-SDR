@@ -35,7 +35,6 @@ public:
     void update(const float* db, size_t n, double f0Hz, double binHz, float floorDb, double tSec);
     const std::vector<Qo100Track>& tracks() const;       // confirmed signals, by frequency
     std::vector<Qo100Track>& mutableTracks();            // the conversation manager sets conv, the decoder manager decMask / idName
-    void setDecoderMask(int trackId, int mask);
     // the signal identifier's opinion of a track (from qo100_auto.cpp's async job)
     void setIdentified(int trackId, const std::string& name, int cls);
 private:

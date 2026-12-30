@@ -3,6 +3,7 @@
 
 // APRS / Packet screens: the stations heard (table and map, the ADS-B map underneath, as for AIS), the log of raw packets, the state lamps.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "winlink/winlink_ui.h"
 #include "adsb/records_ui.h"
 #include "ui/kit/export.h"
@@ -586,10 +587,8 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::PacketTelemetry& t = a.rx.packet;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     for (const dect2::AfskHint& h : dect2::afskAdvice(t.levelDb, t.peakDbfs, t.twistDb, S.audioIn)) {   // one lamp on the level row: CLIP or LOW (the 1200/2200 tone balance is no longer advised)
         if (h.kind == dect2::AfskHintKind::Clipping) { lamp("CLIP", 3); flowNext(10 * gUi); break; }
         if (h.kind == dect2::AfskHintKind::TooLow) { lamp("LOW", 2); flowNext(10 * gUi); break; }

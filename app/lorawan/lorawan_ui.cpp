@@ -6,6 +6,7 @@
 // and are shown as bytes unless you import your own keys (Voice keys window); nothing is sent. "Level" is dB below full scale, not calibrated to dBm.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ui/kit/export.h"
 #include "dect2/automation/rules.h"
 #include "dect2/common/u8file.h"
@@ -16,7 +17,6 @@
 #include <array>
 #include <cctype>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <fstream>
@@ -114,12 +114,6 @@ void exportFrames(const dect2::LorawanTelemetry& t, const std::vector<size_t>& r
 }
 
 std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void privacyNote() {
     ImGui::PushTextWrapPos(0);
@@ -370,16 +364,11 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Frames", !on ? 0 : a.rx.lorawan.state >= 1 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::lorawanSummary(a.rx.lorawan).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::lorawanSummary(a.rx.lorawan); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

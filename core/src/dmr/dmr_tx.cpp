@@ -65,23 +65,4 @@ DmrTxLead dmrTxApplySlotSync(DmrTxConfig& t, int logicalChannel, bool aligned, d
     return l;
 }
 
-std::string dmrTxSummary(const DmrTxConfig& t) {
-    const char* kind = "voice";
-    switch (t.call) {
-    case DmrTxCall::GroupVoice: kind = "group voice"; break;
-    case DmrTxCall::PrivateVoice: kind = "private voice"; break;
-    case DmrTxCall::AllCallVoice: kind = "all call"; break;
-    case DmrTxCall::Sms: kind = "SMS text"; break;
-    case DmrTxCall::Lrrp: kind = t.lrrpNoFix ? "LRRP no-fix" : "LRRP position"; break;
-    case DmrTxCall::Kerchunk: kind = "kerchunk"; break;
-    case DmrTxCall::Tier3Register: kind = "Tier III registration"; break;
-    case DmrTxCall::Tier3VoiceRequest: kind = "Tier III voice request"; break;
-    }
-    char b[160];
-    const uint32_t dst = (t.call == DmrTxCall::AllCallVoice && !t.dest) ? 0xFFFFFF : t.dest;
-    snprintf(b, sizeof b, "DMR %s: %u -> %u, slot %d, CC %d%s%s", kind, t.myId, dst, t.slot == 2 ? 2 : 1, std::max(0, std::min(15, t.colourCode)),
-             t.callsign.empty() ? "" : (std::string(", alias ") + t.callsign).c_str(), t.mobile ? ", repeater uplink" : ", direct");
-    return b;
-}
-
 } // namespace dect2

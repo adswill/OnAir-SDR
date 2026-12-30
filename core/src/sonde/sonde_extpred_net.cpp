@@ -6,6 +6,7 @@
 #include "../net/tls_stream.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/version.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/tv/iptv.h"
 #include <algorithm>
 #include <chrono>
@@ -16,8 +17,6 @@ namespace dect2 {
 namespace sondepred {
 
 namespace {
-double steadyS() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-double unixNow() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 iptv::HttpOptions httpOpts(std::atomic<bool>* cancel) {
     iptv::HttpOptions o;
     o.cancel = cancel;
@@ -66,7 +65,7 @@ bool TawhiriClient::request(const std::string& serial, const std::string& base, 
         std::lock_guard<std::mutex> l(mu_);
         if (ok) {
             ForecastWinds w = windsFromPath(path, "your Tawhiri server");
-            w.fetchedUnix = unixNow();
+            w.fetchedUnix = systemNowSec();
             if (!w.empty()) { done_[key] = w; count_++; msg = "your Tawhiri server: path received"; }
             else msg = "your Tawhiri server: the path has no winds";
         }
@@ -100,13 +99,13 @@ void PredictionFeedRunner::stop() {
 void PredictionFeedRunner::enable(bool on) { on_ = on; }
 void PredictionFeedRunner::heard(const std::string& serial) {
     std::lock_guard<std::mutex> l(mu_);
-    heardAt_[serial] = steadyS();
+    heardAt_[serial] = steadyNowSec();
     if (heardAt_.size() > 64) heardAt_.erase(heardAt_.begin());
 }
 std::vector<PredictionFeed::Prediction> PredictionFeedRunner::snapshot(double maxAgeS) const {
     std::lock_guard<std::mutex> l(mu_);
     std::vector<PredictionFeed::Prediction> v;
-    const double now = steadyS();
+    const double now = steadyNowSec();
     for (const auto& kv : latest_) if (now - kv.second.receivedS <= maxAgeS) v.push_back(kv.second);
     return v;
 }
@@ -126,11 +125,11 @@ void PredictionFeedRunner::run() {
     };
     auto drop = [&](const std::string& why) {
         release();
-        feed.lost(steadyS());
+        feed.lost(steadyNowSec());
         setStatus("network prediction feed: " + why);
     };
     while (!quit_.load()) {
-        const double now = steadyS();
+        const double now = steadyNowSec();
         double lastHeard = 0;   // the newest sonde heard (0: none yet)
         {
             std::lock_guard<std::mutex> l(mu_);
@@ -178,14 +177,14 @@ void PredictionFeedRunner::run() {
         if (!tk.empty() && !st->writeAll(tk.data(), tk.size())) { drop("connection lost"); continue; }
         // wait for bytes up to 1 s; read() is called only when there are some (or the peer closed)
         if (!st->waitReadable(1000)) {
-            const double t2 = steadyS();
+            const double t2 = steadyNowSec();
             if (feed.state() != PredictionFeed::State::Ready && t2 - connectedS > kHandshakeS) drop("no answer from the server");
             else if (t2 - lastReadS >= kSilenceS) drop("nothing received for 90 s");
             continue;
         }
         char buf[4096];
         const long n = st->read(buf, sizeof buf);
-        const double t1 = steadyS();
+        const double t1 = steadyNowSec();
         if (n <= 0) { drop("connection closed"); continue; }
         lastReadS = t1;
         std::string out, err;

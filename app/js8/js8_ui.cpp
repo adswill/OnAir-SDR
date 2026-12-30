@@ -6,6 +6,7 @@
 // their frames (directed messages, free text, relays), the stations heard (call, grid, SNR, last heard), and their grids on a map.
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../map/contact_lines.h"
 #include "gfx/gfx.h"
 #include "../adsb/adsb_map.h"
@@ -352,17 +353,12 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Slots", !on ? 0 : a.rx.js8.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : a.rx.js8.state == 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::js8Summary(a.rx.js8).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::js8Summary(a.rx.js8); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

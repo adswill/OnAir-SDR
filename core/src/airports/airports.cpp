@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <map>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 
@@ -27,12 +28,6 @@ std::vector<std::string> splitTab(const std::string& s, size_t from, size_t to) 
         p = e + 1;
     }
     return v;
-}
-
-std::string lower(const std::string& s) {
-    std::string o = s;
-    for (auto& c : o) c = (char)std::tolower((unsigned char)c);
-    return o;
 }
 
 std::string clean(const std::string& s) {
@@ -260,10 +255,10 @@ AirportReport AirportDb::importOurAirports(const std::string& airportsCsv, const
 // ---------------------------------------------------------------- search
 
 const Airport* AirportDb::find(const std::string& code) const {
-    const std::string c = lower(code);
+    const std::string c = str::lower(code);
     if (c.empty()) return nullptr;
-    for (const auto& a : v_) if (lower(a.icao) == c) return &a;
-    for (const auto& a : v_) if (!a.iata.empty() && lower(a.iata) == c) return &a;
+    for (const auto& a : v_) if (str::lower(a.icao) == c) return &a;
+    for (const auto& a : v_) if (!a.iata.empty() && str::lower(a.iata) == c) return &a;
     return nullptr;
 }
 
@@ -279,7 +274,7 @@ int tokenScore(const Airport& a, const std::string& icao, const std::string& iat
     };
     if (wordPrefix(name) || wordPrefix(city)) return 2;
     if (name.find(t) != std::string::npos || city.find(t) != std::string::npos) return 3;
-    if (lower(a.country) == t) return 3;
+    if (str::lower(a.country) == t) return 3;
     return 9;
 }
 int kindRank(char k) { return k == 'L' ? 0 : k == 'M' ? 1 : k == 'S' ? 2 : 3; }
@@ -290,7 +285,7 @@ std::vector<AirportHit> AirportDb::search(const std::string& text, size_t maxHit
     {
         std::string t;
         for (unsigned char c : text + " ") {
-            if (c == ' ' || c == ',' || c == '\t') { if (!t.empty()) tok.push_back(lower(t)); t.clear(); }
+            if (c == ' ' || c == ',' || c == '\t') { if (!t.empty()) tok.push_back(str::lower(t)); t.clear(); }
             else t += (char)c;
         }
     }
@@ -301,7 +296,7 @@ std::vector<AirportHit> AirportDb::search(const std::string& text, size_t maxHit
     for (size_t i = 0; i < v_.size(); i++) {
         const Airport& a = v_[i];
         if (withFreqOnly && !a.airbandCount()) continue;
-        const std::string icao = lower(a.icao), iata = lower(a.iata), name = lower(a.name), city = lower(a.city);
+        const std::string icao = str::lower(a.icao), iata = str::lower(a.iata), name = str::lower(a.name), city = str::lower(a.city);
         int worst = 0;
         for (const auto& t : tok) { worst = std::max(worst, tokenScore(a, icao, iata, name, city, t)); if (worst == 9) break; }
         if (worst == 9) continue;

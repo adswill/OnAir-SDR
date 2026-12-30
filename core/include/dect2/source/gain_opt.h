@@ -90,17 +90,4 @@ private:
     bool over_ = false;
 };
 
-// What the app keeps around a sweep: the optimiser and what undo needs (the gain and AGC state from before it)
-struct GainOptSession {
-    GainOptimiser opt;
-    bool undoable = false;       // a finished sweep that changed the gain, not yet undone
-    int undoDb = 0;              // the gain before it (the radio's own scale: dB, or the HackRF's total)
-    GainSetting undoStages;      // the HackRF's three stages before it (restored exactly)
-    double finishedAt = 0;       // when the result appeared (the app's clock), for how long it is shown
-    bool undoAgc = false;        // was the AGC on
-    bool finished = false;       // there is a result to show
-    int resultDb = 0;
-    GainOptimiser::Result how = GainOptimiser::Result::None;
-};
-
 } // namespace dect2

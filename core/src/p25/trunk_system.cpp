@@ -87,12 +87,6 @@ std::vector<double> SystemModel::ownControlChannels() const {
     return v;
 }
 
-void SystemModel::setSitePosition(int sysId, int rfss, int site, double lat, double lon) {
-    for (auto& p : positions_)
-        if (p.first.first == sysId && p.first.second.first == rfss && p.first.second.second == site) { p.second = {lat, lon}; return; }
-    positions_.push_back({{sysId, {rfss, site}}, {lat, lon}});
-}
-
 std::string SystemModel::onTsbk(const p25::Tsbk& t, int nac, double now, std::vector<Grant>* grants) {
     nTsbk_++;
     {   // patches: a grant to a supergroup also counts as a call of every member talkgroup, so a user following a member does not miss it

@@ -12,6 +12,7 @@ namespace dect2::dme {
 
 namespace {
 constexpr int kRing = 128;              // |y|^2 history (output samples); holds the 36 us spacing and the 15 us peak window
+constexpr size_t kBlock = 512;          // output samples filtered at a time
 constexpr double kNoiseTau = 0.05;      // noise floor time constant, s
 constexpr double kFoldSec = 0.02;       // the ident fold counts the last 20 ms
 constexpr double kTickSec = 0.001;
@@ -36,8 +37,10 @@ void IqDetector::configure(double sampleRate) {
 }
 
 void IqDetector::reset() {
-    hist_.assign(taps_.size() * 2, std::complex<float>(0, 0));
-    hpos_ = 0;
+    re_.assign(taps_.size() - 1 + kBlock, 0.f);
+    im_.assign(taps_.size() - 1 + kBlock, 0.f);
+    yr_.assign(kBlock, 0.f);
+    yi_.assign(kBlock, 0.f);
     acc_ = {0, 0};
     accN_ = 0;
     outCount_ = 0;
@@ -66,23 +69,51 @@ void IqDetector::reset() {
 
 void IqDetector::feed(const std::complex<float>* x, size_t n) {
     if (fs_ <= 0) return;
-    for (size_t k = 0; k < n; k++) {
+    const size_t H = taps_.size() - 1;
+    size_t m = 0;   // of this block
+    size_t k = 0;
+    if (dec_ == 2) while (accN_ == 0 && n - k >= 2) {   // the usual 2.4 .. 3.6 Msps: pairs of samples, a run at a time
+        const size_t run = std::min(kBlock - m, (n - k) / 2);
+        const float* p = reinterpret_cast<const float*>(x + k);
+        float* __restrict a = re_.data() + H + m;
+        float* __restrict b = im_.data() + H + m;
+        for (size_t i = 0; i < run; i++) { a[i] = p[4 * i] + p[4 * i + 2]; b[i] = p[4 * i + 1] + p[4 * i + 3]; }
+        k += 2 * run;
+        m += run;
+        if (m == kBlock) { filterBlock(m); m = 0; }
+    }
+    for (; k < n; k++) {
         acc_ += x[k];
         if (++accN_ < dec_) continue;
-        sample(acc_);
+        re_[H + m] = acc_.real();
+        im_[H + m] = acc_.imag();
         acc_ = {0, 0};
         accN_ = 0;
+        if (++m == kBlock) { filterBlock(m); m = 0; }
     }
+    if (m) filterBlock(m);
 }
 
-void IqDetector::sample(std::complex<float> v) {
+// The matched filter over n new samples, one tap after the other over the whole block (which the compiler vectorises), then the decisions.
+void IqDetector::filterBlock(size_t n) {
     const size_t L = taps_.size();
-    hpos_ = hpos_ + 1 == L ? 0 : hpos_ + 1;
-    hist_[hpos_] = hist_[hpos_ + L] = v;
-    const std::complex<float>* w = hist_.data() + hpos_ + 1;
-    float re = 0, im = 0;
-    for (size_t k = 0; k < L; k++) { re += taps_[k] * w[k].real(); im += taps_[k] * w[k].imag(); }
-    const float p = re * re + im * im;
+    float* __restrict yr = yr_.data();
+    float* __restrict yi = yi_.data();
+    std::fill(yr, yr + n, 0.f);
+    std::fill(yi, yi + n, 0.f);
+    for (size_t k = 0; k < L; k++) {
+        const float t = taps_[k];
+        const float* a = re_.data() + k;
+        const float* b = im_.data() + k;
+        for (size_t i = 0; i < n; i++) { yr[i] += t * a[i]; yi[i] += t * b[i]; }
+    }
+    for (size_t i = 0; i < n; i++) yr[i] = yr[i] * yr[i] + yi[i] * yi[i];
+    for (size_t i = 0; i < n; i++) sample(yr[i]);
+    std::copy(re_.begin() + (long)n, re_.begin() + (long)(n + L - 1), re_.begin());
+    std::copy(im_.begin() + (long)n, im_.begin() + (long)(n + L - 1), im_.begin());
+}
+
+void IqDetector::sample(float p) {   // the power of the next output sample
     const int64_t m = outCount_++;
     pw_[(size_t)(m & (kRing - 1))] = p;
     if (m < warm_) {   // the first 2 ms: the noise floor is the plain mean
@@ -94,9 +125,11 @@ void IqDetector::sample(std::complex<float> v) {
     if (pend_ && i - pIdx_ > win_) emit();
     if (noise_ > 0) {
         const double a = pw_[(size_t)(i & (kRing - 1))];
+        // nearly every sample is far below the threshold: seen without the divisions
+        const float top = std::max({pw_[(size_t)((i + sp_[0]) & (kRing - 1))], pw_[(size_t)((i + sp_[1]) & (kRing - 1))], pw_[(size_t)((i + sp_[2]) & (kRing - 1))]});
         double best = 0, bb = 0;
         int bc = 0;
-        for (int c = 0; c < 3; c++) {
+        if (a + top >= 0.999 * identK * noise_) for (int c = 0; c < 3; c++) {
             const double b = pw_[(size_t)((i + sp_[c]) & (kRing - 1))];
             const double z = (a + b) / noise_ - extraK(c);
             if (z > best) { best = z; bb = b; bc = c; }

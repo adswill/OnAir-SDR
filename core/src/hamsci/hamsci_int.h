@@ -4,6 +4,7 @@
 // Internal helpers of the ham science modes: a small FFT, a noise source, a Fano decoder for the K = 32 rate 1/2 code.
 #pragma once
 #include <algorithm>
+#include "dect2/common/bits.h"
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -48,8 +49,6 @@ struct Rng {   // xorshift + Box-Muller
     double gauss() { const double u = uni(), v = uni(); return std::sqrt(-2 * std::log(u)) * std::cos(2 * kPi * v); }
 };
 
-inline int parity32(uint32_t x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return (int)(x & 1); }
-
 // Fano sequential decoder for the WSJT K = 32, rate 1/2 code (polynomials 0xF2D05351, 0xE4613C47): nBits input bits of which the first nData are free,
 // the rest zero tail. llr: 2 * nBits values, positive = the coded bit is 1. Returns false when it gives up after maxCycles. Written after the descriptions of
 // Karn's fano.c as used in WSJT; compare core/src/hfdig/hfdig_wspr.cpp (the same algorithm for 81 bits).
@@ -64,7 +63,7 @@ inline bool fanoDecode(const float* llr, int nBits, int nData, uint8_t* bitsOut,
     for (int i = 0; i < nBits; i++) for (int b = 0; b < 2; b++) { m[(size_t)(2 * i + b) * 2] = met(llr[2 * i + b], 0); m[(size_t)(2 * i + b) * 2 + 1] = met(llr[2 * i + b], 1); }
     struct Node { uint32_t enc; int gamma; int tm[2]; int i; };
     std::vector<Node> nodes((size_t)nBits + 1);
-    auto branch = [&](int k, uint32_t state) { return m[(size_t)(2 * k) * 2 + (size_t)parity32(state & kP1)] + m[(size_t)(2 * k + 1) * 2 + (size_t)parity32(state & kP2)]; };
+    auto branch = [&](int k, uint32_t state) { return m[(size_t)(2 * k) * 2 + (size_t)bits::parity32(state & kP1)] + m[(size_t)(2 * k + 1) * 2 + (size_t)bits::parity32(state & kP2)]; };
     auto fill = [&](int k) {
         Node& n = nodes[(size_t)k];
         const uint32_t s0 = n.enc;

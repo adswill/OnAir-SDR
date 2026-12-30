@@ -19,6 +19,7 @@
 //   status     radio->PC, 60 bytes: byte 4 bit 0 = PTT, byte 5 = ADC overload bits.
 #include "native_common.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 #include "../net/netcompat.h"
 #include "dect2/net/netradio.h"
 #include <algorithm>
@@ -47,8 +48,6 @@ namespace native {
 static const double kRates2[6] = {48e3, 96e3, 192e3, 384e3, 768e3, 1536e3};
 
 // ---------- the packets (pure functions, tested without a radio) ----------
-static void put32(unsigned char* p, uint32_t v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; }
-static void put16(unsigned char* p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
 
 std::vector<unsigned char> hpsdr2DiscoveryPacket() {
     std::vector<unsigned char> b(60, 0);
@@ -93,7 +92,7 @@ std::string hpsdr2Detail(const Hpsdr2Info& i) {
 
 std::vector<unsigned char> hpsdr2GeneralPacket(uint32_t seq) {
     std::vector<unsigned char> b(60, 0);   // the port fields (5..22) stay 0: the radio's own default ports
-    put32(b.data(), seq);
+    endian::storeBe32(b.data(), seq);
     b[4] = 0;
     b[37] = 0x08;   // frequencies are phase words
     b[38] = 0x01;   // the hardware timer on
@@ -102,7 +101,7 @@ std::vector<unsigned char> hpsdr2GeneralPacket(uint32_t seq) {
 
 std::vector<unsigned char> hpsdr2DdcSpecificPacket(uint32_t seq, int adcs, unsigned ddcMask, int rateKhz) {
     std::vector<unsigned char> b(1444, 0);
-    put32(b.data(), seq);
+    endian::storeBe32(b.data(), seq);
     b[4] = (unsigned char)adcs;
     b[7] = (unsigned char)(ddcMask & 0xFF);
     b[8] = (unsigned char)((ddcMask >> 8) & 0xFF);
@@ -110,7 +109,7 @@ std::vector<unsigned char> hpsdr2DdcSpecificPacket(uint32_t seq, int adcs, unsig
         if (!(ddcMask & (1u << n))) continue;
         unsigned char* d = &b[17 + 6 * n];
         d[0] = 0;   // ADC0
-        put16(d + 1, (unsigned)rateKhz);
+        endian::storeBe16(d + 1, (unsigned)rateKhz);
         d[5] = 24;  // bits per sample, at byte 22 + 6n (bytes 20 and 21 are reserved)
     }
     return b;
@@ -120,9 +119,9 @@ uint32_t hpsdr2PhaseWord(double hz) { return (uint32_t)std::llround(std::min(std
 
 std::vector<unsigned char> hpsdr2HighPriorityPacket(uint32_t seq, bool run, double ddc0Hz, int attenuationDb) {
     std::vector<unsigned char> b(1444, 0);
-    put32(b.data(), seq);
+    endian::storeBe32(b.data(), seq);
     b[4] = run ? 1 : 0;
-    put32(&b[9], hpsdr2PhaseWord(ddc0Hz));
+    endian::storeBe32(&b[9], hpsdr2PhaseWord(ddc0Hz));
     b[1443] = (unsigned char)std::min(std::max(attenuationDb, 0), 31);
     return b;
 }

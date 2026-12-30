@@ -789,7 +789,7 @@
         <item>DFCW dual-frequency slow Morse: all elements are the same length, dots on one frequency and dashes on a second one, with a gap between letters. Spectrogram of the keyed tone and the decoded text</item>
         <item>FSK441 meteor scatter (4 tones at 882 / 1323 / 1764 / 2205 Hz, 441 baud, three tones per character): finds the short pings above the noise, the tuning error and the dit timing, and prints what is in them</item>
         <item>ISCAT-A and ISCAT-B (WSJT, 42 tones, 24-symbol frames with Costas sync and length symbols) for scatter and aircraft scatter: variant, tuning error and message are found automatically</item>
-        <item>PI4 (PA0NHC, 4-FSK, 146 symbols of 186 ms, a rate 1/2 K = 32 code, 8 characters): the microwave beacon mode of the 10 GHz and 24 GHz bands; sync, frequency and message are found automatically. A converter brings the band to the radio</item>
+        <item>PI4 (OZ2M, 4-FSK, 146 symbols of 1/6 s, a rate 1/2 K = 32 code, 8 characters): the beacon mode of the 50 MHz to microwave bands, sent at the start of each minute; sync, frequency and message are found automatically. A converter brings the band to the radio</item>
         <item>Throb and ThrobX (one or two tones at a time out of 9 or 11, symbols of 1, 0.5 or 0.25 s): the tone comb, the variant and the timing are found automatically and the text is printed as it comes</item>
         <item>SuperSID: the strength of the VLF navy transmitters (NAA, NLK, NPM, NWC, DHO38, GQD, HWU, ICV ...) from a VLF-capable radio, one value per 5 s, and a mark when a station jumps within ten minutes: the signature of a solar flare in the lower ionosphere</item>
         <item>Riometer: cosmic radio noise near 30 MHz measured with interference rejected, compared with a quiet-day curve per sidereal hour, so that ionospheric absorption (a geomagnetic or particle event) shows in dB. Needs a fixed-gain receiver, an antenna looking up and one to two days to build the curve</item>
@@ -1785,7 +1785,7 @@
         <item>dfcw dual frequency cw slow morse grabber spectrogram lf 136 137 amateur</item>
         <item>fsk441 meteor scatter wsjt ping 144 50 6m 2m amateur</item>
         <item>iscat wsjt scatter aircraft 42 tone costas amateur</item>
-        <item>pi4 pa0nhc microwave beacon 10 ghz 24 ghz 4fsk jt4 wspr amateur</item>
+        <item>pi4 pharusignis4 oz2m oz7igy microwave beacon 10 ghz 24 ghz 4fsk jt4 wspr amateur</item>
         <item>throb throbx fldigi two tone keyboard hf amateur digital</item>
         <item>supersid sid vlf solar flare sudden ionospheric disturbance naa nlk npm nwc dho38 gqd hwu icv ionosphere stanford</item>
         <item>riometer cosmic noise absorption ionosphere aurora geomagnetic storm sidereal quiet day curve 30 mhz</item>

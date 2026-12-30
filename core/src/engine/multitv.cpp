@@ -349,7 +349,6 @@ void MultiTv::wait() {
 }
 
 void MultiTv::setAllowedSlots(const std::vector<int>& slots) { std::lock_guard<std::mutex> lk(mu_); restrict_ = true; allowed_ = slots; }
-void MultiTv::clearAllowedSlots() { std::lock_guard<std::mutex> lk(mu_); restrict_ = false; allowed_.clear(); }
 
 void MultiTv::setSelected(int slot) {
     std::lock_guard<std::mutex> lk(mu_);
@@ -491,13 +490,6 @@ std::vector<int> MultiTv::runningSlots() {
     return v;
 }
 
-std::vector<Transponder> MultiTv::lastTransponders() {
-    std::lock_guard<std::mutex> lk(mu_);
-    std::vector<Transponder> v;
-    for (const TpTrack& t : tracks_) if (t.absent == 0) v.push_back(t.tp);
-    return v;
-}
-
 // DVB-S/S2: look at the averaged spectrum, follow the transponders found (same one when the centres are within a quarter of its width), start
 // a receiver for each that has been there two looks in a row, strongest first, up to the cap; drop a track that has been gone for a while
 void MultiTv::evaluateSat() {
@@ -585,7 +577,5 @@ void MultiTv::startSat(const TpTrack& t) {
     live_.push_back(std::move(s));
     if (sel_.load() == kNone) sel_ = t.id;
 }
-
-std::vector<SlotPower> MultiTv::lastMeasure() { std::lock_guard<std::mutex> lk(mu_); return measured_; }
 
 } // namespace dect2

@@ -16,14 +16,13 @@
 #include <fstream>
 #include <sstream>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2::ham {
 
 namespace {
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 bool yes(const std::string& v) { return !v.empty() && (v[0] == 'Y' || v[0] == 'y' || v[0] == 'V' || v[0] == 'v'); }   // ADIF Y, V (verified)
-std::string grid4(const std::string& g) { return g.size() >= 4 ? upper(g.substr(0, 4)) : std::string(); }
+std::string grid4(const std::string& g) { return g.size() >= 4 ? str::upper(g.substr(0, 4)) : std::string(); }
 // days since 1970-01-01 for a civil date (no time zone, no library)
 long long daysFromCivil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
@@ -72,7 +71,7 @@ double adifUtc(const std::string& date, const std::string& tm) {
 }
 
 std::string modeClass(const std::string& m) {
-    const std::string u = upper(m);
+    const std::string u = str::upper(m);
     if (u == "CW") return "CW";
     if (u == "SSB" || u == "USB" || u == "LSB" || u == "AM" || u == "FM" || u == "PH" || u == "PHONE" || u == "DIGITALVOICE" || u == "DSTAR" ||
         u == "C4FM" || u == "DMR" || u == "FREEDV" || u == "M17") return "PHONE";
@@ -85,7 +84,7 @@ std::vector<AdifFields> adifReadRecords(const std::string& s) {
     size_t i = 0;
     // a file without a header starts with a tag; one with a header has text first and <EOH> somewhere
     {
-        const std::string u = upper(s.substr(0, std::min<size_t>(s.size(), 1 << 16)));
+        const std::string u = str::upper(s.substr(0, std::min<size_t>(s.size(), 1 << 16)));
         const size_t eoh = u.find("<EOH>");
         if (!s.empty() && s[0] != '<' && eoh != std::string::npos) i = eoh + 5;
         else if (eoh != std::string::npos && u.find("<CALL") > eoh) i = eoh + 5;
@@ -98,7 +97,7 @@ std::vector<AdifFields> adifReadRecords(const std::string& s) {
         std::string tag = s.substr(lt + 1, gt - lt - 1);
         i = gt + 1;
         const size_t c1 = tag.find(':');
-        std::string name = upper(c1 == std::string::npos ? tag : tag.substr(0, c1));
+        std::string name = str::upper(c1 == std::string::npos ? tag : tag.substr(0, c1));
         if (name == "EOR") { if (!cur.empty()) out.push_back(cur); cur.clear(); continue; }
         if (name == "EOH") { cur.clear(); continue; }
         if (c1 == std::string::npos) continue;
@@ -115,8 +114,8 @@ std::vector<AdifFields> adifReadRecords(const std::string& s) {
 LogQso adifToQso(const AdifFields& f) {
     LogQso q;
     auto g = [&f](const char* k) { auto it = f.find(k); return it == f.end() ? std::string() : it->second; };
-    q.call = upper(g("CALL")); q.grid = upper(g("GRIDSQUARE")); q.mode = upper(g("MODE")); q.submode = upper(g("SUBMODE"));
-    q.band = lower(g("BAND"));
+    q.call = str::upper(g("CALL")); q.grid = str::upper(g("GRIDSQUARE")); q.mode = str::upper(g("MODE")); q.submode = str::upper(g("SUBMODE"));
+    q.band = str::lower(g("BAND"));
     const std::string fr = g("FREQ");
     if (!fr.empty()) q.freqHz = std::atof(fr.c_str()) * 1e6;
     if (q.band.empty() && q.freqHz > 0) q.band = bandNameFor(q.freqHz);
@@ -125,9 +124,9 @@ LogQso adifToQso(const AdifFields& f) {
     q.endUtc = g("TIME_OFF").empty() ? q.startUtc : adifUtc(doff, g("TIME_OFF"));
     if (q.endUtc < q.startUtc && q.endUtc > 0) q.endUtc += 86400;   // past midnight with no QSO_DATE_OFF
     q.rstSent = g("RST_SENT"); q.rstRcvd = g("RST_RCVD"); q.name = g("NAME"); q.qth = g("QTH"); q.comment = g("COMMENT");
-    q.state = upper(g("STATE")); q.country = g("COUNTRY"); q.cont = upper(g("CONT"));
-    q.myCall = upper(g("STATION_CALLSIGN").empty() ? g("OPERATOR") : g("STATION_CALLSIGN"));
-    q.myGrid = upper(g("MY_GRIDSQUARE")); q.txPwr = g("TX_PWR");
+    q.state = str::upper(g("STATE")); q.country = g("COUNTRY"); q.cont = str::upper(g("CONT"));
+    q.myCall = str::upper(g("STATION_CALLSIGN").empty() ? g("OPERATOR") : g("STATION_CALLSIGN"));
+    q.myGrid = str::upper(g("MY_GRIDSQUARE")); q.txPwr = g("TX_PWR");
     q.dxcc = std::atoi(g("DXCC").c_str()); q.cqz = std::atoi(g("CQZ").c_str()); q.ituz = std::atoi(g("ITUZ").c_str());
     q.qslSent = yes(g("QSL_SENT")); q.qslRcvd = yes(g("QSL_RCVD")); q.lotwRcvd = yes(g("LOTW_QSL_RCVD"));
     q.stx = g("STX_STRING").empty() ? g("STX") : g("STX_STRING");
@@ -165,7 +164,7 @@ std::string qsoToAdif(const LogQso& q) {
 }
 
 std::string baseCall(const std::string& call) {
-    const std::string c = upper(call);
+    const std::string c = str::upper(call);
     std::string best;
     size_t p = 0;
     while (p <= c.size()) {
@@ -188,9 +187,9 @@ int Logbook::indexOf(long long id) const {
 }
 namespace {
 void tidy(LogQso& q) {
-    q.call = upper(q.call); q.grid = upper(q.grid); q.mode = upper(q.mode); q.state = upper(q.state);
+    q.call = str::upper(q.call); q.grid = str::upper(q.grid); q.mode = str::upper(q.mode); q.state = str::upper(q.state);
     if (q.band.empty() && q.freqHz > 0) q.band = bandNameFor(q.freqHz);
-    q.band = lower(q.band);
+    q.band = str::lower(q.band);
     if (q.endUtc <= 0) q.endUtc = q.startUtc;
 }
 }  // namespace
@@ -257,7 +256,7 @@ std::string Logbook::redoLabel() const { return redo_.empty() ? "" : "Redo " + r
 
 int Logbook::findDupe(const std::string& call, const std::string& band, const std::string& mode, bool perBand, bool perMode, double utc, double withinSec,
                       long long exceptId) const {
-    const std::string bc = baseCall(call), b = lower(band), m = upper(mode), mc = modeClass(mode);
+    const std::string bc = baseCall(call), b = str::lower(band), m = str::upper(mode), mc = modeClass(mode);
     for (size_t i = q_.size(); i-- > 0;) {
         const LogQso& q = q_[i];
         if (q.id == exceptId && exceptId != 0) continue;
@@ -275,7 +274,7 @@ std::vector<size_t> Logbook::search(const std::string& query) const {
     {
         std::istringstream is(query);
         std::string w;
-        while (is >> w) words.push_back(upper(w));
+        while (is >> w) words.push_back(str::upper(w));
     }
     std::vector<size_t> out;
     for (size_t i = q_.size(); i-- > 0;) {
@@ -287,15 +286,15 @@ std::vector<size_t> Logbook::search(const std::string& query) const {
                 const std::string k = w.substr(0, c), v = w.substr(c + 1);
                 std::string f;
                 bool exact = true;
-                if (k == "BAND") f = upper(q.band); else if (k == "DXCC") f = std::to_string(q.dxcc); else if (k == "CONT") f = q.cont;
+                if (k == "BAND") f = str::upper(q.band); else if (k == "DXCC") f = std::to_string(q.dxcc); else if (k == "CONT") f = q.cont;
                 else if (k == "STATE") f = q.state; else if (k == "CQZ") f = std::to_string(q.cqz);
                 else if (k == "QSL") f = q.confirmed() ? (v.empty() || v[0] == 'Y' ? v : "Y") : (v.empty() || v[0] == 'N' ? v : "N");
                 else { exact = false; f = k == "MODE" ? q.mode + " " + q.submode : k == "CALL" ? q.call : k == "GRID" ? q.grid : std::string(); }
                 if (exact ? f != v : f.find(v) == std::string::npos) { all = false; break; }
                 continue;
             }
-            const std::string hay = q.call + " " + q.grid + " " + q.mode + " " + q.submode + " " + upper(q.band) + " " + upper(q.name) + " " + upper(q.qth) +
-                                    " " + upper(q.comment) + " " + upper(q.country) + " " + q.state + " " + (q.startUtc > 0 ? adifDate(q.startUtc) : "");
+            const std::string hay = q.call + " " + q.grid + " " + q.mode + " " + q.submode + " " + str::upper(q.band) + " " + str::upper(q.name) + " " + str::upper(q.qth) +
+                                    " " + str::upper(q.comment) + " " + str::upper(q.country) + " " + q.state + " " + (q.startUtc > 0 ? adifDate(q.startUtc) : "");
             if (hay.find(w) == std::string::npos) { all = false; break; }
         }
         if (all) out.push_back(i);
@@ -375,10 +374,10 @@ const std::vector<std::string>& usStates() {
 }
 std::string awardKey(const LogQso& q, Award a) {
     switch (a) {
-    case Award::Dxcc: return q.dxcc > 0 ? std::to_string(q.dxcc) : upper(q.country);
+    case Award::Dxcc: return q.dxcc > 0 ? std::to_string(q.dxcc) : str::upper(q.country);
     case Award::Was: {
         // the US entities with states: 291 (USA), 6 (Alaska), 110 (Hawaii); without a number, a country name containing "UNITED STATES"
-        const bool us = q.dxcc == 291 || q.dxcc == 6 || q.dxcc == 110 || (q.dxcc == 0 && upper(q.country).find("UNITED STATES") != std::string::npos);
+        const bool us = q.dxcc == 291 || q.dxcc == 6 || q.dxcc == 110 || (q.dxcc == 0 && str::upper(q.country).find("UNITED STATES") != std::string::npos);
         if (!us) return "";
         std::string st = q.state;
         if (q.dxcc == 6) st = "AK";
@@ -394,7 +393,7 @@ std::string awardKey(const LogQso& q, Award a) {
 int bandOrder(const std::string& band) {
     static const char* kOrder[] = {"2190m", "630m", "560m", "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "8m", "6m", "5m",
                                    "4m", "2m", "1.25m", "70cm", "33cm", "23cm", "13cm", "9cm", "6cm", "3cm", "1.25cm", "6mm", "4mm", "2.5mm", "2mm", "1mm"};
-    const std::string b = lower(band);
+    const std::string b = str::lower(band);
     for (int i = 0; i < (int)(sizeof kOrder / sizeof *kOrder); i++) if (b == kOrder[i]) return i;
     return 100;
 }
@@ -405,7 +404,7 @@ AwardTable awardTable(const std::vector<LogQso>& log, Award a, const std::string
     std::map<std::string, AwardRow> rows;
     std::set<std::string> bands;
     std::map<std::string, std::pair<std::set<std::string>, std::set<std::string>>> pb;
-    const std::string mf = upper(modeFilter), bf = lower(bandFilter);
+    const std::string mf = str::upper(modeFilter), bf = str::lower(bandFilter);
     auto mark = [](char& c, bool conf) { if (conf) c = 'C'; else if (c != 'C') c = 'W'; };
     for (const LogQso& q : log) {
         if (!mf.empty() && q.mode != mf && modeClass(q.mode) != mf) continue;
@@ -473,7 +472,7 @@ void WorkedIndex::build(const std::vector<LogQso>& log) {
 void WorkedIndex::add(const LogQso& q) {
     const std::string c = baseCall(q.call);
     call_.insert(c);
-    callBandMode_.insert(c + "|" + q.band + "|" + upper(q.mode));
+    callBandMode_.insert(c + "|" + q.band + "|" + str::upper(q.mode));
     const std::string d = awardKey(q, Award::Dxcc);
     if (!d.empty()) { dxcc_.insert(d); dxccBand_.insert(d + "|" + q.band); }
     const std::string g = awardKey(q, Award::Grid);
@@ -482,9 +481,9 @@ void WorkedIndex::add(const LogQso& q) {
 DecodeMarks WorkedIndex::mark(const std::string& call, const std::string& grid, const std::string& band, const std::string& mode, const std::string& dxccKey) const {
     DecodeMarks m;
     if (call.empty()) return m;
-    const std::string c = baseCall(call), b = lower(band);
+    const std::string c = baseCall(call), b = str::lower(band);
     m.workedCall = call_.count(c) > 0;
-    m.workedCallBand = callBandMode_.count(c + "|" + b + "|" + upper(mode)) > 0;
+    m.workedCallBand = callBandMode_.count(c + "|" + b + "|" + str::upper(mode)) > 0;
     if (!dxccKey.empty()) { m.newDxcc = !dxcc_.count(dxccKey); m.newDxccBand = !dxccBand_.count(dxccKey + "|" + b); }
     const std::string g = grid4(grid);
     if (hamGridValid(g) && g != "RR73") { m.newGrid = !grid_.count(g); m.newGridBand = !gridBand_.count(g + "|" + b); }

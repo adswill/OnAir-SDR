@@ -128,7 +128,6 @@ public:
     void noteActivity(double freqHz, double clock);
     // Prior knowledge: the learned scores raise the capture's activity before anything was heard this session
     void seed(const std::vector<AirbandLearned>& l);
-    double activityOf(size_t g) const { return g < grp_.size() ? grp_[g].act : 0; }
     // The dwell now planned for the current capture, seconds
     double dwellSec() const;
     // The last capture tick() asked for had a transmission heard in it (busy), not just the next one in turn

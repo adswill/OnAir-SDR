@@ -5,6 +5,8 @@
 #include "dect2/net/cast.h"
 #include "dect2/net/swarm_net.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 #include "netcompat.h"
 #include <algorithm>
 #include <chrono>
@@ -17,13 +19,6 @@
 
 namespace dect2::cast {
 namespace {
-std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 // text of the first <tag>..</tag> at or after `from` inside [from,end); empty when absent
 std::string tagText(const std::string& x, const std::string& tag, size_t from = 0, size_t end = std::string::npos) {
     if (end > x.size()) end = x.size();
@@ -33,7 +28,7 @@ std::string tagText(const std::string& x, const std::string& tag, size_t from = 
     a += o.size();
     size_t b = x.find(c, a);
     if (b == std::string::npos || b > end) return "";
-    return trim(x.substr(a, b - a));
+    return str::trimSpace(x.substr(a, b - a));
 }
 bool parseIpv4(const std::string& h, uint32_t& ip) {
     in_addr a;
@@ -51,11 +46,10 @@ void setNonBlocking(sock_t s, bool nb) {
 bool waitFd(sock_t s, bool write, int ms) {
     return sockWait(s, write, ms) > 0;
 }
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }   // namespace
 
 bool parseHttpUrl(const std::string& u, Url& out) {
-    if (lower(u.substr(0, 7)) != "http://") return false;
+    if (str::lower(u.substr(0, 7)) != "http://") return false;
     std::string rest = u.substr(7);
     size_t slash = rest.find('/');
     std::string hp = rest.substr(0, slash);
@@ -93,7 +87,7 @@ bool parseSsdpReply(const std::string& d, SsdpReply& out) {
         pos = e + 2;
         size_t c = line.find(':');
         if (c == std::string::npos) continue;
-        const std::string k = lower(trim(line.substr(0, c))), v = trim(line.substr(c + 1));
+        const std::string k = str::lower(str::trimSpace(line.substr(0, c))), v = str::trimSpace(line.substr(c + 1));
         if (k == "location") out.location = v; else if (k == "st") out.st = v; else if (k == "usn") out.usn = v;
     }
     return !out.location.empty();
@@ -123,7 +117,7 @@ bool parseDescription(const std::string& x, const std::string& loc, Device& out)
         if (st.find(":service:AVTransport:") != std::string::npos) {
             std::string cu = tagText(x, "controlURL", a, b);
             if (cu.empty()) return false;
-            if (lower(cu.substr(0, 7)) == "http://") {
+            if (str::lower(cu.substr(0, 7)) == "http://") {
                 Url cuu;   // an absolute control address must stay on the device itself
                 if (!parseHttpUrl(cu, cuu) || cuu.host != u.host) return false;
                 d.port = cuu.port; cu = cuu.path;
@@ -194,7 +188,7 @@ std::vector<std::string> parseSinkList(const std::string& x) {
     while (a <= list.size() && out.size() < 512) {
         size_t b = list.find(',', a);
         if (b == std::string::npos) b = list.size();
-        const std::string e = trim(list.substr(a, b - a));
+        const std::string e = str::trimSpace(list.substr(a, b - a));
         if (!e.empty()) out.push_back(e);
         a = b + 1;
     }
@@ -204,7 +198,7 @@ Format chooseFormat(const std::vector<std::string>& sinks, bool wantVideo) {
     if (sinks.empty()) return wantVideo ? Format::Ts : Format::Audio;
     bool ts = false, hls = false, audio = false;
     for (const auto& e : sinks) {
-        const std::string l = lower(e);
+        const std::string l = str::lower(e);
         if (l.rfind("http-get:", 0) != 0) continue;
         if (l.find("video/mpeg") != std::string::npos || l.find("video/mp2t") != std::string::npos || l.find("video/vnd.dlna.mpeg-tts") != std::string::npos) ts = true;
         else if (l.find("mpegurl") != std::string::npos) hls = true;
@@ -231,7 +225,7 @@ int httpExchange(const std::string& host, int port, const std::string& request, 
     if (inet_pton(AF_INET, host.c_str(), &to.sin_addr) != 1) { err = "not an IPv4 address"; return 0; }
     sock_t s = socket(AF_INET, SOCK_STREAM, 0);
     if (s == kBadSock) { err = "cannot open a socket"; return 0; }
-    const int64_t end = nowMs() + timeoutMs;
+    const int64_t end = steadyNowMs() + timeoutMs;
     setNonBlocking(s, true);
     int rc = dect2::netgate::connect(s, (sockaddr*)&to, sizeof to);
     if (rc != 0 && !waitFd(s, true, timeoutMs)) { sockClose(s); err = "the device did not answer"; return 0; }
@@ -248,7 +242,7 @@ int httpExchange(const std::string& host, int port, const std::string& request, 
     std::string raw;
     char buf[4096];
     while (raw.size() < (2u << 20)) {
-        const int64_t left = end - nowMs();
+        const int64_t left = end - steadyNowMs();
         if (left <= 0 || !waitFd(s, false, (int)left)) break;
         long long n = sockRecv(s, buf, sizeof buf);
         if (n <= 0) break;
@@ -283,9 +277,9 @@ struct Caster::Impl {
                 sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons(1900); inet_pton(AF_INET, "239.255.255.250", &to.sin_addr);
                 sockSendTo(s, q.data(), q.size(), to);
             }
-            const int64_t end = nowMs() + 3000;
-            while (nowMs() < end && seen.size() < 32) {
-                if (!waitFd(s, false, (int)std::max<int64_t>(1, end - nowMs()))) break;
+            const int64_t end = steadyNowMs() + 3000;
+            while (steadyNowMs() < end && seen.size() < 32) {
+                if (!waitFd(s, false, (int)std::max<int64_t>(1, end - steadyNowMs()))) break;
                 char b[4096]; sockaddr_in from{}; socklen_t fl = sizeof from;
 #ifdef _WIN32
                 int n = recvfrom(s, b, (int)sizeof b, 0, (sockaddr*)&from, &fl);

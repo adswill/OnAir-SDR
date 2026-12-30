@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/net/satnogs.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -97,7 +98,6 @@ bool parseArray(const std::string& json, J& root) {
 }
 double num(const J& o, const char* k) { const J* v = o.get(k); return v && v->t == J::Num && std::isfinite(v->n) ? v->n : 0; }
 std::string text(const J& o, const char* k) { const J* v = o.get(k); return v && v->t == J::Str ? v->s : std::string(); }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 bool has(const std::string& hay, const char* needle) { return hay.find(needle) != std::string::npos; }
 
 // SatNOGS mode name -> OnAir mode family. One table, first match wins, patterns are lower case substrings of the SatNOGS name.
@@ -152,7 +152,7 @@ int parseSatnogsTransmitters(const std::string& json, const std::map<int, std::s
 }
 
 int satnogsFamily(const std::string& mode, double baud) {
-    const std::string m = lower(mode);
+    const std::string m = str::lower(mode);
     (void)baud;
     if (m.empty()) return 0;
     // "SSTV", "DUV", "LoRa", "SSB", "USB" and the like have no pattern below and give 0
@@ -168,10 +168,10 @@ bool satnogsMatches(const SatnogsTx& t, const SatnogsFilter& f) {
     const double mhz = t.downHz / 1e6;
     if (f.minMhz > 0 && mhz < f.minMhz) return false;
     if (f.maxMhz > 0 && mhz > f.maxMhz) return false;
-    if (!f.modeText.empty() && !has(lower(t.mode), lower(f.modeText).c_str())) return false;
+    if (!f.modeText.empty() && !has(str::lower(t.mode), str::lower(f.modeText).c_str())) return false;
     if (!f.text.empty()) {
-        const std::string q = lower(f.text);
-        if (!has(lower(t.satName), q.c_str()) && !has(lower(t.description), q.c_str())) return false;
+        const std::string q = str::lower(f.text);
+        if (!has(str::lower(t.satName), q.c_str()) && !has(str::lower(t.description), q.c_str())) return false;
     }
     return true;
 }

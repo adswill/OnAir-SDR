@@ -12,6 +12,7 @@
 // Never overwrites measured values: chooseKin() takes the measured value first, then the estimator's, then this.
 #pragma once
 #include <algorithm>
+#include "dect2/dsp/scalar_math.h"
 #include <cmath>
 
 namespace dect2::geo {
@@ -24,7 +25,6 @@ constexpr double kKinFt = 0.3048;
 // ---- WGS-84 inverse problem ----
 struct Geodesic { double distM = 0, az1Deg = 0, az2Deg = 0; bool ellipsoid = true; };   // azimuths 0..360, az2 = forward azimuth at point 2
 
-inline double kinWrap360(double d) { d = std::fmod(d, 360.0); return d < 0 ? d + 360.0 : d; }
 inline double kinWrap180(double d) { d = std::fmod(d + 180.0, 360.0); if (d < 0) d += 360.0; return d - 180.0; }
 
 inline Geodesic geodesicInverse(double lat1, double lon1, double lat2, double lon2) {
@@ -55,8 +55,8 @@ inline Geodesic geodesicInverse(double lat1, double lon1, double lat2, double lo
         const double p1 = lat1 * kKinDeg, p2 = lat2 * kKinDeg;
         const double h = std::sin((p2 - p1) / 2) * std::sin((p2 - p1) / 2) + std::cos(p1) * std::cos(p2) * std::sin(L / 2) * std::sin(L / 2);
         g.distM = 2 * R * std::asin(std::min(1.0, std::sqrt(h)));
-        g.az1Deg = kinWrap360(std::atan2(std::sin(L) * std::cos(p2), std::cos(p1) * std::sin(p2) - std::sin(p1) * std::cos(p2) * std::cos(L)) / kKinDeg);
-        g.az2Deg = kinWrap360(std::atan2(std::sin(L) * std::cos(p1), -std::cos(p2) * std::sin(p1) + std::sin(p2) * std::cos(p1) * std::cos(L)) / kKinDeg);
+        g.az1Deg = dsp::wrap360(std::atan2(std::sin(L) * std::cos(p2), std::cos(p1) * std::sin(p2) - std::sin(p1) * std::cos(p2) * std::cos(L)) / kKinDeg);
+        g.az2Deg = dsp::wrap360(std::atan2(std::sin(L) * std::cos(p1), -std::cos(p2) * std::sin(p1) + std::sin(p2) * std::cos(p1) * std::cos(L)) / kKinDeg);
         g.ellipsoid = false;
         return g;
     }
@@ -65,8 +65,8 @@ inline Geodesic geodesicInverse(double lat1, double lon1, double lat2, double lo
     const double B = uSq / 1024 * (256 + uSq * (-128 + uSq * (74 - 47 * uSq)));
     const double dSig = B * sinSig * (cos2sm + B / 4 * (cosSig * (-1 + 2 * cos2sm * cos2sm) - B / 6 * cos2sm * (-3 + 4 * sinSig * sinSig) * (-3 + 4 * cos2sm * cos2sm)));
     g.distM = b * A * (sig - dSig);
-    g.az1Deg = kinWrap360(std::atan2(cU2 * sinLam, cU1 * sU2 - sU1 * cU2 * cosLam) / kKinDeg);
-    g.az2Deg = kinWrap360(std::atan2(cU1 * sinLam, -sU1 * cU2 + cU1 * sU2 * cosLam) / kKinDeg);
+    g.az1Deg = dsp::wrap360(std::atan2(cU2 * sinLam, cU1 * sU2 - sU1 * cU2 * cosLam) / kKinDeg);
+    g.az2Deg = dsp::wrap360(std::atan2(cU1 * sinLam, -sU1 * cU2 + cU1 * sU2 * cosLam) / kKinDeg);
     return g;
 }
 
@@ -150,7 +150,7 @@ inline DerivedKin deriveKin(const KinFix& p0, const KinFix& p1, const KinOptions
     if (r.gsSigmaKt > o.maxSigmaFrac * gs) { r.reason = KinReason::TooUncertain; return r; }
     // mean bearing of the chord: the circular mean of the azimuths at both ends
     const double a1 = g.az1Deg * kKinDeg, a2 = g.az2Deg * kKinDeg;
-    r.trackDeg = kinWrap360(std::atan2(std::sin(a1) + std::sin(a2), std::cos(a1) + std::cos(a2)) / kKinDeg);
+    r.trackDeg = dsp::wrap360(std::atan2(std::sin(a1) + std::sin(a2), std::cos(a1) + std::cos(a2)) / kKinDeg);
     r.trackSigmaDeg = std::min(90.0, std::atan(sigD / g.distM) / kKinDeg);
     r.hasTrack = gs >= o.minTrackKt;
     r.averaged = dt >= o.longGapSec;

@@ -4,6 +4,7 @@
 // The rigctl TCP server and the UDP output of the remote API: see dect2/net/api_servers.h.
 #include "dect2/net/api_servers.h"
 #include "dect2/common/thread_name.h"
+#include "dect2/common/timecompat.h"
 #include "netcompat.h"
 #include "tcp_client.h"
 #include <atomic>
@@ -17,8 +18,6 @@
 #endif
 
 namespace dect2 {
-
-static double steadySec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 bool validUdpHost(const std::string& h) {
     if (h.empty() || h.size() > 15) return false;
@@ -64,24 +63,24 @@ struct RigctlServer::Impl {
         // loopback: the HTTP guard protects; open to the LAN: changes need "\auth <token>" first
         { std::lock_guard<std::mutex> lk(mu); sess.token = cfg.token; sess.required = cfg.allowLan; }
         std::string buf;
-        double lastData = steadySec();
+        double lastData = steadyNowSec();
         bool bye = false;
         while (!quit && !bye) {
             char b[512];
             const long long k = sockRecv(s, b, sizeof b);
             if (k == 0) break;
             if (k < 0) {
-                if (steadySec() - lastData > 300) break;   // idle for five minutes
+                if (steadyNowSec() - lastData > 300) break;   // idle for five minutes
                 continue;   // the 200 ms receive timeout
             }
-            lastData = steadySec();
+            lastData = steadyNowSec();
             buf.append(b, (size_t)k);
             size_t nl;
             while (!bye && (nl = buf.find('\n')) != std::string::npos) {
                 const std::string line = buf.substr(0, nl);
                 buf.erase(0, nl + 1);
                 std::string reply;
-                if (!lim.allow("c", steadySec())) reply = "RPRT -9\n";
+                if (!lim.allow("c", steadyNowSec())) reply = "RPRT -9\n";
                 else {
                     bool q = false;
                     { std::lock_guard<std::mutex> lk(radioMu); reply = apipol::rigctlHandle(line, radio, q, sess); }

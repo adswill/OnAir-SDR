@@ -7,6 +7,7 @@
 // polarities, locks on three BICs 288 bits apart, then descrambles, checks the CRC and corrects one or two bit errors with the parity code. Only blocks that pass
 // the CRC are shown. Layer 2 is read for the first nibble: the service block header (TYPE, CID, NID, BLN) and the short, long and block message channels.
 #include "dect2/x40/darc_code.h"
+#include "dect2/common/bits.h"
 #include <array>
 #include <cstring>
 #include "x40_dsp.h"
@@ -16,8 +17,6 @@ namespace dect2::x40 {
 namespace {
 constexpr double kWork = 250000, kCut = 100000, kSub = 76000, kBitRate = 16000;
 constexpr int kTaps = 127, kPhases = 8, kRing = 1024;
-
-int popc(uint32_t v) { return __builtin_popcount(v); }
 
 class DarcRx : public Decoder {
 public:
@@ -113,7 +112,7 @@ private:
     int bicDist(uint32_t w16, int* pol, int* idx = nullptr) const {
         int best = 99; *pol = 0; if (idx) *idx = 0;
         for (int k = 0; k < 4; k++) {
-            const int d0 = popc((w16 ^ darc::kBic[k]) & 0xFFFF), d1 = popc((~w16 ^ darc::kBic[k]) & 0xFFFF);
+            const int d0 = bits::popcount32((w16 ^ darc::kBic[k]) & 0xFFFF), d1 = bits::popcount32((~w16 ^ darc::kBic[k]) & 0xFFFF);
             if (d0 < best) { best = d0; *pol = 0; if (idx) *idx = k; }
             if (d1 < best) { best = d1; *pol = 1; if (idx) *idx = k; }
         }

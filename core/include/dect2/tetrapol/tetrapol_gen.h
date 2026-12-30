@@ -13,7 +13,8 @@
 //              1 traffic channel with a clear call,
 //              2 traffic channel with an encrypted call, 3 traffic channel with a call whose D_CALL_START has no key reference
 //              (a call every 4 s: D_CALL_START x3, UI_CD TP_ADDRESS (the talking party) and D_START_SPEECH on the VCH, 3 s of voice frames
-//              with the knownVoiceBits pattern, D_CALL_END x2, D_CHANNEL_FREE, fill frames)
+//              with the knownVoiceBits pattern, D_CALL_END x2, D_CHANNEL_FREE, fill frames),
+//              4 as 1, with a signalling frame after every 30 voice frames
 //   The encrypted call of the control channel scene is announced for D scramble = scramble + 1 (a traffic channel scene with that
 //   scrambling constant is that call), the clear one for D scramble = scramble.
 //   modeOpt[2] 0 normal polarity, 1 inverted (as the uplink is to the downlink)

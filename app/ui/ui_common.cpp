@@ -3,7 +3,6 @@
 
 // Helpers shared by several screens (see ui_common.h): clock text, key / value rows, the status-line IQ lamp and State label,
 // the map's zoom buttons and the wrapped-text tooltip.
-// Only screens that had the same lines written out use them; more can move here later.
 #include "dect2/common/time_fmt.h"
 #include "ui_common.h"
 #include "theme.h"
@@ -16,11 +15,25 @@ std::string clockText(int64_t t) {
     return dect2::timefmt::clock(t);
 }
 
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
+static void kvRowAt(const App& a, float column, const char* k, const char* fmt, va_list ap) {
+    ImGui::TextDisabled("%s", tr(k)); kvColumn(column * gUi);
     char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
+    vsnprintf(b, sizeof b, tr(fmt), ap);
     ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
+}
+
+void kvRow(const App& a, const char* k, const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    kvRowAt(a, 130, k, fmt, ap);
+    va_end(ap);
+}
+
+void kvRowWide(const App& a, const char* k, const char* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    kvRowAt(a, 150, k, fmt, ap);
+    va_end(ap);
 }
 
 void voiceWhyRow(const App&, dect2::VoiceWhy w) {
@@ -44,13 +57,22 @@ void statusIqLamp(const App& a) {
     lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
 }
 
-void statusStateLabel(const App& a, bool live, const std::string& summaryText) {
+static void stateText(const App& a, bool live, const std::string& summaryText) {
     const bool run = a.engine.running();
-    // a wider gap before the state on the same line; no bar: on a wrapped line the "|" stood alone at the start
-    ImGui::Dummy(ImVec2(ImGui::GetCursorScreenPos().x > ImGui::GetItemRectMax().x ? 10 * gUi : 0.f, 1)); flowNext(0);   // always one item: flowNext counts them
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
     ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!live ? (run ? "starting" : "stopped") : summaryText.c_str()); ImGui::PopFont();
+}
+
+void statusStateLabel(const App& a, bool live, const std::string& summaryText) {
+    // a wider gap before the state on the same line; no bar: on a wrapped line the "|" stood alone at the start
+    ImGui::Dummy(ImVec2(ImGui::GetCursorScreenPos().x > ImGui::GetItemRectMax().x ? 10 * gUi : 0.f, 1)); flowNext(0);   // always one item: flowNext counts them
+    stateText(a, live, summaryText);
+}
+
+void statusBarStateLabel(const App& a, bool live, const std::string& summaryText) {
+    ImGui::TextDisabled("|"); flowNext(10 * gUi);
+    stateText(a, live, summaryText);
 }
 
 void mapCornerButtons(adsbmap::View& map, bool& follow, const char* tileNote) {

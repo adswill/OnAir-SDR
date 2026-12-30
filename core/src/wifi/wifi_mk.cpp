@@ -5,6 +5,7 @@
 // side of wifi_elems.cpp (the layouts are those of IEEE 802.11-2020 9.4.2, 802.11ax-2021 9.4.2.248 - 9.4.2.249 and 802.11be-2024 9.4.2.312 - 9.4.2.313).
 // Nothing is transmitted; the bytes feed the generator and the tests.
 #include "dect2/wifi/wifi_chan.h"
+#include "dect2/common/endian.h"
 #include "dect2/wifi/wifi_proto.h"
 #include <algorithm>
 #include <cstring>
@@ -12,7 +13,6 @@
 namespace dect2::wifi {
 
 namespace {
-void put16(std::vector<uint8_t>& v, unsigned x) { v.push_back((uint8_t)x); v.push_back((uint8_t)(x >> 8)); }
 void element(std::vector<uint8_t>& f, int id, const std::vector<uint8_t>& body) { f.push_back((uint8_t)id); f.push_back((uint8_t)body.size()); f.insert(f.end(), body.begin(), body.end()); }
 void ext(std::vector<uint8_t>& f, int extId, std::vector<uint8_t> body) { body.insert(body.begin(), (uint8_t)extId); element(f, 255, body); }
 int widthCode(int w) { return w >= 320 ? 4 : w >= 160 ? 3 : w >= 80 ? 2 : w >= 40 ? 1 : 0; }
@@ -34,7 +34,7 @@ void appendModernElements(std::vector<uint8_t>& f, const ApSpec& s) {
     if (s.mdid >= 0) element(f, 54, {(uint8_t)s.mdid, (uint8_t)(s.mdid >> 8), 0x01});
     if (s.ht) {   // HT Capabilities (26): capability info, A-MPDU parameters, supported MCS set (Rx masks for MCS 0 - 31 first), extended, beamforming, ASEL
         std::vector<uint8_t> e;
-        put16(e, (s.width >= 40 ? 0x0002u : 0u) | 0x0020u | (s.width >= 40 ? 0x0040u : 0u));
+        endian::putLe16(e, (s.width >= 40 ? 0x0002u : 0u) | 0x0020u | (s.width >= 40 ? 0x0040u : 0u));
         e.push_back(0x17);
         for (int k = 0; k < 16; k++) e.push_back(k < 4 && k < s.streams ? 0xFF : 0);
         e.insert(e.end(), 7, 0);
@@ -50,15 +50,15 @@ void appendModernElements(std::vector<uint8_t>& f, const ApSpec& s) {
     if (s.vht && s.band != 2) {   // VHT Capabilities (12) and Operation (5): the 5 GHz band only
         std::vector<uint8_t> e;
         const uint32_t ci = (uint32_t)(s.width >= 160 ? 1 : 0) << 2 | 1u << 5;
-        put16(e, ci & 0xFFFF); put16(e, ci >> 16);
-        put16(e, mcsMapFor(s.streams, 2)); put16(e, 0); put16(e, mcsMapFor(s.streams, 2)); put16(e, 0);
+        endian::putLe16(e, ci & 0xFFFF); endian::putLe16(e, ci >> 16);
+        endian::putLe16(e, mcsMapFor(s.streams, 2)); endian::putLe16(e, 0); endian::putLe16(e, mcsMapFor(s.streams, 2)); endian::putLe16(e, 0);
         element(f, 191, e);
         std::vector<uint8_t> o;
         const int c80 = s.width >= 160 ? blockCentreChannel(s.band, primary, 80) : centre;
         o.push_back((uint8_t)(s.width >= 80 ? 1 : 0));
         o.push_back((uint8_t)(s.width >= 80 ? c80 : 0));
         o.push_back((uint8_t)(s.width >= 160 ? centre : 0));
-        put16(o, mcsMapFor(s.streams, 2));
+        endian::putLe16(o, mcsMapFor(s.streams, 2));
         element(f, 192, o);
     }
     if (s.he) {
@@ -69,14 +69,14 @@ void appendModernElements(std::vector<uint8_t>& f, const ApSpec& s) {
         if (s.band == 0) { if (s.width >= 40) phy[0] |= 0x02; }
         else { if (s.width >= 80) phy[0] |= 0x04; if (s.width >= 160) phy[0] |= 0x08; }
         e.insert(e.end(), phy.begin(), phy.end());
-        put16(e, mcsMapFor(s.streams, 2)); put16(e, mcsMapFor(s.streams, 2));
+        endian::putLe16(e, mcsMapFor(s.streams, 2)); endian::putLe16(e, mcsMapFor(s.streams, 2));
         ext(f, 35, e);
         // HE Operation: parameters (3; B17 = 6 GHz operation information present), BSS color (1), basic MCS / NSS (2), 6 GHz information (5)
         std::vector<uint8_t> o;
         const unsigned par = s.band == 2 ? 1u << 17 : 0;
         o.push_back((uint8_t)par); o.push_back((uint8_t)(par >> 8)); o.push_back((uint8_t)(par >> 16));
         o.push_back(s.bssColor >= 0 ? (uint8_t)(s.bssColor & 0x3F) : (uint8_t)0x80);
-        put16(o, 0xFFFC);
+        endian::putLe16(o, 0xFFFC);
         if (s.band == 2) {
             const int c0 = s.width >= 160 ? blockCentreChannel(s.band, primary, 80) : s.width > 20 ? centre : 0;
             o.push_back((uint8_t)primary);
@@ -98,7 +98,7 @@ void appendModernElements(std::vector<uint8_t>& f, const ApSpec& s) {
     if (!s.rnr.empty()) {   // RNR: one Neighbor AP Information field per neighbour, TBTT information 12 octets: offset, BSSID, short SSID, BSS parameters
         std::vector<uint8_t> e;
         for (const Neighbor& n : s.rnr) {
-            put16(e, 0u | 12u << 8);   // type 0, one TBTT information set, length 12
+            endian::putLe16(e, 0u | 12u << 8);   // type 0, one TBTT information set, length 12
             e.push_back((uint8_t)n.opClass); e.push_back((uint8_t)n.channel);
             e.push_back(0xFF);   // TBTT offset: unknown
             e.insert(e.end(), n.bssid, n.bssid + 6);
@@ -115,11 +115,11 @@ std::vector<uint8_t> makeFilsDiscovery(const ApSpec& s) {
     f.insert(f.end(), 6, 0xFF);
     f.insert(f.end(), s.bssid, s.bssid + 6);
     f.insert(f.end(), s.bssid, s.bssid + 6);
-    put16(f, (unsigned)(s.seq & 0xFFF) << 4);
+    endian::putLe16(f, (unsigned)(s.seq & 0xFFF) << 4);
     f.push_back(4); f.push_back(34);
-    put16(f, (unsigned)((std::max<size_t>(1, s.ssid.size()) - 1) & 0x1F));
+    endian::putLe16(f, (unsigned)((std::max<size_t>(1, s.ssid.size()) - 1) & 0x1F));
     for (int k = 0; k < 8; k++) f.push_back((uint8_t)(s.tsf >> (8 * k)));
-    put16(f, (unsigned)s.interval);
+    endian::putLe16(f, (unsigned)s.interval);
     f.insert(f.end(), s.ssid.begin(), s.ssid.end());
     if (s.ssid.empty()) f.push_back(0);
     appendFcs(f);

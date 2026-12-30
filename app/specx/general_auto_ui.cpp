@@ -91,7 +91,6 @@ void handle(App& a, const ga::Step& st) {
 } // namespace
 
 bool generalAutoHovered() { return S.hovered; }
-bool generalAutoDecoding() { return S.g.state() == ga::State::Decoding; }
 
 void generalAutoFrame(App& a) {
     const double now = ImGui::GetTime();

@@ -15,6 +15,7 @@
 #include <deque>
 #include <unordered_map>
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../adsb/adsb_map.h"
 #include "dect2/flarm/flarm_proto.h"
 #include "dect2/flarm/flarm_rx.h"
@@ -22,7 +23,6 @@
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -92,13 +92,6 @@ void loadState() {
     snprintf(S.posText, sizeof S.posText, "%.5f, %.5f", S.lat, S.lon);
 }
 
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
-
 std::string idText(uint32_t i) { char b[12]; snprintf(b, sizeof b, "%06X", i & 0xFFFFFF); return b; }
 const char* dir16(float deg) {
     static const char* n[16] = {"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"};
@@ -126,9 +119,10 @@ void setPosition(App& a, double lat, double lon) {
 void positionControls(App& a) {
     ImGui::TextDisabled(tr("receiver position"));
     ImGui::SameLine(0, 5 * gUi);
-    ImGui::SetNextItemWidth(std::min(200 * gUi, ImGui::GetContentRegionAvail().x));
+    const float setW = ImGui::CalcTextSize(tr("Set")).x + 2 * ImGui::GetStyle().FramePadding.x;
+    ImGui::SetNextItemWidth(std::min(200 * gUi, std::max(60 * gUi, ImGui::GetContentRegionAvail().x - setW - 5 * gUi)));
     const bool enter = ImGui::InputText("##flpos", S.posText, sizeof S.posText, ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SameLine(0, 5 * gUi);
+    sameLineIf(setW, 5 * gUi);
     if (ImGui::Button(tr("Set")) || enter) {
         double la, lo;
         if (parseCoordinates(S.posText, la, lo)) { setPosition(a, la, lo); S.msg = "position set"; }
@@ -137,7 +131,7 @@ void positionControls(App& a) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Where your antenna is (decimal degrees, degrees minutes seconds, or a Maidenhead locator). FLARM sends only the low bits of a position;\n"
                                                   "the receiver completes them around this point (within about 300 km). The same setting as the ADS-B screen's."));
-    if (!S.msg.empty()) { ImGui::SameLine(0, 8 * gUi); ImGui::TextDisabled("%s", S.msg.c_str()); }
+    if (!S.msg.empty()) { sameLineIf(ImGui::CalcTextSize(S.msg.c_str()).x, 8 * gUi); ImGui::TextDisabled("%s", S.msg.c_str()); }
 }
 
 void privacyNote() {
@@ -171,12 +165,12 @@ void zoneControls() {
     if (ImGui::InputDouble("km##flzkm", &S.zone.radiusKm, 0.5, 1.0, "%.1f")) {
         S.zone.radiusKm = std::clamp(S.zone.radiusKm, 0.5, 200.0); plat::prefs().setD("flarmZoneKm", S.zone.radiusKm); plat::prefs().flush();
     }
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(90 * gUi + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("m").x, 8 * gUi);
     ImGui::SetNextItemWidth(90 * gUi);
     if (ImGui::InputDouble("m##flzm", &S.zone.bandM, 50.0, 100.0, "%.0f")) {
         S.zone.bandM = std::clamp(S.zone.bandM, 10.0, 5000.0); plat::prefs().setD("flarmZoneM", S.zone.bandM); plat::prefs().flush();
     }
-    ImGui::SameLine(0, 8 * gUi);
+    sameLineIf(ImGui::CalcTextSize(tr("distance and +/- altitude band")).x, 8 * gUi);
     ImGui::TextDisabled("%s", tr("distance and +/- altitude band"));
 }
 
@@ -272,7 +266,7 @@ void tab(App& a) {
     zoneControls();
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); privacyNote(); return; }
     const dect2::FlarmTelemetry& t = a.rx.flarm;
-    if (!S.haveRef) ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.25f, 1), tr("Set the receiver position: without it the packets give no positions."));
+    if (!S.haveRef) { ImGui::PushTextWrapPos(0); ImGui::TextColored(ImVec4(0.95f, 0.6f, 0.25f, 1), tr("Set the receiver position: without it the packets give no positions.")); ImGui::PopTextWrapPos(); }
     if (t.aircraft.empty() && !t.newProtocol)
         ImGui::TextDisabled("%s", t.state >= 1 ? "energy on 868.2 / 868.4 MHz, no decodable packet yet" : "listening on 868.2 and 868.4 MHz (tune 868.3 MHz, at least 1 Msps)");
     if (S.view == 0) mapView(a, t); else if (S.view == 2) outlandView(); else tableView(a, t);
@@ -319,25 +313,23 @@ void decoder(App& a, bool&) {
     positionControls(a);
     flowNext();
     if (resultsClearButton("flarm")) { a.engine.flarm().clearResults(); S.sel = 0xFFFFFFFFu; }
+    flowEnd();
 }
 
 void synth(App& a, bool& changed) {
     loadState();
     SynthConfig& sc = a.tune.synth;
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled(tr("simulated aircraft around the receiver position, six made-up devices (one no-track, one stealth, one new protocol)"));
+    ImGui::PopTextWrapPos();
     if (sc.modeVal[0] != S.lat || sc.modeVal[1] != S.lon) { sc.modeVal[0] = S.lat; sc.modeVal[1] = S.lon; changed = true; }
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    const bool on = live(a);
+    statusIqLamp(a);
     lamp("Packets", !on ? 0 : a.rx.flarm.state >= 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::flarmSummary(a.rx.flarm).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::flarmSummary(a.rx.flarm); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

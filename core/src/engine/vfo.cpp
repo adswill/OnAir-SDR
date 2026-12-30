@@ -4,6 +4,7 @@
 // Multi-VFO: see vfo.h.
 #include "dect2/engine/vfo.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/engine/channelizer.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/fm/fm_rx.h"
@@ -36,8 +37,6 @@ namespace {
 
 constexpr double kDecoderRate = 192000.0;   // what the pager and packet receivers get in wide input (as the whole-span banks)
 constexpr double kWfmRate = 500000.0;
-
-double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // Blackman-windowed sinc low pass, cutoff in Hz, taps odd
 std::vector<float> lowPass(double rate, double cutHz, int taps) {
@@ -289,7 +288,7 @@ void VfoBank::feed(const cf32* x, size_t n) {
     std::vector<std::shared_ptr<Chan>> chans; Sink sink; double rate;
     { std::lock_guard<std::mutex> lk(p_->mu); chans = p_->chans; sink = p_->sink; rate = p_->rate; }
     if (chans.empty() || rate <= 0 || !n) return;
-    const double t0 = nowSec();
+    const double t0 = steadyNowSec();
     bool anyAudio = false;
     for (auto& c : chans) {
         if (c->chRate <= 0 || !c->enabled.load()) continue;
@@ -317,7 +316,7 @@ void VfoBank::feed(const cf32* x, size_t n) {
             sink(mix.data(), frames);
         }
     }
-    const double w = nowSec() - t0;
+    const double w = steadyNowSec() - t0;
     p_->workSec += w; p_->dataSec += (double)n / rate;
     if (p_->dataSec >= 1.0) { p_->load = p_->workSec / p_->dataSec; p_->workSec = p_->dataSec = 0; }
 }

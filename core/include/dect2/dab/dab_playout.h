@@ -32,7 +32,6 @@ public:
     // the output now holds `fill` frames: updates the rate correction
     void setFill(int fill);
     double ratio() const { return ratio_; }
-    bool concealing() const { return conceal_; }
     bool quiet() const;                        // concealing, and faded out to silence
     uint64_t silentFrames() const { return silent_; }      // frames put out as silence by the concealment
     uint64_t concealFrames() const { return concealed_; }  // frames put out by the concealment (repeated or silent)

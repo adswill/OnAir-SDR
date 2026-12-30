@@ -6,6 +6,7 @@
 #include "dect2/ebicab/ebicab_proto.h"
 #include "dect2/ebicab/ebicab_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -20,10 +21,6 @@ namespace {
 constexpr double kTargetRate = 3.0e6;         // the decimated rate, at least
 constexpr double kLowpassHz = 900e3;
 constexpr double kDevHz = 0.5 * (ebicab::kFreqOneHz - ebicab::kFreqZeroHz);   // 282.5 kHz
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 std::string bitsHex(const std::vector<uint8_t>& b, size_t maxBits) {
     static const char* hx = "0123456789ABCDEF";
@@ -121,7 +118,7 @@ struct EbicabReceiver::Impl {
         if (telegramsInBurst == 0 && bits >= 24) {
             bad++;
             EbicabBurst b;
-            b.utc = wallNow(); b.timeSec = nowSec(); b.durationUs = dur * 1e6; b.bits = bits; b.head = bitsHex(burstBits, 256); b.snrDb = burstSnr;
+            b.utc = unixNow(); b.timeSec = nowSec(); b.durationUs = dur * 1e6; b.bits = bits; b.head = bitsHex(burstBits, 256); b.snrDb = burstSnr;
             if (bits >= 26 && bits <= 40) b.hint = "about the length of an EBICab 700 telegram (32 bits)";
             else if (bits >= 235 && bits <= 275) b.hint = "about the length of an EBICab 900 telegram (255 bits)";
             else if (bits >= 300 && bits <= 360) b.hint = "short Eurobalise telegram length, but no valid telegram (errors?)";
@@ -140,7 +137,7 @@ struct EbicabReceiver::Impl {
         if (t.inverted) nInv++;
         telegramsInBurst++;
         lastTelegramSec = nowSec();
-        const int64_t utc = wallNow();
+        const int64_t utc = unixNow();
         if (!telegrams.empty() && lastBurstIdForTelegram == burstId && telegrams.front().hex == t.hex && telegrams.front().longFmt == t.longFmt) {
             telegrams.front().repeats++;
             return;

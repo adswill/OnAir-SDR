@@ -39,6 +39,15 @@ namespace dect2 {
 // other network radios) reopen themselves: when their samples come back, the loss is cleared here.
 void Engine::watchRadio() {
     if (!src_ || !src_->realtimeHardware()) return;
+    if (tvChip_) {   // no samples to wait for: the source watches the stick and opens it again by itself
+        TvChipStatus c;
+        if (!src_->tvChip(c) || radioLost_.load() == !c.present) return;
+        radioLost_ = !c.present;
+        log(c.present ? "the RTL-SDR is back" : "the RTL-SDR stopped answering (unplugged?) - waiting for it to come back");
+        if (c.present) automation::receiverState("reconnected", "the radio is back");
+        else automation::receiverState("dropped", "the radio stopped answering");
+        return;
+    }
     using namespace std::chrono;
     const auto now = steady_clock::now();
     if (!radioLost_) {
@@ -131,8 +140,30 @@ void Engine::holdDelivery(int ms) {
 }
 
 // Samples that never came out of the radio (delivery_check.h), and the rate that did arrive, against the rate the radio was set to.
+bool Engine::pollTvChip(RxTelemetry& t) {
+    TvChipStatus c;
+    if (!src_ || !src_->tvChip(c)) return false;
+    t.standard = 1;
+    t.seq = ++tvChipSeq_;
+    t.rateOk = true;
+    t.state = c.locked ? 2 : c.stage > 0 ? 1 : 0;
+    t.dvbt.tpsOk = t.dvbt.fecSync = c.locked;
+    if (c.bitRate > 0) {
+        t.fftN = c.fft ? 8192 : 2048; t.giIdx = c.guard;
+        t.dvbt.mode = c.fft; t.dvbt.guard = c.guard; t.dvbt.mod = c.constellation; t.dvbt.hier = c.hierarchy; t.dvbt.crHp = c.codeRate;
+    }
+    t.dvbt.packets = c.packets;
+    t.dvbt.rsFailed = c.badPackets;   // the chip marks what it could not repair; it does not say how many it repaired
+    t.dvbt.rsClean = c.packets - c.badPackets;
+    if ((int)c.locked != tvChipShown_) {
+        if (tvChipShown_ >= 0 || c.locked) log(c.locked ? "DVB-T: the stick's receiver is locked, packets are coming" : "DVB-T: the stick's receiver lost the signal");
+        tvChipShown_ = c.locked;
+    }
+    return true;
+}
+
 void Engine::checkDelivery() {
-    if (!src_ || !src_->realtimeHardware() || srcRate_ <= 0) return;
+    if (!src_ || !src_->realtimeHardware() || srcRate_ <= 0 || tvChip_) return;
     if (radioLost_) { holdDelivery(500); delivRate_.restart(); deliveredPct_ = -1.f; return; }   // unplugged: that is reported as such, and the gap is not a loss of the USB link
     uint64_t off; int64_t ns; size_t block;
     if (!ring_.lastWrite(off, ns, block)) return;

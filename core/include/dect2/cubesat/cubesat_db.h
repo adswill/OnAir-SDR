@@ -26,10 +26,8 @@ struct TxEntry {
     int baud = 0;                  // 0: unknown (CW: the keying speed is not a baud)
     std::string desc, mode;        // SatNOGS description and mode text
 };
-struct TxRow { int norad; const char* name; long long hz; int mod, hint, baud; const char* desc; const char* mode; };
 
 const char* modName(int mod);
-const char* hintName(int hint);
 // Whether a decoder for the entry exists (TUBiX10 and DOKA framings are listed, tracked, but not decoded; USP is decoded since 3.9)
 bool decodable(const TxEntry& t);
 

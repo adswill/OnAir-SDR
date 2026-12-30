@@ -50,7 +50,6 @@ const uint8_t* costas(int submode, int which);   // the Costas array (0, 1, 2) o
 constexpr int kSymbols = 79;
 // 87 bits -> 79 tones (0 .. 7): Costas, 29 parity symbols, Costas, 29 data symbols, Costas; 3 bits per tone, MSB first, no Gray code
 std::vector<int> tones(int submode, const uint8_t* bits87);
-inline bool isCostasSymbol(int i) { return i < 7 || (i >= 36 && i < 43) || i >= 72; }
 // the data symbols (58) in codeword order
 inline int dataSymbol(int j) { return j < 29 ? 7 + j : 43 + (j - 29); }
 

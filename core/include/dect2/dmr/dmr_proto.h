@@ -20,7 +20,6 @@ const char* syncName(int s);
 inline bool syncIsVoice(int s) { return s == kSyncBsVoice || s == kSyncMsVoice || s == kSyncDm1Voice || s == kSyncDm2Voice; }
 inline bool syncIsData(int s) { return s == kSyncBsData || s == kSyncMsData || s == kSyncDm1Data || s == kSyncDm2Data; }
 inline bool syncIsBs(int s) { return s == kSyncBsVoice || s == kSyncBsData; }
-inline bool syncIsMs(int s) { return s == kSyncMsVoice || s == kSyncMsData || s == kSyncRc; }
 inline bool syncIsDirect(int s) { return s >= kSyncDm1Voice && s <= kSyncDm2Data; }
 int syncDirectSlot(int s);                        // 1 or 2 for the direct mode patterns, 0 otherwise
 int syncOf(int family, bool voice);               // family 0 BS, 1 MS, 2 direct slot 1, 3 direct slot 2

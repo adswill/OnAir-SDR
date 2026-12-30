@@ -115,7 +115,27 @@ static bool run(const Case& c) {
 // Development: ISDBT_SEED=n picks another noise realisation, ISDBT_CASE=text runs only the cases whose name contains it, ISDBT_GAPS=1 lists
 // the packet-counter gaps. The 0 dB echo case loses 0 to 26 packets of about 8700 over the noise seeds tried (the same packets each time:
 // where the echo's nulls and the interleaver put the errors), so it is judged on a share of packets, not on an exact count.
+// Another channel: until the receiver has new samples it has nothing to report, and then nothing of the channel before (see test_dvbt_rx.cpp)
+static void restart() {
+    Params p; p.mode = 1; p.guard = kGi8; p.layer[0] = L(13, k16Qam, kR12);
+    Generator gen(p, countingSource(5), 1);
+    std::vector<cf32> sig, frame;
+    for (int f = 0; f < 10; f++) { gen.nextFrame(frame); sig.insert(sig.end(), frame.begin(), frame.end()); }
+    IsdbtReceiver rx;
+    rx.configure(kSampleRate);
+    for (size_t o = 0; o < sig.size(); o += 16384) rx.feed(&sig[o], std::min<size_t>(16384, sig.size() - o));
+    RxTelemetry t;
+    CHECK(rx.telemetry(t, 0) && t.isdbt.tmccOk, "restart: no lock before the reset");
+    const uint64_t seq = t.seq;
+    rx.reset();
+    CHECK(!rx.telemetry(t, 0), "restart: a report of the channel before after the reset (TMCC %d)", (int)t.isdbt.tmccOk);
+    const std::vector<cf32> none(1 << 15, cf32(0, 0));
+    for (int i = 0; i < 40; i++) rx.feed(none.data(), none.size());
+    CHECK(rx.telemetry(t, 0) && t.seq > seq && !t.isdbt.tmccOk && !t.dataValid, "restart: the first report after the reset");
+}
+
 int main(int argc, char** argv) {
+    restart();
     const bool quick = argc > 1 && !strcmp(argv[1], "quick");
     std::vector<Case> cases;
     {

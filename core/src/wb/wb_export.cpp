@@ -16,14 +16,12 @@ namespace wb {
 
 namespace {
 
-void le32(uint8_t* p, uint32_t v) { dect2::endian::storeLe32(p, v); }
-void le16(uint8_t* p, uint16_t v) { dect2::endian::storeLe16(p, v); }
 
 void wavHeader(uint8_t* h, int fmtTag, int channels, int rate, int bits, uint64_t dataBytes) {
-    memcpy(h, "RIFF", 4); le32(h + 4, (uint32_t)(36 + dataBytes)); memcpy(h + 8, "WAVEfmt ", 8);
-    le32(h + 16, 16); le16(h + 20, (uint16_t)fmtTag); le16(h + 22, (uint16_t)channels); le32(h + 24, (uint32_t)rate);
-    le32(h + 28, (uint32_t)((uint64_t)rate * channels * bits / 8)); le16(h + 32, (uint16_t)(channels * bits / 8)); le16(h + 34, (uint16_t)bits);
-    memcpy(h + 36, "data", 4); le32(h + 40, (uint32_t)dataBytes);
+    memcpy(h, "RIFF", 4); endian::storeLe32(h + 4, (uint32_t)(36 + dataBytes)); memcpy(h + 8, "WAVEfmt ", 8);
+    endian::storeLe32(h + 16, 16); endian::storeLe16(h + 20, (uint16_t)fmtTag); endian::storeLe16(h + 22, (uint16_t)channels); endian::storeLe32(h + 24, (uint32_t)rate);
+    endian::storeLe32(h + 28, (uint32_t)((uint64_t)rate * channels * bits / 8)); endian::storeLe16(h + 32, (uint16_t)(channels * bits / 8)); endian::storeLe16(h + 34, (uint16_t)bits);
+    memcpy(h + 36, "data", 4); endian::storeLe32(h + 40, (uint32_t)dataBytes);
 }
 
 std::string stripExt(const std::string& p) {
@@ -34,7 +32,6 @@ std::string stripExt(const std::string& p) {
 
 } // namespace
 
-const char* exportExt(int fmt) { return fmt == ExWav ? "wav" : fmt == ExCf32 ? "cf32" : "sigmf-data"; }
 std::string withExt(const std::string& path, const std::string& ext) { return stripExt(path) + "." + ext; }
 
 bool writeTextFile(const std::string& path, const std::string& text, std::string& err) {

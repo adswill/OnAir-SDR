@@ -6,6 +6,7 @@
 #include "dect2/bandplan/bandplan.h"
 #include "../channels/memory_json.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -30,13 +31,6 @@ constexpr size_t kMaxPdf = 64u << 20;   // the German Frequenzplan is about 7 MB
 
 const char* const kServices[] = {"tv", "fm", "dab", "am", "air", "pmr", "marine", "ham", "ism", "other"};
 
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::string mhzText(double hz) { char b[48]; std::snprintf(b, sizeof b, "%.6g MHz", hz / 1e6); return b; }
 std::string num(double v) {   // the shortest text that reads back as the same double
     char b[40];
@@ -48,7 +42,7 @@ double centre0(const Band& b) { return b.firstCentreHz > 0 ? b.firstCentreHz : (
 
 // The strict number reading of the CSV cells: the whole cell must be a finite number.
 bool readNum(const std::string& s, double& v) {
-    const std::string t = trim(s);
+    const std::string t = str::trimSpace(s);
     if (t.empty()) return false;
     char* e = nullptr;
     v = std::strtod(t.c_str(), &e);
@@ -159,9 +153,9 @@ bool csvRows(const std::string& t, std::vector<CsvRow>& rows, std::vector<std::p
         if (t[i] == '#') {
             size_t e = t.find('\n', i);
             if (e == std::string::npos) e = t.size();
-            std::string l = trim(t.substr(i + 1, e - i - 1));
+            std::string l = str::trimSpace(t.substr(i + 1, e - i - 1));
             const size_t c = l.find(':');
-            if (c != std::string::npos) meta.emplace_back(lower(trim(l.substr(0, c))), trim(l.substr(c + 1)));
+            if (c != std::string::npos) meta.emplace_back(str::lower(str::trimSpace(l.substr(0, c))), str::trimSpace(l.substr(c + 1)));
             i = e;
             continue;
         }
@@ -200,8 +194,8 @@ std::string join(const std::vector<std::string>& v, const char* sep) {
 std::vector<std::string> split(const std::string& s, char sep) {
     std::vector<std::string> o;
     std::string cur;
-    for (char c : s) { if (c == sep) { o.push_back(trim(cur)); cur.clear(); } else cur += c; }
-    o.push_back(trim(cur));
+    for (char c : s) { if (c == sep) { o.push_back(str::trimSpace(cur)); cur.clear(); } else cur += c; }
+    o.push_back(str::trimSpace(cur));
     o.erase(std::remove_if(o.begin(), o.end(), [](const std::string& x) { return x.empty(); }), o.end());
     return o;
 }
@@ -309,14 +303,14 @@ std::vector<const Band*> Plan::bandsFor(const std::string& service, const std::s
 
 // ------------------------------------------------------------------ validation
 bool validate(Plan& p, std::string& err) {
-    p.name = trim(p.name);
+    p.name = str::trimSpace(p.name);
     if (p.name.empty()) { err = "the plan has no name"; return false; }
     if (p.name.size() > 120) { err = "the plan name is longer than 120 characters"; return false; }
     if (p.bands.empty()) { err = "the plan has no bands"; return false; }
     if ((int)p.bands.size() > kMaxBands) { err = "the plan has more than 5000 bands"; return false; }
     if (p.ituRegion < 0 || p.ituRegion > 3) { err = "itu_region must be 1, 2 or 3 (or left out)"; return false; }
     for (std::string& c : p.countries) {
-        c = trim(c);
+        c = str::trimSpace(c);
         for (char& ch : c) ch = (char)std::toupper((unsigned char)ch);
         if (c.size() < 2 || c.size() > 3 || !std::all_of(c.begin(), c.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; })) { err = "country \"" + c + "\" is not a 2 or 3 letter code (DE, GB, ...)"; return false; }
     }
@@ -324,12 +318,12 @@ bool validate(Plan& p, std::string& err) {
     for (Band& b : p.bands) {
         idx++;
         const std::string ctx = "band " + std::to_string(idx) + " (\"" + b.name + "\")";
-        b.name = trim(b.name);
+        b.name = str::trimSpace(b.name);
         if (b.name.empty()) { err = "band " + std::to_string(idx) + " has no name"; return false; }
         if (b.name.size() > 120) { err = ctx + ": the name is longer than 120 characters"; return false; }
-        b.service = lower(trim(b.service));
+        b.service = str::lower(str::trimSpace(b.service));
         if (b.service.empty()) b.service = "other";
-        b.colour = trim(b.colour);
+        b.colour = str::trimSpace(b.colour);
         if (!b.colour.empty()) {   // #969: kept as "#rrggbb"
             unsigned rgb = 0;
             if (!parseColour(b.colour, rgb)) { err = ctx + ": color \"" + b.colour + "\" must read #rrggbb (for example #3a7bd5)"; return false; }
@@ -367,7 +361,7 @@ bool validate(Plan& p, std::string& err) {
             err = ctx + ": first_channel and first_centre_hz need step_hz"; return false;
         }
         if (b.modes.size() > 32) { err = ctx + ": more than 32 modes"; return false; }
-        for (std::string& m : b.modes) { m = trim(m); if (m.size() > 60) { err = ctx + ": a mode name is longer than 60 characters"; return false; } }
+        for (std::string& m : b.modes) { m = str::trimSpace(m); if (m.size() > 60) { err = ctx + ": a mode name is longer than 60 characters"; return false; } }
         b.modes.erase(std::remove_if(b.modes.begin(), b.modes.end(), [](const std::string& m) { return m.empty(); }), b.modes.end());
     }
     return true;
@@ -409,7 +403,7 @@ bool parseCsv(const std::string& text, Plan& out, std::string& err) {
         else if (m.first == "note") out.note = m.second;
         else if (m.first == "country" || m.first == "countries") { std::string v = m.second; for (char& c : v) if (c == ';' || c == ' ') c = ','; out.countries = split(v, ','); }
         else if (m.first == "itu_region") { double v = 0; if (!readNum(m.second, v)) { err = "# itu_region must be 1, 2 or 3"; return false; } out.ituRegion = (int)v; }
-        else if (m.first == "verified") out.verified = lower(m.second) != "no" && lower(m.second) != "false";
+        else if (m.first == "verified") out.verified = str::lower(m.second) != "no" && str::lower(m.second) != "false";
     }
     if (rows.empty()) { err = "the file has no header row"; return false; }
     // columns by name; start / end / step / bandwidth / first_centre may be given in Hz, kHz or MHz (start_mhz ...)
@@ -425,7 +419,7 @@ bool parseCsv(const std::string& text, Plan& out, std::string& err) {
     std::map<std::string, std::pair<size_t, double>> col;
     const CsvRow& hdr = rows[0];
     for (size_t i = 0; i < hdr.cells.size(); i++) {
-        const std::string h = lower(trim(hdr.cells[i]));
+        const std::string h = str::lower(str::trimSpace(hdr.cells[i]));
         for (const auto& a : alias) if (a.first == h) { col[a.second.first] = {i, a.second.second}; break; }
     }
     for (const char* need : {"name", "start", "end"})
@@ -433,7 +427,7 @@ bool parseCsv(const std::string& text, Plan& out, std::string& err) {
     for (size_t r = 1; r < rows.size(); r++) {
         const CsvRow& row = rows[r];
         const std::string ctx = "line " + std::to_string(row.line);
-        auto cell = [&](const char* k) -> std::string { auto it = col.find(k); return it != col.end() && it->second.first < row.cells.size() ? trim(row.cells[it->second.first]) : std::string(); };
+        auto cell = [&](const char* k) -> std::string { auto it = col.find(k); return it != col.end() && it->second.first < row.cells.size() ? str::trimSpace(row.cells[it->second.first]) : std::string(); };
         auto numCell = [&](const char* k, double& dst) -> bool {
             const std::string s = cell(k);
             if (s.empty()) return true;
@@ -442,7 +436,7 @@ bool parseCsv(const std::string& text, Plan& out, std::string& err) {
             dst = v * col[k].second;
             return true;
         };
-        if (row.cells.size() == 1 && trim(row.cells[0]).empty()) continue;
+        if (row.cells.size() == 1 && str::trimSpace(row.cells[0]).empty()) continue;
         Band b;
         b.name = cell("name");
         if (!cell("service").empty()) b.service = cell("service");
@@ -460,7 +454,7 @@ bool parseCsv(const std::string& text, Plan& out, std::string& err) {
             const size_t eq = c.find('=');
             NamedChannel n;
             if (eq == std::string::npos || !readNum(c.substr(eq + 1), n.centreHz)) { err = ctx + ": channels must read label=centre_hz;label=centre_hz (got \"" + c + "\")"; return false; }
-            n.label = trim(c.substr(0, eq));
+            n.label = str::trimSpace(c.substr(0, eq));
             b.channels.push_back(n);
             if ((int)b.channels.size() > kMaxExplicit) { err = ctx + ": more than 5000 channels"; return false; }
         }
@@ -517,7 +511,7 @@ std::string toCsv(const Plan& p) {
 }
 
 bool parseColour(const std::string& s, unsigned& rgb) {
-    std::string t = trim(s);
+    std::string t = str::trimSpace(s);
     if (!t.empty() && t[0] == '#') t.erase(0, 1);
     if (t.size() != 6) return false;
     unsigned v = 0;
@@ -652,10 +646,10 @@ std::string Registry::localeFromEnv() {
 std::string Registry::defaultFor(const std::string& lang, const std::string& locale) const {
     static const std::pair<const char*, const char*> byLang[] = {{"de", "de"}, {"fr", "fr"}, {"it", "it"}, {"es", "es"}, {"nl", "nl"}, {"pl", "pl"}, {"lt", "lt"},
                                                                 {"ja", "jp"}, {"zh", "cn"}, {"pt", "br"}, {"hu", "eu"}};
-    std::string full = lower(lang.substr(0, lang.find_first_of(".@")));
+    std::string full = str::lower(lang.substr(0, lang.find_first_of(".@")));
     std::replace(full.begin(), full.end(), '_', '-');
     if (full == "pt-pt" && find("eu")) return "eu";   // Portuguese (Portugal): the CEPT plan, not Brazil's
-    std::string l = lower(lang.substr(0, lang.find_first_of("-_")));
+    std::string l = str::lower(lang.substr(0, lang.find_first_of("-_")));
     for (const auto& e : byLang) if (l == e.first && find(e.second)) return e.second;
     // the region of the system locale: en_GB.UTF-8 -> GB
     const size_t u = locale.find('_');

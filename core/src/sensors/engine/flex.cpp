@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/sensors/subghz_flex.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <algorithm>
 #include <cctype>
@@ -30,16 +31,6 @@ struct Flex {
     int uart = 0;                      // 1 = 8n1, 2 = 8n2, 3 = 8o1
     std::vector<Getter> getters;
 };
-
-std::string trim(const std::string& s) {
-    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
-    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
 
 int digitValue(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -138,7 +129,7 @@ bool parseMap(const std::string& s, Getter& g) {
         const size_t colon = s.find(':', i);
         if (colon == std::string::npos || colon >= end) return false;
         uint64_t key;
-        if (!parseInt(trim(s.substr(i, colon - i)), key)) return false;
+        if (!parseInt(str::trimChars(s.substr(i, colon - i), " \t\r\n"), key)) return false;
         size_t stop = s.find(' ', colon + 1);
         if (stop == std::string::npos || stop > end) stop = end;
         if (g.map.size() >= kMaxMap) return false;
@@ -167,7 +158,7 @@ bool parseGetter(const std::string& text, Getter& g) {
         else parts.back() += c;
     }
     for (const std::string& raw : parts) {
-        const std::string p = trim(raw);
+        const std::string p = str::trimChars(raw, " \t\r\n");
         if (p.empty()) continue;
         if (p[0] == '@') {
             uint64_t v;
@@ -178,7 +169,7 @@ bool parseGetter(const std::string& text, Getter& g) {
             uint64_t w;
             if (close == std::string::npos || !parseInt(p.substr(1, close - 1), w) || w < 1 || w > kMaxPatternBits) return false;
             g.width = (unsigned)w;
-            const std::string rest = trim(p.substr(close + 1));
+            const std::string rest = str::trimChars(p.substr(close + 1), " \t\r\n");
             if (!rest.empty() && !parseMask(rest, g.width, g)) return false;
         } else if (p.size() > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
             if (!parseMask(p, 0, g)) return false;
@@ -296,7 +287,7 @@ bool makeFlex(const std::string& spec, Device& out, std::string* error) {
         if (error) *error = why;
         return false;
     };
-    const std::string whole = lower(trim(spec));
+    const std::string whole = str::lower(str::trimChars(spec, " \t\r\n"));
     if (whole.empty() || whole == "help" || whole == "?") return fail("expected key=value items separated by commas");
 
     auto flex = std::make_shared<Flex>();
@@ -306,14 +297,14 @@ bool makeFlex(const std::string& spec, Device& out, std::string* error) {
     for (size_t from = 0; from <= spec.size();) {
         size_t to = spec.find(',', from);
         if (to == std::string::npos) to = spec.size();
-        const std::string item = trim(spec.substr(from, to - from));
+        const std::string item = str::trimChars(spec.substr(from, to - from), " \t\r\n");
         from = to + 1;
         if (item.empty()) continue;
         const size_t eq = item.find('=');
         std::string key;
         for (const char c : item.substr(0, eq))
             if (!std::isspace((unsigned char)c)) key += (char)std::tolower((unsigned char)c);
-        const std::string value = eq == std::string::npos ? std::string() : trim(item.substr(eq + 1));
+        const std::string value = eq == std::string::npos ? std::string() : str::trimChars(item.substr(eq + 1), " \t\r\n");
         const std::string bad = "bad value in '" + item + "'";
         char op = '=';
         if (!key.empty() && (key.back() == '<' || key.back() == '>')) {
@@ -343,7 +334,7 @@ bool makeFlex(const std::string& spec, Device& out, std::string* error) {
         } else if (key == "modulation" || key == "m") {
             good = false;
             for (const CodingName& c : kCodings)
-                if (lower(value) == c.name) { d.coding = c.coding; haveCoding = good = true; }
+                if (str::lower(value) == c.name) { d.coding = c.coding; haveCoding = good = true; }
         } else if (key == "short" || key == "s") good = haveShort = time(d.timing.shortUs);
         else if (key == "long" || key == "l") good = haveLong = time(d.timing.longUs);
         else if (key == "reset" || key == "r") good = haveReset = time(d.timing.resetUs);
@@ -366,7 +357,7 @@ bool makeFlex(const std::string& spec, Device& out, std::string* error) {
         else if (key == "symbol_one") good = parsePattern(value, kMaxSymbolBits, f.one);
         else if (key == "symbol_sync") good = parsePattern(value, kMaxSymbolBits, f.sync);
         else if (key == "decode_uart") {
-            f.uart = lower(value) == "8n1" ? 1 : lower(value) == "8n2" ? 2 : lower(value) == "8o1" ? 3 : 0;
+            f.uart = str::lower(value) == "8n1" ? 1 : str::lower(value) == "8n2" ? 2 : str::lower(value) == "8o1" ? 3 : 0;
             good = f.uart != 0;
         } else if (key == "get") {
             Getter g;

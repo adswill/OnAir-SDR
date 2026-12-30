@@ -16,13 +16,13 @@
 #include <fstream>
 #include <sstream>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 
 namespace {
 using mj::Value;
 
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 std::string num(double v) { char b[40]; snprintf(b, sizeof b, "%.10g", v); return b; }
 
 // ---- JSON out
@@ -63,7 +63,7 @@ double asNum(const Value* v, double def = 0) {
     if (v->kind == Value::Str) { char* e = nullptr; const double d = strtod(v->str.c_str(), &e); return e != v->str.c_str() && std::isfinite(d) ? d : def; }
     return def;
 }
-bool asBool(const Value* v) { return v && (v->kind == Value::Bool ? v->b : v->kind == Value::Num ? v->num != 0 : v->kind == Value::Str && (v->str == "1" || lower(v->str) == "true")); }
+bool asBool(const Value* v) { return v && (v->kind == Value::Bool ? v->b : v->kind == Value::Num ? v->num != 0 : v->kind == Value::Str && (v->str == "1" || str::lower(v->str) == "true")); }
 
 // one entry; false when it has no usable frequency
 bool entryFrom(const Value& e, Memory& m, std::string& why) {
@@ -157,8 +157,7 @@ std::vector<std::vector<std::string>> csvRows(const std::string& t, char delim) 
     return rows;
 }
 
-std::string trim(const std::string& s) { const size_t b = s.find_first_not_of(" \t"), e = s.find_last_not_of(" \t"); return b == std::string::npos ? "" : s.substr(b, e - b + 1); }
-std::string colKey(const std::string& s) { std::string o; for (char c : trim(s)) if (c != ' ' && c != '_' && c != '-') o += (char)tolower((unsigned char)c); return o; }
+std::string colKey(const std::string& s) { std::string o; for (char c : str::trimChars(s, " \t")) if (c != ' ' && c != '_' && c != '-') o += (char)tolower((unsigned char)c); return o; }
 
 bool fromCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadReport& rep, const std::string& defGroup) {
     const size_t nl = text.find_first_of("\r\n");
@@ -172,7 +171,7 @@ bool fromCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadReport
     {
         uint64_t hz;
         bool anyFreq = false;
-        for (const std::string& c : rows[0]) anyFreq |= memoryParseFreq(c, hz) && !c.empty() && isdigit((unsigned char)trim(c)[0]);
+        for (const std::string& c : rows[0]) anyFreq |= memoryParseFreq(c, hz) && !c.empty() && isdigit((unsigned char)str::trimChars(c, " \t")[0]);
         for (size_t i = 0; i < rows[0].size(); i++) col.emplace(colKey(rows[0][i]), i);
         header = !anyFreq && (col.count("frequencymhz") || col.count("frequency") || col.count("freq") || col.count("frequencyhz") || col.count("freqhz") || col.count("mhz"));
     }
@@ -189,7 +188,7 @@ bool fromCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadReport
             size_t fi = 0;
             if (r.size() >= 1 && memoryParseFreq(r[0], hz)) ok = true;
             else if (r.size() >= 2 && memoryParseFreq(r[1], hz)) { ok = true; fi = 1; }
-            if (ok) { m.freqHz = hz; m.name = trim(r.size() > 1 ? r[1 - fi] : ""); }
+            if (ok) { m.freqHz = hz; m.name = str::trimChars(r.size() > 1 ? r[1 - fi] : "", " \t"); }
         } else {
             uint64_t hz = 0;
             if (const std::string* f = at(r, {"frequencymhz", "frequency", "freq", "mhz"})) {
@@ -202,7 +201,7 @@ bool fromCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadReport
                 m.freqHz = hz;
                 auto s = [&](std::initializer_list<const char*> n) { const std::string* p = at(r, n); return p ? *p : std::string(); };
                 auto d = [&](std::initializer_list<const char*> n) { const std::string* p = at(r, n); return p && !p->empty() ? strtod(p->c_str(), nullptr) : 0.0; };
-                auto b = [&](std::initializer_list<const char*> n) { const std::string v = lower(trim(s(n))); return v == "1" || v == "true" || v == "yes" || v == "x" || v == "*"; };
+                auto b = [&](std::initializer_list<const char*> n) { const std::string v = str::lower(str::trimChars(s(n), " \t")); return v == "1" || v == "true" || v == "yes" || v == "x" || v == "*"; };
                 m.name = s({"name", "label", "description", "title"}); m.mode = s({"mode", "modeid"}); m.subId = s({"subid", "submode"});
                 const std::string fam = s({"family"}); m.family = fam.empty() ? -1 : atoi(fam.c_str());
                 m.stdMode = (int)d({"std", "stdmode"}); m.sampleRateHz = d({"samplerate", "samplerates", "samplerateHz", "sampleratehz"});
@@ -211,7 +210,7 @@ bool fromCsv(const std::string& text, std::vector<Memory>& out, MemoryLoadReport
                 const std::string lna = s({"lna"}), vga = s({"vga"}), gdb = s({"gaindb", "gain"}), amp = s({"amp"});
                 if (!lna.empty() || !vga.empty() || !gdb.empty() || !amp.empty()) { m.hasGain = true; m.lna = atoi(lna.c_str()); m.vga = atoi(vga.c_str()); m.amp = b({"amp"}); m.gainDb = gdb.empty() ? 0 : strtod(gdb.c_str(), nullptr); }
                 m.group = s({"group"}); m.tags = s({"tags", "tag"}); m.notes = s({"notes", "comment", "comments"});
-                const std::string co = trim(s({"colour", "color"}));
+                const std::string co = str::trimChars(s({"colour", "color"}), " \t");
                 if (!co.empty()) m.colour = (uint32_t)(strtoul(co[0] == '#' ? co.c_str() + 1 : co.c_str(), nullptr, 16) & 0xFFFFFF);
                 m.lastUsed = (int64_t)d({"lastused"}); m.created = (int64_t)d({"created"});
                 m.favourite = b({"favourite", "favorite", "fav"}); m.scan = b({"scan"}); m.dwellSec = d({"dwells", "dwell", "dwellsec"});

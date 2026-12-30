@@ -5,7 +5,7 @@
 // so these are numbers of the receiver against the generator, not against the real sky. Nothing here checks a figure: the table is the result, the
 // checks only say that a run produced something to measure.
 //   - acquisition threshold per constellation: one satellite alone, C/N0 lowered until the receiver no longer locks it within the run
-//   - time to first fix cold (warm and hot: N/A until the receiver can be given its remembered state, see gnsstest::applyStart)
+//   - time to first fix cold (warm and hot: N/A until the receiver can be given its remembered state)
 //   - position error of a static user (rms and 95 %), the scatter of the fixes about their mean, the error of a moving user (straight, a turn, straight),
 //     and with multipath echoes (position and pseudorange error), with a drifting oscillator
 //   - velocity error (N/A until the receiver gives a velocity: GnssFix::hasVelocity)

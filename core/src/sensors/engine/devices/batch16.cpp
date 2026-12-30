@@ -3,6 +3,7 @@
 
 // Meters, oil tank monitors and tags.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <cstdio>
 #include <initializer_list>
@@ -11,13 +12,6 @@ namespace dect2::subghz {
 namespace {
 
 using Bytes = std::vector<uint8_t>;
-
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
 
 uint32_t le(const uint8_t* d, int n) {
     uint32_t v = 0;
@@ -73,7 +67,7 @@ int marlec(BitRows& rows, const RecordSink& sink) {
         static const char* const saved[5] = {"saved_today", "saved_yesterday", "saved_last_7", "saved_last_28", "saved_total"};
         if (b[25] >= 0xca && b[25] <= 0xce) r.add(saved[b[25] - 0xca], (int)le(&b[26], 4));
     }
-    r.add("raw", hexText(b.data() + 1, len)).add("mic", "CRC");
+    r.add("raw", str::toHex(b.data() + 1, len, false)).add("mic", "CRC");
     return one(sink, r);
 }
 
@@ -260,7 +254,7 @@ int hotRod(BitRows& rows, const RecordSink& sink) {
         volume = volume * 10 + digit;
     }
     Record r = rec("Mueller-HotRod");
-    r.add("id", hexText(b.data(), 4)).add("volume_gal", volume).add("flag", b[7] & 15).add("mic", "CRC");
+    r.add("id", str::toHex(b.data(), 4, false)).add("volume_gal", volume).add("flag", b[7] & 15).add("mic", "CRC");
     return one(sink, r);
 }
 

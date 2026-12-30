@@ -9,6 +9,7 @@
 
 use crate::rtl::RtlSdr;
 use crate::transfer::{UsbString, UsbTransfer};
+use crate::tv::TvStatus;
 use core::mem::{align_of, size_of};
 
 /// ABI version of this module's C interface; bump it when an exported signature changes.
@@ -294,6 +295,35 @@ pub unsafe extern "C" fn onair_usb_rtl_set_bias_tee_gpio(h: *mut u8, gpio: i32, 
 #[no_mangle]
 pub unsafe extern "C" fn onair_usb_rtl_reset_buffer(h: *mut u8) -> i32 {
     with_dev!(h, d, d.reset_buffer(), -1)
+}
+
+/// TV mode: the chip's own DVB-T receiver on `freq`, the bulk endpoint then carries the transport stream. 0, -95 for this tuner not, -22 for this width not.
+#[no_mangle]
+pub unsafe extern "C" fn onair_usb_rtl_tv_start(h: *mut u8, freq: u32, bandwidth: u32) -> i32 {
+    with_dev!(h, d, d.tv_start(freq, bandwidth), -1)
+}
+
+/// Another channel while in TV mode.
+#[no_mangle]
+pub unsafe extern "C" fn onair_usb_rtl_tv_tune(h: *mut u8, freq: u32, bandwidth: u32) -> i32 {
+    with_dev!(h, d, d.tv_tune(freq, bandwidth), -1)
+}
+
+/// How the reception is doing.
+#[no_mangle]
+pub unsafe extern "C" fn onair_usb_rtl_tv_status(h: *mut u8, out: *mut TvStatus) -> i32 {
+    if out.is_null() {
+        return -1;
+    }
+    with_dev!(
+        h,
+        d,
+        {
+            *out = d.tv_status();
+            0
+        },
+        -1
+    )
 }
 
 /// Read raw 8 bit I/Q bytes: the byte count or a negative error (rtlsdr_read_sync).

@@ -45,7 +45,6 @@ struct TxAuditEntry {
 };
 // The file the log is appended to (one line per attempt; "" = memory only, the default). The directory must exist.
 void txAuditSetFile(const std::string& path);
-std::string txAuditFile();
 void txAuditAdd(const TxAuditEntry& e);
 std::vector<TxAuditEntry> txAuditRecent(size_t max = 200);   // newest last
 void txAuditClear();                                         // the in-memory list (tests)

@@ -3,6 +3,7 @@
 
 // TETRAPOL voice gate, plug-in frame and per-call WAV (tetrapol_voice.h).
 #include "dect2/common/incognito.h"
+#include "dect2/common/endian.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
 #include <cstring>
 
@@ -75,14 +76,12 @@ bool CallGate::tick(double now) {
     return false;
 }
 
-static void put32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i)); }
-static void put16(uint8_t* p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 
 static void wavHeader(uint8_t h[44], int rate, uint64_t samples) {
     const uint32_t data = (uint32_t)(samples * 2);
-    memcpy(h, "RIFF", 4); put32(h + 4, 36 + data); memcpy(h + 8, "WAVEfmt ", 8);
-    put32(h + 16, 16); put16(h + 20, 1); put16(h + 22, 1); put32(h + 24, (uint32_t)rate); put32(h + 28, (uint32_t)rate * 2);
-    put16(h + 32, 2); put16(h + 34, 16); memcpy(h + 36, "data", 4); put32(h + 40, data);
+    memcpy(h, "RIFF", 4); endian::storeLe32(h + 4, 36 + data); memcpy(h + 8, "WAVEfmt ", 8);
+    endian::storeLe32(h + 16, 16); endian::storeLe16(h + 20, 1); endian::storeLe16(h + 22, 1); endian::storeLe32(h + 24, (uint32_t)rate); endian::storeLe32(h + 28, (uint32_t)rate * 2);
+    endian::storeLe16(h + 32, 2); endian::storeLe16(h + 34, 16); memcpy(h + 36, "data", 4); endian::storeLe32(h + 40, data);
 }
 
 bool WavWriter::open(const std::string& path, int rate) {
@@ -105,7 +104,7 @@ void WavWriter::write(const int16_t* pcm, size_t n) {
     size_t i = 0;
     while (i < n) {
         size_t k = 0;
-        for (; k < sizeof b / 2 && i < n; k++, i++) put16(b + 2 * k, (uint16_t)pcm[i]);
+        for (; k < sizeof b / 2 && i < n; k++, i++) endian::storeLe16(b + 2 * k, (uint16_t)pcm[i]);
         std::fwrite(b, 1, 2 * k, f_);
     }
     samples_ += n;

@@ -30,7 +30,6 @@ public:
     float ebn0Db() const;
     uint64_t frames() const;
     uint64_t samplesFed() const;
-    uint64_t lastFrameSample() const;                       // samplesFed() when the last frame ended, 0 = none
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

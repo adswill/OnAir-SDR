@@ -137,7 +137,28 @@ static Result run(const dvbt::Params& p, int frames, double snrDb, double cfoHz,
     return r;
 }
 
+// Another channel: until the receiver has new samples it has nothing to report, and then nothing of the channel before. The scan asks right after the
+// reset, and on a slow computer that is before the first samples: it listed a mobile network as DVB-T, with the figures of the last station
+static void restart() {
+    dvbt::Params p; p.mode = dvbt::k2K; p.guard = dvbt::kGi8; p.mod = dvbt::kQpsk; p.crHp = dvbt::kR12; p.crLp = dvbt::kR12;
+    dvbt::Generator gen(p, dvbt::testTsSource());
+    std::vector<cf32> sig;
+    for (int s = 0; s < 6 * 68; s++) { std::vector<cf32> x; gen.nextSymbol(x); sig.insert(sig.end(), x.begin(), x.end()); }
+    DvbtReceiver rx;
+    rx.configure(nativeRateHz(8), 8);
+    for (size_t o = 0; o < sig.size(); o += 16384) rx.feed(&sig[o], std::min<size_t>(16384, sig.size() - o));
+    RxTelemetry t;
+    CHECK(rx.telemetry(t, 0) && t.dvbt.tpsOk, "restart: no lock before the reset");
+    const uint64_t seq = t.seq;
+    rx.reset();
+    CHECK(!rx.telemetry(t, 0), "restart: a report of the channel before after the reset (TPS %d)", (int)t.dvbt.tpsOk);
+    const std::vector<cf32> none(1 << 15, cf32(0, 0));
+    rx.feed(none.data(), none.size());
+    CHECK(rx.telemetry(t, 0) && t.seq > seq && !t.dvbt.tpsOk && !t.dataValid && !t.dvbt.packets && t.eqData.empty(), "restart: the first report after the reset");
+}
+
 int main() {
+    restart();
     struct C { int mode, gi, mod, cr; double snr, cfo, echo; int echoDelay; double sro; const char* name; int frames = 0; double burstMs = 0, burstSnr = 0, burstAt = 0; int slip = 0; double dc = 0; } cases[] = {
         {dvbt::k2K, dvbt::kGi8, dvbt::kQpsk, dvbt::kR12, 30, 0, 0, 0, 0, "2K QPSK 1/2 clean"},
         {dvbt::k2K, dvbt::kGi32, dvbt::k64Qam, dvbt::kR34, 35, 0, 0, 0, 0, "2K 64-QAM 3/4 GI 1/32 clean"},

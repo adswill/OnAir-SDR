@@ -53,7 +53,8 @@ public:
     double timeSec() const { return (double)outCount_ * dec_ / (fs_ > 0 ? fs_ : 1.0); }
 
 private:
-    void sample(std::complex<float> y);
+    void filterBlock(size_t n);
+    void sample(float p);
     double extraK(int c) const;
     void candidate(int64_t idx, double z, double a, double b, int ch);
     void emit();
@@ -65,8 +66,8 @@ private:
     double fs_ = 0, fo_ = 0;    // input and filter output rate
     int dec_ = 1;
     std::vector<float> taps_;
-    std::vector<std::complex<float>> hist_;   // last taps_ inputs at the output rate (doubled ring)
-    size_t hpos_ = 0;
+    std::vector<float> re_, im_;   // the inputs at the output rate: the last taps - 1 of the block before, then this block
+    std::vector<float> yr_, yi_;   // the filtered block
     std::complex<float> acc_{0, 0};
     int accN_ = 0;
     int64_t outCount_ = 0;

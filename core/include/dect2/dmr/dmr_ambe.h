@@ -29,8 +29,6 @@ public:
     // the same with the reliability (0..255) of each of the 216 bits: soft-decision frame correction and concealment (voice/vocoder_fec.h)
     void decodeBurstSoft(const dmr::Bits& vs216, const uint8_t rel216[216], int16_t pcm[480]);
     void fecCounts(int* frames, int* repaired, int* concealed) const { a_.fecCounts(frames, repaired, concealed); }
-    // mean bit reliability (0..255) of the last burst decoded with decodeBurstSoft; -1 after decodeBurst (no soft values). Does not change the audio.
-    int burstConfidence() const { return conf_; }
     // Optional: called for each of the burst's 3 frames (0..2) with its 49 data bits, after the correction and before the codec (the
     // receiver decrypts here with the user's key). Empty: nothing changed.
     std::function<void(int frame, uint8_t d49[49])> data49;

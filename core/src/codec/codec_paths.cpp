@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/codec/codec_paths.h"
+#include "dect2/common/str.h"
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -24,8 +25,6 @@ bool windowsStyle(const std::string& p) {
     if (p.find('\\') != std::string::npos) return true;
     return p.size() >= 2 && std::isalpha((unsigned char)p[0]) && p[1] == ':';
 }
-
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 std::mutex gMu;
 std::string gExtra;
@@ -66,7 +65,7 @@ std::string normalizeDirPath(const std::string& in) {
 
 bool samePath(const std::string& a, const std::string& b) {
     const std::string na = normalizeDirPath(a), nb = normalizeDirPath(b);
-    if (windowsStyle(a) || windowsStyle(b)) return lower(na) == lower(nb);
+    if (windowsStyle(a) || windowsStyle(b)) return str::lower(na) == str::lower(nb);
     return na == nb;
 }
 

@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // A stand-in for a user-installed HDC-patched FAAD2, for the tests of the runtime loader only: the same entry points OnAir looks up, no codec.
-// Built four times from this file (FAKE_VARIANT, CMakeLists.txt):
+// Built five times from this file (FAKE_VARIANT, CMakeLists.txt):
 //   0  a good library: any packet "decodes" to 2048 stereo frames at 44.1 kHz, L = first byte * 100, R = packet size * 10; the first packet after
 //      NeAACDecInitHDC is marked by L + 7 (so a test can see that the decoder state was restarted); a packet that starts with 0xEE is a decode error
 //   1  an unknown version string (3.0.1)
 //   2  a plain FAAD2: no NeAACDecInitHDC
 //   3  a different frame info layout: the answers land in the wrong fields
+//   4  the patch from before 2026-12-18, which gives the right channel first: the same as 0, but the second channel is silent, so OnAir's test
+//      tone comes out on the left only
 #ifdef _WIN32
 #define FAKE_API __declspec(dllexport)
 #else
@@ -50,7 +52,7 @@ FAKE_API void* NeAACDecDecode(void* h, Info* info, unsigned char* buf, unsigned 
     info->samples = 4096; info->channels = 2; info->samplerate = 44100; info->error = 0;
     for (int i = 0; i < 2048; i++) {
         d->pcm[2 * i] = (short)(buf[0] * 100 + (d->fresh ? 7 : 0));
-        d->pcm[2 * i + 1] = (short)(size * 10);
+        d->pcm[2 * i + 1] = (short)(FAKE_VARIANT == 4 ? 0 : size * 10);
     }
     d->fresh = 0;
     return d->pcm;

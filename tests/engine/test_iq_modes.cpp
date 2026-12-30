@@ -810,21 +810,27 @@ static SpecRun engineSpike(const Mode& m, const Base& base, bool impaired, const
         uint64_t seq = 0;
         SpectrumFrame f;
         if (e.latestSpectrum(f, 0)) seq = f.seq;
-        std::vector<double> acc;
+        std::vector<double> acc, top1, top2;   // the sum of the pictures, and each bin's two strongest
         int frames = 0;
         const double t1 = enginetest::signalSecs(e);
         enginetest::waitFor(30, [&] {
             if (e.latestSpectrum(f, seq) && !f.dbfs.empty()) {
                 seq = f.seq;
-                if (acc.size() != f.dbfs.size()) { acc.assign(f.dbfs.size(), 0.0); frames = 0; }
-                for (size_t k = 0; k < f.dbfs.size(); k++) acc[k] += std::pow(10.0, f.dbfs[k] / 10.0);
+                if (acc.size() != f.dbfs.size()) { acc.assign(f.dbfs.size(), 0.0); top1 = top2 = acc; frames = 0; }
+                for (size_t k = 0; k < f.dbfs.size(); k++) {
+                    const double p = std::pow(10.0, f.dbfs[k] / 10.0);
+                    acc[k] += p;
+                    if (p > top1[k]) { top2[k] = top1[k]; top1[k] = p; } else if (p > top2[k]) top2[k] = p;
+                }
                 frames++;
             }
-            return frames > 0 && enginetest::signalSecs(e) > t1 + 1.0;
+            return frames >= 20 && enginetest::signalSecs(e) > t1 + 1.0;   // a busy machine shows few pictures a second: the mean of 4 is off by 3 dB
         });
-        if (!frames) return false;
+        if (frames < 3) return false;
+        // without the two strongest: the recording has moments of a millisecond (the join of its loop, a place in the ATSC signal) 14 to 19 dB up on
+        // the centre with or without the correction, and one of them among 45 pictures read as a spike of 5 to 6 dB. A spike that stays is in every picture
         out.dbfs.resize(acc.size());
-        for (size_t k = 0; k < acc.size(); k++) out.dbfs[k] = (float)(10 * std::log10(acc[k] / frames + 1e-30));
+        for (size_t k = 0; k < acc.size(); k++) out.dbfs[k] = (float)(10 * std::log10((acc[k] - top1[k] - top2[k]) / (frames - 2) + 1e-30));
         return true;
     };
     SpectrumFrame f;

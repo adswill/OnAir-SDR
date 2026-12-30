@@ -10,7 +10,5 @@
 
 struct App;
 
-bool simtxOn();
 void simtxSwitch(App& a, float rowH);             // every frame: the Real / SimTX switch at the cursor, who is on air while SimTX is on; keeps SimTX mode going
-std::vector<dect2::simtx::TxMark> simtxMarks();   // the game's transmitters (empty when SimTX is off)
 void simtxLayer(App& a, bool labels);             // the marks on the spectrum / waterfall plot (inside BeginPlot)

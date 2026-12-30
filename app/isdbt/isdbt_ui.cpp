@@ -3,6 +3,7 @@
 
 // ISDB-T: the status bar and the Receiver tab (lock, carrier layout, the three hierarchical layers with their statistics)
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/isdbt/isdbt.h"
 
 const char* isdbtWidthLabel(int mhz) { return mhz == 0 ? "Automatic" : mhz == 7 ? "7 MHz" : mhz == 8 ? "8 MHz (Maldives)" : "6 MHz"; }
@@ -36,7 +37,7 @@ void isdbtStatus(App& a) {
     bool sync = false;
     uint64_t okAll = 0, badAll = 0;
     for (int i = 0; i < 3; i++) { sync |= t.isdbt.layer[i].synced; okAll += t.isdbt.layer[i].rsClean + t.isdbt.layer[i].rsCorrected; badAll += t.isdbt.layer[i].rsFailed; }
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Mode", !live ? 0 : t.fftN ? 1 : 0); flowNext(12 * gUi);
     lamp("TMCC", !live ? 0 : t.isdbt.tmccOk ? 1 : t.fftN ? 2 : 0); flowNext(12 * gUi);
     lamp("Layers", !live || !t.isdbt.tmccOk ? 0 : sync ? 1 : 2); flowNext(12 * gUi);

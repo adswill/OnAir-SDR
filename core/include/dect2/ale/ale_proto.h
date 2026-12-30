@@ -44,7 +44,6 @@ bool asciiChar64(char c);              // ASCII-64: 0x20 .. 0x5F (AMD text)
 uint32_t makeWord(int type, char c1, char c2, char c3);   // 24 bits
 // the 147 bits of a word as sent, MSB first: the 49 interleaved bits, three times
 void wordBits(uint32_t word24, uint8_t bits147[147]);
-void bitsToTones(const uint8_t* bits, int nbits, std::vector<int>& tones);   // 3 bits a tone, MSB first
 
 struct Word {
     bool ok = false;

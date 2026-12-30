@@ -91,7 +91,6 @@ constexpr int kFirstByteMs = 2000;   // a connection that sends nothing at all i
 constexpr size_t kMaxPerPeer = 4;    // connections one LAN address may hold at once (loopback is exempt)
 constexpr int kLingerMs = 200;       // a refused connection is kept this long (non-blocking) so that the client sees the answer
 
-std::string lower(std::string s) { return dect2::str::lower(std::move(s)); }
 // The connection of this thread (every connection has a thread of its own): TLS when the server was given a certificate, else plain sockets
 thread_local tls::Conn* gTls = nullptr;
 bool ioSendAll(sock_t s, const void* d, size_t n) {
@@ -234,9 +233,9 @@ struct RemoteApiServer::Impl {
         const std::string org = rq.hdr("origin");
         if (!org.empty()) {   // a web page: only this server's own pages (there are none), never another site's script
             const size_t sch = org.find("://");
-            if (sch == std::string::npos || lower(org.substr(sch + 3)) != lower(host)) { sendErr(s, 403, "cross-origin requests are refused"); return false; }
+            if (sch == std::string::npos || str::lower(org.substr(sch + 3)) != str::lower(host)) { sendErr(s, 403, "cross-origin requests are refused"); return false; }
         }
-        if (rq.loopback && !loopbackName(lower(hostOnly(host)))) { sendErr(s, 403, "Host must be a loopback name"); return false; }   // DNS rebinding
+        if (rq.loopback && !loopbackName(str::lower(hostOnly(host)))) { sendErr(s, 403, "Host must be a loopback name"); return false; }   // DNS rebinding
         const apipol::Auth au = apipol::authorise(rq.loopback, c.requireTokenLocal, c.token, apipol::extractToken(rq.hdr("authorization"), rq.query));
         if (au == apipol::Auth::Allow) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(300));   // guessing is slow
@@ -244,7 +243,7 @@ struct RemoteApiServer::Impl {
         return false;
     }
 
-    static bool needJson(const Request& rq) { return lower(rq.hdr("content-type")).compare(0, 16, "application/json") == 0; }
+    static bool needJson(const Request& rq) { return str::lower(rq.hdr("content-type")).compare(0, 16, "application/json") == 0; }
 
     // ---- the broadcast station behind the transmitter (tx/tx_station.h): its own state, no host lock. Docs: docs/REMOTE-API.md "Station".
     void txStation(sock_t s, const Request& rq) {
@@ -599,7 +598,7 @@ struct RemoteApiServer::Impl {
     // ---- WebSocket: telemetry (and the spectrum when asked for) pushed as text frames; the client may send {"telemetry":bool,"spectrum":bool,"bins":N}
     void serveWs(sock_t s, const Request& rq, Conn& cn) {
         const std::string key = rq.hdr("sec-websocket-key");
-        if (lower(rq.hdr("upgrade")) != "websocket" || lower(rq.hdr("connection")).find("upgrade") == std::string::npos || rq.hdr("sec-websocket-version") != "13" || key.size() != 24) {
+        if (str::lower(rq.hdr("upgrade")) != "websocket" || str::lower(rq.hdr("connection")).find("upgrade") == std::string::npos || rq.hdr("sec-websocket-version") != "13" || key.size() != 24) {
             sendErr(s, 400, "not a WebSocket handshake (needs Upgrade, Connection, Sec-WebSocket-Version: 13 and a key)");
             return;
         }

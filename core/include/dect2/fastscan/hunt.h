@@ -97,8 +97,6 @@ std::vector<double> hopPower(const cf32* iq, size_t n);
 // Stage 1 on a hop's power spectrum (the hunt computes it once and also feeds the sweep trace); huntLook is hopPower + this.
 std::vector<HuntCandidate> huntLookPower(const std::vector<double>& sp, double rateHz, const HuntTarget& t, double bwHz, double thresholdDb,
                                          const LookLearn* ll = nullptr, LookOut* out = nullptr);
-std::vector<HuntCandidate> huntLook(const cf32* iq, size_t n, double rateHz, const HuntTarget& t, double bwHz, double thresholdDb,
-                                    const LookLearn* ll = nullptr, LookOut* out = nullptr);
 
 struct HuntConfig {
     FreqRange range;

@@ -445,7 +445,6 @@ void schemeSave() {
 }
 const mapcol::Scheme& scheme() { if (!gSchemeLoaded) schemeLoad(); return gScheme; }
 
-unsigned seaColour() { return scheme().sea; }
 unsigned overlayText() { return mapcol::textOn(scheme().sea); }
 unsigned panelColour() { return mapcol::panelOn(scheme().sea); }
 unsigned legible(unsigned c) { return mapcol::legibleOn(c, scheme().sea); }

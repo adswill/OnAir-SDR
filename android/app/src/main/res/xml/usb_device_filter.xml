@@ -60,6 +60,8 @@
     <usb-device vendor-id="7504" product-id="24713" />
     <usb-device vendor-id="7504" product-id="24651" />
     <usb-device vendor-id="7504" product-id="52245" />
+    <!-- PortaPack in its normal mode 1d50:6018: OnAir offers to switch it to HackRF mode -->
+    <usb-device vendor-id="7504" product-id="24600" />
     <!-- Airspy R2 / Mini 1d50:60a1 -->
     <usb-device vendor-id="7504" product-id="24737" />
     <!-- Airspy HF+ (Dual, Discovery) 03eb:800c -->
@@ -68,6 +70,8 @@
     <usb-device vendor-id="1110" product-id="46707" />
     <!-- SDRplay RSP1 / Mirics MSi2500 1df7:2500, and MSi2500 sticks 2040:d300 07ca:8591 04bb:0537 0511:0037 (OnAir's own driver, untested on hardware) -->
     <usb-device vendor-id="7671" product-id="9472" />
+    <!-- SDRplay RSP1A and its clones 1df7:3000 -->
+    <usb-device vendor-id="7671" product-id="12288" />
     <usb-device vendor-id="8256" product-id="54016" />
     <usb-device vendor-id="1994" product-id="34193" />
     <usb-device vendor-id="1211" product-id="1335" />

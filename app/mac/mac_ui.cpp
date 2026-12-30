@@ -5,6 +5,7 @@
 // access, the line and data-eye scopes, the status lamps, the service identification (channel and network name, aspect, access, sound) and
 // the options of the test signal, the sounds of the channel to choose from and its teletext. The receiver (MacReceiver) makes the pictures; the telemetry carries the waveforms and the numbers.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/mac/mac_rx.h"
 #include "dect2/mac/mac_tel.h"
 #include "dect2/tv/teletext.h"
@@ -214,10 +215,8 @@ void tab(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::MacTelemetry& t = a.rx.mac;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Line sync", !on ? 0 : t.state >= 1 ? (t.syncQuality > 0.9f ? 1 : 2) : 0); flowNext(12 * gUi);
     lamp("Frame sync", !on ? 0 : t.state == 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("SI", !on ? 0 : t.siSeen ? 1 : t.state == 2 ? 2 : 0); flowNext(12 * gUi);

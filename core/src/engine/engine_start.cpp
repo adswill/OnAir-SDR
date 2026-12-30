@@ -87,6 +87,19 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         src_ = makeFileSource(file.path, file.format, file.sampleRate, file.loop, file.offsetBytes, file.endBytes, file.bigEndian);
     else
         src_ = makeSource(dev);
+    tvChip_ = false; tvChipSeq_ = 0; tvChipShown_ = -1;
+    if (wantsTvChip(dev, tune)) {
+        // DVB-T on an RTL-SDR: the stick's own receiver. Its samples (3.2 MHz at most) could not hold the channel.
+        auto tv = makeTvChipSource(dev);
+        std::string why;
+        if (tv) {
+            tv->setPacketSink([this](const uint8_t* pk, size_t n, double secs) { if (running_ && !stopReq_) onTsPackets(pk, n, secs); });   // nothing before start() is through
+            if (tv->start(hwTune(tune), ring_, why)) { src_ = std::move(tv); tvChip_ = true; }
+        }
+        TvChipStatus c;
+        if (!tvChip_ && tv && tv->tvChip(c) && c.unsupported) tvChipRefused_ = dev.name;   // another tuner stays another tuner; a busy stick may be free the next time
+        if (!tvChip_ && !why.empty()) { log("DVB-T by the stick's own receiver is not possible: " + why); }
+    }
     if (!src_) {
         log("no source");
         DIAG_ERROR(968464, "No sample source could be created for the device %s, so the receiver does not start.", dev.name.c_str());
@@ -95,7 +108,8 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
     }
     offHz_ = 0; offRate_ = 0; offsetDc_ = false;
     std::string offNote;
-    if (autoOffset_ && dev.isRadio() && offsetAllowed() && mtvOn_.load() && multiChannelSupported(stdMode_.load()) && wholeSpanFits(stdMode_.load(), tune.sampleRate, tune.bandwidthMhz, 0)) {
+    if (tvChip_) {}   // no samples, nothing to offset
+    else if (autoOffset_ && dev.isRadio() && offsetAllowed() && mtvOn_.load() && multiChannelSupported(stdMode_.load()) && wholeSpanFits(stdMode_.load(), tune.sampleRate, tune.bandwidthMhz, 0)) {
         // a wide capture for multi-channel TV: the DC spike is inside the span whatever the offset (it would sit in a neighbouring channel), and
         // shifting 60 Msps back by the offset costs a double-precision mixer pass over every sample: the spike is removed instead
         offsetDc_ = true;
@@ -119,7 +133,7 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
     ring_.resetDropped();
     TuneSettings hw = hwTune(tune);
     hw.stepSweep = stdMode_.load() == 44 && dev.isRadio() && !specanSweep_;   // the radio sets itself up for many far retunes
-    if (!src_->start(hw, ring_, err)) {
+    if (!tvChip_ && !src_->start(hw, ring_, err)) {   // (the chip runs already)
         log("source start failed: " + err + " (" + dev.name + ")");   // the radio the user selected, so a failure names it
         DIAG_ERROR(283584, "The radio %s did not start (%s), so the receiver stays stopped.", dev.name.c_str(), err.c_str());
         { std::lock_guard<std::mutex> lk(noteMu_); startErr_ = err.empty() ? "the radio did not start" : err; }
@@ -151,6 +165,7 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         log(b);
     }
     live_ = src_->realtimeHardware();
+    if (tvChip_) log("DVB-T: the stick's own receiver decodes the channel; it sends no samples, so there is no spectrum");
     if (tmSeconds_ > 0 && dev.kind != DeviceInfo::File) tm_.configure(tmSeconds_, srcRate_, tmDecim_, tmBudgetMB_);   // the time machine (time_machine.h)
     // FT8 / WSPR slots: a live radio follows the system clock; a recording or the test signal starts anywhere in a slot, so the
     // slots are found from the signals

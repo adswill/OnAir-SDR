@@ -138,7 +138,6 @@ public:
     // Decode video on the graphics chip (VideoToolbox / Direct3D 11) when it can; off = always on the CPU. Takes effect by restarting the stream.
     void setHardwareDecode(bool on) { hwFallback_ = false; if (hwAllowed_.exchange(on) != on) restart_ = true; }
     bool hardwareDecode() const { return hwAllowed_; }
-    bool subtitlesAvailable() const { return subsAvail_; }
     // Save the raw audio elementary stream (DRA, else MPEG audio) of the selected service to a file FFmpeg can play. Returns the file
     // actually written (the extension is set from the codec), empty when the service has no such stream yet or the file cannot be opened.
     std::string saveAudioStream(const std::string& pathNoExt);
@@ -176,7 +175,7 @@ private:
     AudioOut audio_;
     std::thread th_;
     std::atomic<bool> stop_{false}, restart_{false};
-    std::atomic<bool> subsOn_{true}, subsAvail_{false};
+    std::atomic<bool> subsOn_{true};
     std::atomic<bool> reopenAudio_{false};
     std::atomic<bool> conceal_{false};   // off by default: interpolating pictures costs CPU that slower computers need for decoding
     std::atomic<bool> hwAllowed_{true};

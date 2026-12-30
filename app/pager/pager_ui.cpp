@@ -9,6 +9,7 @@
 #include "ui/kit/session_list.h"
 #include "ui/kit/mode_frame.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/ease/ease.h"
 #include "dect2/channels/freq_db.h"
 #include <memory>
@@ -890,10 +891,8 @@ void status(App& a) {
     loadRead();
     const bool run = a.engine.running(), on = live(a);
     const dect2::PagerTelemetry& t = a.rx.pager;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Signal", !on ? 0 : t.signal ? 1 : 0); flowNext(12 * gUi);
     lamp("Sync", !on ? 0 : t.sync ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

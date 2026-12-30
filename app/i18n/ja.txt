@@ -2480,24 +2480,7 @@ Nothing is recorded while the silence gate holds the sound off.	無音ゲート�
 Reset to the preset	プリセットに戻す
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	自動ゲイン
-AGC settings	AGC設定
-Let AGC turn the amp on/off by itself	AGCがアンプを自動でオン/オフすることを許可する
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	初期設定はオフです。オフの間、AGCはLNAとVGAだけを動かし、アンプには一切触れません(設定したままです)。アンプは最初の段で、強い信号で破損することがあります。
-This radio has no amp for the AGC to switch.	このラジオにはAGCが切り替えられるアンプがありません。
-The amp can fry itself on strong signals while on	アンプはオンの間、強い信号で焼損することがあります
-Aims for: %s	目標: %s
-wide channel: ADC headroom	広帯域チャンネル: ADCの余裕を確保
-narrow channel: lowest noise, neighbours kept out	狭帯域チャンネル: 低雑音、隣接信号を排除
-pulsed signals: peaks decide	パルス信号: ピークで判断
-strong stations: front end protected	強い局: フロントエンドを保護
 Now: %s	現在: %s
-cut after an overload	過負荷のため下げました
-lowering the gain	ゲインを下げています
-raising the gain	ゲインを上げています
-strong neighbour: front gain limited	強い隣接信号: 入力段のゲインを制限
-decoder locked: gain frozen	デコーダがロック中: ゲイン固定
-at the end of the gain range	ゲイン範囲の端です
-holding the level	レベルを維持しています
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	CTCSS トーン
 Choose a signal in the list.	リストから信号を選んでください。
@@ -6958,7 +6941,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	周波数 MHz
 Pages	ページ
 no pages yet	まだページはありません
-least attenuation: this radio sets its own level	最小減衰: この受信機は独自にレベルを設定します
 can be damaged by strong signals	強い信号で破損する可能性があります
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	アンプは、オンの間に強い信号を受けると自身が壊れることがあります。アンテナの感度が低く、近くに強い信号がない場合を除き、オフのままにしてください。
 IP datagrams	IPデータグラム

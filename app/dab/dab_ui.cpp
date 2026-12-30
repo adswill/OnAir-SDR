@@ -63,7 +63,7 @@ void dabStatus(App& a) {
     const bool live = run && a.rx.standard == 3;
     const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Sync", !live ? 0 : d.state == 2 ? 1 : 0); flowNext(12 * gUi);
     lamp("PRS", !live ? 0 : d.cirPeak > 40 ? 1 : d.cirPeak > 15 ? 2 : 0); flowNext(12 * gUi);
     lamp("FIC", !live ? 0 : d.ficRecentOk >= 11 ? 1 : d.ficRecentOk > 0 ? 2 : d.state == 2 ? 3 : 0); flowNext(12 * gUi);
@@ -736,7 +736,7 @@ void dabStations(App& a) {
             for (const auto& t : tags) { ImGui::SetCursorPosX(8); ImGui::PushTextWrapPos(bw - 8); ImGui::TextDisabled("%s", t.first.c_str()); ImGui::SameLine(); ImGui::Text("%s", t.second.c_str()); ImGui::PopTextWrapPos(); }
             if (!guideNow.empty()) { ImGui::SetCursorPosX(8); ImGui::PushTextWrapPos(bw - 8); ImGui::TextDisabled("%s", tr(guideNow.c_str())); ImGui::PopTextWrapPos(); }
         };
-        if (video && a.video.has()) { a.video.draw(ImGui::GetContentRegionAvail()); ImGui::EndChild(); return; }   // the DMB picture, drawn as the TV modes draw theirs
+        if (video && a.video.has() && !stageActive()) { a.video.draw(ImGui::GetContentRegionAvail()); ImGui::EndChild(); return; }   // the DMB picture, drawn as the TV modes draw theirs
         dabSlideUpdate(a);
         if (cur >= 0 && gDabSlide.img) {   // the station's picture under its name, as large as the box allows
             const float bw = ImGui::GetContentRegionAvail().x;

@@ -149,15 +149,21 @@ def annex_a(pdf):
     return rows
 
 
-def main():
-    pdf, out = sys.argv[1], sys.argv[2]
-    c1, c2 = annex_c(pdf)
-    d1, d2 = annex_d(pdf)
-    txid = annex_a(pdf)
-    w1 = sorted({len(r) for r in d1})
-    w2 = sorted({len(r) for r in d2})
-    print(f"D1 rows={len(d1)} weights={w1}  D2 rows={len(d2)} weights={w2}")
+CODE_LENGTH = 9216
+ROW_SHIFT = 36       # H is quasi-cyclic: 256 blocks of rows, each block the one before it moved by 36 columns
+ROW_BLOCKS = 256
 
+
+def first_block(rows, name):
+    """The first block of rows of H. The standard prints all of them; the others must follow from it (cmmb_ldpc.cpp ldpcCheckRow)."""
+    block = len(rows) // ROW_BLOCKS
+    for r, row in enumerate(rows):
+        moved = sorted((c + r // block * ROW_SHIFT) % CODE_LENGTH for c in rows[r % block])
+        assert moved == list(row), f"{name} row {r} is not row {r % block} moved"
+    return rows[:block]
+
+
+def write_ldpc_tables(out, c1, c2, d1, d2):
     with open(out, "w", encoding="utf-8") as f:
         f.write("""// The normative tables of GY/T 220.1-2006 (CMMB, the broadcast channel):
 // the LDPC codeword bit mapping vector (Annex C) and the parity-check matrix H
@@ -167,26 +173,37 @@ def main():
 // by tools/dev/gen_cmmb_tables.py -- do not edit by hand; regenerate instead.
 //
 // COL_ORDER[i] is the index of the codeword bit that is transmitted in position i.
-// H[r][*] are the columns of row r of H that hold a 1.
+// H is quasi-cyclic: only its first 18 (rate 1/2) or 9 (rate 3/4) rows are here, as the columns that
+// hold a 1; ldpcCheckRow() makes the others from them.
 
-#include "dect2/cmmb/cmmb_ldpc.h"
+#include "dect2/cmmb/cmmb_defs.h"
 
 namespace dect2::cmmb {
 
-const uint16_t kColOrderHalf[9216] = {
 """)
-        for i in range(0, 9216, 16):
-            f.write("    " + " ".join(f"{c1[i + j]:5d}," for j in range(16)) + "\n")
-        f.write("};\n\nconst uint16_t kColOrderThreeQuarters[9216] = {\n")
-        for i in range(0, 9216, 16):
-            f.write("    " + " ".join(f"{c2[i + j]:5d}," for j in range(16)) + "\n")
-        f.write("};\n\n")
-        for name, rows in (("kH1", d1), ("kH3q", d2)):
+        for name, order in (("kColOrderHalf", c1), ("kColOrderThreeQuarters", c2)):
+            f.write(f"const uint16_t {name}[{CODE_LENGTH}] = {{\n")
+            for i in range(0, CODE_LENGTH, 16):
+                f.write("    " + " ".join(f"{order[i + j]:5d}," for j in range(16)) + "\n")
+            f.write("};\n\n")
+        for name, rows in (("kFirstCheckRowsHalf", d1), ("kFirstCheckRowsThreeQuarters", d2)):
+            rows = first_block(rows, name)
             f.write(f"const uint16_t {name}[{len(rows)}][{len(rows[0])}] = {{\n")
             for r in rows:
                 f.write("    {" + ",".join(f"{c:5d}" for c in r) + "},\n")
             f.write("};\n\n")
         f.write("} // namespace dect2::cmmb\n")
+
+
+def main():
+    pdf, out = sys.argv[1], sys.argv[2]
+    c1, c2 = annex_c(pdf)
+    d1, d2 = annex_d(pdf)
+    txid = annex_a(pdf)
+    w1 = sorted({len(r) for r in d1})
+    w2 = sorted({len(r) for r in d2})
+    print(f"D1 rows={len(d1)} weights={w1}  D2 rows={len(d2)} weights={w2}")
+    write_ldpc_tables(out, c1, c2, d1, d2)
     # the transmitter identification sequences, packed most significant bit first
     tx8 = [[0, 0, 0] for _ in range(256)]
     tx2 = [0] * 256

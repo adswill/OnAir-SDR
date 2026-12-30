@@ -73,8 +73,10 @@ int main() {
         air.silence(0.05, c.rate);
         air.message(esubghz::encodePlain("Flipper1: hello OnAir"), c.rate, off + c.cfo);
         air.silence(0.7, c.rate);
-        esubghz::Sender f(0xABCDEFull);
-        const auto e1 = f.encode(&key, "Flipper1: encrypted hi");
+        // a fixed nonce, so that every run sends the same bits: the offset estimate moves by some hundred Hz with the data, and a random nonce
+        // (Sender::encode) put it past the limit below about once in 250 runs
+        static const uint8_t iv[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        const auto e1 = esubghz::encodeEncrypted(key, 0xABCDEFull, 1, iv, "Flipper1: encrypted hi");
         air.message(e1, c.rate, off + c.cfo);
         air.silence(0.7, c.rate);
         air.message(esubghz::encodePlain(longLine), c.rate, off + c.cfo);

@@ -35,8 +35,6 @@ constexpr int kR1 = 4096, kR8 = 32768;   // rings: 4 s at 1 kHz and at 8 kHz
 constexpr int kEnvLag = 9;            // a 1 kHz sample i stands for signal time (i - 9) ms
 constexpr int kBurstLag = 4;          // BPM coded: a 5 ms burst that starts at ms T peaks in the 5 ms window sample T + 4
 
-double wallNow() { return dect2::systemNowSec(); }
-
 // complex moving sum over a fixed length
 struct Box {
     std::vector<cd> r;
@@ -908,7 +906,7 @@ void TimeReceiver::feed(const cf32* x, size_t n) {
     }
     if (!m.aud.empty()) { m.listen.play(m.aud.data(), m.aud.size()); m.aud.clear(); }
     if (m.clockMode.load() == 1) {   // the earliest arrival over the last half minute stands for sample 0's time
-        const double w = wallNow();
+        const double w = systemNowSec();
         const double v = w - (double)m.nIn / r;
         if (m.wallWin == 0) m.wallWin = w;
         if (w - m.wallWin > 30) { m.wallMinPrev = m.wallMinCur; m.wallMinCur = 1e300; m.wallWin = w; }

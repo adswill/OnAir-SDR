@@ -13,6 +13,7 @@
 #include <regex>
 #include <set>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 namespace pager {
@@ -26,11 +27,6 @@ double deg2rad(double d) { return d * kPi / 180.0; }
 
 bool latLonOk(double lat, double lon) { return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && !(lat == 0 && lon == 0); }
 
-std::string lowerOf(const std::string& s) {
-    std::string o = s;
-    for (char& c : o) c = (char)std::tolower((unsigned char)c);
-    return o;
-}
 bool isAlnum(int c) { return std::isalnum(c & 0xFF) != 0 && c < 128; }
 } // namespace
 
@@ -176,13 +172,6 @@ void pruneWords(std::unordered_map<std::string, uint32_t>& m, size_t limit) {
     for (auto it = m.begin(); it != m.end();) it = it->second <= cut ? m.erase(it) : std::next(it);
 }
 
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-
 bool looksAddress(const std::string& t) {
     static const std::regex re(R"(\b\d{1,5}[A-Za-z]?\s+(?:[A-Za-z']+\s+){0,3}(?:st|street|rd|road|ave|avenue|dr|drive|ln|lane|ct|court|pl|place|hwy|highway|blvd|way|cres|crescent|tce|terrace|cl|close|gatan|straat|laan)\b|\b[A-Za-z]+(?:stra(?:ss|ß)e|str\.|gasse|weg|platz|gatan|straat|laan)\s*\d+)", std::regex::icase);
     return std::regex_search(t, re);
@@ -202,7 +191,7 @@ std::vector<std::string> jobKeys(const std::string& t) {
     std::vector<std::string> k;
     for (const std::regex* re : {&re1, &re2, &re3})
         for (std::sregex_iterator it(t.begin(), t.end(), *re), end; it != end; ++it) {
-            std::string v = lowerOf((*it)[1].str());
+            std::string v = str::lower((*it)[1].str());
             bool digit = false;
             for (char c : v) digit = digit || std::isdigit((unsigned char)c);
             if (digit && std::find(k.begin(), k.end(), v) == k.end()) k.push_back(v);
@@ -215,7 +204,7 @@ std::vector<std::string> jobKeys(const std::string& t) {
 bool PagerBrain::looksMedical(const std::string& text) {
     static const char* const kw[] = {"ambulance", "cardiac", "chest pain", "unconscious", "overdose", "resuscitat", "cpr", "stroke", "seizure", "patient", "bleeding",
                                      "fracture", "diabet", "medical", "paramedic", "breathing", "suicid", "maternity", "unwell", "collapsed", "injur", "casualty", "p1 ", "als "};
-    const std::string l = lowerOf(text);
+    const std::string l = str::lower(text);
     for (const char* k : kw) {
         const char* f = std::strstr(l.c_str(), k);
         if (!f) continue;
@@ -232,17 +221,17 @@ int PagerBrain::loadPlaces(const std::string& text) {
     while (i < text.size()) {
         size_t j = text.find('\n', i);
         if (j == std::string::npos) j = text.size();
-        std::string line = trim(text.substr(i, j - i));
+        std::string line = str::trimSpace(text.substr(i, j - i));
         i = j + 1;
         if (line.empty() || line[0] == '#') continue;
         const char sep = line.find('\t') != std::string::npos ? '\t' : ',';
         const size_t c2 = line.rfind(sep), c1 = c2 == std::string::npos || c2 == 0 ? std::string::npos : line.rfind(sep, c2 - 1);
         if (c1 == std::string::npos) continue;
         Place p;
-        p.name = trim(line.substr(0, c1));
+        p.name = str::trimSpace(line.substr(0, c1));
         p.lat = std::atof(line.substr(c1 + 1, c2 - c1 - 1).c_str());
         p.lon = std::atof(line.substr(c2 + 1).c_str());
-        p.lower = lowerOf(p.name);
+        p.lower = str::lower(p.name);
         if (p.lower.size() < 4 || !latLonOk(p.lat, p.lon)) continue;
         places_.push_back(std::move(p));
         n++;
@@ -445,8 +434,8 @@ void PagerBrain::segments(PagerMessage& m, Profile& pr, const std::string& text)
     if (pr.delim) {
         std::vector<std::string> seg;
         std::string cur;
-        for (char c : text) { if (c == pr.delim) { seg.push_back(trim(cur)); cur.clear(); } else cur += c; }
-        seg.push_back(trim(cur));
+        for (char c : text) { if (c == pr.delim) { seg.push_back(str::trimSpace(cur)); cur.clear(); } else cur += c; }
+        seg.push_back(str::trimSpace(cur));
         if (pr.segs.size() < seg.size() && seg.size() <= 10) pr.segs.resize(seg.size());
         for (size_t k = 0; k < seg.size() && k < pr.segs.size(); k++) {
             Profile::Seg& s = pr.segs[k];
@@ -476,14 +465,14 @@ void PagerBrain::analyse(PagerMessage& m, Profile& pr, int64_t wall) {
         static const std::regex kv(R"(\b([A-Za-z][A-Za-z ]{1,15}?)\s*[:=]\s*([^,;|]{1,48}))");
         int k = 0;
         for (std::sregex_iterator it(text.begin(), text.end(), kv), end; it != end && k < 6; ++it, k++)
-            m.fields.push_back({trim((*it)[1].str()), trim((*it)[2].str())});
+            m.fields.push_back({str::trimSpace((*it)[1].str()), str::trimSpace((*it)[2].str())});
     }
     segments(m, pr, text);
     // the first word as the type, once this capcode has shown that it repeats
     {
         const std::vector<std::string> w = wordsOf(text);
-        if (!w.empty() && text.size() >= w[0].size() && lowerOf(text.substr(0, w[0].size())) == lowerOf(w[0])) {
-            const std::string f = lowerOf(w[0]);
+        if (!w.empty() && text.size() >= w[0].size() && str::lower(text.substr(0, w[0].size())) == str::lower(w[0])) {
+            const std::string f = str::lower(w[0]);
             const uint32_t seen = pr.first.count(f) ? pr.first[f] : 0;
             if (pr.n >= 4 && seen >= 3 && pr.first.size() <= std::max<size_t>(2, pr.n / 3) && pr.delim == 0) m.fields.push_back({"Type", w[0]});
             if (pr.first.size() < 64 || pr.first.count(f)) pr.first[f]++;
@@ -504,7 +493,7 @@ void PagerBrain::analyse(PagerMessage& m, Profile& pr, int64_t wall) {
         snprintf(b, sizeof b, "%.5f, %.5f", m.lat, m.lon);
         m.fields.push_back({"Position", b});
     } else if (!places_.empty()) {
-        const std::string l = lowerOf(text);
+        const std::string l = str::lower(text);
         const Place* best = nullptr;
         for (const Place& p : places_) {
             size_t at = l.find(p.lower);
@@ -534,7 +523,7 @@ void PagerBrain::assignIncident(PagerMessage& m, int64_t wall) {
     r.keys = jobKeys(m.text);
     {
         std::set<std::string> t;
-        for (const std::string& w : wordsOf(m.text)) if (w.size() >= 3 && digitShare(w) < 0.5) t.insert(lowerOf(w));
+        for (const std::string& w : wordsOf(m.text)) if (w.size() >= 3 && digitShare(w) < 0.5) t.insert(str::lower(w));
         r.toks.assign(t.begin(), t.end());
     }
     r.hasPos = m.hasPos && !m.posApprox; r.lat = m.lat; r.lon = m.lon;

@@ -5,6 +5,7 @@
 // time interleaver, the tuner (channel width: automatic on top, a fixed width under Advanced; HP / LP stream) and the test signal options.
 // The TV tab, services and the player are the shared ones (the decoded transport stream goes there like DVB-T's).
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../ui/typography.h"
 #include "dect2/dvbsh/dvbsh_engine.h"
 #include <cmath>
@@ -48,10 +49,8 @@ void tick(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const DvbshTelemetry& t = a.rx.dvbsh;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("OFDM", !on ? 0 : t.state >= 3 ? 1 : 0); flowNext(12 * gUi);
     lamp("TPS", !on ? 0 : t.locked ? 1 : t.state >= 3 ? 2 : 0); flowNext(12 * gUi);
     lamp("Turbo", !on ? 0 : t.blocksOk + t.blocksBad == 0 ? 0 : t.blocksBad * 10 > t.blocksOk + t.blocksBad ? 3 : t.blocksBad ? 2 : 1); flowNext(12 * gUi);

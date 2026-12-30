@@ -519,3 +519,66 @@ fn seeded_fuzz_of_the_transfer_layer() {
     std::println!("fuzz checksum {total}");
     assert_eq!(fuzz::run(&[]), 0);
 }
+
+#[test]
+fn tv_mode_channel_width_matches_the_chip() {
+    // the chip wakes up set to 8 MHz: the same six bytes have to come out of the arithmetic
+    assert_eq!(crate::tv::channel_width_bytes(28_800_000, 8_000_000), [0xae, 0xba, 0xf3, 0x26, 0x66, 0x64]);
+    // half the width: twice the resampling ratio, half the spacing correction
+    let ratio = |b: [u8; 6]| (((b[2] & 15) as u32) << 24 | (b[3] as u32) << 16 | (b[4] as u32) << 8 | b[5] as u32) >> 2;
+    let spacing = |b: [u8; 6]| 0x10_0000 - ((b[0] as u32) << 12 | (b[1] as u32) << 4 | (b[2] >> 4) as u32);
+    let (w8, w7, w6) = (8_000_000u64, 7_000_000u64, 6_000_000u64);
+    for (w, hz) in [(w7, 7_000_000), (w6, 6_000_000)] {
+        let (a, b) = (crate::tv::channel_width_bytes(28_800_000, 8_000_000), crate::tv::channel_width_bytes(28_800_000, hz));
+        assert!((ratio(b) as i64 - (ratio(a) as u64 * w8 / w) as i64).abs() <= 2);
+        assert!((spacing(b) as i64 - (spacing(a) as u64 * w / w8) as i64).abs() <= 2);
+    }
+}
+
+#[test]
+fn tv_mode_delivers_packets_and_radio_mode_comes_back() {
+    let is_ts = |b: &[u8]| b.chunks(188).all(|p| p[0] == 0x47);
+    for chip in [FakeChip::R820T, FakeChip::R828D] {
+        let mut d = RtlSdr::open(FakeRtl::new(chip)).ok().unwrap();
+        let mut buf = [0u8; 188 * 4];
+        assert!(d.read_sync(&mut buf) > 0 && !is_ts(&buf), "samples first");
+        assert_eq!(d.tv_start(554_000_000, 8_000_000), 0);
+        assert!(d.read_sync(&mut buf) > 0 && is_ts(&buf), "{chip:?}: packets in TV mode");
+        assert_eq!(d.get_center_freq(), 554_000_000);
+        assert_eq!(d.tv_tune(562_000_000, 8_000_000), 0);
+        assert!(d.read_sync(&mut buf) > 0 && is_ts(&buf), "{chip:?}: and on the next channel");
+        // opened again, the stick is a radio
+        let mut d = RtlSdr::open(d.close()).ok().unwrap();
+        assert!(d.read_sync(&mut buf) > 0 && !is_ts(&buf), "{chip:?}: samples again");
+    }
+}
+
+#[test]
+fn tv_mode_reads_the_reception() {
+    let mut d = RtlSdr::open(FakeRtl::new(FakeChip::R828D)).ok().unwrap();
+    assert_eq!(d.tv_start(554_000_000, 8_000_000), 0);
+    assert_eq!((d.tv_status().locked, d.tv_status().stage), (0, 0));
+    // as read on the air from a 64QAM 2/3, 8K, guard 1/4 multiplex (19.9 Mbit/s)
+    for (page, reg, val) in [(3, 0x51, 0x5f), (3, 0x3c, 0x08), (3, 0x3d, 0x08), (4, 0x0c, 0x02), (4, 0x0d, 0x1c)] {
+        d.transport().set_demod_reg(page, reg, val);
+    }
+    let s = d.tv_status();
+    assert_eq!((s.locked, s.constellation, s.hierarchy, s.code_rate, s.guard, s.fft, s.error), (1, 2, 0, 1, 3, 1, 540));
+}
+
+#[test]
+fn tv_mode_refuses_what_it_cannot_do() {
+    for chip in [FakeChip::E4000, FakeChip::Fc0013, FakeChip::None] {
+        let mut d = RtlSdr::open(FakeRtl::new(chip)).ok().unwrap();
+        assert_eq!(d.tv_start(554_000_000, 8_000_000), -95, "{chip:?}");
+    }
+    let mut d = RtlSdr::open(FakeRtl::new(FakeChip::R820T)).ok().unwrap();
+    assert_eq!(d.tv_start(554_000_000, 10_000_000), -22);
+    // wrong answers on the bus must not panic
+    for n in 1..40 {
+        d.transport().corrupt_every = n;
+        d.transport().seed(n * 77);
+        let _ = d.tv_start(554_000_000, 7_000_000);
+        let _ = d.tv_status();
+    }
+}

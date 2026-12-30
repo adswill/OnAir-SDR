@@ -94,7 +94,6 @@ public:
     void shiftIntegrator(double by) { integ_ -= by; }   // the resampler took `by` of the offset over
     double rateOffset() const { return integ_; }     // relative symbol rate offset the loop has found (+: input symbols faster than the nominal rate)
     float errorRms() const { return errRms_; }       // timing error detector output, rms, normalised by the symbol power
-    double timingPhase() const { return t_; }
     uint64_t symbols() const { return count_; }
 private:
     using Dot = void (*)(const float*, const float*, const float*, const float*, const float*, int, float*);

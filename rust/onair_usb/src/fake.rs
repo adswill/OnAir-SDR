@@ -45,7 +45,7 @@ fn bitrev(b: u8) -> u8 {
 pub struct FakeRtl {
     usb_regs: [u8; 0x400],
     sys_regs: [u8; 0x40],
-    demod: [[u8; 256]; 32],
+    demod: [[u8; 256]; 16],
     regs: [[u8; 256]; N_CHIPS],
     ptr: [u8; N_CHIPS],
     present: [bool; N_CHIPS],
@@ -71,7 +71,7 @@ impl FakeRtl {
         let mut f = FakeRtl {
             usb_regs: [0; 0x400],
             sys_regs: [0; 0x40],
-            demod: [[0; 256]; 32],
+            demod: [[0; 256]; 16],
             regs: [[0; 256]; N_CHIPS],
             ptr: [0; N_CHIPS],
             present: [false; N_CHIPS],
@@ -126,9 +126,34 @@ impl FakeRtl {
         self.sys_regs[(addr.wrapping_sub(0x3000) & 0x3f) as usize]
     }
 
-    /// A demodulator register.
+    /// What a demodulator register reads as from now on (results such as the TV receiver's state).
+    pub fn set_demod_reg(&mut self, page: u8, reg: u8, val: u8) {
+        self.demod[(page & 15) as usize][reg as usize] = val;
+    }
+
+    /// The demodulator after its power came back, as read from an RTL-SDR Blog V4: a DVB-T receiver for 8 MHz with the converters off.
+    fn wake_demod(&mut self) {
+        self.demod = [[0; 256]; 16];
+        for (page, reg, val) in [(0, 0x08, 0x0d), (0, 0x0d, 0x03), (0, 0x19, 0x20), (0, 0x61, 0xe0), (1, 0x15, 0x06), (1, 0xb1, 0x1f)] {
+            self.demod[page][reg] = val;
+        }
+        self.demod[1][0x9d..0xa3].copy_from_slice(&[0xae, 0xba, 0xf3, 0x26, 0x66, 0x64]);
+    }
+
+    /// The demodulator is set so that television comes out: packets leave it, the converters run, the tuner's signal is taken as it is.
+    fn gives_tv(&self) -> bool {
+        let d = &self.demod;
+        d[0][0x61] == 0xe0
+            && d[0][0x19] & 0x05 == 0
+            && d[0][0x08] & 0xc0 == 0xc0
+            && d[1][0xb1] & 1 == 0
+            && d[1][0x15] & 1 == 1
+            && d[1][0x01] & 4 == 0
+    }
+
+    /// A demodulator register (a write names its page with bit 4 set, a read without: the same registers).
     pub fn demod_reg(&self, page: u8, reg: u8) -> u8 {
-        self.demod[(page & 31) as usize][reg as usize]
+        self.demod[(page & 15) as usize][reg as usize]
     }
 
     /// A register of the tuner at I2C address `addr`, as written by the driver.
@@ -207,7 +232,7 @@ impl UsbTransfer for FakeRtl {
         let mut ret = buf.len() as i32;
         if index < 0x100 {
             for (i, b) in buf.iter_mut().enumerate() {
-                *b = self.demod[(index & 31) as usize][((value >> 8) as u8 as usize + i) & 0xff];
+                *b = self.demod[(index & 15) as usize][((value >> 8) as u8 as usize + i) & 0xff];
             }
         } else if index >> 8 == 6 {
             ret = self.i2c_in(value as u8, buf);
@@ -244,7 +269,7 @@ impl UsbTransfer for FakeRtl {
         let mut ret = data.len() as i32;
         if index < 0x100 {
             for (i, &d) in data.iter().enumerate() {
-                self.demod[(index & 31) as usize][((value >> 8) as u8 as usize + i) & 0xff] = d;
+                self.demod[(index & 15) as usize][((value >> 8) as u8 as usize + i) & 0xff] = d;
             }
         } else if index >> 8 == 6 {
             ret = self.i2c_out(value as u8, data);
@@ -252,6 +277,9 @@ impl UsbTransfer for FakeRtl {
             for (i, &d) in data.iter().enumerate() {
                 let a = value.wrapping_add(i as u16);
                 if index >> 8 == 2 {
+                    if a == 0x3000 && self.sys_regs[0] & 0x80 == 0 && d & 0x80 != 0 {
+                        self.wake_demod();
+                    }
                     self.sys_regs[(a.wrapping_sub(0x3000) & 0x3f) as usize] = d;
                 } else {
                     self.usb_regs[(a.wrapping_sub(0x2000) & 0x3ff) as usize] = d;
@@ -265,8 +293,15 @@ impl UsbTransfer for FakeRtl {
     }
 
     fn bulk_read(&mut self, _endpoint: u8, buf: &mut [u8], _timeout_ms: u32) -> i32 {
+        let tv = self.gives_tv();
         for (i, b) in buf.iter_mut().enumerate() {
-            *b = (i as u8).wrapping_mul(7).wrapping_add(3);
+            *b = match (tv, i % 188) {
+                (false, _) => (i as u8).wrapping_mul(7).wrapping_add(3),
+                (true, 0) => 0x47,
+                (true, 1) => 0x1f,
+                (true, 3) => 0x10,
+                (true, _) => 0xff,
+            };
         }
         if self.corrupt() != 0 {
             return -7;

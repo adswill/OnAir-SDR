@@ -3,6 +3,7 @@
 
 // LBJ message layer: the numeric pages of the five railway addresses.
 #include "dect2/lbj/lbj_proto.h"
+#include "dect2/common/str.h"
 #include "dect2/railway/railway_proto.h"
 #include <algorithm>
 #include <cmath>
@@ -28,11 +29,6 @@ bool allDigits(const std::string& s) {
 }
 
 bool blank(const std::string& s) { return s.find_first_not_of(" -*?") == std::string::npos; }
-
-std::string trimmed(const std::string& s) {
-    const size_t a = s.find_first_not_of(' ');
-    return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(' ') - a + 1);
-}
 
 int nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -99,7 +95,7 @@ std::string routeName(const std::string& digits) {
     if (!bytesOf(digits, raw)) return {};
     while (!raw.empty() && (raw.back() == '\0' || raw.back() == '\xFF')) raw.pop_back();
     const std::string name = gbkToUtf8(raw);
-    return hasControl(name) ? std::string() : trimmed(name);
+    return hasControl(name) ? std::string() : str::trimChars(name, " ");
 }
 
 std::string trainPrefix(const std::string& digits) {
@@ -110,7 +106,7 @@ std::string trainPrefix(const std::string& digits) {
         if ((unsigned char)c < 0x20 || (unsigned char)c > 0x7E) return {};
         out += c;
     }
-    return trimmed(out);
+    return str::trimChars(out, " ");
 }
 
 enum class Basic { Ok, Empty, Bad };
@@ -119,7 +115,7 @@ Basic parseBasic(const std::string& text, LbjMessage& m) {
     if (blank(text)) return Basic::Empty;
     std::vector<std::string> field;
     if (text.size() == kBasicChars) {
-        for (size_t i = 0; i < kBasicChars; i += 5) field.push_back(trimmed(text.substr(i, 5)));
+        for (size_t i = 0; i < kBasicChars; i += 5) field.push_back(str::trimChars(text.substr(i, 5), " "));
     } else {
         for (size_t a = text.find_first_not_of(' '); a != std::string::npos;) {
             const size_t b = text.find(' ', a);

@@ -3,6 +3,7 @@
 
 // GMR-1 channel coding from ETSI TS 101 376-5-3 V1.2.1 (GMR-1 05.003). See gmr1_l1.h.
 #include "dect2/thuraya/gmr1_l1.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -53,8 +54,6 @@ static const std::vector<uint8_t>& polys(Code c) {
     }
 }
 
-static inline int parity(unsigned v) { return __builtin_popcount(v) & 1; }
-
 Bits convEncode(const Bits& u, Code c) {
     const auto& g = polys(c);
     Bits out;
@@ -63,7 +62,7 @@ Bits convEncode(const Bits& u, Code c) {
     for (size_t k = 0; k < u.size() + 4; k++) {
         const unsigned in = k < u.size() ? (u[k] & 1u) : 0u;
         reg = ((reg << 1) | in) & 0x1F;
-        for (uint8_t p : g) out.push_back((uint8_t)parity(reg & p));
+        for (uint8_t p : g) out.push_back((uint8_t)bits::parity32(reg & p));
     }
     return out;
 }
@@ -81,7 +80,7 @@ Bits convDecode(const Soft& cs, size_t k, Code c, float* metric) {
     for (int s = 0; s < S; s++)
         for (int b = 0; b < 2; b++) {
             const unsigned reg = ((unsigned)s << 1 | (unsigned)b) & 0x1F;
-            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)parity(reg & g[i]);
+            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)bits::parity32(reg & g[i]);
         }
     for (size_t t = 0; t < steps; t++) {
         std::fill(nm.begin(), nm.end(), NEG);
@@ -127,7 +126,7 @@ std::vector<Bits> convDecodeList(const Soft& cs, size_t k, Code c, int L) {
     for (int s = 0; s < S; s++)
         for (int b = 0; b < 2; b++) {
             const unsigned reg = ((unsigned)s << 1 | (unsigned)b) & 0x1F;
-            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)parity(reg & g[i]);
+            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)bits::parity32(reg & g[i]);
         }
     std::vector<std::pair<float, uint8_t>> cand((size_t)2 * L);
     for (size_t t = 0; t < steps; t++) {

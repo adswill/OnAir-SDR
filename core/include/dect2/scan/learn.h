@@ -71,7 +71,6 @@ public:
     // One sweep of power levels in dB, bin by bin. A different bin count starts the model again.
     void observe(const std::vector<float>& binsDb, double now);
     float thresholdDb(size_t bin) const;
-    float medianDb(size_t bin) const { return bin < med_.size() ? med_[bin] : p_.noise.fallbackDb; }
     size_t bins() const { return med_.size(); }
     int sweeps() const { return sweeps_; }
 

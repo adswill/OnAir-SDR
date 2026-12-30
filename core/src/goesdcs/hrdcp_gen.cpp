@@ -131,7 +131,6 @@ struct HrdcpGenerator::Impl {
 HrdcpGenerator::HrdcpGenerator(const HrdcpGenConfig& c) : p_(std::make_unique<Impl>(c)) {}
 HrdcpGenerator::~HrdcpGenerator() = default;
 void HrdcpGenerator::generate(cf32* out, size_t n) { p_->generate(out, n); }
-double HrdcpGenerator::burstSeconds(size_t i) const { return i < p_->tx.size() ? p_->tx[i].b.lenSym / hrdcp::kSymbolRate : 0.0; }
 
 namespace {
 class HrdcpSynth : public ModeSynth {

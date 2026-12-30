@@ -91,7 +91,6 @@ std::shared_ptr<const Layout> layoutFor(int tm, int sm);   // cached; nullptr fo
 // 5.10 sub-frame allocation: which logical frame p (0..3 in the super frame) and logical sub-frame q the physical sub-frame `sub` of
 // physical frame `frame` carries, and the other way round. alloc 1..3.
 void physToLogical(int alloc, int frame, int sub, int& p, int& q);
-void logicalToPhys(int alloc, int p, int q, int& frame, int& sub);
 
 // 5.3.1: v_n = u_R(n) for a block of nmux
 const std::vector<int>& interleaver(int nmux);

@@ -38,7 +38,6 @@ LoraRawSettings sanitize(LoraRawSettings s) {
     return s;
 }
 
-std::string hexOf(const std::vector<uint8_t>& p) { return dect2::str::toHex(p.data(), p.size(), true, ' ', 255); }
 std::string textOf(const std::vector<uint8_t>& p) {
     std::string s;
     for (size_t i = 0; i < p.size() && i < 255; i++) s += (p[i] >= 32 && p[i] < 127) ? (char)p[i] : '.';
@@ -225,7 +224,7 @@ struct LoraRawReceiver::Impl {
         r.sync = d.syncs[row]; r.len = (int)f.payload.size(); r.corrected = f.corrected;
         r.syncBin1 = f.syncBin1; r.syncBin2 = f.syncBin2;
         r.snrDb = (float)f.snrDb; r.levelDb = (float)f.levelDb; r.cfoHz = f.cfoHz; r.freqHz = c.offHz + f.cfoHz;
-        r.payload = f.payload; r.hex = hexOf(f.payload); r.ascii = textOf(f.payload);
+        r.payload = f.payload; r.hex = str::toHex(f.payload, true, ' '); r.ascii = textOf(f.payload);
         if (good) {
             tel.blocksOk++; tel.dataValid = true; lastGood = sigSec();
             if (Feeds::get().wantLora()) Feeds::get().lora("lora", r.hex, r.snrDb, r.freqHz, r.sf);

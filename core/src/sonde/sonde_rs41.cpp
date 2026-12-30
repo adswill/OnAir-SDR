@@ -3,6 +3,8 @@
 
 // RS41 frame decoder and builder (see sonde_rs41.h for the sources).
 #include "dect2/sonde/sonde_rs41.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/bits.h"
 #include "dect2/sonde/sonde_geo.h"
 #include <algorithm>
 #include <cmath>
@@ -50,9 +52,6 @@ const Gf& gf() { static const Gf g; return g; }
 
 float f32le(const uint8_t* p) { float f; std::memcpy(&f, p, 4); return f; }       // hosts are little endian
 void putF32(uint8_t* p, float f) { std::memcpy(p, &f, 4); }
-uint32_t u3(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16); }
-uint32_t u4(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-uint16_t u2(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
 // Calibration offsets inside the 816 byte calibration area (calibytes[subframe * 16 + i]); rs41mod.c get_CalData
 constexpr int kOfRf1 = 61, kOfRf2 = 65, kOfCo1 = 77, kOfCalT1 = 89, kOfCalH = 117;
@@ -166,8 +165,6 @@ const uint64_t kHeaderBits = [] {      // first bit sent in the top bit
     }
     return v;
 }();
-
-int popcnt64(uint64_t v) { return __builtin_popcountll(v); }
 
 } // namespace
 
@@ -321,7 +318,6 @@ Rs41Decoder::Rs41Decoder() : p_(std::make_unique<Impl>()) { p_->frame.assign(kRs
 Rs41Decoder::~Rs41Decoder() = default;
 double Rs41Decoder::announcedFreqHz() const { return p_->freqHz; }
 int Rs41Decoder::calibrationDone() const { return p_->calDone; }
-uint64_t Rs41Decoder::framesBadHeaderOk() const { return p_->badHeaderOk; }
 
 void Rs41Decoder::reset() {
     p_->sr = 0; p_->collecting = false; p_->bitCount = 0; p_->lastTime = -1;
@@ -360,7 +356,7 @@ bool Rs41Decoder::decodeFrame(uint8_t* f, int len, SondeFix& fix) {
         const int id = f[pos], bl = f[pos + 1];
         if (id < 0x76 || id > 0x9F) break;                 // 0x96 stands before the position in firmware 0x50DD
         if (pos + 4 + bl > len) { badBlocks++; break; }
-        const bool ok = u2(f + pos + 2 + bl) == rs41Crc16(f + pos + 2, bl);
+        const bool ok = endian::loadLe16(f + pos + 2 + bl) == rs41Crc16(f + pos + 2, bl);
         if (!ok) { badBlocks++; pos += bl + 4; continue; }
         goodBlocks++;
         if (id == 0x79) { st = f + pos + 2; stLen = bl; }
@@ -375,7 +371,7 @@ bool Rs41Decoder::decodeFrame(uint8_t* f, int len, SondeFix& fix) {
     fix.crcOk = st != nullptr && stLen >= 40 && badBlocks == 0 && goodBlocks >= 3 && !rsFail;
     if (!fix.crcOk && st == nullptr) { s.badHeaderOk++; return true; }
     if (st && stLen >= 40) {
-        fix.frame = u2(st);
+        fix.frame = endian::loadLe16(st);
         std::string ser;
         for (int i = 0; i < 8; i++) { const char c = (char)st[2 + i]; if (c >= 32 && c < 127) ser.push_back(c); }
         while (!ser.empty() && ser.back() == ' ') ser.pop_back();
@@ -389,19 +385,19 @@ bool Rs41Decoder::decodeFrame(uint8_t* f, int len, SondeFix& fix) {
             s.calDone++;
             // rs41mod.c: 400 MHz + 40 kHz * byte 1 + the top two bits of byte 0 in 10 kHz steps
             if (calfr == 0) s.freqHz = (400000.0 + 40.0 * s.cal[3] + 10.0 * (s.cal[2] >> 6)) * 1000.0;
-            if (calfr == 2) { const int kt = u2(s.cal + 32 + 7); s.killS = (kt == 0xFFFF) ? -1 : kt; }
+            if (calfr == 2) { const int kt = endian::loadLe16(s.cal + 32 + 7); s.killS = (kt == 0xFFFF) ? -1 : kt; }
         }
         fix.burstKillS = s.killS;
     }
     const std::string type = s.typeText();
     fix.subtype = encrypted ? "RS41-SGM" : type.compare(0, 5, "RS41-") == 0 ? type : "";
     if (g1) {
-        const int week = u2(g1);
-        const uint32_t tow = u4(g1 + 2);
+        const int week = endian::loadLe16(g1);
+        const uint32_t tow = endian::loadLe32(g1 + 2);
         if (week > 0 && tow < 604800000u) { fix.hasTime = true; fix.unixTime = sondegeo::gpsToUnix(week, tow / 1000.0); fix.sondeAheadS = sondegeo::kGpsMinusUtcS; }
     }
     if (pdt) {                                               // UTC, no leap seconds to take off (rs41mod.c get_posdatetime)
-        const int y = u2(pdt + 18), mo = pdt[20], d = pdt[21], hh = pdt[22], mi = pdt[23], ss = pdt[24], cs = pdt[25];
+        const int y = endian::loadLe16(pdt + 18), mo = pdt[20], d = pdt[21], hh = pdt[22], mi = pdt[23], ss = pdt[24], cs = pdt[25];
         if (y >= 2000 && y < 2200 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && hh < 24 && mi < 60 && ss <= 60) {
             fix.hasTime = true;
             fix.unixTime = (double)daysFromCivil(y, mo, d) * 86400.0 + hh * 3600 + mi * 60 + ss + (cs < 100 ? cs / 100.0 : 0.0);
@@ -411,13 +407,13 @@ bool Rs41Decoder::decodeFrame(uint8_t* f, int len, SondeFix& fix) {
     if (g3 || pdt) {
         const bool own = g3 != nullptr;                      // both blocks start with the same position and velocity fields
         if (!own) g3 = pdt;
-        const double X = (int32_t)u4(g3) / 100.0, Y = (int32_t)u4(g3 + 4) / 100.0, Z = (int32_t)u4(g3 + 8) / 100.0;
+        const double X = (int32_t)endian::loadLe32(g3) / 100.0, Y = (int32_t)endian::loadLe32(g3 + 4) / 100.0, Z = (int32_t)endian::loadLe32(g3 + 8) / 100.0;
         const double r = std::sqrt(X * X + Y * Y + Z * Z);
         if (own) fix.sats = g3[18];
         if (r > 6.3e6 && r < 6.5e6) {
             sondegeo::ecefToLla(X, Y, Z, fix.lat, fix.lon, fix.altM);
             fix.hasPos = true;
-            const double vx = (int16_t)u2(g3 + 12) / 100.0, vy = (int16_t)u2(g3 + 14) / 100.0, vz = (int16_t)u2(g3 + 16) / 100.0;
+            const double vx = (int16_t)endian::loadLe16(g3 + 12) / 100.0, vy = (int16_t)endian::loadLe16(g3 + 14) / 100.0, vz = (int16_t)endian::loadLe16(g3 + 16) / 100.0;
             double e, nn, u;
             sondegeo::ecefVelToEnu(fix.lat, fix.lon, vx, vy, vz, e, nn, u);
             fix.hasVel = true;
@@ -437,10 +433,10 @@ bool Rs41Decoder::decodeFrame(uint8_t* f, int len, SondeFix& fix) {
     // calibration, so that every value shown and uploaded is the exact one.
     if (ptu && s.chk[3] && s.chk[4] && s.chk[5] && s.chk[6]) {
         uint32_t m[12] = {};
-        for (int i = 0; i < ptuLen / 3 && i < 12; i++) m[i] = u3(ptu + 3 * i);
+        for (int i = 0; i < ptuLen / 3 && i < 12; i++) m[i] = endian::loadLe24(ptu + 3 * i);
         const bool hum = s.have(0x07, 0x13) && s.have(0x2A, 0x2E);
         const bool press = ptuLen >= 40 && type.compare(0, 8, "RS41-SGP") == 0 && s.have(0x25, 0x2A);
-        const Rs41Ptu q = rs41Ptu(s.cal, m, ptuLen >= 40 ? (int16_t)u2(ptu + 38) : 0, hum, press, fix.hasPos ? fix.altM : NAN);
+        const Rs41Ptu q = rs41Ptu(s.cal, m, ptuLen >= 40 ? (int16_t)endian::loadLe16(ptu + 38) : 0, hum, press, fix.hasPos ? fix.altM : NAN);
         fix.hasTemp = q.hasTemp; fix.tempC = q.tempC;
         fix.hasHumidity = q.hasHumidity; fix.humidity = q.humidity;
         fix.hasPressure = q.hasPressure; fix.pressureHpa = q.pressureHpa;
@@ -459,7 +455,7 @@ void Rs41Decoder::push(const uint8_t* sym, size_t n, double timeSec, std::vector
         const uint8_t bit = sym[i] & 1;
         s.sr = (s.sr << 1) | bit;
         if (!s.collecting) {
-            const int dn = popcnt64(s.sr ^ kHeaderBits), di = popcnt64(s.sr ^ ~kHeaderBits);
+            const int dn = bits::popcount64(s.sr ^ kHeaderBits), di = bits::popcount64(s.sr ^ ~kHeaderBits);
             if (dn <= 1 || di <= 1) {
                 s.collecting = true;
                 s.inverted = di < dn;
@@ -487,8 +483,6 @@ void Rs41Decoder::push(const uint8_t* sym, size_t n, double timeSec, std::vector
         }
     }
 }
-
-std::unique_ptr<SondeBitDecoder> makeRs41Decoder() { return std::make_unique<Rs41Decoder>(); }
 
 // ------------------------------------------------------------------------------------------------ builder
 

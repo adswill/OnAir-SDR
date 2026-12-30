@@ -6,6 +6,7 @@
 // are classified: constant, staggered (a repeating sequence of 2 to 8 spacings), jittered (random spread) or irregular; the pulse level over the last 30 s gives the
 // antenna's scan period (the beam sweeping past you once a turn). It measures the emitter: it says nothing of what the radar is. Receive only.
 #include "x40_int.h"
+#include "dect2/dsp/scalar_math.h"
 #include <cmath>
 
 namespace dect2::x40 {
@@ -102,7 +103,6 @@ private:
         for (int k = 0; k < N; k++) m[k] = c[k] ? m[k] / c[k] : 0.0;
         return m;
     }
-    static double median(std::vector<double> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
     void report(double t) {
         have_ = true;
         // keep 30 s of pulses
@@ -113,10 +113,10 @@ private:
         if (w.size() >= 12) {
             std::vector<double> d; for (size_t i = 1; i < w.size(); i++) d.push_back(w[i].t - w[i - 1].t);
             // follow the emitter: the pulses before the first gap of more than 3 times the median spacing (a scan pause or another emitter) are used
-            const double md0 = median(d);
+            const double md0 = dsp::upperMedian(d);
             { std::vector<double> kept; for (double v : d) if (v < 3.0 * md0) kept.push_back(v); d.swap(kept); }     // the gaps between two passes of the beam are not spacings
             if (d.size() < 10) { cnt_ = 0; cand_.clear(); return; }
-            const double md = median(d);
+            const double md = dsp::upperMedian(d);
             // constant: 90 % of spacings within 0.6 % of the median
             int within = 0; for (double v : d) if (std::fabs(v - md) < 0.006 * md) within++;
             if (within >= 0.85 * (int)d.size()) { cls = "constant PRI"; pri = md; }
@@ -148,7 +148,7 @@ private:
         }
         // PW, level, frequency, scan
         std::vector<double> ws, fs_; double amp = 0; for (auto& p : w) { ws.push_back(p.w); if (!std::isnan(p.f)) fs_.push_back(p.f); amp += p.amp; } amp /= (double)w.size();
-        pw_ = median(ws); ifHz_ = fs_.size() >= 5 ? median(fs_) : std::nan(""); levelDb_ = 20.f * std::log10((float)std::max(amp, 1e-12) / std::max(mean_, 1e-12f)) ;
+        pw_ = dsp::upperMedian(ws); ifHz_ = fs_.size() >= 5 ? dsp::upperMedian(fs_) : std::nan(""); levelDb_ = 20.f * std::log10((float)std::max(amp, 1e-12) / std::max(mean_, 1e-12f)) ;
         pri_ = pri; prfHz_ = 1.0 / pri; spread_ = spread; staggerN_ = stag;
         scan_ = scanPeriod();
         beamDeg_ = scan_ > 0 ? beamwidthDeg() : 0;
@@ -185,7 +185,7 @@ private:
             else if (in) { in = false; if (cnt >= 3) runs.push_back(cross(k - 1, k) - tStart); }
         }
         if (runs.empty()) return 0;
-        const double dwell = median(runs);
+        const double dwell = dsp::upperMedian(runs);
         if (dwell > 0.5 * scan_) return 0;                    // a level that stays up for half a turn or more is not a beam
         return dwell * 360.0 / scan_;
     }

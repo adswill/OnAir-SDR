@@ -49,7 +49,6 @@ struct MotObject {
 // Header core (7 bytes) and header extension. n = all bytes of the header (the header size field is honoured). False when it is too short.
 bool motParseHeader(const uint8_t* h, size_t n, MotObject& o);
 const char* motContentTypeName(int type, int subtype);   // "image/JPEG", "text/HTML", "general data" ...
-bool motIsText(const MotObject& o);                       // general data text (ASCII) or HTML
 
 struct MotStats {
     uint64_t groups = 0, groupsBad = 0;       // data groups taken in and the ones dropped for a bad CRC / bad structure

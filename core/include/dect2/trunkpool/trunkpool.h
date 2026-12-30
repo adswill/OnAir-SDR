@@ -28,7 +28,6 @@ namespace tpool {
 
 enum class Proto { P25p1, P25p2, DmrTier3, DmrCapPlus, DmrConnectPlus, Tetra, Mpt1327, Edacs, Ltr, Other, MotorolaTypeII, Nxdn };
 const char* protoName(Proto p);
-bool protoDigitalVoice(Proto p);
 
 // ------------------------------------------------------------------------------------------------ grants
 
@@ -274,7 +273,6 @@ public:
 
     // The control channel
     void setControlChannel(double hz) { ccHz_ = hz; }
-    double controlChannelHz() const { return ccHz_; }
     void onControlSeen(double now) { lastCc_ = now; if (!ccSeen_) ccSeen_ = true; }
     bool controlLost(double now) const { return ccSeen_ && now - lastCc_ > cfg_.ccLossSec; }
 
@@ -332,7 +330,6 @@ private:
     void note(const std::string& s);
     bool covers(const VoiceReceiver& r, double hz) const;
     int pickCover(double hz) const;
-    int pickIdle(double hz) const;
     int weakest(int priority, bool emergency) const;
     int rank(int priority, bool emergency) const { return emergency ? 0 : priority <= 0 ? 11 : priority; }
     Live* liveById(uint64_t id);
@@ -351,9 +348,6 @@ private:
 
 // P25 Phase 1 / 2 and DMR Tier III from the existing control channel model (dect2/p25/trunk.h); DMR is Proto::DmrTier3
 GrantEvent grantFromTrunk(const trunk::Grant& g);
-// An NXDN Type-D control channel's VCALL_ASSGN: the traffic channel number is turned into a frequency by plan.channelHz() (the user's channel list,
-// ChannelPlan::importCsv "chan" rows); freqHz stays 0 when the number is not in the plan (the pool then says so).
-GrantEvent grantFromNxdn(const nxdn::Msg& m, const ChannelPlan& plan);
 // MPT 1327: the GTC names a channel number; the frequency follows from the control channel number and frequency and the spacing
 GrantEvent grantMpt1327(int channel, int controlChannel, double controlHz, double spacingHz, int called, int caller, bool group = true);
 // EDACS / LTR / DMR Connect Plus / Capacity Plus: a logical channel number looked up in the plan

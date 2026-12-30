@@ -3,6 +3,7 @@
 
 // MOBITEX receiver and test signal (see mobitex_rcv.h). The frame format and the hunter are in mobitex_rx.h.
 #include "dect2/mobitex/mobitex_rcv.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/mobitex/mobitex_fec.h"
 #include "dect2/mobitex/mobitex_rx.h"
 #include "dect2/mobitex/mobitex_tel.h"
@@ -26,7 +27,6 @@ constexpr double kBaud = 8000.0;
 constexpr int kSps = 8;                       // samples per symbol after the decimation
 constexpr double kFs = kBaud * kSps;          // 64 kHz
 constexpr double kDev = 2000.0;               // deviation of the test signal: +-2 kHz (modulation index 0.5)
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 std::string hexOf(const std::vector<uint8_t>& d) {
     std::string s;
@@ -92,7 +92,7 @@ struct MobitexReceiver::Impl {
         for (int q = 0; q < kSps; q++)
             hunters.push_back(std::make_unique<mobitex::MobitexRx>([this](const mobitex::MobitexFrame& f) { onFrame(f); }));
         frames.clear(); okTotal = 0; badTotal = 0; learned.clear();
-        t0 = nowUtc();
+        t0 = systemNowSec();
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         changed = true;
         if (cb && curRate > 0) cb(running ? "MOBITEX: 8 kbit/s GMSK, frames and blocks with CRC" : "MOBITEX: the sample rate is too low (250 kHz or more)");

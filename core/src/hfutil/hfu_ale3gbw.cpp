@@ -1,6 +1,7 @@
 // 3G-ALE traffic bursts BW1 to BW4: receivers, TM / HDL / LDL PDU readers and test generators; see hfu_ale3gbw.h.
 // Clean-room from the text of MIL-STD-188-141B Appendix C (C.4.12, C.5.1.2, C.5.1.4 to C.5.1.8, C.5.3.4, C.5.4.4, C.5.5.4).
 #include "dect2/hfutil/hfu_ale3gbw.h"
+#include "dect2/common/bits.h"
 #include "dect2/hfutil/hfu_ale3g.h"
 #include <algorithm>
 #include <cmath>
@@ -67,8 +68,7 @@ constexpr int kNTlc = 256, kNPre1 = 576, kNData1 = 2304, kNTlc2 = 240, kNPre2 = 
 const int kBw3N[4] = {64, 128, 256, 512};
 
 cf psk8(int n) { const double a = (n & 7) * kPi / 4; return cf((float)std::cos(a), (float)std::sin(a)); }
-inline int par(uint32_t v) { return __builtin_parity(v); }
-int walshChip(int n, int j) { return par((uint32_t)(n & j)) ? 4 : 0; }   // table C-VIII (16-ary) and table C-XVIII (4-ary, j < 4)
+int walshChip(int n, int j) { return bits::parity32((uint32_t)(n & j)) ? 4 : 0; }   // table C-VIII (16-ary) and table C-XVIII (4-ary, j < 4)
 
 // C.5.1.2: for each fetch position, the stuffed bit index
 std::vector<int> ilvOrder(int R, int C, int irs, int ics, int dirs, int dics, int irf, int icf, int dirf, int dicf) {
@@ -118,7 +118,7 @@ std::vector<uint8_t> convEncode(const Code& c, const std::vector<uint8_t>& in, b
     out.reserve(in.size() * (size_t)c.n);
     for (uint8_t u : in) {
         r = (r >> 1) | ((uint32_t)(u & 1) << (c.K - 1));
-        for (int j = 0; j < c.n; j++) out.push_back((uint8_t)par(r & c.g[j]));
+        for (int j = 0; j < c.n; j++) out.push_back((uint8_t)bits::parity32(r & c.g[j]));
     }
     return out;
 }
@@ -133,7 +133,7 @@ std::vector<uint8_t> viterbi(const Code& c, const std::vector<float>& soft, bool
     for (int ps = 0; ps < S; ps++) for (int u = 0; u < 2; u++) {
         const uint32_t r = (uint32_t)ps | ((uint32_t)u << (K - 1));
         int m = 0;
-        for (int j = 0; j < n; j++) m |= par(r & c.g[j]) << j;
+        for (int j = 0; j < n; j++) m |= bits::parity32(r & c.g[j]) << j;
         ob[(size_t)((ps << 1) | u)] = (uint8_t)m;
     }
     std::vector<float> m((size_t)S, tailBiting ? 0.f : -1e30f), nm((size_t)S);

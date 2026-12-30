@@ -4,6 +4,7 @@
 // Extra links receiver: resamples the capture to each PHY's rate, hands frames to the parsers (xlink_proto.cpp), keeps the frame and link lists.
 #include "dect2/xlink/xlink_rx.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/xlink/ht_phy.h"
 #include "dect2/xlink/npr.h"
@@ -43,7 +44,6 @@ ModeTuning xlinkNarrowTuning() {
 
 namespace {
 constexpr size_t kFramesMax = 400, kLinksMax = 64;
-int64_t nowUtc() { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 std::string hexOf(const uint8_t* p, size_t n, size_t maxN) {
     static const char* h = "0123456789abcdef";
     std::string s;
@@ -198,7 +198,7 @@ struct XlinkReceiver::Impl {
 
     void addFrame(int proto, const std::string& id, const std::string& type, const std::string& detail, const std::string& hex, double cfo, float snr) {
         XlinkFrame f;
-        f.utc = nowUtc();
+        f.utc = unixNow();
         f.timeSec = (double)nIn / std::max(1.0, fs);
         f.proto = proto;
         f.id = id; f.type = type; f.detail = detail; f.hex = hex;

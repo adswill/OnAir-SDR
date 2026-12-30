@@ -27,7 +27,6 @@ public:
     void setMuted(bool m);
     // The deviation that means full level for the sound device (default 75 kHz): a link that carries the programme at +-60 kHz gets 75 / 60 more gain (0.125 .. 8). Sound output only; the measurements and the audio tap are unchanged (any thread).
     void setReferenceDeviation(double hz);
-    void setMono(bool on);                               // force mono: the 19 kHz pilot and the stereo decoder are ignored (less noise on a weak station); off = stereo when the pilot is locked
     void setDeemphasis(double microseconds);             // 50 (Europe, Middle East, most of the world) or 75 (Americas, South Korea); 0: off
     // Issue #213 (any thread): 0 auto (stereo when the pilot is locked), 1 mono (as setMono(true)), 2 stereo whenever a pilot is there at all
     void setStereoMode(int mode);
@@ -49,10 +48,6 @@ public:
     void setNeighbourCancel(bool on);                    // a neighbouring station 10 dB or more above this one, inside the capture (at most 2.6 Msps), is regenerated and subtracted (on by default)
     void setAnalysisOnly(bool on);                       // FmCensus: pilot, RDS and measurements only, no sound and no equaliser. Before configure().
     void setSilent(bool s);                              // decode but do not open the sound device (tests, command line)
-    // RDS error correction: 0 off (only blocks with a right checkword), 1 bursts of one or two bits (one wrong symbol), 2 also two weak
-    // symbols chosen by their reliability (default). A group with a corrected block is used only when it has come the same before.
-    // Call before feeding (tests, the command line).
-    void setRdsCorrection(int level);
     // Listen to an SCA audio subcarrier instead of the programme (fm_subcarrier.h): 0 = 67 kHz, 1 = 92 kHz, -1 = off (any thread).
     void setScaListen(int channel);
     // Every RDS group as it ends (blocks A-D; err 0 good, 1 corrected, 2 bad), from feed(): a group log, redsea-style hex (rdsHexGroup)

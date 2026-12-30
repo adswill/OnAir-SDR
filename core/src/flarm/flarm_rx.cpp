@@ -42,8 +42,6 @@ const cf32 kLo[16] = {{1.f, 0.f}, {0.9238795f, 0.3826834f}, {0.7071068f, 0.70710
                       {-0.7071068f, 0.7071068f}, {-0.9238795f, 0.3826834f}, {-1.f, 0.f}, {-0.9238795f, -0.3826834f}, {-0.7071068f, -0.7071068f},
                       {-0.3826834f, -0.9238795f}, {0.f, -1.f}, {0.3826834f, -0.9238795f}, {0.7071068f, -0.7071068f}, {0.9238795f, -0.3826834f}};
 
-int popcount32(uint32_t v) { return dect2::bits::popcount(v); }
-
 struct Cand { int64_t n = 0; int p = 0; int64_t k0 = 0; bool inv = false; int err = 0; float score = 0; };
 
 struct Chan {
@@ -376,7 +374,7 @@ struct FlarmReceiver::Impl {
             const int bit = c.S > prevChip ? 1 : 0;
             uint32_t& r = c.reg[p][k & 1];
             r = (r << 1) | (uint32_t)bit;
-            const int e = popcount32(r ^ flarm::kSyncWord);
+            const int e = bits::popcount32(r ^ flarm::kSyncWord);
             const int ei = 32 - e;
             bool dupSync = false;
             if (c.n > 400 && (e <= 2 || ei <= 2)) for (int64_t d : c.doneK0) if (std::llabs(d - k) <= 6) dupSync = true;

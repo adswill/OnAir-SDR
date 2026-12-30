@@ -1,5 +1,6 @@
 // What the frames of a beacon carry (see satbeacon_decode.h).
 #include "dect2/satbeacon/satbeacon_decode.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,12 +12,6 @@ namespace dect2 {
 namespace sb {
 
 namespace {
-std::string hx(const uint8_t* p, size_t n) {
-    std::string s;
-    char b[4];
-    for (size_t i = 0; i < n; i++) { snprintf(b, sizeof b, "%02X", p[i]); s += b; }
-    return s;
-}
 std::string fmt(const char* f, ...) {
     char b[512];
     va_list ap; va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
@@ -191,45 +186,45 @@ void Analyzer::fill(SbTelemetry& t, double rfHz) const {
         switch (kd) {
         case Const:
             if (c == 0 && e >= 3) {
-                addField("Sync word", hx(last, 3), "", hx(last, 3), "decoded: the 24-bit IRIG 106 minor frame sync word FAF320 when it is that", c, 2, hx(last, 3) == "FAF320" ? 2 : 0);
-                if (e > 3) addField("Frame type", hx(last + 3, (size_t)e - 3), "", hx(last + 3, (size_t)e - 3), "constant in every frame; the meaning is the maker's", 3, e - 1, 0);
-            } else addField("Constant", hx(last + c, (size_t)(e - c)), "", hx(last + c, (size_t)(e - c)), "the same in every frame (an identification or configuration word: meaning unknown)", c, e - 1, 0);
+                addField("Sync word", str::toHex(last, 3), "", str::toHex(last, 3), "decoded: the 24-bit IRIG 106 minor frame sync word FAF320 when it is that", c, 2, str::toHex(last, 3) == "FAF320" ? 2 : 0);
+                if (e > 3) addField("Frame type", str::toHex(last + 3, (size_t)e - 3), "", str::toHex(last + 3, (size_t)e - 3), "constant in every frame; the meaning is the maker's", 3, e - 1, 0);
+            } else addField("Constant", str::toHex(last + c, (size_t)(e - c)), "", str::toHex(last + c, (size_t)(e - c)), "the same in every frame (an identification or configuration word: meaning unknown)", c, e - 1, 0);
             break;
-        case Fill: addField("Idle fill", fmt("%02X x%d", last[c], e - c), "", hx(last + c, (size_t)(e - c)), "the same value in every frame, FB or FC: padding", c, e - 1, 0); break;
+        case Fill: addField("Idle fill", fmt("%02X x%d", last[c], e - c), "", str::toHex(last + c, (size_t)(e - c)), "the same value in every frame, FB or FC: padding", c, e - 1, 0); break;
         case Text: {
             std::string s(prev_.begin() + c, prev_.begin() + e);
-            addField("Text", s, "", hx(last + c, (size_t)(e - c)), "printable and constant: ASCII text", c, e - 1, 1);
+            addField("Text", s, "", str::toHex(last + c, (size_t)(e - c)), "printable and constant: ASCII text", c, e - 1, 1);
             textRuns++;
             break;
         }
         case Counter:
-            addField("Minor frame counter", fmt("%d", last[c]), "", hx(last + c, 1), fmt("decoded: counts up by one every frame, 0 to %d (a major frame of %d frames)", mod_ - 1, mod_), c, c, 2);
+            addField("Minor frame counter", fmt("%d", last[c]), "", str::toHex(last + c, 1), fmt("decoded: counts up by one every frame, 0 to %d (a major frame of %d frames)", mod_ - 1, mod_), c, c, 2);
             break;
         case CtrCopy:
-            addField("Copy of the counter", fmt("%d", last[c]), "", hx(last + c, 1), fmt("equals the frame counter %s%d in every frame", col_[(size_t)c].copyD ? "plus " : "", col_[(size_t)c].copyD), c, c, 1);
+            addField("Copy of the counter", fmt("%d", last[c]), "", str::toHex(last + c, 1), fmt("equals the frame counter %s%d in every frame", col_[(size_t)c].copyD ? "plus " : "", col_[(size_t)c].copyD), c, c, 1);
             break;
         case Clock: {
             const double hz = clockHz[(size_t)c];
             const bool sec = std::fabs(hz - 1.0) < 0.03;
-            addField(sec ? "Clock, seconds counter" : "Slow counter", fmt("%d", last[c]), sec ? "s (8 bit, wraps at 256)" : "counts", hx(last + c, 1),
+            addField(sec ? "Clock, seconds counter" : "Slow counter", fmt("%d", last[c]), sec ? "s (8 bit, wraps at 256)" : "counts", str::toHex(last + c, 1),
                      fmt("estimated: goes up by one at %.4f per second and never otherwise%s", hz, sec ? ", so it counts seconds (the start value is not a date)" : ""), c, c, 1);
             break;
         }
         case Check:
-            addField("Checksum", hx(last + c, 1), "", hx(last + c, 1), fmt("decoded: the sum of the other %d bytes modulo 256; true in %llu of %llu frames", L - 1, (unsigned long long)ckOk_, (unsigned long long)(ckOk_ + ckBad_)), c, c, 2);
+            addField("Checksum", str::toHex(last + c, 1), "", str::toHex(last + c, 1), fmt("decoded: the sum of the other %d bytes modulo 256; true in %llu of %llu frames", L - 1, (unsigned long long)ckOk_, (unsigned long long)(ckOk_ + ckBad_)), c, c, 2);
             break;
         case Cmut: {
             // the values by position of the first column of the run
             std::string vals;
             const Col& k = col_[(size_t)c];
-            for (size_t p = 0; p < k.pos.size() && p < 32; p++) { if (p) vals += ' '; vals += k.pos[p].n ? hx(&k.pos[p].last, 1) : "--"; }
+            for (size_t p = 0; p < k.pos.size() && p < 32; p++) { if (p) vals += ' '; vals += k.pos[p].n ? str::toHex(&k.pos[p].last, 1) : "--"; }
             addField("Commutated word", e - c == 1 ? vals : fmt("%d words", e - c), "", e - c == 1 ? vals : "", fmt("depends on the frame's position in the major frame (a value per counter step); the %s shown by position", e - c == 1 ? "values" : "table is in the CSV"), c, e - 1, 0);
             break;
         }
         default: {
             const Col& k = col_[(size_t)c];
             const double mean = k.sum / (double)n_;
-            addField("Sample", fmt("%d (last), mean %.1f, range %d to %d", last[c], mean, k.mn, k.mx), "raw counts", hx(last + c, 1), "changes from frame to frame: a measured value or a variable word; units are the maker's", c, c, 0);
+            addField("Sample", fmt("%d (last), mean %.1f, range %d to %d", last[c], mean, k.mn, k.mx), "raw counts", str::toHex(last + c, 1), "changes from frame to frame: a measured value or a variable word; units are the maker's", c, c, 0);
             break;
         }
         }

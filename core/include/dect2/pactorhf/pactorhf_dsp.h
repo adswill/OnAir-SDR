@@ -61,9 +61,6 @@ struct Analysis {
 // Analyse a stretch of audio. variant: 2, 3 or 4 selects what to look for; 0 tries all and returns the strongest.
 Analysis analyse(const float* x, size_t n, int variant);
 
-// Pieces, exposed for the tests
-// Strength (dB over the floor) of the clock line at `baud` of the envelope of x mixed to 0 Hz around fc (integration over one symbol).
-double clockLineDb(const float* x, size_t n, double fc, double baud);
 // PACTOR-III speed level for a carrier count, 0 if not a level of the standard
 int levelForCarriers(int n);
 // 8-PSK etc: bits per symbol

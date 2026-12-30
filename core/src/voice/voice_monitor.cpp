@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <sstream>
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 namespace voice {
@@ -43,13 +44,6 @@ const char* verdictText(Verdict v) {
 
 namespace {
 
-std::string upper(std::string s) { for (char& ch : s) ch = (char)std::toupper((unsigned char)ch); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 bool allDigits(const std::string& s) { if (s.empty()) return false; for (char ch : s) if (!std::isdigit((unsigned char)ch)) return false; return true; }
 std::string num(uint32_t v) { return std::to_string(v); }
 
@@ -130,7 +124,7 @@ void IdList::parse(const std::string& text) {
         else tok += ch;
     }
     for (size_t i = 0; i < toks.size(); i++) {
-        std::string t = upper(toks[i]);
+        std::string t = str::upper(toks[i]);
         if (t == "TG" && i + 1 < toks.size()) continue;          // "TG 91": the number follows
         if (t.size() > 2 && t.compare(0, 2, "TG") == 0 && allDigits(t.substr(2))) t = t.substr(2);
         const size_t dash = t.find('-');
@@ -154,7 +148,7 @@ bool IdList::matchId(uint32_t id) const {
 }
 
 bool IdList::matchText(const std::string& s0) const {
-    const std::string s = upper(trim(s0));
+    const std::string s = str::upper(str::trimSpace(s0));
     if (s.empty()) return false;
     for (const auto& t : texts_) {
         if (t == "*") return true;
@@ -246,11 +240,11 @@ void Monitor::applyLocked() {
         if (ch != '\n' && ch != ';') { line += ch; continue; }
         const size_t eq = line.find('=');
         if (eq != std::string::npos) {
-            std::string k = upper(trim(line.substr(0, eq)));
-            const std::string v = trim(line.substr(eq + 1));
+            std::string k = str::upper(str::trimSpace(line.substr(0, eq)));
+            const std::string v = str::trimSpace(line.substr(eq + 1));
             bool radio = false;   // "RID 3120123=name": names the source radio only (a radio ID and a talkgroup may share a number)
-            if (k.size() > 3 && k.compare(0, 3, "RID") == 0 && std::isspace((unsigned char)k[3])) { k = trim(k.substr(3)); radio = true; }
-            else if (k.size() > 2 && k.compare(0, 2, "TG") == 0) k = trim(k.substr(2));
+            if (k.size() > 3 && k.compare(0, 3, "RID") == 0 && std::isspace((unsigned char)k[3])) { k = str::trimSpace(k.substr(3)); radio = true; }
+            else if (k.size() > 2 && k.compare(0, 2, "TG") == 0) k = str::trimSpace(k.substr(2));
             if (!k.empty() && !v.empty()) {
                 if (radio && allDigits(k)) labelSrc_[(uint32_t)std::strtoul(k.c_str(), nullptr, 10)] = v;
                 else if (radio) labelText_[k] = v;
@@ -265,11 +259,11 @@ void Monitor::applyLocked() {
 std::string Monitor::labelLocked(const CallInfo& c) const {
     auto n = labelNum_.find(c.dst);
     if (c.dst && n != labelNum_.end()) return n->second;
-    if (!c.dstText.empty()) { auto t = labelText_.find(upper(trim(c.dstText))); if (t != labelText_.end()) return t->second; }
-    if (!c.streamText.empty()) { auto t = labelText_.find(upper(trim(c.streamText))); if (t != labelText_.end()) return t->second; }
+    if (!c.dstText.empty()) { auto t = labelText_.find(str::upper(str::trimSpace(c.dstText))); if (t != labelText_.end()) return t->second; }
+    if (!c.streamText.empty()) { auto t = labelText_.find(str::upper(str::trimSpace(c.streamText))); if (t != labelText_.end()) return t->second; }
     n = labelNum_.find(c.src);
     if (c.src && n != labelNum_.end()) return n->second;
-    if (!c.srcText.empty()) { auto t = labelText_.find(upper(trim(c.srcText))); if (t != labelText_.end()) return t->second; }
+    if (!c.srcText.empty()) { auto t = labelText_.find(str::upper(str::trimSpace(c.srcText))); if (t != labelText_.end()) return t->second; }
     return std::string();
 }
 
@@ -280,7 +274,7 @@ std::string Monitor::srcLabelLocked(const CallInfo& c) const {
         auto n = labelNum_.find(c.src);
         if (n != labelNum_.end()) return n->second;
     }
-    if (!c.srcText.empty()) { auto t = labelText_.find(upper(trim(c.srcText))); if (t != labelText_.end()) return t->second; }
+    if (!c.srcText.empty()) { auto t = labelText_.find(str::upper(str::trimSpace(c.srcText))); if (t != labelText_.end()) return t->second; }
     return std::string();
 }
 
@@ -288,10 +282,10 @@ std::string Monitor::label(const CallInfo& c) const { std::lock_guard<std::mutex
 std::string Monitor::sourceLabel(const CallInfo& c) const { std::lock_guard<std::mutex> lk(mu_); return srcLabelLocked(c); }
 
 std::string Monitor::targetToken(const CallInfo& c) {
-    if (!c.dstText.empty()) return trim(c.dstText);
+    if (!c.dstText.empty()) return str::trimSpace(c.dstText);
     if (c.dst) return num(c.dst);
-    if (!c.streamText.empty()) return trim(c.streamText);
-    if (!c.srcText.empty()) return trim(c.srcText);
+    if (!c.streamText.empty()) return str::trimSpace(c.streamText);
+    if (!c.srcText.empty()) return str::trimSpace(c.srcText);
     return c.src ? num(c.src) : std::string();
 }
 
@@ -346,7 +340,6 @@ void Monitor::finishLocked(Live& l) {
 
 sess::SessionStore* Monitor::sessionStore() const { return sessStore_ ? sessStore_ : &sess::global(); }
 void Monitor::setSessionReceiver(uint16_t receiver) { std::lock_guard<std::mutex> lk(mu_); sessRx_ = receiver; }
-uint16_t Monitor::sessionReceiver() const { std::lock_guard<std::mutex> lk(mu_); return sessRx_; }
 void Monitor::setSessionStore(sess::SessionStore* store) { std::lock_guard<std::mutex> lk(mu_); sessStore_ = store; }
 
 void Monitor::sessionSyncLocked(Live& l, double t) {
@@ -403,11 +396,11 @@ bool Monitor::allows(const CallInfo& c) const {
 
 Verdict Monitor::offer(const CallInfo& c0) {
     CallInfo c = c0;   // callsigns come padded with spaces (D-STAR, Yaesu)
-    c.srcText = trim(c.srcText); c.dstText = trim(c.dstText); c.alias = trim(c.alias);
+    c.srcText = str::trimSpace(c.srcText); c.dstText = str::trimSpace(c.dstText); c.alias = str::trimSpace(c.alias);
     std::lock_guard<std::mutex> lk(mu_);
     const double t = now();
     housekeepLocked(t);
-    const std::string tgt = c.dst || !c.dstText.empty() ? upper(targetText(c)) : std::string("?");
+    const std::string tgt = c.dst || !c.dstText.empty() ? str::upper(targetText(c)) : std::string("?");
     std::string key = streamKey(c, tgt);
     auto it = live_.find(key);
     if (it == live_.end()) {
@@ -432,7 +425,7 @@ Verdict Monitor::offer(const CallInfo& c0) {
     if (it != live_.end()) {
         // another talker on the same talkgroup: a new call (the sound goes on)
         const CallInfo& o = it->second.e.info;
-        const bool newTalker = (c.src && o.src && c.src != o.src) || (!c.srcText.empty() && !o.srcText.empty() && upper(trim(c.srcText)) != upper(trim(o.srcText)));
+        const bool newTalker = (c.src && o.src && c.src != o.src) || (!c.srcText.empty() && !o.srcText.empty() && str::upper(str::trimSpace(c.srcText)) != str::upper(str::trimSpace(o.srcText)));
         if (newTalker) { finishLocked(it->second); live_.erase(it); it = live_.end(); }
     }
     if (it == live_.end()) {
@@ -556,7 +549,7 @@ void Monitor::audio(const CallInfo& c, const float* pcm, size_t frames, int chan
 
 void Monitor::endCall(const CallInfo& c) {
     std::lock_guard<std::mutex> lk(mu_);
-    const std::string tgt = c.dst || !c.dstText.empty() ? upper(targetText(c)) : std::string("?");
+    const std::string tgt = c.dst || !c.dstText.empty() ? str::upper(targetText(c)) : std::string("?");
     const std::string key = streamKey(c, tgt), cs = carrierSlot(key);
     for (auto it = live_.begin(); it != live_.end();) {
         if (it->first == key || (tgt == "?" && carrierSlot(it->first) == cs)) {
@@ -590,7 +583,7 @@ bool Monitor::nowTalking(CallEntry& out) const {
 
 std::vector<CallEntry> Monitor::history(const std::string& query, size_t max) const {
     std::lock_guard<std::mutex> lk(mu_);
-    const std::string q = upper(trim(query));
+    const std::string q = str::upper(str::trimSpace(query));
     std::vector<CallEntry> all;
     for (const auto& kv : live_) all.push_back(kv.second.e);
     std::sort(all.begin(), all.end(), [](const CallEntry& a, const CallEntry& b) { return a.firstSec > b.firstSec; });
@@ -599,7 +592,7 @@ std::vector<CallEntry> Monitor::history(const std::string& query, size_t max) co
     for (const auto& e : all) {
         if (out.size() >= max) break;
         if (!q.empty()) {
-            const std::string hay = upper(targetText(e.info) + " " + sourceText(e.info) + " " + e.label + " " + e.srcLabel + " " + e.info.alias + " " + e.info.access + " " +
+            const std::string hay = str::upper(targetText(e.info) + " " + sourceText(e.info) + " " + e.label + " " + e.srcLabel + " " + e.info.alias + " " + e.info.access + " " +
                                           verdictText(e.verdict) + (e.info.emergency ? " EMERGENCY" : "") + (e.info.encrypted ? " ENCRYPTED" : ""));
             if (hay.find(q) == std::string::npos) continue;
         }
@@ -670,10 +663,10 @@ void Monitor::holdCurrent() {
 void Monitor::releaseHold() { holdTarget(std::string()); }
 
 void Monitor::muteToken(const std::string& token) {
-    if (trim(token).empty()) return;
+    if (str::trimSpace(token).empty()) return;
     Settings s = settings();
-    if (IdList(s.mute).matchText(token) || (allDigits(trim(token)) && IdList(s.mute).matchId((uint32_t)std::strtoul(trim(token).c_str(), nullptr, 10)))) return;
-    s.mute += (s.mute.empty() ? "" : ", ") + trim(token);
+    if (IdList(s.mute).matchText(token) || (allDigits(str::trimSpace(token)) && IdList(s.mute).matchId((uint32_t)std::strtoul(str::trimSpace(token).c_str(), nullptr, 10)))) return;
+    s.mute += (s.mute.empty() ? "" : ", ") + str::trimSpace(token);
     setSettings(s);
 }
 
@@ -734,7 +727,7 @@ std::vector<Heard> Monitor::heard(size_t max) const {
     auto add = [&](const CallEntry& e) {
         std::string key;
         if (e.info.src) key = "id:" + num(e.info.src);
-        else if (!e.info.srcText.empty()) key = "txt:" + upper(e.info.srcText);
+        else if (!e.info.srcText.empty()) key = "txt:" + str::upper(e.info.srcText);
         else return;   // a call with no known source
         Heard& h = by[key];
         h.key = key;
@@ -768,25 +761,25 @@ std::vector<std::string> splitRecord(const std::string& line, char d) {
             if (ch == '"') { if (i + 1 < line.size() && line[i + 1] == '"') { cur += '"'; i++; } else q = false; }
             else cur += ch;
         } else if (ch == '"') q = true;
-        else if (ch == d) { f.push_back(trim(cur)); cur.clear(); }
+        else if (ch == d) { f.push_back(str::trimSpace(cur)); cur.clear(); }
         else cur += ch;
     }
-    f.push_back(trim(cur));
+    f.push_back(str::trimSpace(cur));
     return f;
 }
 std::string cleanName(std::string v) {
     for (char& ch : v) if (ch == '=' || ch == ';' || ch == '\r' || ch == '\n' || ch == '\t' || (unsigned char)ch < 0x20) ch = ' ';
     std::string o;
     bool sp = false;
-    for (char ch : trim(v)) { if (ch == ' ') { if (!sp) o += ch; sp = true; } else { o += ch; sp = false; } }
+    for (char ch : str::trimSpace(v)) { if (ch == ' ') { if (!sp) o += ch; sp = true; } else { o += ch; sp = false; } }
     if (o.size() > 64) { o.resize(64); while (!o.empty() && ((unsigned char)o.back() & 0xC0) == 0x80) o.pop_back(); if (!o.empty() && (unsigned char)o.back() >= 0xC0) o.pop_back(); }
-    return trim(o);
+    return str::trimSpace(o);
 }
 }
 
 std::string importLabels(const std::string& text, ListKind kind, size_t* count) {
     std::vector<std::string> lines;
-    { std::istringstream in(text); std::string l; while (std::getline(in, l)) { if (!l.empty() && l.back() == '\r') l.pop_back(); if (!trim(l).empty()) lines.push_back(l); } }
+    { std::istringstream in(text); std::string l; while (std::getline(in, l)) { if (!l.empty() && l.back() == '\r') l.pop_back(); if (!str::trimSpace(l).empty()) lines.push_back(l); } }
     if (!lines.empty() && lines[0].size() >= 3 && (unsigned char)lines[0][0] == 0xEF && (unsigned char)lines[0][1] == 0xBB && (unsigned char)lines[0][2] == 0xBF) lines[0].erase(0, 3);
     std::string out;
     size_t n = 0;
@@ -797,23 +790,23 @@ std::string importLabels(const std::string& text, ListKind kind, size_t* count) 
     for (char c : {',', ';', '\t', '='}) { const size_t k = (size_t)std::count(lines[0].begin(), lines[0].end(), c); if (k > best) { best = k; d = c; } }
     std::vector<std::string> head = splitRecord(lines[0], d);
     int cCall = -1, cFirst = -1, cLast = -1, cName = -1;
-    bool header = !head.empty() && !allDigits(head[0]) && !(head[0].size() > 2 && upper(head[0]).compare(0, 2, "TG") == 0 && allDigits(trim(head[0].substr(2))));
+    bool header = !head.empty() && !allDigits(head[0]) && !(head[0].size() > 2 && str::upper(head[0]).compare(0, 2, "TG") == 0 && allDigits(str::trimSpace(head[0].substr(2))));
     bool radios = kind == ListKind::Radios;
     if (header) {
         for (size_t i = 0; i < head.size(); i++) {
-            const std::string h = upper(head[i]);
+            const std::string h = str::upper(head[i]);
             if (h == "CALLSIGN" || h == "CALL" || h == "CALL SIGN") cCall = (int)i;
             else if (h == "FIRST_NAME" || h == "FIRST NAME" || h == "FIRSTNAME" || h == "NAME") { if (h == "NAME") cName = (int)i; else cFirst = (int)i; }
             else if (h == "LAST_NAME" || h == "LAST NAME" || h == "LASTNAME") cLast = (int)i;
             else if (cName < 0 && (h == "TALKGROUP" || h == "DESCRIPTION" || h == "LABEL" || h == "ALIAS")) cName = (int)i;
         }
-        if (kind == ListKind::Auto) radios = cCall >= 0 || upper(head[0]) == "RADIO_ID" || upper(head[0]) == "RADIO ID" || upper(head[0]) == "DMR ID" || upper(head[0]) == "DMR_ID";
+        if (kind == ListKind::Auto) radios = cCall >= 0 || str::upper(head[0]) == "RADIO_ID" || str::upper(head[0]) == "RADIO ID" || str::upper(head[0]) == "DMR ID" || str::upper(head[0]) == "DMR_ID";
     }
     for (size_t li = header ? 1 : 0; li < lines.size(); li++) {
         const std::vector<std::string> f = splitRecord(lines[li], d);
         if (f.size() < 2) continue;
         std::string id = f[0];
-        if (id.size() > 2 && upper(id).compare(0, 2, "TG") == 0) id = trim(id.substr(2));
+        if (id.size() > 2 && str::upper(id).compare(0, 2, "TG") == 0) id = str::trimSpace(id.substr(2));
         if (!allDigits(id) || id.size() > 10) continue;
         std::string name;
         if (header && (cCall >= 0 || cFirst >= 0)) {
@@ -835,7 +828,7 @@ std::string importLabels(const std::string& text, ListKind kind, size_t* count) 
 std::string mergeLabels(const std::string& existing, const std::string& added) {
     auto keyOf = [](const std::string& line) {
         const size_t eq = line.find('=');
-        return eq == std::string::npos ? std::string() : upper(trim(line.substr(0, eq)));
+        return eq == std::string::npos ? std::string() : str::upper(str::trimSpace(line.substr(0, eq)));
     };
     auto lines = [](const std::string& t) {
         std::vector<std::string> v;
@@ -843,7 +836,7 @@ std::string mergeLabels(const std::string& existing, const std::string& added) {
         for (size_t i = 0; i <= t.size(); i++) {
             const char ch = i < t.size() ? t[i] : '\n';
             if (ch != '\n') { l += ch; continue; }
-            if (!trim(l).empty()) v.push_back(trim(l));
+            if (!str::trimSpace(l).empty()) v.push_back(str::trimSpace(l));
             l.clear();
         }
         return v;

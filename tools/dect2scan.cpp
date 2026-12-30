@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 #include <thread>
 #include <string>
 using namespace dect2;
@@ -48,27 +49,26 @@ int main(int argc, char** argv) {
     }
     Scanner s;
     if (!s.start(dev, c, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
-    size_t shown = 0;
-    while (s.progress().running) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        auto r = s.results();
-        for (; shown < r.size(); shown++) {
-            auto& x = r[shown];
+    std::set<double> shown;   // by frequency: the results are in the order of frequency, but come strongest first
+    for (bool more = true; more;) {
+        more = s.progress().running;   // read before the results: the last ones come just before the scan ends
+        if (more) std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        for (const ScanResult& x : s.results()) {
+            if (!shown.insert(x.freqMHz).second) continue;
             printf("%7.1f MHz  level %6.1f dBFS  occ %+5.1f dB  %-9s", x.freqMHz, x.levelDbfs, x.occupancyDb, x.t2 ? x.standard.c_str() : x.occupied ? "signal" : "empty");
             if (x.t2) printf("  %s  SNR %.1f dB  %s  net 0x%04X \"%s\"", x.mode.c_str(), x.snrDb, x.plpInfo.c_str(), x.networkId, x.networkName.c_str());
             else if (x.occupied || x.note.rfind("could not tune", 0) == 0) printf("  %s", x.note.c_str());   // a channel the radio could not tune to says so (its level is no measurement)
             printf("\n");
             for (auto& sv : x.services) printf("            %s\n", sv.c_str());
-            if (x.t2 && x.standard == "ATSC 3.0" && c.identifyServices) {
-                for (const ScanGuide& g : s.guides()) {
-                    if (g.freqMHz != x.freqMHz) continue;
-                    size_t progs = 0;
-                    if (g.guide) for (auto& kv : *g.guide) progs += kv.second.size();
-                    printf("            guide: %zu services, %zu programmes, read in %.1f s\n", g.guide ? g.guide->size() : (size_t)0, progs, g.seconds);
-                }
-            }
             fflush(stdout);
         }
     }
+    // the programme guides are read after every channel is listed
+    if (c.identifyServices)
+        for (const ScanGuide& g : s.guides()) {
+            size_t progs = 0;
+            if (g.guide) for (auto& kv : *g.guide) progs += kv.second.size();
+            printf("%7.1f MHz  guide: %zu services, %zu programmes, read in %.1f s\n", g.freqMHz, g.guide ? g.guide->size() : (size_t)0, progs, g.seconds);
+        }
     return 0;
 }

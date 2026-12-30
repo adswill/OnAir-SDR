@@ -3,6 +3,7 @@
 
 // ATSC 3.0: the status bar and the Receiver tab (lock, frame structure, service list, statistics)
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/audio/ac4_dec.h"
 
 static const char* modName(int bits) {
@@ -36,7 +37,7 @@ void atsc3Status(App& a) {
     const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     const double okFrac = live && t.bbPackets > 0 ? 1.0 - (double)t.bbBad / (double)(t.bbPackets + t.bbBad) : 0.0;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Bootstrap", !live ? 0 : t.bootstraps > 0 ? 1 : 0); flowNext(12 * gUi);
     lamp("L1", !live ? 0 : t.locked ? 1 : t.bootstraps > 0 ? 2 : 0); flowNext(12 * gUi);
     lamp("PLP", !live ? 0 : t.bbPackets == 0 ? 0 : okFrac > 0.99 ? 1 : okFrac > 0.5 ? 2 : 3); flowNext(12 * gUi);

@@ -7,6 +7,8 @@
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 
 namespace dect2 { namespace hdr {
@@ -141,11 +143,18 @@ constexpr int kMaxShift = kHalf - kEdge;       // carrier search, in subcarrier 
 constexpr int kAcqSyms = 32;                   // symbols averaged to find the symbol timing
 constexpr int kSyncSyms = 2 * kBlk;            // symbols searched for the block sync
 constexpr int kTaps = 97, kTapDelay = kTaps / 2;
+constexpr int kP1Blocks = 16;                  // blocks of a P1 frame
+constexpr int kP1Enough = 8;                   // with this many of them the code can fill in the rest
+constexpr float kSteady = 0.25f;               // how well the phase slopes of half a block must agree to correct the timing by them
 
 // control word bits known before decoding: the sync bits, the always-1 bit, and the reference identification
 constexpr uint32_t kKnownBits = (0x3Fu << 25) | (7u << 20) | (1u << 17) | (7u << 8);
 // those that differ from one reference subcarrier to the next
 constexpr uint32_t kOwnBits = (3u << 20) | (1u << 18);
+
+// The most channel bit errors a P1 frame with this many of its blocks can show and still be decoded. The fewer there are, the better any
+// guess fits them: noise alone shows 0.07 with 8 blocks and 0.2 with 15.
+double partialBerLimit(int blocks) { return std::min(0.13, 0.045 + 0.018 * (blocks - kP1Enough)); }
 
 uint32_t rowBit(uint32_t word, int row) { return (word >> (31 - row)) & 1u; }
 
@@ -180,11 +189,18 @@ struct FmRx::Impl {
     double w = 0;                              // carrier offset, radians per sample
     std::vector<cf32> grid;                    // symbols x kCarriers
 
+    bool wordKnown = false;
+    uint32_t lastWord = 0;                     // the control word of the last readable block
     bool fresh = true;                         // the next block is the first after acquisition
     int badBlocks = 0;
     int bc = -1, bcOdd = 0, mode = -1, modeNext = -1;
     std::vector<float> pm = std::vector<float>((size_t)kPmBlock), px, pxPair[2], p1 = std::vector<float>((size_t)16 * kPmBlock);
-    int p1Have = 0, pxHave = 0;
+    // The P1 frame being collected outlives a lost sync: what comes after a dropout still belongs to it when the block timing fits
+    bool p1Known = false;
+    double p1Start = 0;                        // sample number where it begins (below 0 when that was before the reception)
+    uint32_t p1Taken = 0, p1Good = 0;          // its blocks received so far, and those whose control word was readable
+    bool announce = false;                     // block sync was found again, and it is not known yet whether the frames go on
+    int pxHave = 0;
     PxDeinterleaver deint[2];             // PX1 (P3) and PX2 (P4)
     Viterbi vit;
 
@@ -194,6 +210,10 @@ struct FmRx::Impl {
         st = L1Stats();
         buf.clear();
         base = 0;
+        p1Known = false;
+        p1Taken = p1Good = 0;
+        announce = false;
+        wordKnown = false;
         restart(0);
     }
 
@@ -210,7 +230,6 @@ struct FmRx::Impl {
         fresh = true;
         badBlocks = 0;
         bc = -1; bcOdd = 0; mode = -1; modeNext = -1;
-        p1Have = 0;
         pxHave = 0;
         for (PxDeinterleaver& d : deint) d.reset(0);
     }
@@ -341,7 +360,7 @@ struct FmRx::Impl {
         pos += bestRow * step;
         st.state = 2;
         st.syncs++;
-        if (sink) sink->blockSync();
+        announce = true;
         return true;
     }
 
@@ -378,11 +397,18 @@ struct FmRx::Impl {
             for (int row = 1; row < kBlk; row++) soft[row] += mag > 0 ? sum[row] * g * g / mag : 0.f;
         }
         uint32_t word = 0;
-        for (int row = 1; row < kBlk; row++)
-            if (soft[row] < 0) word |= 1u << (31 - row);
+        uint32_t lostBits = 0;
+        float meanSoft = 0;
+        for (int row = 1; row < kBlk; row++) meanSoft += std::fabs(soft[row]) / (kBlk - 1);
+        for (int row = 1; row < kBlk; row++) {
+            // a bit lost in a dropout is taken from the block before: a wrong one would turn round every symbol after it
+            const bool lost = std::fabs(soft[row]) < 0.3f * meanSoft;
+            if (lost) lostBits |= 1u << (31 - row);
+            if (lost && wordKnown ? rowBit(lastWord, row) != 0 : soft[row] < 0) word |= 1u << (31 - row);
+        }
         const float quality = std::max(q[0], q[1]);
         const bool good = quality > 0.35f;
-        const bool bcOk = good && !evenParity((word >> 11) & 0x3Fu);
+        const bool bcOk = good && !(lostBits & (0x3Fu << 11)) && !evenParity((word >> 11) & 0x3Fu);
         const bool modeOk = good && !evenParity(word & 0x1FFu);
         const int rxBc = (int)((word >> 12) & 15u), rxMode = (int)((word >> 1) & 63u);
 
@@ -425,6 +451,7 @@ struct FmRx::Impl {
         // timing error from the phase slope across the references (each half of the block, so that the clock shows), and the
         // carrier error from their rotation between symbols (averaged over the sidebands, where a timing drift cancels)
         cf32 slope[2] = {};
+        float slopeAbs[2] = {0, 0};
         double turn = 0;
         int sides = 0;
         for (int side = 0; side < 2; side++) {
@@ -435,12 +462,16 @@ struct FmRx::Impl {
                     if (d < parts) {
                         const cf32 v = H(h, n, side, d + 1) * std::conj(H(h, n, side, d));
                         slope[n >= kBlk / 2] += side ? std::conj(v) : v;
+                        slopeAbs[n >= kBlk / 2] += std::abs(v);
                     }
                     if (n) spin += H(h, n, side, d) * std::conj(H(h, n - 1, side, d));
                 }
             turn += std::arg(spin);
             sides++;
         }
+        // a block that lost its signal on the way says nothing about the clock: the loops hold
+        for (int i = 0; i < 2; i++)
+            if (std::abs(slope[i]) <= kSteady * slopeAbs[i]) sides = 0;
         const double perRad = kFftFm / (2 * kPi * kSpacing);
         const double e1 = std::arg(slope[0]) * perRad, e2 = std::arg(slope[1]) * perRad;
         const double late = 0.5 * (e1 + e2), drift = (e2 - e1) / (kBlk / 2);
@@ -463,12 +494,13 @@ struct FmRx::Impl {
         }
         mode = nowMode;
         if (modeOk) modeNext = rxMode;
+        if (bcOk && modeOk) { lastWord = word; wordKnown = true; }
         st.bc = bc;
         st.mode = mode;
 
         demap(h, parts, ext);
-        if (bc >= 0 && mode >= 0) deliver(ext);
-        else { p1Have = 0; pxHave = 0; }
+        if (bc >= 0) deliver(ext, good);
+        if (bc < 0 || mode < 0) pxHave = 0;
 
         // loops
         const double atEnd = late + drift * 0.5 * kBlk;
@@ -484,6 +516,25 @@ struct FmRx::Impl {
     }
 
     // soft bits of every data subcarrier, scaled by the noise found in its partition
+    // How much each symbol of the block counts: the mean noise over its own
+    void symbolTrust(const std::vector<cf32>& hs, int side, int parts, std::array<float, kBlk>& trust) {
+        std::array<float, kBlk> noise{};
+        float mean = 0;
+        for (int n = 0; n < kBlk; n++) {
+            const cf32* ref = &hs[(size_t)((n * 2 + side) * (kMaxParts + 1))];
+            for (int p = 0; p < parts; p++) {
+                const cf32 lo = ref[side ? p + 1 : p], hi = ref[side ? p : p + 1];
+                for (int c = 0; c < kPartData; c++) {
+                    const cf32 g = lo + (hi - lo) * ((float)(c + 1) / kSpacing);
+                    const cf32 v = at(n, partStart(side, p) + c), z = v * std::conj(g);
+                    noise[(size_t)n] += std::norm(v - g * cf32(z.real() < 0 ? -1.f : 1.f, z.imag() < 0 ? -1.f : 1.f));
+                }
+            }
+            mean += noise[(size_t)n] / kBlk;
+        }
+        for (int n = 0; n < kBlk; n++) trust[(size_t)n] = noise[(size_t)n] > 0 ? std::min(2.f, mean / noise[(size_t)n]) : 0.f;
+    }
+
     void demap(std::vector<cf32>& h, int parts, int ext) {
         std::vector<cf32> hs(h.size());
         for (int n = 0; n < kBlk; n++)
@@ -498,7 +549,10 @@ struct FmRx::Impl {
         st.constel.clear();
         float sig[2] = {0, 0}, noise[2] = {0, 0};
         std::vector<cf32> y((size_t)kBlk * kPartData);
-        for (int side = 0; side < 2; side++)
+        for (int side = 0; side < 2; side++) {
+            // what a click or a fade left in single symbols: their noise against the block's, over the whole sideband
+            std::array<float, kBlk> trust;
+            symbolTrust(hs, side, parts, trust);
             for (int p = 0; p < parts; p++) {
                 const int k0 = partStart(side, p);
                 float n0 = 0, s0 = 0;
@@ -525,11 +579,12 @@ struct FmRx::Impl {
                 float* out = (b.extended ? px.data() : pm.data()) + b.column;
                 for (int n = 0; n < kBlk; n++)
                     for (int c = 0; c < kPartData; c++) {
-                        const cf32 z = y[(size_t)(n * kPartData + c)] * scale;
+                        const cf32 z = y[(size_t)(n * kPartData + c)] * (scale * trust[(size_t)n]);
                         out[(size_t)n * (size_t)b.rowLen + (size_t)(2 * c)] = z.real();
                         out[(size_t)n * (size_t)b.rowLen + (size_t)(2 * c + 1)] = z.imag();
                     }
             }
+        }
         // positive subcarrier numbers are below the carrier on the air
         st.merLower = noise[1] > 0 ? 10 * std::log10(sig[1] / noise[1] + 1e-9f) : 0.f;
         st.merUpper = noise[0] > 0 ? 10 * std::log10(sig[0] / noise[0] + 1e-9f) : 0.f;
@@ -542,7 +597,58 @@ struct FmRx::Impl {
         return bits;
     }
 
-    void deliver(int ext) {
+    // Decodes the collected P1 frame. An incomplete one is passed on only when it surely decoded, so that it cannot count as a bad frame.
+    bool finishP1() {
+        const int blocks = std::popcount(p1Good);
+        const bool whole = p1Taken == (1u << kP1Blocks) - 1;
+        if (!whole) {
+            if (blocks < kP1Enough) return false;
+            for (int b = 0; b < kP1Blocks; b++)
+                if (!((p1Good >> b) & 1u)) std::fill_n(p1.begin() + (std::ptrdiff_t)b * kPmBlock, kPmBlock, 0.f);
+        }
+        const std::vector<int>& where = fmP1Pos();
+        std::vector<float> soft((size_t)kP1LenFm * 3, 0.f);
+        size_t k = 0;
+        for (size_t i = 0; i < soft.size(); i++)
+            if (kPunct25[i % 6]) soft[i] = p1[(size_t)where[k++]];
+        std::vector<uint8_t> bits = decode(soft, kP1LenFm);
+        int counted = 0;
+        const int errors = reencodeErrors(kCodeFm, soft.data(), bits.data(), bits.size(), &counted);
+        const double ber = counted ? (double)errors / counted : 0.0;
+        if (!whole && ber > partialBerLimit(blocks)) return false;
+        st.ber = ber;
+        scramble(bits.data(), bits.size());
+        st.p1Frames++;
+        if (sink && !sink->transfer(bits.data(), kP1LenFm, 0)) st.p1Bad++;
+        return true;
+    }
+
+    // Puts the current block into its P1 frame: the one being collected, or the next one, or, when the timing does not fit, a new one
+    void placeP1(bool good) {
+        const double start = pos - bc * kBlk * step, length = kP1Blocks * kBlk * step, near = 0.5 * kSymFm;
+        bool goesOn = p1Known && std::fabs(start - p1Start) < near;
+        if (!goesOn) {
+            goesOn = p1Known && std::fabs(start - p1Start - length) < near && finishP1();
+            p1Taken = 0;
+        }
+        if (announce && !goesOn && sink) sink->blockSync();
+        announce = false;
+        p1Known = true;
+        p1Start = start;
+        if (!p1Taken) {
+            p1Good = 0;
+            std::fill(p1.begin(), p1.end(), 0.f);
+        }
+        std::copy(pm.begin(), pm.end(), p1.begin() + (std::ptrdiff_t)bc * kPmBlock);
+        p1Taken |= 1u << bc;
+        if (good) p1Good |= 1u << bc;
+        if (bc < kP1Blocks - 1) return;
+        finishP1();
+        p1Taken = p1Good = 0;   // when the whole next frame is lost, this one must not be decoded again in its place
+        p1Start = start + length;
+    }
+
+    void deliver(int ext, bool good) {
         // PIDS: one frame in every block
         {
             const std::vector<int>& where = fmPidsPos();
@@ -554,27 +660,7 @@ struct FmRx::Impl {
             scramble(bits.data(), bits.size());
             if (sink) sink->pids(bits.data());
         }
-        // P1: a frame of 16 blocks, from block count 0
-        if (bc == 0) p1Have = 0;
-        if (bc == p1Have) {
-            std::copy(pm.begin(), pm.end(), p1.begin() + (std::ptrdiff_t)bc * kPmBlock);
-            p1Have++;
-        }
-        if (p1Have == 16) {
-            p1Have = 0;
-            const std::vector<int>& where = fmP1Pos();
-            std::vector<float> soft((size_t)kP1LenFm * 3, 0.f);
-            size_t k = 0;
-            for (size_t i = 0; i < soft.size(); i++)
-                if (kPunct25[i % 6]) soft[i] = p1[(size_t)where[k++]];
-            std::vector<uint8_t> bits = decode(soft, kP1LenFm);
-            int counted = 0;
-            const int errors = reencodeErrors(kCodeFm, soft.data(), bits.data(), bits.size(), &counted);
-            st.ber = counted ? (double)errors / counted : 0.0;
-            scramble(bits.data(), bits.size());
-            st.p1Frames++;
-            if (sink && !sink->transfer(bits.data(), kP1LenFm, 0)) st.p1Bad++;
-        }
+        placeP1(good);
         // P3, and in MP11 also P4: a frame of each in every pair of blocks, through their long interleavers
         if (!ext) return;
         const int len = ext == 1 ? kP3LenMp2 : kP3LenMp3;

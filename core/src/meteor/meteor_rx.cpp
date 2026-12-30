@@ -18,6 +18,7 @@
 #include <mutex>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -67,7 +68,6 @@ struct Fir {   // decimating FIR on a doubled ring
     }
 };
 
-inline int8_t sat8(float v) { return (int8_t)std::clamp((int)std::lround(v), -127, 127); }
 inline int sgn(float v) { return v >= 0 ? 1 : -1; }
 
 // the 8 phase ambiguities on a pair of soft values seen as (I, Q): 4 rotations, mirrored or not
@@ -559,7 +559,7 @@ struct MeteorReceiver::Impl {
             m4Avg += 0.002 * (0.5 * (i2 * i2 + q2 * q2) - m4Avg);
         }
         if (constel.size() < 256) constel.emplace_back(In, Qn); else { constel[constelPos] = {In, Qn}; constelPos = (constelPos + 1) % 256; }
-        softPair(sat8(In * 40), sat8(Qn * 40));
+        softPair(dsp::softBit8(In * 40), dsp::softBit8(Qn * 40));
     }
 
     // --- bit chain ---

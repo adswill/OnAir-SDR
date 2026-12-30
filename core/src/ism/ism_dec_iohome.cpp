@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <string>
 #include "ism_internal.h"
+#include "dect2/common/str.h"
 
 namespace dect2 {
 namespace ism_detail {
@@ -46,12 +47,6 @@ bool uartByte(const Bits& B, int row, unsigned pos, unsigned n, uint8_t& v) {
     return true;
 }
 
-std::string hexOf(const uint8_t* p, unsigned n) {
-    std::string s;
-    char b[4];
-    for (unsigned i = 0; i < n; i++) { snprintf(b, sizeof b, "%02X", p[i]); s += b; }
-    return s;
-}
 } // namespace
 
 void decIohome(Bits& B, Out& out) {
@@ -75,21 +70,21 @@ void decIohome(Bits& B, Out& out) {
             if (crcKermit(f, total - 2) != crc) continue;
 
             const unsigned dataLen = total - 11;
-            IsmReading R = mk("io-homecontrol", "Remote", hexOf(f + 5, 3), "CRC");
-            R.addText("Control 0", hexOf(f, 1));
+            IsmReading R = mk("io-homecontrol", "Remote", str::toHex(f + 5, 3), "CRC");
+            R.addText("Control 0", str::toHex(f, 1));
             R.addText("Protocol mode", (f[0] & 0x20) ? "one-way" : "two-way");
             R.add("Order", (f[0] >> 6) & 3, "", 0);
             R.add("Size", f[0] & 0x1F, "", 0);
-            R.addText("Control 1", hexOf(f + 1, 1));
+            R.addText("Control 1", str::toHex(f + 1, 1));
             R.add("Beacon", (f[1] >> 7) & 1, "", 0);
             R.add("Routed", (f[1] >> 6) & 1, "", 0);
             R.add("Power save", (f[1] >> 5) & 1, "", 0);
             R.add("Ack capable", (f[1] >> 4) & 1, "", 0);
             R.add("Protocol version", f[1] & 3, "", 0);
-            R.addText("Destination", hexOf(f + 2, 3));
-            R.addText("Source", hexOf(f + 5, 3));
-            R.addText("Command", hexOf(f + 8, 1));
-            R.addText("Data (encrypted or authenticated, not decrypted)", dataLen ? hexOf(f + 9, dataLen) : std::string("none"));
+            R.addText("Destination", str::toHex(f + 2, 3));
+            R.addText("Source", str::toHex(f + 5, 3));
+            R.addText("Command", str::toHex(f + 8, 1));
+            R.addText("Data (encrypted or authenticated, not decrypted)", dataLen ? str::toHex(f + 9, dataLen) : std::string("none"));
             out.push_back(R);
             s = p0 + 10 * total - 1;   // the next frame in this row starts after this one
         }

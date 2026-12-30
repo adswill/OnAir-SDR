@@ -37,7 +37,6 @@ public:
     bool fresh() { bool f = fresh_; fresh_ = false; return f; }   // an analysis finished since the last call
     const std::vector<AmCarrier>& carriers() const { return out_; }   // strongest first
     double binHz() const { return binHz_; }
-    double secondsPerAnalysis() const { return L_ * (double)averages_ / decRate_; }
 private:
     void analyse(double now);
     AmCarrierParams p_;

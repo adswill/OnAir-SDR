@@ -99,8 +99,6 @@ namespace {
 
 constexpr double kBlockSec = 2.2;
 
-int64_t wallNow() { return dect2::unixNow(); }
-
 struct Carrier { double off; float levelDb; float powerDb; };
 
 struct Decoded {
@@ -154,7 +152,7 @@ struct GsmrReceiver::Impl {
     }
 
     void event(const std::string& s, double sec) {
-        GsmrEvent e; e.wallTime = wallNow(); e.sec = sec; e.text = s;
+        GsmrEvent e; e.wallTime = unixNow(); e.sec = sec; e.text = s;
         tel.events.insert(tel.events.begin(), e);
         if (tel.events.size() > kGsmrLogMax) tel.events.resize(kGsmrLogMax);
         if (log) log("gsmr: " + s);
@@ -362,12 +360,12 @@ struct GsmrReceiver::Impl {
             tel.cells.push_back(GsmrCell());
             t = &tel.cells.back();
             t->arfcn = arfcn; t->freqHz = nominal; t->bsic = d.bsic; t->ncc = d.bsic >> 3; t->bcc = d.bsic & 7;
-            t->railway = gsmrIsRailway(arfcn); t->firstWall = wallNow();
+            t->railway = gsmrIsRailway(arfcn); t->firstWall = unixNow();
         }
         t->fn = (int)d.fn;
         t->levelDb = cr.powerDb; t->snrDb = d.snrDb;
         t->cfoHz = center > 0 ? actual - nominal : d.cfoHz;
-        t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+        t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
         char b[256];
         if (isNew) {
             if (arfcn >= 0) snprintf(b, sizeof b, "ARFCN %d at %.1f MHz%s, BSIC %d-%d", arfcn, nominal / 1e6, t->railway ? " (GSM-R band)" : "", t->ncc, t->bcc);
@@ -432,7 +430,7 @@ struct GsmrReceiver::Impl {
             c.ccch.bad += (uint64_t)d.cbchBad;
             return;
         }
-        for (const auto& b : d.cbch) c.cb.feed(b.f.data(), wallNow());
+        for (const auto& b : d.cbch) c.cb.feed(b.f.data(), unixNow());
     }
 };
 

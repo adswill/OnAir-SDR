@@ -19,18 +19,16 @@ constexpr int kMaxParityErr = 3;                        // parity errors a block
 constexpr int kN3 = 25;
 constexpr float kRefKeep = 0.97f;                        // memory of the carrier reference, per bit
 
-double besselI0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
-
 // Kaiser-windowed sinc low-pass; cutoff as a fraction of the sample rate, unity gain at DC
 std::vector<float> lowpass(int n, double fc, double beta) {
     std::vector<float> h((size_t)n);
     double sum = 0;
-    const double m = (n - 1) / 2.0, i0b = besselI0(beta);
+    const double m = (n - 1) / 2.0, i0b = window::besselI0(beta);
     for (int i = 0; i < n; i++) {
         const double x = i - m;
         const double sinc = x == 0 ? 2 * fc : std::sin(2 * kPi * fc * x) / (kPi * x);
         const double r = x / m;
-        const double w = besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
+        const double w = window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / i0b;
         h[(size_t)i] = (float)(sinc * w);
         sum += sinc * w;
     }
@@ -81,7 +79,6 @@ void AcarsChannelRx::reset() {
     audioCount_ = 0;
     pending_.clear();
     blocks_.clear();
-    bits_.clear();
 }
 
 float AcarsChannelRx::carrierDb() const { return 20.f * std::log10(std::max(carrier_, 1e-6f)); }
@@ -193,7 +190,6 @@ void AcarsChannelRx::demod(Inst& d) {
 void AcarsChannelRx::putBit(Inst& d, bool bit) {
     d.outbits >>= 1;
     if (bit) d.outbits |= 0x80;
-    if (rec_ && &d == &inst_[0]) bits_.push_back(bit ? 1 : 0);
     if (--d.nbits <= 0) byteReady(d);
 }
 

@@ -18,8 +18,6 @@ using namespace meshcrypto;
 
 namespace {
 
-void put32(std::vector<uint8_t>& v, uint32_t x) { dect2::endian::putLe32(v, x); }
-
 } // namespace
 
 // Utils::MACThenDecrypt: HMAC key is the full 32 byte secret, AES key its first 16 bytes
@@ -50,12 +48,12 @@ std::vector<uint8_t> meshcoreAdvert(const MeshCoreNode& nd, uint32_t unixTime) {
     // AdvertDataBuilder::encodeTo
     std::vector<uint8_t> app;
     app.push_back((uint8_t)((nd.repeater ? 2 : 1) | 0x10 | (nd.name.empty() ? 0 : 0x80)));
-    put32(app, (uint32_t)(int32_t)(nd.lat * 1e6));
-    put32(app, (uint32_t)(int32_t)(nd.lon * 1e6));
+    endian::putLe32(app, (uint32_t)(int32_t)(nd.lat * 1e6));
+    endian::putLe32(app, (uint32_t)(int32_t)(nd.lon * 1e6));
     const size_t room = 32 - app.size();
     app.insert(app.end(), nd.name.begin(), nd.name.begin() + (nd.name.size() < room ? nd.name.size() : room));
     std::vector<uint8_t> msg(pub, pub + 32);
-    put32(msg, unixTime);
+    endian::putLe32(msg, unixTime);
     msg.insert(msg.end(), app.begin(), app.end());
     uint8_t sig[64];
     ed25519Sign(seed, msg.data(), msg.size(), sig);
@@ -63,7 +61,7 @@ std::vector<uint8_t> meshcoreAdvert(const MeshCoreNode& nd, uint32_t unixTime) {
     out.push_back((uint8_t)((4 << 2) | 1));                // ADVERT, flood
     out.push_back(0);                                      // path length 0
     out.insert(out.end(), pub, pub + 32);
-    put32(out, unixTime);
+    endian::putLe32(out, unixTime);
     out.insert(out.end(), sig, sig + 64);
     out.insert(out.end(), app.begin(), app.end());
     return out;
@@ -72,7 +70,7 @@ std::vector<uint8_t> meshcoreAdvert(const MeshCoreNode& nd, uint32_t unixTime) {
 std::vector<uint8_t> meshcoreGroupText(const uint8_t secret16[16], const MeshCoreNode& from, uint32_t unixTime, const std::string& text,
                                        const std::vector<uint8_t>& path) {
     std::vector<uint8_t> plain;
-    put32(plain, unixTime);
+    endian::putLe32(plain, unixTime);
     plain.push_back(0);                                    // TXT_TYPE_PLAIN, attempt 0
     const std::string line = from.name + ": " + text;
     // BaseChatMesh::sendGroupMessage; keep the packet under 184 payload bytes (1 hash + 2 MAC + whole blocks)
@@ -106,7 +104,7 @@ std::vector<uint8_t> meshcoreAck(uint32_t crc, const std::vector<uint8_t>& path)
     out.push_back((uint8_t)((3 << 2) | 1));
     out.push_back((uint8_t)(path.size() & 63));
     out.insert(out.end(), path.begin(), path.begin() + (path.size() < 63 ? path.size() : 63));
-    put32(out, crc);
+    endian::putLe32(out, crc);
     return out;
 }
 

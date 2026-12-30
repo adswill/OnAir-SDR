@@ -84,7 +84,6 @@ double param(const std::string& key, double def) {
     const auto it = ui().pv.find(key);
     return it == ui().pv.end() ? def : it->second;
 }
-void setFrequencyMhz(double mhz) { ui().freqMhz = mhz; ui().linkRx = false; }
 double frequencyMhz() { return ui().freqMhz; }
 
 TxState state() {
@@ -112,31 +111,9 @@ bool transmit(App& a) {
 }
 void stop(App& a, const char* why) { stopTx(a, ui(), why ? why : "by the user"); txArm(ui(), false); }
 
-void drawFlow(App& a) {
-    const Ctx c = ctx(a);
-    TxUi& s = ui();
-    // the start the flow asked for (the Transmit panel does the same when it is drawn: whichever runs first starts it, once)
-    if (s.pendingStart && !s.session.running() && c.mode && canStart(a, s, c.radio, c.conflict, c.mode)) {
-        s.pendingStart = false;
-        if (scheduleConfigured(s)) scheduleArm(s); else startTx(a, s, c.radio, c.mode, false);
-    }
-    drawStatusHeader(a, s, c.radio, c.conflict, c.mode);
-}
-void drawWhatToSend(App& a) {
-    const Ctx c = ctx(a);
-    if (!c.mode) { ImGui::TextDisabled("%s", tr("Choose a signal first.")); return; }
-    TxUi& s = ui();
-    ImGui::BeginDisabled(s.session.running());
-    payloadPanel(s, *c.mode, s.session.running());
-    ImGui::EndDisabled();
-}
 void drawAdvanced(App& a) {
     const Ctx c = ctx(a);
     if (c.mode) advancedPanel(ui(), *c.mode, ui().session.running());
-}
-void drawPreview(App& a) {
-    const Ctx c = ctx(a);
-    stepSend(a, ui(), c.radio, c.conflict, c.mode, ui().session.running());
 }
 
 } // namespace txapi

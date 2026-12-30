@@ -4,6 +4,7 @@
 // The SDR transmit path of the ham modes (see ham_sdr.h): audio to single-sideband IQ, ALC, interpolation, and the HamRigIo that keys a TxSink
 // only after the gate.
 #include "dect2/ham/ham_sdr.h"
+#include "dect2/common/window.h"
 #include "dect2/ham/ham_safety.h"
 #include "dect2/tx/tx.h"
 #include <algorithm>
@@ -22,11 +23,6 @@ constexpr double kHalfHz = (kSdrAudioHiHz - kSdrAudioLoHz) / 2 + 300; // the low
 constexpr int kRampIn = 240;               // 5 ms raised-cosine start: no key click whatever the audio does
 constexpr double kPi = 3.14159265358979323846;
 
-double besselI0(double x) {
-    double s = 1, t = 1;
-    for (int k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-12 * s) break; }
-    return s;
-}
 // cubic B-spline weights for the segment between s1 and s2 at fraction u
 inline void bspline(double u, float* w) {
     const double u2 = u * u, u3 = u2 * u, v = 1 - u;
@@ -123,7 +119,7 @@ SdrTxChain::SdrTxChain(double outRateHz, const SdrTxConfig& c) : outRate_(outRat
     for (int k = 0; k < kTaps; k++) {
         const double n = k - kMid, r = n / kMid;
         const double sinc = n == 0 ? 2 * fc : std::sin(2 * kPi * fc * n) / (kPi * n);
-        lp[k] = sinc * besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / besselI0(beta);
+        lp[k] = sinc * window::besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r)), 40, 1e-12) / window::besselI0(beta, 40, 1e-12);
         sum += lp[k];
     }
     for (int k = 0; k < kTaps; k++) {   // stored reversed (newest sample last in the window), x2: a real cosine of amplitude A gives |z| = A

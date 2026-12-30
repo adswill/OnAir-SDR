@@ -32,6 +32,7 @@ static bool run(int opt, double maxSec) {
     uint64_t seq = 0;
     int reports = 0, wrong = 0;
     double doneAt = -1;
+    RxTelemetry done;   // the report of the complete picture: a slow machine is already at the next one a second later
     const auto t0 = std::chrono::steady_clock::now();
     while (true) {
         const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -39,11 +40,12 @@ static bool run(int opt, double maxSec) {
         if (e.latestRx(rx, seq)) {
             seq = rx.seq; reports++;
             if (rx.standard != 132) wrong++;
-            if (doneAt < 0 && (k.state == 4 && k.headerOk && k.nLayers > 0 && k.layersComplete == k.nLayers)) doneAt = el;
+            if (doneAt < 0 && (k.state == 4 && k.headerOk && k.nLayers > 0 && k.layersComplete == k.nLayers)) { doneAt = el; done = rx; }
             if (doneAt >= 0 && el > doneAt + 1) break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    if (doneAt >= 0) rx = done;
     printf("  %s: %d reports, bursts %llu decoded %llu, layers %d of %d, %zu bytes, cfo %.0f Hz, %dx%d \"%s\"\n", kaitSummary(k).c_str(), reports, (unsigned long long)k.bursts, (unsigned long long)k.burstsDecoded, k.layersComplete, k.nLayers, k.bytesGood, k.cfoHz, k.width, k.height, k.callsign.c_str());
     CHECK(reports > 5 && wrong == 0, "%d reports, %d wrong", reports, wrong);
     CHECK(doneAt > 0, "no decode within %.0f s", maxSec);

@@ -28,13 +28,6 @@ const char* diffName(Diff d) {
     default: return "none";
     }
 }
-const char* scramblerName(Scrambler s) {
-    switch (s) {
-    case Scrambler::G3ruh: return "G3RUH 1+x^12+x^17";
-    case Scrambler::Ccsds: return "CCSDS x^8+x^7+x^5+x^3+1";
-    default: return "none";
-    }
-}
 
 void symbolBits(int idx, Order o, uint8_t* out) {
     switch (o) {
@@ -179,16 +172,6 @@ std::string bitsHex(const Bits& b, size_t from, size_t n) {
         for (int k = 0; k < 8; k++) v = (v << 1) | (b[i + (size_t)k] & 1);
         std::snprintf(t, sizeof t, "%02X ", v);
         o += t;
-    }
-    return o;
-}
-
-std::string bitsAscii(const Bits& b, size_t from, size_t n) {
-    std::string o;
-    for (size_t i = from; i + 8 <= b.size() && i < from + n; i += 8) {
-        int v = 0;
-        for (int k = 0; k < 8; k++) v = (v << 1) | (b[i + (size_t)k] & 1);
-        o += v >= 32 && v < 127 ? (char)v : '.';
     }
     return o;
 }

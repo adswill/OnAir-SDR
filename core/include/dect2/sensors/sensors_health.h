@@ -5,14 +5,13 @@
 // recent values, two sensors sharing an id (readings that keep jumping between two levels), and a battery voltage that is falling.
 #pragma once
 #include "sensors_tel.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
 
 namespace dect2 {
-
-inline double sensorMedian(std::vector<double> v) { if (v.empty()) return 0; std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end()); return v[v.size() / 2]; }
 
 // call with every message; a key that is really a level (temperature, humidity, voltage) can be judged
 inline void sensorHealthMessage(SensorHealth& h, const SensorDevice& d, int64_t utc) {
@@ -33,9 +32,9 @@ inline void sensorHealthMessage(SensorHealth& h, const SensorDevice& d, int64_t 
         if (!level && !batt) continue;
         const size_t n = std::min<size_t>(s.pts.size(), 40);
         std::vector<double> v; for (size_t i = s.pts.size() - n; i < s.pts.size(); i++) v.push_back(s.pts[i].v);
-        const double med = sensorMedian(v);
+        const double med = dsp::upperMedian(v);
         std::vector<double> dev; for (double x : v) dev.push_back(std::fabs(x - med));
-        const double mad = sensorMedian(dev);
+        const double mad = dsp::upperMedian(dev);
         if (level) {
             const double lim = std::max(k.find("pressure") != std::string::npos ? 15.0 : 8.0, 6 * mad);
             if (std::fabs(v.back() - med) > lim) { h.outlier = true; h.detail = s.key; }

@@ -51,8 +51,6 @@ public:
     void shiftTime(double dt);
     void clear();
     bool calibrated() const;            // the level curve has enough confirmed aircraft behind it
-    int calibrationAircraft() const { return (int)learned_.size(); }
-    size_t calibrationSamples() const { return total_; }
     // The expected value of level + 20 log10(range) at a bearing: the percentile p (0..1) of the learned curve
     bool curvePercentile(double bearingDeg, double p, double& out) const;
 

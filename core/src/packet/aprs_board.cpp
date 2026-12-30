@@ -3,6 +3,7 @@
 
 // APRS weather stations and messages (aprs_board.h).
 #include "dect2/packet/aprs_board.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -13,15 +14,8 @@ namespace dect2 {
 namespace {
 bool has(float v) { return !std::isnan(v); }
 float f(double v) { return std::isnan(v) ? NAN : (float)v; }
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::string baseCall(const std::string& c) { const size_t d = c.find('-'); return d == std::string::npos ? c : c.substr(0, d); }
-bool sameCall(const std::string& a, const std::string& b) { return upper(trim(a)) == upper(trim(b)); }
+bool sameCall(const std::string& a, const std::string& b) { return str::upper(str::trimSpace(a)) == str::upper(str::trimSpace(b)); }
 }
 
 bool AprsWx::any() const {
@@ -116,7 +110,7 @@ const char* aprsMsgKindName(AprsMsgKind k) {
 }
 
 AprsMsgKind aprsAddresseeKind(const std::string& addressee) {
-    const std::string a = upper(trim(addressee));
+    const std::string a = str::upper(str::trimSpace(addressee));
     if (a.size() >= 4 && a.compare(0, 3, "BLN") == 0) {
         const char c = a[3];
         if (a.size() == 4) {
@@ -132,7 +126,7 @@ AprsMsgKind aprsAddresseeKind(const std::string& addressee) {
 }
 
 bool aprsIsForCall(const std::string& addressee, const std::string& myCall) {
-    const std::string a = upper(trim(addressee)), m = upper(trim(myCall));
+    const std::string a = str::upper(str::trimSpace(addressee)), m = str::upper(str::trimSpace(myCall));
     if (m.empty() || a.empty()) return false;
     if (m.find('-') != std::string::npos) return a == m || (m.size() > 2 && m.compare(m.size() - 2, 2, "-0") == 0 && a == baseCall(m));
     return baseCall(a) == m;
@@ -140,7 +134,7 @@ bool aprsIsForCall(const std::string& addressee, const std::string& myCall) {
 
 AprsMessageLog::Added AprsMessageLog::add(double t, const std::string& from, const aprs::Info& a) {
     if (a.type != "Message" || a.name.empty()) return Added::No;
-    const std::string to = trim(a.name);
+    const std::string to = str::trimSpace(a.name);
     if (a.isAck || a.isRej) {
         if (a.msgNo.empty()) return Added::No;
         // the ack goes from the addressee back to the sender: the message is the one from `to` to `from` with this number
@@ -186,8 +180,8 @@ void AprsMessageLog::shiftTimes(double dt) {
 }
 
 std::string aprsThreadKey(const AprsMessage& m) {
-    if (m.kind != AprsMsgKind::Message) return upper(m.to) + " from " + upper(m.from);
-    std::string a = upper(m.from), b = upper(m.to);
+    if (m.kind != AprsMsgKind::Message) return str::upper(m.to) + " from " + str::upper(m.from);
+    std::string a = str::upper(m.from), b = str::upper(m.to);
     if (b < a) std::swap(a, b);
     return a + " <> " + b;
 }

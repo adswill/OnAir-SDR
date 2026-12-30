@@ -11,6 +11,7 @@
 #include <cstring>
 #include "dect2/common/u8file.h"
 #include "dect2/common/inflate.h"
+#include "dect2/common/str.h"
 
 
 namespace dect2::prop {
@@ -18,7 +19,6 @@ namespace dect2::prop {
 namespace {
 constexpr double kAe = 8495.0;   // km, 4/3 earth
 double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::string baseName(const std::string& p) {
     const size_t s = p.find_last_of("/\\");
     return s == std::string::npos ? p : p.substr(s + 1);
@@ -72,7 +72,7 @@ std::string Terrain::describe() const {
 }
 
 bool parseHgt(const std::string& fileName, const std::vector<uint8_t>& bytes, ElevTile& t, std::string& err) {
-    const std::string n = lower(baseName(fileName));
+    const std::string n = str::lower(baseName(fileName));
     int la = 0, lo = 0;
     char ns = 0, ew = 0;
     if (n.size() < 7 || std::sscanf(n.c_str(), "%c%2d%c%3d", &ns, &la, &ew, &lo) != 4 || (ns != 'n' && ns != 's') || (ew != 'e' && ew != 'w')) {
@@ -245,7 +245,7 @@ bool loadElevationFile(const std::string& path, Terrain& terr, std::string& err)
     std::fclose(f);
     if (b.empty()) { err = "the file is empty"; return false; }
     ElevTile t;
-    const std::string n = lower(baseName(path));
+    const std::string n = str::lower(baseName(path));
     bool ok;
     if (n.size() > 7 && n.substr(n.size() - 7) == ".hgt.gz") {
         // 4.0: a downloaded tile (demTileUrl): gzip, 1 arc-second; kept at 3 arc-seconds (90 m) to save memory (P.1812 needs no finer)

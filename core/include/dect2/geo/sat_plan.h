@@ -124,7 +124,6 @@ public:
     bool following() const { return following_; }            // the receiver is on the pass (false: the user took it over, or the pass was tracked only)
     bool recordingIq() const { return weRecord_; }
     const RunJob& job() const { return cur_; }
-    double lastTunedHz() const { return lastHz_; }
     int retunes() const { return retunes_; }
 private:
     void begin(double now, const RunJob& j, PassHost& h, std::vector<PassResult>* finished);

@@ -19,6 +19,7 @@
 #include <mutex>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/dsp/dsp_compat.h"
 
 namespace dect2 {
@@ -39,8 +40,6 @@ constexpr int kTrackVote = 24;                 // in sync
 // wide and whose AFC moves only after a decoded word, found nothing beyond about 100 Hz)
 constexpr int kSpecLog2 = 10, kSpecN = 1 << kSpecLog2;   // 7.8 Hz bins
 constexpr double kSearchHz = 400;
-
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 bool plausible(const ale::Word& w) {   // characters a word of its type can carry
     if (w.type == ale::Cmd) return (unsigned char)w.c[0] >= 0x20;   // an AMD text or a command letter, then anything
@@ -139,7 +138,7 @@ struct AleReceiver::Impl {
         afc = 0; setTwiddles();
         spPow.assign(kSpecN, 0.f); spNext = kSpecN; spBlocks = 0; spLastWord = 0; spCand = 1e9;
         nIn = 0; nextReport = 0; power = 0; nPower = 0;
-        t0 = st >= 0 ? st : nowUtc();
+        t0 = st >= 0 ? st : systemNowSec();
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; pub.timeMode = st >= 0 ? 1 : 0; }
         changed = true;
         if (cb && curRate > 0) cb(running ? "ALE: 8-FSK 125 baud words on the upper sideband, 750 to 2500 Hz above the dial"

@@ -22,6 +22,7 @@ public:
     void decode(const float* frame, const Control control[2], uint8_t* rgba);
 
 private:
+    void allocate();
     struct Stored { std::vector<float> samples; int phase = 0; bool valid = false; };
     Stored past_[2][3];   // per field parity: one, two and three frames ago
     std::vector<float> luma_, chroma_, grid_, pad_, motion_;

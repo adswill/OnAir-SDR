@@ -23,8 +23,6 @@ public:
     void setEnabled(bool on);                                  // off: nothing is written (the 30 s replay is still kept)
     bool enabled() const;
     void setChannels(const std::vector<AirbandClipChannel>& ch);   // by the receiver's channel index
-    void setMinSeconds(double s) { minSec_ = s; }             // shorter openings are not saved (a click of the squelch)
-    void setCloseSeconds(double s) { closeSec_ = s; }         // this much silence ends a clip
     void setClock(std::function<int64_t()> wallUtc);           // tests
     // the receiver: audio of channel `chan` (n samples at the rate), zeros while the squelch is closed
     void feed(int chan, const float* x, size_t n);

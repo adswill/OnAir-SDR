@@ -14,6 +14,7 @@
 #include <deque>
 #include <random>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/endian.h"
 
 namespace dect2 {
 
@@ -29,27 +30,26 @@ goes::Headers baseHeaders(int fileType, const std::string& annotation, int produ
     return h;
 }
 
-void putLe16(std::vector<uint8_t>& v, uint32_t x) { v.push_back((uint8_t)x); v.push_back((uint8_t)(x >> 8)); }
-void putLe32(std::vector<uint8_t>& v, uint32_t x) { putLe16(v, x & 0xFFFF); putLe16(v, x >> 16); }
+void putLe32(std::vector<uint8_t>& v, uint32_t x) { endian::putLe16(v, x & 0xFFFF); endian::putLe16(v, x >> 16); }
 
 // a ZIP archive with one stored file
 std::vector<uint8_t> storedZip(const std::string& name, const std::string& body) {
     const uint32_t crc = crc32Ieee(reinterpret_cast<const uint8_t*>(body.data()), body.size());
     std::vector<uint8_t> z;
     auto common = [&](std::vector<uint8_t>& v) {
-        putLe16(v, 20); putLe16(v, 0); putLe16(v, 0); putLe16(v, 0x6000); putLe16(v, 0x5B4C);   // version, flags, stored, time, date
+        endian::putLe16(v, 20); endian::putLe16(v, 0); endian::putLe16(v, 0); endian::putLe16(v, 0x6000); endian::putLe16(v, 0x5B4C);   // version, flags, stored, time, date
         putLe32(v, crc); putLe32(v, (uint32_t)body.size()); putLe32(v, (uint32_t)body.size());
-        putLe16(v, (uint32_t)name.size()); putLe16(v, 0);
+        endian::putLe16(v, (uint32_t)name.size()); endian::putLe16(v, 0);
     };
     putLe32(z, 0x04034b50); common(z);
     z.insert(z.end(), name.begin(), name.end());
     z.insert(z.end(), body.begin(), body.end());
     const uint32_t cdStart = (uint32_t)z.size();
-    putLe32(z, 0x02014b50); putLe16(z, 20); common(z);
-    putLe16(z, 0); putLe16(z, 0); putLe16(z, 0); putLe32(z, 0); putLe32(z, 0);   // comment, disk, attributes, offset
+    putLe32(z, 0x02014b50); endian::putLe16(z, 20); common(z);
+    endian::putLe16(z, 0); endian::putLe16(z, 0); endian::putLe16(z, 0); putLe32(z, 0); putLe32(z, 0);   // comment, disk, attributes, offset
     z.insert(z.end(), name.begin(), name.end());
     const uint32_t cdLen = (uint32_t)z.size() - cdStart;
-    putLe32(z, 0x06054b50); putLe16(z, 0); putLe16(z, 0); putLe16(z, 1); putLe16(z, 1); putLe32(z, cdLen); putLe32(z, cdStart); putLe16(z, 0);
+    putLe32(z, 0x06054b50); endian::putLe16(z, 0); endian::putLe16(z, 0); endian::putLe16(z, 1); endian::putLe16(z, 1); putLe32(z, cdLen); putLe32(z, cdStart); endian::putLe16(z, 0);
     return z;
 }
 

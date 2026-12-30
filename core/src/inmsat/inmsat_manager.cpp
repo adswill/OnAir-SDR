@@ -307,11 +307,13 @@ struct Manager::Impl {
         }
     }
     std::map<int, double> badUntil;
+    std::mutex cMu;   // the windows are fed side by side (feedWindows): frames of two calls can come at the same moment, on two threads
 
     void onCFrame(Window& w, CCh& c, int cid, const AeroCFrameEvent& e) {
         const double t = det.nowSec();
         c.frames++; c.lastFrame = t; c.ber = e.channelBer; c.ebn0 = e.ebn0Db;
         if (e.haveCall) { c.aes = e.aesId; c.ges = e.gesId; }
+        std::lock_guard<std::mutex> lk(cMu);   // badUntil is one map for all windows, and the sink gets one frame at a time
         badUntil.erase(cid);
         if (!voiceSink) return;
         CFrameInfo fi;

@@ -3,6 +3,7 @@
 
 // KAWS transmit generator: see kaws_txgen.h.
 #include "dect2/kaws/kaws_txgen.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/kaws/kaws_frame.h"
 #include "dect2/kaws/kaws_phy.h"
 #include "dect2/kaws/kaws_sched.h"
@@ -19,8 +20,6 @@ namespace {
 
 constexpr float kLevel = 0.6f;           // peak of the audio as a fraction of full scale: leaves the limiter alone
 constexpr double kTailSec = 0.5;
-
-double systemUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 // One burst waiting to go out
 struct Item {
@@ -162,7 +161,7 @@ bool kawsFromRequest(const TxRequest& r, KawsTxPlan& plan, std::string& err) {
     plan.passes = (int)std::lround(r.o("kaws.repeat", 2));
     if (plan.passes < 1 || plan.passes > 9) { err = "KAWS: the number of passes is 1 to 9"; return false; }
     const double mid = r.o("kaws.msgid", -1);
-    plan.msgId = mid >= 0 ? (int)std::lround(mid) & 15 : (int)((long long)systemUtc() / 7) & 15;
+    plan.msgId = mid >= 0 ? (int)std::lround(mid) & 15 : (int)((long long)systemNowSec() / 7) & 15;
     std::string grid = r.grid.empty() ? std::string("AA00AA") : r.grid;
     for (char& c : grid) c = (char)std::toupper((unsigned char)c);
     uint32_t gv = 0;
@@ -233,7 +232,7 @@ std::unique_ptr<TxGenerator> makeKawsTxGenerator(const TxRequest& r, double rate
             items.push_back(std::move(it));
         }
     }
-    const double utc0 = r.o("kaws.utc", 0) > 0 ? r.o("kaws.utc", 0) : systemUtc();
+    const double utc0 = r.o("kaws.utc", 0) > 0 ? r.o("kaws.utc", 0) : systemNowSec();
     return std::make_unique<KawsGen>(rateHz, std::move(items), utc0, r.o("kaws.align", 1) >= 0.5);
 }
 

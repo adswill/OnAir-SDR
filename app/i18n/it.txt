@@ -2465,24 +2465,7 @@ Nothing is recorded while the silence gate holds the sound off.	Non viene regist
 Reset to the preset	Ripristina il preset
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Guadagno automatico
-AGC settings	Impostazioni AGC
-Let AGC turn the amp on/off by itself	Lascia che l'AGC accenda e spenga l'amplificatore da solo
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Disattivato per impostazione predefinita. Con questa opzione disattivata l'AGC muove solo LNA e VGA e non tocca mai l'amplificatore: resta come l'hai impostato. L'amplificatore è il primo stadio e i segnali forti possono danneggiarlo.
-This radio has no amp for the AGC to switch.	Questa radio non ha un amplificatore che l'AGC possa commutare.
-The amp can fry itself on strong signals while on	L'amplificatore può bruciarsi con segnali forti finché è acceso
-Aims for: %s	Obiettivo: %s
-wide channel: ADC headroom	canale largo: margine dell'ADC
-narrow channel: lowest noise, neighbours kept out	canale stretto: rumore minimo, vicini esclusi
-pulsed signals: peaks decide	segnali a impulsi: decidono i picchi
-strong stations: front end protected	stazioni forti: ingresso protetto
 Now: %s	Ora: %s
-cut after an overload	ridotto dopo un sovraccarico
-lowering the gain	riduzione del guadagno
-raising the gain	aumento del guadagno
-strong neighbour: front gain limited	vicino forte: guadagno d'ingresso limitato
-decoder locked: gain frozen	decodificatore agganciato: guadagno fisso
-at the end of the gain range	a fine corsa del guadagno
-holding the level	livello mantenuto
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	Tono CTCSS
 Choose a signal in the list.	Scegli un segnale nell'elenco.
@@ -6942,7 +6925,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Frequenza MHz
 Pages	Messaggi
 no pages yet	nessun messaggio ancora
-least attenuation: this radio sets its own level	attenuazione minima: questa radio imposta il proprio livello
 can be damaged by strong signals	può essere danneggiato da segnali forti
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	L'amplificatore può bruciarsi con segnali forti mentre è acceso. Lascialo spento a meno che l'antenna sia debole e non ci siano segnali forti vicini.
 IP datagrams	Datagrammi IP

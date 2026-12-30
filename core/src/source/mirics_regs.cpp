@@ -4,6 +4,7 @@
 // Register maths and sample unpacking of the Mirics MSi2500 + MSi001 (dect2/source/mirics.h). No USB here: the tests run it without a radio.
 // The register layout is the one libmirisdr documents (GPL-2.0-or-later, THIRD_PARTY.md); the code is OnAir's own.
 #include "dect2/source/mirics.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -52,7 +53,6 @@ constexpr uint64_t kAmShiftHz = 120000000; // the AM inputs are up-converted by 
 constexpr uint64_t kRateRef = 48000000;    // the bridge's ADC clock synthesiser reference
 
 uint64_t gcd(uint64_t a, uint64_t b) { while (b) { const uint64_t t = a % b; a = b; b = t; } return a; }
-uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 } // namespace
 
 const FormatInfo& formatInfo(Format f) { return kFormats[(int)f]; }
@@ -194,7 +194,7 @@ size_t Unpacker::block(Format f, const uint8_t* b, cf32* out) {
         size_t o = 0;
         for (int grp = 0; grp < 6; grp++) {
             const uint8_t* gp = s + grp * 164;
-            const uint32_t range = le32(gp + 160);
+            const uint32_t range = endian::loadLe32(gp + 160);
             for (int k = 0; k < 16; k++) {
                 const uint8_t* p = gp + k * 10;
                 int16_t v[8];
@@ -220,7 +220,7 @@ size_t Unpacker::block(Format f, const uint8_t* b, cf32* out) {
 }
 
 void Unpacker::take(const uint8_t* b, std::vector<cf32>& out) {
-    const uint32_t ctr = le32(b);
+    const uint32_t ctr = endian::loadLe32(b);
     const uint32_t pairs = (uint32_t)formatInfo(f_).pairs;
     if (have_ && ctr != expect_) {
         const uint32_t gap = ctr - expect_;   // modulo 2^32: the counter wraps
@@ -252,9 +252,11 @@ size_t Unpacker::feed(const uint8_t* p, size_t n, std::vector<cf32>& out, bool p
 }
 
 const std::vector<UsbModel>& usbModels() {
-    // libmirisdr's list without the RSP1A / RSP2 ids (1df7:3000, 3010): those radios are not an MSi2500 + MSi001 pair driven this way
+    // libmirisdr's list without the RSP2 (1df7:3010). The RSP1A id is here for the many RSP1A clones (#1049), driven as libmirisdr drives it: the
+    // plain front end. A real RSP1A's extra filters and bias tee are not switched.
     static const std::vector<UsbModel> m = {
         {0x1df7, 0x2500, "SDRplay RSP1 / Mirics MSi2500", Flavour::Rsp1},
+        {0x1df7, 0x3000, "SDRplay RSP1A / clone", Flavour::Generic},
         {0x2040, 0xd300, "Hauppauge WinTV 133559 LF", Flavour::Generic},
         {0x07ca, 0x8591, "AverMedia A859 Pure DVBT", Flavour::Generic},
         {0x04bb, 0x0537, "IO-DATA GV-TV100", Flavour::Generic},

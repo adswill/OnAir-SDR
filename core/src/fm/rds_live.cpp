@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/fm/rds_live.h"
+#include "dect2/common/str.h"
 #include "../net/netcompat.h"
 #include <algorithm>
 #include <atomic>
@@ -15,15 +16,8 @@
 namespace dect2 {
 
 namespace {
-std::string upper(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 bool parseBool(const std::string& v, bool& out) {
-    const std::string u = upper(trim(v));
+    const std::string u = str::upper(str::trimSpace(v));
     if (u == "1" || u == "ON" || u == "YES" || u == "TRUE") { out = true; return true; }
     if (u == "0" || u == "OFF" || u == "NO" || u == "FALSE") { out = false; return true; }
     return false;
@@ -111,7 +105,7 @@ void RdsLive::setSongText(const std::string& rtIn, const RdsTag& a, const RdsTag
 }
 
 bool RdsLive::apply(const std::string& keyIn, const std::string& valIn, std::string& err) {
-    const std::string key = upper(trim(keyIn));
+    const std::string key = str::upper(str::trimSpace(keyIn));
     std::lock_guard<std::mutex> lk(p_->mu);
     RdsState& s = p_->st;
     if (key == "PS") {
@@ -128,13 +122,13 @@ bool RdsLive::apply(const std::string& keyIn, const std::string& valIn, std::str
         s.rtPlus[0] = s.rtPlus[1] = RdsTag();
     } else if (key == "PI") {
         char* end = nullptr;
-        const std::string v = trim(valIn);
+        const std::string v = str::trimSpace(valIn);
         const long x = strtol(v.c_str(), &end, 16);
         if (v.empty() || *end || x < 0 || x > 0xFFFF) { err = "PI is four hex digits (0000 to FFFF)"; return false; }
         s.pi = (int)x;
     } else if (key == "PTY") {
         char* end = nullptr;
-        const std::string v = trim(valIn);
+        const std::string v = str::trimSpace(valIn);
         const long x = strtol(v.c_str(), &end, 10);
         if (v.empty() || *end || x < 0 || x > 31) { err = "PTY is a number from 0 to 31"; return false; }
         s.pty = (int)x;
@@ -143,7 +137,7 @@ bool RdsLive::apply(const std::string& keyIn, const std::string& valIn, std::str
     } else if (key == "TA") {
         if (!parseBool(valIn, s.ta)) { err = "TA is 0 or 1"; return false; }
     } else if (key == "MS" || key == "MUSIC") {
-        const std::string u = upper(trim(valIn));
+        const std::string u = str::upper(str::trimSpace(valIn));
         if (u == "M" || u == "MUSIC") s.music = true;
         else if (u == "S" || u == "SPEECH") s.music = false;
         else if (!parseBool(valIn, s.music)) { err = "MS is M (music) or S (speech)"; return false; }
@@ -151,7 +145,7 @@ bool RdsLive::apply(const std::string& keyIn, const std::string& valIn, std::str
         if (!parseBool(valIn, s.ct)) { err = "CT is 0 or 1"; return false; }
     } else if (key == "CTOFF") {
         char* end = nullptr;
-        const std::string v = trim(valIn);
+        const std::string v = str::trimSpace(valIn);
         const long x = strtol(v.c_str(), &end, 10);
         if (v.empty() || *end || x < -24 || x > 24) { err = "CTOFF is the time offset in half hours (-24 to 24)"; return false; }
         s.ctOffsetHalfHours = (int)x;
@@ -172,9 +166,9 @@ std::string RdsLive::json() const {
 }
 
 std::string RdsLive::command(const std::string& lineIn) {
-    const std::string line = trim(lineIn);
+    const std::string line = str::trimSpace(lineIn);
     if (line.empty()) return "ERR empty";
-    const std::string u = upper(line);
+    const std::string u = str::upper(line);
     if (u == "?" || u == "GET" || u == "STATUS") return "OK " + json();
     size_t eq = line.find('=');
     if (eq == std::string::npos) eq = line.find(' ');
@@ -245,7 +239,7 @@ bool RdsLive::listen(int port, bool lan, const std::string& token, std::string& 
                             size_t e = msg.find('\n', pos);
                             if (e == std::string::npos) e = msg.size();
                             const std::string ln = msg.substr(pos, e - pos);
-                            if (!trim(ln).empty()) reply = command(ln);
+                            if (!str::trimSpace(ln).empty()) reply = command(ln);
                             pos = e + 1;
                         }
                     }
@@ -273,10 +267,10 @@ bool RdsLive::listen(int port, bool lan, const std::string& token, std::string& 
                         acc.erase(0, e + 1);
                         std::string reply;
                         if (!authed) {
-                            const std::string t2 = trim(ln);
-                            if (upper(t2.substr(0, 5)) == "AUTH=" && t2.substr(5) == token) { authed = true; reply = "OK"; }
+                            const std::string t2 = str::trimSpace(ln);
+                            if (str::upper(t2.substr(0, 5)) == "AUTH=" && t2.substr(5) == token) { authed = true; reply = "OK"; }
                             else { reply = "ERR auth"; drop = true; }
-                        } else if (!trim(ln).empty()) reply = command(ln);
+                        } else if (!str::trimSpace(ln).empty()) reply = command(ln);
                         reply += "\n";
                         sockSend(c, reply.data(), reply.size());
                         if (drop) break;
@@ -289,7 +283,6 @@ bool RdsLive::listen(int port, bool lan, const std::string& token, std::string& 
     });
     return true;
 }
-int RdsLive::listeningPort() const { return p_->run ? p_->port : 0; }
 
 // ---------------------------------------------------------------- file watch
 void RdsLive::watchFile(const std::string& path) {
@@ -320,6 +313,5 @@ void RdsLive::watchFile(const std::string& path) {
         }
     });
 }
-std::string RdsLive::watchedFile() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->file; }
 
 } // namespace dect2

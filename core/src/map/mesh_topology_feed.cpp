@@ -3,6 +3,7 @@
 
 // Protocol front ends of the shared mesh topology (mesh_topology_feed.h).
 #include "dect2/map/mesh_topology_feed.h"
+#include "dect2/common/str.h"
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -21,20 +22,12 @@ int lastByteOf(const std::string& id) {   // "!1a2b3c4d" -> 0x4d, -1 when it is 
     return *end ? -1 : (int)v;
 }
 
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-
 void observer(MeshTopology& t, const std::string& group, double now) {
     TopoNode& o = t.node(kTopoObserver, group, now);
     o.observer = true; o.label = "this receiver";
 }
 
 } // namespace
-
-std::string topoGroupName(const std::string& g) {
-    if (g.size() == 4 && g.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos) return "PAN " + g;
-    if (g.size() == 8 && g.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos) return "home " + g;
-    return g;
-}
 
 void topoNoteMeshNode(MeshTopology& t, const std::string& id, const std::string& name, const std::string& role, bool hasPos, double lat, double lon, double now, int protocol) {
     if (id.empty()) return;
@@ -107,7 +100,7 @@ void topoFeedLora(MeshTopology& t, LoraTopoState& st, const MeshPacket& p, doubl
         while (a <= p.path.size()) {
             size_t b = p.path.find(',', a);
             if (b == std::string::npos) b = p.path.size();
-            if (b > a) hashes.push_back(lower(p.path.substr(a, b - a)));
+            if (b > a) hashes.push_back(str::lower(p.path.substr(a, b - a)));
             a = b + 1;
         }
         if (hashes.empty()) { t.heardDirect(p.from, kTopoObserver, now, p.snrDb); return; }
@@ -117,7 +110,7 @@ void topoFeedLora(MeshTopology& t, LoraTopoState& st, const MeshPacket& p, doubl
             for (const auto& kv : t.nodes()) {
                 const TopoNode& n = kv.second;
                 if (n.group != group || n.observer || n.placeholder || n.id == p.from) continue;
-                if (lower(n.id).compare(0, h.size(), h) == 0) { found = n.id; hits++; }
+                if (str::lower(n.id).compare(0, h.size(), h) == 0) { found = n.id; hits++; }
             }
             if (hits != 1) {   // unknown or ambiguous: a placeholder named by the hash (it merges with a real node later only by the same hash)
                 found = group + "/?" + h;

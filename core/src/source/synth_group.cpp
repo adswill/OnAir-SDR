@@ -3,6 +3,7 @@
 
 #include "dect2/source/synth_group.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "dect2/source/diversity_source.h"
 #include <algorithm>
 #include <chrono>
@@ -14,8 +15,7 @@ namespace dect2 {
 
 namespace {
 int64_t nowNs() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-std::string lower(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
-bool isRtl(const DeviceInfo& d) { const std::string b = lower(d.board + " " + d.name); return b.find("rtl") != std::string::npos; }
+bool isRtl(const DeviceInfo& d) { const std::string b = str::lower(d.board + " " + d.name); return b.find("rtl") != std::string::npos; }
 }
 
 SlicePlan planSlices(int radios, double fs, double wantSpanHz, double usable) {
@@ -74,12 +74,6 @@ std::string unesc(const std::string& s) {
     }
     return o;
 }
-std::vector<std::string> split(const std::string& s, char sep) {
-    std::vector<std::string> v; std::string cur;
-    for (char c : s) { if (c == sep) { v.push_back(cur); cur.clear(); } else cur += c; }
-    v.push_back(cur);
-    return v;
-}
 std::mutex gMu;
 std::vector<SynthGroupDef> gGroups;
 std::map<std::string, std::vector<DeviceInfo>> gFound;      // group name -> members as found by the last listing
@@ -105,15 +99,15 @@ std::string synthGroupsToString(const std::vector<SynthGroupDef>& v) {
 
 std::vector<SynthGroupDef> synthGroupsFromString(const std::string& s) {
     std::vector<SynthGroupDef> v;
-    for (const auto& line : split(s, '\n')) {
-        const auto f = split(line, ';');
+    for (const auto& line : str::split(s, '\n')) {
+        const auto f = str::split(line, ';');
         if (f.size() < 5 || f[0].empty()) continue;
         SynthGroupDef g;
         g.name = unesc(f[0]);
         g.centerHz = atof(f[1].c_str()); g.spanHz = atof(f[2].c_str()); g.childRateHz = atof(f[3].c_str());
         if (!f[4].empty())
-            for (const auto& m : split(f[4], '|')) {
-                const auto mf = split(m, ',');
+            for (const auto& m : str::split(f[4], '|')) {
+                const auto mf = str::split(m, ',');
                 if (mf.size() != 3) continue;
                 g.members.push_back({unesc(mf[0]), unesc(mf[1]), unesc(mf[2])});
             }
@@ -129,7 +123,7 @@ std::vector<SynthGroupDef> synthGroups() { std::lock_guard<std::mutex> lk(gMu); 
 
 bool memberMatches(const SynthGroupMember& m, const DeviceInfo& d) {
     if (d.kind == DeviceInfo::Group) return false;
-    if (!m.serial.empty()) return d.serial == m.serial && lower(d.board) == lower(m.board);
+    if (!m.serial.empty()) return d.serial == m.serial && str::lower(d.board) == str::lower(m.board);
     return d.name == m.name;
 }
 SynthGroupMember memberOf(const DeviceInfo& d) { return {d.board, d.serial, d.name}; }
@@ -216,7 +210,7 @@ std::vector<DeviceInfo> synthGroupMembers(const DeviceInfo& group) {
 
 double usbBytesPerSec(const DeviceInfo& d, double rate) {
     if (d.isNetwork()) return 0;
-    const std::string b = lower(d.board);
+    const std::string b = str::lower(d.board);
     const double bytes = isRtl(d) || d.kind == DeviceInfo::HackRF || b.find("hackrf") != std::string::npos ? 2 : b.find("airspy") != std::string::npos ? 4 : 4;
     return rate * bytes;
 }

@@ -107,7 +107,7 @@ void intro(int K) {
         "DFCW: slow Morse where all elements are the same length: dots on one frequency, dashes a little higher, a gap between letters. The spectrogram shows both. Receive only.",
         "FSK441: meteor scatter pings, 441 baud 4-FSK. The receiver finds the bursts above the noise and reads the call signs in them. Receive only.",
         "ISCAT: weak-signal 42-tone scatter mode (ISCAT-A and B), found and decoded automatically. Receive only.",
-        "PI4: 4-FSK beacon mode of the microwave bands, 27 s frames with an 8 character message. Receive only.",
+        "PI4: 4-FSK beacon mode from 50 MHz to the microwave bands, 24 s frames with an 8 character message. Receive only.",
         "Throb and ThrobX: one or two tones at a time, one symbol per second or faster. Variant and tone comb are found automatically. Receive only.",
         "SuperSID: the strength of VLF navy transmitters (15 to 30 kHz) follows the ionosphere. A solar flare shows as a sudden step in a signal. It needs a VLF-capable radio and a loop or whip antenna, and the step must be checked against the GOES X-ray flux before you call it a flare.",
         "Riometer: the cosmic radio noise (about 30 MHz) shrinks when the ionosphere absorbs it during a geomagnetic or solar particle event. The receiver measures a rejected-interference noise power and compares it with a quiet-day curve per sidereal hour. The curve needs one to two days and a receiver gain that never changes.",
@@ -173,7 +173,7 @@ void spectrogram(App& a, const HamsciTelemetry& t, float h) {
             }
     }
     ImGui::Dummy(ImVec2(w, h));
-    ImGui::TextDisabled(tr("%.1f s per column, %.2f Hz per row, window %.0f Hz wide, centre %.1f Hz"), t.qrss.rowSec, t.qrss.binHz, t.qrss.spanHz, t.qrss.centreHz);
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%.1f s per column, %.2f Hz per row, window %.0f Hz wide, centre %.1f Hz"), t.qrss.rowSec, t.qrss.binHz, t.qrss.spanHz, t.qrss.centreHz); ImGui::PopTextWrapPos();
     (void)a;
 }
 
@@ -550,9 +550,9 @@ void decoder(App& a, bool&, int K) {
         if (ImGui::SliderFloat(tr("Step threshold"), &s.sidRise, 0.5f, 6.f, "%.1f dB")) { save("hsSidRise", s.sidRise); r.setSidRiseDb(s.sidRise); }
         break;
     case kHsRiometer:
-        ImGui::SetNextItemWidth(110 * gUi);
+        ImGui::SetNextItemWidth(std::min(110 * gUi, std::max(60 * gUi, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(tr("Longitude (deg E)")).x - ImGui::GetStyle().ItemInnerSpacing.x)));
         if (ImGui::InputFloat(tr("Longitude (deg E)"), &s.rioLon, 0.f, 0.f, "%.2f")) { save("hsRioLon", s.rioLon); r.setRioLongitude(s.rioLon); }
-        ImGui::SetNextItemWidth(110 * gUi);
+        ImGui::SetNextItemWidth(std::min(110 * gUi, std::max(60 * gUi, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(tr("Event threshold")).x - ImGui::GetStyle().ItemInnerSpacing.x)));
         if (ImGui::SliderFloat(tr("Event threshold"), &s.rioThr, 0.1f, 3.f, "%.2f dB")) { save("hsRioThr", s.rioThr); r.setRioThresholdDb(s.rioThr); }
         break;
     case kHsPulsar: {
@@ -594,7 +594,7 @@ void synth(App& a, bool& changed, int K) {
         if (ImGui::Checkbox(tr("Solar flare at 17 minutes"), &fl)) { sc.modeOpt[0] = fl ? 1 : 0; changed = true; }
     } else if (K == kHsPulsar) {
         float v = sc.modeVal[0] > 0 ? (float)sc.modeVal[0] : 0.1f;
-        ImGui::SetNextItemWidth(110 * gUi);
+        ImGui::SetNextItemWidth(std::min(110 * gUi, std::max(60 * gUi, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(tr("Pulse S/N over the band")).x - ImGui::GetStyle().ItemInnerSpacing.x)));
         if (ImGui::SliderFloat(tr("Pulse S/N over the band"), &v, 0.02f, 1.f, "%.2f", ImGuiSliderFlags_Logarithmic)) { sc.modeVal[0] = v; changed = true; }
     }
 }

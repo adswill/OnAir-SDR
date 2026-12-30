@@ -11,7 +11,5 @@ namespace kit {
 
 // kind: 1 Call, 2 Thread, 3 Track (sess::Kind). id: unique per mode tab. Draws into the available region.
 void sessionItems(uint16_t mode, int kind, const char* id);
-// the tab label for a kind: "Calls", "Threads", "Tracks"
-const char* sessionTabName(int kind);
 
 }  // namespace kit

@@ -114,15 +114,6 @@ void BurstDetector::reset() {
     std::fill(prev_.begin(), prev_.end(), 0.f);
 }
 
-double BurstDetector::noisePerHz() const {
-    if (noise_.empty() || frames_ == 0) return 0;
-    std::vector<float> v(noise_);
-    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    double wsum = 0;
-    for (float w : win_) wsum += (double)w * w;
-    return v[v.size() / 2] / (wsum * rate_);   // E|X|^2 = N0 * rate * sum(w^2) for white noise of density N0
-}
-
 // duty-cycled detection (2 frames on, 2 off) halves the FFT cost but lost bursts in the bench (458 -> 120 frames): off
 namespace { constexpr bool kDuty = false; }
 

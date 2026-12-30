@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/incognito.h"
+#include "dect2/common/str.h"
 #include "dect2/tetra/tetra_names.h"
 #include <algorithm>
 #include <atomic>
@@ -15,16 +16,9 @@
 namespace dect2 {
 namespace {
 
-std::string lower(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 std::string norm(const std::string& s) { std::string o; for (unsigned char c : s) if (std::isalnum(c)) o += (char)std::tolower(c); return o; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 bool parseId(const std::string& s0, uint32_t& v) {
-    const std::string s = trim(s0);
+    const std::string s = str::trimSpace(s0);
     if (s.empty() || s.size() > 10) return false;
     for (unsigned char c : s) if (!std::isdigit(c)) return false;
     const unsigned long long x = std::strtoull(s.c_str(), nullptr, 10);
@@ -33,7 +27,7 @@ bool parseId(const std::string& s0, uint32_t& v) {
     v = (uint32_t)x; return true;
 }
 bool parseOpt(const std::string& s0, int lo, int hi, int& v) {   // empty = -1 (any); false: not a number in range
-    const std::string s = trim(s0);
+    const std::string s = str::trimSpace(s0);
     if (s.empty()) { v = -1; return true; }
     if (s.size() > 5) return false;
     for (unsigned char c : s) if (!std::isdigit(c)) return false;
@@ -74,14 +68,14 @@ bool nextRecord(const std::string& t, size_t& p, char sep, std::vector<std::stri
     return true;
 }
 std::string unquote(std::string s) {
-    s = trim(s);
+    s = str::trimSpace(s);
     if (s.size() >= 2 && s.front() == '"' && s.back() == '"') { s = s.substr(1, s.size() - 2); }
-    return trim(s);
+    return str::trimSpace(s);
 }
 
 // One headerless line: [ISSI|GSSI][ :=,;tab space ] id  sep  name [sep notes]
 bool parseLine(const std::string& line0, TetraIdKind defKind, TetraNameEntry& e) {
-    const std::string line = trim(line0);
+    const std::string line = str::trimSpace(line0);
     if (line.empty() || line[0] == '#') return false;
     size_t p = 0;
     e = TetraNameEntry(); e.kind = defKind;
@@ -107,8 +101,8 @@ bool parseLine(const std::string& line0, TetraIdKind defKind, TetraNameEntry& e)
     if (s2 == ' ') { f.push_back(rest); }
     else { std::string r = rest + "\n"; while (nextRecord(r, pos, s2, f) && f.empty()) {} }
     if (f.empty()) return false;
-    e.name = trim(f[0]);
-    if (f.size() > 1) e.notes = trim(f[1]);
+    e.name = str::trimSpace(f[0]);
+    if (f.size() > 1) e.notes = str::trimSpace(f[1]);
     return !e.name.empty();
 }
 
@@ -124,7 +118,7 @@ size_t TetraNames::import(const std::string& textIn, TetraIdKind defKind, size_t
     size_t ls = 0; std::string first;
     while (ls < text.size()) {
         size_t le = text.find('\n', ls); if (le == std::string::npos) le = text.size();
-        const std::string l = trim(text.substr(ls, le - ls)); ls = le + 1;
+        const std::string l = str::trimSpace(text.substr(ls, le - ls)); ls = le + 1;
         if (!l.empty() && l[0] != '#') { first = l; break; }
     }
     char sep = ','; size_t best = 0;
@@ -152,10 +146,10 @@ size_t TetraNames::import(const std::string& textIn, TetraIdKind defKind, size_t
     size_t p = 0; std::vector<std::string> f; bool firstRow = true;
     if (header) {
         while (nextRecord(text, p, sep, f)) {
-            { bool blank = true; for (const auto& c : f) if (!trim(c).empty()) { blank = false; break; } if (blank) continue; }
-            if (!f.empty() && !f[0].empty() && trim(f[0])[0] == '#') continue;
+            { bool blank = true; for (const auto& c : f) if (!str::trimSpace(c).empty()) { blank = false; break; } if (blank) continue; }
+            if (!f.empty() && !f[0].empty() && str::trimSpace(f[0])[0] == '#') continue;
             if (firstRow) { firstRow = false; continue; }   // the header
-            auto at = [&](int i) { return i >= 0 && (size_t)i < f.size() ? trim(f[(size_t)i]) : std::string(); };
+            auto at = [&](int i) { return i >= 0 && (size_t)i < f.size() ? str::trimSpace(f[(size_t)i]) : std::string(); };
             TetraNameEntry e; e.kind = defKind;
             if (cType >= 0) { bool any = false; TetraIdKind k = defKind; if (!kindFromText(at(cType), k, any)) { skip++; continue; } if (!any) e.kind = k; }
             if (!parseId(at(cId), e.id)) { skip++; continue; }
@@ -167,7 +161,7 @@ size_t TetraNames::import(const std::string& textIn, TetraIdKind defKind, size_t
     } else {
         std::istringstream in(text); std::string line;
         while (std::getline(in, line)) {
-            if (trim(line).empty() || trim(line)[0] == '#') continue;
+            if (str::trimSpace(line).empty() || str::trimSpace(line)[0] == '#') continue;
             TetraNameEntry e;
             if (!parseLine(line, defKind, e)) { skip++; continue; }
             m_[{(int)e.kind, e.id, -1, -1}] = e; added++;
@@ -191,7 +185,7 @@ std::string TetraNames::exportCsv(bool allKinds, TetraIdKind only) const {
 
 void TetraNames::set(const TetraNameEntry& e) {
     const auto key = std::make_tuple((int)e.kind, e.id, e.mcc, e.mnc);
-    if (trim(e.name).empty()) m_.erase(key); else m_[key] = e;
+    if (str::trimSpace(e.name).empty()) m_.erase(key); else m_[key] = e;
 }
 bool TetraNames::erase(TetraIdKind k, uint32_t id, int mcc, int mnc) { return m_.erase(std::make_tuple((int)k, id, mcc, mnc)) > 0; }
 size_t TetraNames::count(TetraIdKind k) const { size_t n = 0; for (const auto& kv : m_) if (kv.second.kind == k) n++; return n; }
@@ -209,12 +203,12 @@ bool TetraNames::find(TetraIdKind k, uint32_t id, int mcc, int mnc, TetraNameEnt
 std::string TetraNames::label(TetraIdKind k, uint32_t id, int mcc, int mnc) const { TetraNameEntry e; return find(k, id, mcc, mnc, e) ? e.name : std::string(); }
 
 std::vector<TetraNameEntry> TetraNames::entries(TetraIdKind k, const std::string& filter) const {
-    std::vector<std::string> words; { std::istringstream is(lower(filter)); std::string w; while (is >> w) words.push_back(w); }
+    std::vector<std::string> words; { std::istringstream is(str::lower(filter)); std::string w; while (is >> w) words.push_back(w); }
     std::vector<TetraNameEntry> v;
     for (const auto& kv : m_) {
         const TetraNameEntry& e = kv.second;
         if (e.kind != k) continue;
-        const std::string hay = lower(std::to_string(e.id) + " " + e.name + " " + e.notes + " " + e.site);
+        const std::string hay = str::lower(std::to_string(e.id) + " " + e.name + " " + e.notes + " " + e.site);
         bool ok = true;
         for (const auto& w : words) if (hay.find(w) == std::string::npos) { ok = false; break; }
         if (ok) v.push_back(e);

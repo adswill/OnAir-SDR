@@ -7,6 +7,7 @@
 // searched for the sync word, and the frame after it is decoded (frames.cpp). Streams: feed() any number of samples, frames come out
 // of take(); flush() at the end of a recording.
 #include "dect2/modebuilder/modebuilder.h"
+#include "dect2/dsp/scalar_math.h"
 #include "ofdm_rx.h"
 #include <cstdlib>
 #include <algorithm>
@@ -19,7 +20,6 @@ namespace dect2::modebuilder {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-double wrap(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
 }   // namespace
 
 struct Receiver::Impl {
@@ -236,7 +236,7 @@ struct Receiver::Impl {
             for (size_t i = 0; i < n; i++) {
                 const size_t k = (first + i) % kSigCap;
                 const double ang = 2 * kPi * sigLvl[k] / M;
-                const double pe = wrap(std::atan2((double)sigZ[k].imag(), (double)sigZ[k].real()) - ang);
+                const double pe = dsp::wrapPi(std::atan2((double)sigZ[k].imag(), (double)sigZ[k].real()) - ang);
                 p2 += pe * pe;
                 const double dx = gain * sigZ[k].real() - std::cos(ang), dy = gain * sigZ[k].imag() - std::sin(ang);
                 e2 += dx * dx + dy * dy;
@@ -541,11 +541,11 @@ struct Receiver::Impl {
             const double ang = std::atan2(z.imag(), z.real());
             int idx = (int)std::lround(ang / (2 * kPi / M));
             idx = ((idx % M) + M) % M;
-            const double pe = wrap(ang - 2 * kPi * idx / M);
+            const double pe = dsp::wrapPi(ang - 2 * kPi * idx / M);
             if (open) {
                 const double kp = sinceOpen < 32 ? 0.25 : 0.1, kf = sinceOpen < 32 ? 0.02 : 0.004;
                 cfreq += kf * pe;
-                cph = wrap(cph + cfreq + kp * pe);
+                cph = dsp::wrapPi(cph + cfreq + kp * pe);
             }
             const cf dz = z - zp;
             e = (dz.real() * zm.real() + dz.imag() * zm.imag()) * 0.5;

@@ -2,6 +2,7 @@
 #include <cmath>
 #include "typography.h"
 #include "cjk_fonts.h"
+#include "scale.h"
 #include "imgui_internal.h"
 #include "kit/anim.h"
 #include "dect2/common/inflate.h"
@@ -92,11 +93,20 @@ void separatorText(const char* label) {
     ImGui::SeparatorText(label);
 }
 
+float tabPadY() { return std::floor(5 * gUi); }
+
 bool beginTabItem(const char* label, bool* open, ImGuiTabItemFlags flags) {
     ImGuiTabBar* tb = ImGui::GetCurrentTabBar();
     const bool selected = tb && tb->SelectedTabId == ImGui::GetCurrentWindow()->GetID(label);
+    const bool hot = tb && ImGui::GetCurrentContext()->HoveredIdPreviousFrame == ImGui::GetCurrentWindow()->GetID(label);
     Scoped f(selected ? fonts().semibold : fonts().medium);
-    return ImGui::BeginTabItem(label, open, flags);
+    // the tabs that are not open are quiet until the mouse is on them. The colour is for the name only: what the tab holds is drawn after this
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(selected || hot ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, tb ? tb->FramePadding.y : ImGui::GetStyle().FramePadding.y));
+    const bool shown = ImGui::BeginTabItem(label, open, flags);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    return shown;
 }
 
 } // namespace typo

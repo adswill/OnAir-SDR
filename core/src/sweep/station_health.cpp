@@ -3,14 +3,13 @@
 
 // Station health report: see core/include/dect2/sweep/station_health.h and docs/STATION_HEALTH.md.
 #include "dect2/sweep/station_health.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 namespace dect2 {
 namespace sweep {
-
-static double db10(double x) { return 10.0 * std::log10(std::max(x, 1e-30)); }
 
 std::vector<HealthBand> healthBands(double minHz, double maxHz) {
     std::vector<HealthBand> all = {
@@ -34,7 +33,7 @@ double adcQuantFloorDbfs(int adcBits) { return -(6.02 * adcBits + 1.76); }
 
 double adcMarginDb(double floorDbPerBin, double binHz, double rateHz, int adcBits) {
     // white noise of power P over the rate shows in one Hann-windowed bin as P * 1.5 / N, a bin being rate / N wide: P = bin power + 10 log10(rate / bin) - 1.76 dB
-    const double noiseTotal = floorDbPerBin + db10(std::max(rateHz, binHz) / binHz) - 1.76;
+    const double noiseTotal = floorDbPerBin + dsp::powerDb(std::max(rateHz, binHz) / binHz) - 1.76;
     return noiseTotal - adcQuantFloorDbfs(adcBits);
 }
 
@@ -52,7 +51,7 @@ AdcStats measureAdc(const cf32* x, size_t n, float clipLevel) {
         pk = std::max(pk, m);
         if (m >= clipLevel) clip++;
     }
-    s.rmsDbfs = db10(p / (double)n);
+    s.rmsDbfs = dsp::powerDb(p / (double)n);
     s.peak = pk;
     s.clipFraction = (double)clip / (double)n;
     return s;
@@ -88,8 +87,8 @@ BandResult summariseBand(const HealthBand& b, const Sweep& s, const AdcStats& ad
     r.measured = true;
     r.floorDb = s.floorOverallDb;
     const double bin = s.binHz > 0 ? s.binHz : b.binHz;
-    r.densityDbfsHz = r.floorDb - db10(bin);
-    r.noiseTotalDbfs = r.floorDb + db10(std::max(s.rateHz, bin) / bin) - 1.76;
+    r.densityDbfsHz = r.floorDb - dsp::powerDb(bin);
+    r.noiseTotalDbfs = r.floorDb + dsp::powerDb(std::max(s.rateHz, bin) / bin) - 1.76;
     r.adcMarginDb = adcMarginDb(r.floorDb, bin, s.rateHz, adcBits);
     size_t occ = 0;
     for (size_t i = 0; i < s.bins(); i++) {

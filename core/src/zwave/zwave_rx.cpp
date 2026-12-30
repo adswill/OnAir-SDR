@@ -407,7 +407,6 @@ void ZwaveReceiver::setRegion(const std::string& id) { std::lock_guard<std::mute
 bool ZwaveReceiver::ready() const { return p_->rate >= zwaveTuning().minSampleRate - 1; }
 void ZwaveReceiver::reset() { p_->resetReq = true; }
 void ZwaveReceiver::setToneDetection(bool on) { p_->toneChipsOn = on; p_->resetReq = true; }
-bool ZwaveReceiver::toneDetection() const { return p_->toneChipsOn.load(); }
 void ZwaveReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
 
 void ZwaveReceiver::clearResults() {

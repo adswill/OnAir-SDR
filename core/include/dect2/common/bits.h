@@ -29,6 +29,10 @@ inline int popcount(uint64_t v) { return std::popcount(v); }
 // Parity (xor of all bits): 1 when the number of set bits is odd.
 inline int parity(uint32_t v) { return std::popcount(v) & 1; }
 inline int parity(uint64_t v) { return std::popcount(v) & 1; }
+// The same with the width in the name, for callers whose argument is narrower or wider than the field that is counted.
+inline int popcount32(uint32_t v) { return popcount(v); }
+inline int popcount64(uint64_t v) { return popcount(v); }
+inline int parity32(uint32_t v) { return parity(v); }
 // Parity of the low n bits of v (n <= 32).
 inline int parityLow(uint32_t v, int n) { return std::popcount(n >= 32 ? v : (v & ((1u << n) - 1u))) & 1; }
 
@@ -39,8 +43,6 @@ inline uint32_t grayInverse(uint32_t g) { uint32_t x = g; for (uint32_t s = g >>
 
 // Reverse the order of the 8 bits of a byte (MSB<->LSB).
 inline uint8_t reverse8(uint8_t v) { uint8_t r = 0; for (int i = 0; i < 8; i++) if (v >> i & 1) r |= (uint8_t)(0x80 >> i); return r; }
-// Reverse the low n bits of v.
-inline uint32_t reverseN(uint32_t v, int n) { uint32_t r = 0; for (int i = 0; i < n; i++) if (v >> i & 1) r |= 1u << (n - 1 - i); return r; }
 
 // Read n unpacked bits MSB-first starting at b[pos]; each element contributes its bit 0.
 inline uint64_t getMsb(const uint8_t* b, size_t pos, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v = (v << 1) | (b[pos + (size_t)i] & 1u); return v; }

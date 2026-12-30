@@ -3,6 +3,7 @@
 
 // PACTOR-II data frames: channel coding and compression (see pactorhf_frame.h for the sources and the assumptions).
 #include "dect2/pactorhf/pactorhf_frame.h"
+#include "dect2/common/bits.h"
 #include "dect2/dsp/simd.h"
 #include <mutex>
 #include <algorithm>
@@ -29,7 +30,6 @@ constexpr unsigned kG1 = 0x1EB;   // 111101011
 constexpr unsigned kG2 = 0x171;   // 101110001
 
 unsigned rev9(unsigned v) { unsigned r = 0; for (int i = 0; i < 9; i++) if (v & (1u << i)) r |= 1u << (8 - i); return r; }
-inline int par(unsigned v) { return __builtin_parity(v); }
 
 void masks(const FrameHyp& h, unsigned& m1, unsigned& m2) {
     // register: bit 0 = newest input bit. A polynomial written newest-bit-first has its leftmost digit on the newest bit
@@ -239,7 +239,7 @@ void p2Encode(const std::vector<uint8_t>& field, uint8_t status, int sl, bool dm
     int idx = 0;
     for (uint8_t b : info) {
         reg = ((reg << 1) | b) & 0x1FF;
-        const uint8_t o[2] = {(uint8_t)par(reg & m1), (uint8_t)par(reg & m2)};
+        const uint8_t o[2] = {(uint8_t)bits::parity32(reg & m1), (uint8_t)bits::parity32(reg & m2)};
         for (int k = 0; k < 2; k++, idx++) if (kept(L, idx)) coded.push_back(o[k]);
     }
     const int N = airBits(sl, dm);
@@ -271,7 +271,7 @@ struct Branches {
     Branches(unsigned m1, unsigned m2) {
         for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) for (int i = 0; i < kStates / 2; i++) for (int q = 0; q < 4; q++) {
             const unsigned reg = (unsigned)(2 * i + (q & 1) + (q & 2 ? 256 : 0));
-            m[3 * a + b][q][i] = (int16_t)((a != 2 && par(reg & m1) != a) + (b != 2 && par(reg & m2) != b));
+            m[3 * a + b][q][i] = (int16_t)((a != 2 && bits::parity32(reg & m1) != a) + (b != 2 && bits::parity32(reg & m2) != b));
         }
     }
 };
@@ -376,7 +376,7 @@ int syndromeWeight(const std::vector<uint8_t>& r, unsigned m1, unsigned m2) {
     for (size_t t = 0; t < steps + 8; t++) {
         a = ((a << 1) | (t < steps ? r[2 * t] : 0u)) & 0x1FF;
         b = ((b << 1) | (t < steps ? r[2 * t + 1] : 0u)) & 0x1FF;
-        w += par(a & m2) ^ par(b & m1);
+        w += bits::parity32(a & m2) ^ bits::parity32(b & m1);
     }
     return w;
 }

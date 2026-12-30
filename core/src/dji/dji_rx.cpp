@@ -15,6 +15,7 @@
 #include <deque>
 #include <mutex>
 #include "dect2/common/timecompat.h"
+#include "dect2/dsp/scalar_math.h"
 
 namespace dect2 {
 
@@ -26,8 +27,6 @@ constexpr double kMaxBurstSec = 5e-3;
 constexpr double kReportSec = 0.25;
 constexpr int kPsd = 1024;
 constexpr double kMinBwMhz = 3.0;          // narrower signals are not drone video links
-
-int64_t wallNow() { return dect2::unixNow(); }
 
 double db10(double v) { return 10.0 * std::log10(std::max(v, 1e-20)); }
 
@@ -311,12 +310,6 @@ struct DjiReceiver::Impl {
         return &tracks.back();
     }
 
-    static double median(std::vector<double> v) {
-        if (v.empty()) return 0;
-        std::sort(v.begin(), v.end());
-        return v[v.size() / 2];
-    }
-
     void classify(TrackState& k, int64_t wall) {
         DjiTrack& p = k.pub;
         const size_t n = k.obs.size();
@@ -324,12 +317,12 @@ struct DjiReceiver::Impl {
         p.periodMs = 0; p.periodQ = 0; p.duty = 0;
         std::vector<double> durs, rhos;
         for (auto& o : k.obs) { durs.push_back(o.dur); rhos.push_back(o.ofdm); }
-        p.durUs = median(durs) * 1e6;
-        p.ofdm = (float)median(rhos);
+        p.durUs = dsp::upperMedian(durs) * 1e6;
+        p.ofdm = (float)dsp::upperMedian(rhos);
         if (n >= 3) {
             std::vector<double> d;
             for (size_t i = 1; i < n; i++) d.push_back(k.obs[i].t - k.obs[i - 1].t);
-            const double m = median(d);
+            const double m = dsp::upperMedian(d);
             int good = 0;
             for (double v : d) {
                 const int mult = std::max(1, (int)std::lround(v / m));
@@ -458,7 +451,7 @@ struct DjiReceiver::Impl {
             rho = std::max(cpMetric(&r[a], lim, nfft, cp), cpMetric(&r[a], lim, nfft / 2, std::max(2, cp / 2)));
         }
         if (rho >= (sp.bwHz > 12e6 ? 0.6f : 0.35f)) burstsOfdm++;
-        const int64_t wall = wallClock ? wallNow() : 0;
+        const int64_t wall = wallClock ? unixNow() : 0;
         TrackState* k = associate(sp.offHz, sp.bwHz, t);
         DjiTrack& p = k->pub;
         const double a = p.bursts ? 0.2 : 1.0;

@@ -20,8 +20,6 @@ constexpr uint32_t kKey2 = 0x045d9f3b, kKey3 = 0x87b562f4;
 constexpr uint32_t kDelta = 0x9e3779b9;
 using dect2::math::kPi;
 
-inline uint32_t rd32(const uint8_t* p) { return (uint32_t)dect2::endian::loadLe32(p); }
-inline void wr32(uint8_t* p, uint32_t v) { dect2::endian::storeLe32(p, v); }
 inline int parity8(uint8_t b) { return dect2::bits::parity((uint32_t)b); }
 int signExt(uint32_t v, int bits) { return (int)(v << (32 - bits)) >> (32 - bits); }
 }
@@ -66,8 +64,8 @@ void makeV6Key(uint32_t key[4], uint32_t ts, uint32_t addrShifted) {
     }
 }
 
-int packetType(const uint8_t in[kPayloadBytes]) { return (int)((rd32(in) >> 24) & 15); }
-uint32_t packetAddr(const uint8_t in[kPayloadBytes]) { return rd32(in) & 0xFFFFFF; }
+int packetType(const uint8_t in[kPayloadBytes]) { return (int)((endian::loadLe32(in) >> 24) & 15); }
+uint32_t packetAddr(const uint8_t in[kPayloadBytes]) { return endian::loadLe32(in) & 0xFFFFFF; }
 
 void encodeV6(const V6& p, uint32_t ts, uint8_t out[kPayloadBytes]) {
     uint32_t w[6];
@@ -79,31 +77,31 @@ void encodeV6(const V6& p, uint32_t ts, uint8_t out[kPayloadBytes]) {
     w[4] = (uint32_t)(uint8_t)p.ns[0] | ((uint32_t)(uint8_t)p.ns[1] << 8) | ((uint32_t)(uint8_t)p.ns[2] << 16) | ((uint32_t)(uint8_t)p.ns[3] << 24);
     w[5] = (uint32_t)(uint8_t)p.ew[0] | ((uint32_t)(uint8_t)p.ew[1] << 8) | ((uint32_t)(uint8_t)p.ew[2] << 16) | ((uint32_t)(uint8_t)p.ew[3] << 24);
     uint8_t b[kPayloadBytes];
-    for (int i = 0; i < 6; i++) wr32(b + 4 * i, w[i]);
+    for (int i = 0; i < 6; i++) endian::storeLe32(b + 4 * i, w[i]);
     int par = 0;
     for (int i = 0; i < kPayloadBytes; i++) par ^= parity8(b[i]);
-    if (par) { w[1] |= 1u << 15; wr32(b + 4, w[1]); }
+    if (par) { w[1] |= 1u << 15; endian::storeLe32(b + 4, w[1]); }
     uint32_t key[4];
     makeV6Key(key, ts, (p.addr << 8) & 0xFFFFFF);
     uint32_t e[5];
-    for (int i = 0; i < 5; i++) e[i] = rd32(b + 4 + 4 * i);
+    for (int i = 0; i < 5; i++) e[i] = endian::loadLe32(b + 4 + 4 * i);
     btea(e, 5, key, 6);
-    wr32(b, w[0]);
-    for (int i = 0; i < 5; i++) wr32(b + 4 + 4 * i, e[i]);
+    endian::storeLe32(b, w[0]);
+    for (int i = 0; i < 5; i++) endian::storeLe32(b + 4 + 4 * i, e[i]);
     std::memcpy(out, b, kPayloadBytes);
 }
 
 DecodeResult decodeV6(const uint8_t in[kPayloadBytes], uint32_t ts, V6& o) {
-    const uint32_t w0 = rd32(in);
+    const uint32_t w0 = endian::loadLe32(in);
     if (((w0 >> 24) & 15) != 0) return DecNotV6;
     uint32_t key[4];
     makeV6Key(key, ts, (w0 << 8) & 0xFFFFFF);
     uint32_t e[5];
-    for (int i = 0; i < 5; i++) e[i] = rd32(in + 4 + 4 * i);
+    for (int i = 0; i < 5; i++) e[i] = endian::loadLe32(in + 4 + 4 * i);
     btea(e, -5, key, 6);
     uint8_t b[kPayloadBytes];
-    wr32(b, w0);
-    for (int i = 0; i < 5; i++) wr32(b + 4 + 4 * i, e[i]);
+    endian::storeLe32(b, w0);
+    for (int i = 0; i < 5; i++) endian::storeLe32(b + 4 + 4 * i, e[i]);
     int par = 0;
     for (int i = 0; i < kPayloadBytes; i++) par ^= parity8(b[i]);
     if (par) return DecBadParity;
@@ -160,10 +158,6 @@ const char* aircraftTypeName(int t) {
     static const char* n[16] = {"unknown", "glider", "tow plane", "helicopter", "skydiver", "drop plane", "hang glider", "paraglider",
                                 "powered aircraft", "jet", "gyrocopter", "balloon", "airship", "UAV", "reserved", "static object"};
     return n[t & 15];
-}
-const char* addrTypeName(int t) {
-    static const char* n[4] = {"random", "ICAO", "FLARM", "anonymous"};
-    return n[t & 3];
 }
 
 std::vector<uint8_t> manchester(const uint8_t* bytes, size_t n) { return dect2::linecode::manchesterEncode(bytes, n); }

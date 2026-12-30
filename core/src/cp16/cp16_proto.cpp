@@ -3,6 +3,7 @@
 
 // CP16: fonts, the text cells, the transmitter's carriers and the character recognition (cp16_proto.h).
 #include "dect2/cp16/cp16_proto.h"
+#include "dect2/common/bits.h"
 #include "../hfdig/hfdig_kbd_tables.h"
 #include <algorithm>
 #include <cmath>
@@ -189,8 +190,6 @@ bool loadFontFile(const std::string& path, std::string& err) {
     return true;
 }
 
-std::string fontFilePath() { std::lock_guard<std::mutex> lk(fs().mu); return fs().userPath; }
-
 bool setDefaultFontData(std::vector<uint8_t> ttf, const std::string& name, std::string& err) {
     TtFont t;
     if (!t.load(std::move(ttf), err)) return false;
@@ -373,10 +372,7 @@ const std::vector<Cand>& library() {
     gLib.gen = gen;
     return gLib.all;
 }
-inline int popc(uint64_t x) { return __builtin_popcountll(x); }
 } // namespace
-
-void clearGlyphCache() { std::lock_guard<std::mutex> lk(gLibMu); gLib.gen = 0; }
 
 Match recognise(const float dots[kRows][kCarriers], const std::vector<uint32_t>* only) {
     Match best;
@@ -402,7 +398,7 @@ Match recognise(const float dots[kRows][kCarriers], const std::vector<uint32_t>*
     closest.reserve(lib.size());
     for (size_t i = 0; i < lib.size(); i++) {
         const Cand& c = lib[i];
-        closest.push_back({popc(c.w[0] ^ w[0]) + popc(c.w[1] ^ w[1]) + popc(c.w[2] ^ w[2]) + popc(c.w[3] ^ w[3]), i});
+        closest.push_back({bits::popcount64(c.w[0] ^ w[0]) + bits::popcount64(c.w[1] ^ w[1]) + bits::popcount64(c.w[2] ^ w[2]) + bits::popcount64(c.w[3] ^ w[3]), i});
     }
     const size_t keep = std::min(kKeep, closest.size());
     std::partial_sort(closest.begin(), closest.begin() + (long)keep, closest.end());

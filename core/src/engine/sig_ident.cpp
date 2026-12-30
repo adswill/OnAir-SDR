@@ -11,6 +11,7 @@
 #include "dect2/channels/freq_db.h"
 #include "dect2/channels/tvplan.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/nxdn/nxdn_proto.h"
 #include "dect2/p25/p25_proto.h"
 #include "dect2/pager/pager_proto.h"
@@ -250,8 +251,33 @@ bool related(int a, int b) {
 // ---------------------------------------------------------------------------------------------------- the steps
 
 // mix the region's centre to 0 and low-pass it to +-cut, every D-th sample (a band-pass FIR on the input: no mixed copy)
+// every D-th sum of h[k] x[i + k] over interleaved I, Q; every tap is written twice: h2[2k] = h2[2k + 1]
+DECT2_SIMD_BODY size_t tapsRunBody(const float* h2, const cf32* x, size_t n, int L, int D, cf32* y) {
+    size_t o = 0;
+    for (size_t i = 0; i + (size_t)L <= n; i += (size_t)D) {
+        const float* p = reinterpret_cast<const float*>(x + i);
+        Vec8f a = {}, b = {}, c = {}, d = {}, h, v;
+        const int m = 2 * L;
+        int k = 0;
+        for (; k + 32 <= m; k += 32) {
+            DECT2_VEC_LOAD(h, h2 + k); DECT2_VEC_LOAD(v, p + k); a += h * v;
+            DECT2_VEC_LOAD(h, h2 + k + 8); DECT2_VEC_LOAD(v, p + k + 8); b += h * v;
+            DECT2_VEC_LOAD(h, h2 + k + 16); DECT2_VEC_LOAD(v, p + k + 16); c += h * v;
+            DECT2_VEC_LOAD(h, h2 + k + 24); DECT2_VEC_LOAD(v, p + k + 24); d += h * v;
+        }
+        a += b; c += d; a += c;
+        float re = a[0] + a[2] + a[4] + a[6], im = a[1] + a[3] + a[5] + a[7];
+        for (; k < m; k += 2) { re += h2[k] * p[k]; im += h2[k + 1] * p[k + 1]; }
+        y[o++] = cf32(re, im);
+    }
+    return o;
+}
+DECT2_AVX2_DISPATCH(size_t, tapsRun, (const float* h2, const cf32* x, size_t n, int L, int D, cf32* y), (h2, x, n, L, D, y))
+
+// the region around fc moved to 0 Hz, low-pass filtered (L taps, Blackman window) and every D-th sample kept
 std::vector<cf32> filterDecimate(const cf32* x, size_t n, double fs, double fc, double cut, int D, int L) {
-    std::vector<cf32> h((size_t)L);
+    std::vector<cf32> y;
+    if (n < (size_t)L) return y;
     const int M = L / 2;
     double g = 0;
     std::vector<double> hr((size_t)L);
@@ -261,37 +287,27 @@ std::vector<cf32> filterDecimate(const cf32* x, size_t n, double fs, double fc, 
         const double w = 0.42 - 0.5 * std::cos(2 * kPi * k / (L - 1)) + 0.08 * std::cos(4 * kPi * k / (L - 1));
         hr[(size_t)k] = s * w; g += hr[(size_t)k];
     }
-    // y(i) = sum h_lp[k] x[i-k] e^{-j w0 (i-k)} = e^{-j w0 i} sum (h_lp[k] e^{j w0 k}) x[i-k]
-    for (int k = 0; k < L; k++) {
-        const double ph = 2 * kPi * fc / fs * k;
-        h[(size_t)k] = cf32((float)(hr[(size_t)k] / g * std::cos(ph)), (float)(hr[(size_t)k] / g * std::sin(ph)));
-    }
-    std::vector<cf32> y;
-    if (n < (size_t)L) return y;
-    y.reserve((n - (size_t)L) / (size_t)D + 1);
-    const double w0 = 2 * kPi * fc / fs;
-    // taps reversed, so that the loop runs forward over both and the four partial sums are independent (the compiler vectorises that)
-    std::vector<float> hre((size_t)L), him((size_t)L);
-    for (int k = 0; k < L; k++) { hre[(size_t)(L - 1 - k)] = h[(size_t)k].real(); him[(size_t)(L - 1 - k)] = h[(size_t)k].imag(); }
-    for (size_t i = (size_t)L - 1; i < n; i += (size_t)D) {
-        const cf32* xp = x + (i + 1 - (size_t)L);
-        float re[4] = {0, 0, 0, 0}, im[4] = {0, 0, 0, 0};
-        int k = 0;
-        for (; k + 4 <= L; k += 4)
-            for (int q = 0; q < 4; q++) {
-                const float a = hre[(size_t)(k + q)], b = him[(size_t)(k + q)], xr = xp[k + q].real(), xi = xp[k + q].imag();
-                re[q] += a * xr - b * xi;
-                im[q] += a * xi + b * xr;
+    std::vector<float> h2(2 * (size_t)L);   // reversed, each tap for I and Q
+    for (int k = 0; k < L; k++) h2[2 * (size_t)(L - 1 - k)] = h2[2 * (size_t)(L - 1 - k) + 1] = (float)(hr[(size_t)k] / g);
+    // moved to 0 Hz first, so that the taps are real: half the work of complex taps. The turning factor is set anew every 256 samples
+    std::vector<cf32> m;
+    if (fc != 0) {
+        m.resize(n);
+        const double w0 = 2 * kPi * fc / fs;
+        float cr[256], ci[256];
+        for (int k = 0; k < 256; k++) { cr[k] = (float)std::cos(w0 * k); ci[k] = (float)-std::sin(w0 * k); }
+        for (size_t b = 0; b < n; b += 256) {
+            const float br = (float)std::cos(w0 * (double)b), bi = (float)-std::sin(w0 * (double)b);
+            const size_t e = std::min<size_t>(256, n - b);
+            for (size_t k = 0; k < e; k++) {
+                const float pr = br * cr[k] - bi * ci[k], pi = br * ci[k] + bi * cr[k], xr = x[b + k].real(), xi = x[b + k].imag();
+                m[b + k] = cf32(xr * pr - xi * pi, xr * pi + xi * pr);
             }
-        float sr = re[0] + re[1] + re[2] + re[3], si = im[0] + im[1] + im[2] + im[3];
-        for (; k < L; k++) {
-            const float a = hre[(size_t)k], b = him[(size_t)k], xr = xp[k].real(), xi = xp[k].imag();
-            sr += a * xr - b * xi; si += a * xi + b * xr;
         }
-        const double ph = -w0 * (double)i;
-        const double c = std::cos(ph), s2 = std::sin(ph);
-        y.push_back(cf32((float)(sr * c - si * s2), (float)(sr * s2 + si * c)));
+        x = m.data();
     }
+    y.resize((n - (size_t)L) / (size_t)D + 1);
+    tapsRun(h2.data(), x, n, L, D, y.data());
     return y;
 }
 
@@ -1999,7 +2015,6 @@ bool Capture::result(Result& out, uint64_t& seq) const {
     out = p_->res; seq = p_->seq;
     return true;
 }
-double Capture::regionCentre() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->cOff; }
 void Capture::keepSamples(bool on) {
     std::lock_guard<std::mutex> lk(p_->mu);
     p_->keep = on;

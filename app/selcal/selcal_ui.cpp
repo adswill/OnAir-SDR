@@ -5,6 +5,7 @@
 // aircraft from your own table), the codes heard (one row per code) and the audio spectrum. A code names an airframe, it carries no position,
 // so there is no map: a file selcal_aircraft.tsv in the data folder (CODE<TAB>registration) shows the registration beside each call.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/selcal/selcal_rx.h"
@@ -44,7 +45,7 @@ int resolvedDemod(const App& a) { return S.demod >= 0 ? S.demod : (a.freqMhz < 3
 void banner(App& a) {
     load();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("Tune an aeronautical voice channel (HF in USB, VHF in AM). Each SELCAL call is logged."));
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Tune an aeronautical voice channel (HF in USB, VHF in AM). Each SELCAL call is logged.")); ImGui::PopTextWrapPos();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("SELCAL (ARINC 714) is a call of two pairs of tones, 1 s each, from 16 tones (letters A B C D E F G H J K L M P Q R S, 312.6 - 1479.1 Hz). A code belongs to one aircraft: it carries no position, so no map. Put a file selcal_aircraft.tsv (CODE, tab, registration) in the data folder to see the aircraft."));
     flowNext(8 * gUi);
     listenControls(a, S.listen, "selcalListen", "selcal", tr("Play the channel audio; decoding is the same either way"));
@@ -141,9 +142,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Audio"), !on ? 0 : a.rx.selcal.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("SELCAL", !on ? 0 : a.rx.selcal.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

@@ -37,7 +37,6 @@ struct ImageF {
 
 // conversions. fromRgba: grey when every pixel has r == g == b (or forceGrey); toRgba: alpha 255
 ImageF fromRgba(const uint8_t* rgba, int w, int h, bool forceGrey = false);
-ImageF fromGrey(const uint8_t* g, int w, int h);
 std::vector<uint8_t> toRgba(const ImageF& im);
 ImageF luma(const ImageF& rgb);                                   // 1 plane (BT.601)
 void toYCbCr(ImageF& rgb);                                        // in place, planes Y, Cb+0.5, Cr+0.5
@@ -155,7 +154,6 @@ struct Report {
 };
 // preview: the cheap path for a picture that is still arriving line by line (no non-local means, no upscaling, no registration)
 ImageF enhance(const ImageF& in, const Params& p, Report* rep = nullptr, bool preview = false);
-std::vector<uint8_t> enhanceRgba(const uint8_t* rgba, int w, int h, const Params& p, int& ow, int& oh, Report* rep = nullptr, bool preview = false);
 
 // Before/after split: columns left of splitX (0..1 of the width) from before, the rest from after (both RGBA, the same size)
 void splitView(const uint8_t* before, const uint8_t* after, int w, int h, float splitX, uint8_t* out);

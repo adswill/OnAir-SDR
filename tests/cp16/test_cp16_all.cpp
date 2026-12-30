@@ -364,6 +364,8 @@ int main() {
         {"1 s 20 Hz LSB +40 Hz +80 ppm", 1.0, 20, 1500, true, 40, 80, 20, 1, 0.95},
         {"3 s 11 Hz -73 Hz -120 ppm", 3.0, 11, 700, false, -73, -120, 15, 0, 0.9},
         {"2 s 15 Hz SNR -3 dB", 2.0, 15, 1000, false, 12, 30, -3, 0, 0.8},
+        {"2 s 10 Hz", 2.0, 10, 1270, false, 25, -60, 20, 1, 0.9},      // rows hardly longer than 1 / spacing: twice the row must not win
+        {"1.5 s 20 Hz", 1.5, 20, 1640, false, 25, -60, 20, 1, 0.9},    // the blank top rows of a character that come in late still count
     };
     if (longRun) {
         for (double cs : cp16::kCharSecChoices)

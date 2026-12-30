@@ -5,6 +5,8 @@
 // (automatic, short, long), the waterfall of the audio passband with the block the receiver found marked on it, the level of each of the
 // 64 carriers, and the text in big letters beside its chat log, callsigns highlighted.
 #include "app.h"
+#include "ui/ui_common.h"
+#include "../fsq/call_text.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/cw/cw_morse.h"
@@ -47,37 +49,10 @@ void load() {
     S.listen = plat::prefs().getB("mt63Listen", false);
 }
 
-const ImVec4 kCallCol(1.0f, 0.82f, 0.36f, 1);
+using calltext::kCallCol;
+using calltext::richText;
 
 double absKhz(const App& a, double offHz) { return a.freqMhz * 1000.0 + offHz / 1000.0; }
-
-// words in a row, callsigns in colour, wrapped at the right edge; a line end starts a new row
-void richText(const std::string& text, float maxX) {
-    const float spaceW = ImGui::CalcTextSize(" ").x;
-    const float x0 = ImGui::GetCursorScreenPos().x;
-    float x = x0;
-    bool first = true, newLine = false;
-    size_t i = 0;
-    while (i < text.size()) {
-        while (i < text.size() && (text[i] == ' ' || text[i] == '\n')) { if (text[i] == '\n') newLine = true; i++; }
-        size_t e = i;
-        while (e < text.size() && text[e] != ' ' && text[e] != '\n') e++;
-        if (e == i) break;
-        const std::string w = text.substr(i, e - i);
-        const float ww = ImGui::CalcTextSize(w.c_str()).x;
-        if (!first) {
-            if (newLine || (x + spaceW + ww > maxX && x > x0)) x = x0;
-            else { ImGui::SameLine(0, spaceW); x += spaceW; }
-        }
-        newLine = false;
-        if (dect2::cw::isCallsign(w)) ImGui::TextColored(kCallCol, "%s", w.c_str());
-        else ImGui::TextUnformatted(tr(w.c_str()));
-        x += ww;
-        first = false;
-        i = e;
-    }
-    if (first) ImGui::TextUnformatted("");
-}
 
 void controls(App& a) {
     ImGui::AlignTextToFramePadding();
@@ -295,10 +270,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Signal"), !on ? 0 : a.rx.mt63.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Text"), !on ? 0 : a.rx.mt63.state == 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

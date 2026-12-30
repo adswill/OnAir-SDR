@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/trigger/trigger.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -10,11 +11,10 @@
 namespace dect2::trigger {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 std::string normId(const std::string& s) { std::string o; for (char c : s) if (c != ' ' && c != '-' && c != '_') o += (char)toupper((unsigned char)c); return o; }
 const char* kIdFields[] = {"hex", "icao", "mmsi", "talkgroup", "tg", "capcode", "ric", "address", "id", "src_id", "dst_id", "tid"};
 const char* kCallFields[] = {"callsign", "call", "from", "src", "ident", "sender"};
-bool modeOk(const Rule& r, const automation::Event& ev) { return r.mode.empty() || r.mode == "*" || lower(r.mode) == lower(ev.mode); }
+bool modeOk(const Rule& r, const automation::Event& ev) { return r.mode.empty() || r.mode == "*" || str::lower(r.mode) == str::lower(ev.mode); }
 }  // namespace
 
 const char* kindName(Kind k) {
@@ -40,7 +40,7 @@ bool matchEvent(const Rule& r, const automation::Event& ev, std::string& matched
     if (r.kind == Kind::AnyDecode) { matched = ev.type; return true; }
     std::regex re;
     if (r.kind == Kind::Regex) re = std::regex(r.pattern, std::regex::ECMAScript | std::regex::icase);
-    const std::string pat = lower(r.pattern);
+    const std::string pat = str::lower(r.pattern);
     for (const auto& kv : ev.f) {
         const std::string& name = kv.first;
         const automation::Value& v = kv.second;
@@ -50,7 +50,7 @@ bool matchEvent(const Rule& r, const automation::Event& ev, std::string& matched
         switch (r.kind) {
         case Kind::Text:
             if (v.t != automation::Value::Str || (!r.column.empty() && name != r.column)) break;
-            hit = lower(text).find(pat) != std::string::npos; break;
+            hit = str::lower(text).find(pat) != std::string::npos; break;
         case Kind::Regex:
             if (v.t != automation::Value::Str || (!r.column.empty() && name != r.column)) break;
             hit = std::regex_search(text, re); break;

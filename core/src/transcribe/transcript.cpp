@@ -2,6 +2,7 @@
 #include "dect2/transcribe/transcript.h"
 #include "dect2/acars/acars_log.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -15,30 +16,6 @@
 namespace dect2 {
 
 namespace {
-
-std::string lower(const std::string& s) {
-    std::string o = s;
-    for (auto& c : o) c = (char)std::tolower((unsigned char)c);
-    return o;
-}
-
-std::string jesc(const std::string& s) {
-    std::string o;
-    o.reserve(s.size() + 2);
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\r': o += "\\r"; break;
-        case '\t': o += "\\t"; break;
-        default:
-            if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-            else o += (char)c;
-        }
-    }
-    return o;
-}
 
 // A flat JSON object of strings and numbers: key > raw value (strings unescaped). Enough for the lines this file writes.
 bool parseFlat(const std::string& s, std::vector<std::pair<std::string, std::string>>& kv) {
@@ -141,13 +118,13 @@ std::string transcriptToJson(const TranscriptEntry& e) {
     snprintf(b, sizeof b, "\"t\":%lld,\"f\":%.0f,\"d\":%.2f,\"p\":%.3f,\"n\":%d", (long long)e.wall, e.freqHz, e.durSec, (double)e.confidence, e.turn);
     j += b;
     if (!e.confidenceAvailable) j += ",\"ca\":false";
-    j += ",\"m\":\"" + jesc(e.mode) + "\",\"c\":\"" + jesc(e.channel) + "\",\"x\":\"" + jesc(e.text) + "\"";
-    if (!e.lang.empty()) j += ",\"l\":\"" + jesc(e.lang) + "\"";
-    if (!e.translation.empty()) j += ",\"tr\":\"" + jesc(e.translation) + "\"";
-    if (!e.speaker.empty()) j += ",\"s\":\"" + jesc(e.speaker) + "\"";
-    if (!e.callsign.empty()) j += ",\"cs\":\"" + jesc(e.callsign) + "\"";
-    if (!e.reg.empty()) j += ",\"r\":\"" + jesc(e.reg) + "\"";
-    if (!e.aircraft.empty()) j += ",\"a\":\"" + jesc(e.aircraft) + "\"";
+    j += ",\"m\":\"" + str::jsonEscape(e.mode) + "\",\"c\":\"" + str::jsonEscape(e.channel) + "\",\"x\":\"" + str::jsonEscape(e.text) + "\"";
+    if (!e.lang.empty()) j += ",\"l\":\"" + str::jsonEscape(e.lang) + "\"";
+    if (!e.translation.empty()) j += ",\"tr\":\"" + str::jsonEscape(e.translation) + "\"";
+    if (!e.speaker.empty()) j += ",\"s\":\"" + str::jsonEscape(e.speaker) + "\"";
+    if (!e.callsign.empty()) j += ",\"cs\":\"" + str::jsonEscape(e.callsign) + "\"";
+    if (!e.reg.empty()) j += ",\"r\":\"" + str::jsonEscape(e.reg) + "\"";
+    if (!e.aircraft.empty()) j += ",\"a\":\"" + str::jsonEscape(e.aircraft) + "\"";
     return j + "}";
 }
 
@@ -190,12 +167,12 @@ bool TranscriptStore::matches(const TranscriptEntry& e, const TranscriptFilter& 
         if (!hit) return false;
     }
     if (!f.airport.empty()) {
-        const std::string ap = lower(f.airport);
-        if (lower(e.channel).find(ap) == std::string::npos && lower(e.text).find(ap) == std::string::npos) return false;
+        const std::string ap = str::lower(f.airport);
+        if (str::lower(e.channel).find(ap) == std::string::npos && str::lower(e.text).find(ap) == std::string::npos) return false;
     }
     if (!f.query.empty()) {
-        const std::string hay = lower(e.text + " " + e.translation + " " + e.channel + " " + e.callsign + " " + e.reg + " " + e.aircraft);
-        std::istringstream in(lower(f.query));
+        const std::string hay = str::lower(e.text + " " + e.translation + " " + e.channel + " " + e.callsign + " " + e.reg + " " + e.aircraft);
+        std::istringstream in(str::lower(f.query));
         std::string w;
         while (in >> w) if (hay.find(w) == std::string::npos) return false;
     }
@@ -314,8 +291,6 @@ bool TranscriptStore::attachFile(const std::string& path, std::string* err) {
     if (dropped) rewriteLocked();
     return true;
 }
-
-void TranscriptStore::detachFile() { std::lock_guard<std::mutex> lk(mu_); path_.clear(); }
 
 std::string transcriptsTxt(std::vector<TranscriptEntry> v) {
     oldestFirst(v);

@@ -3,6 +3,7 @@
 
 // Satellite carrier and burst detection (see satdetect_live.h).
 #include "dect2/satmisc/satdetect_live.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/satmisc/line_tracker.h"
 #include "dect2/satmisc/sat_id.h"
 #include "dect2/satmisc/satdetect_tel.h"
@@ -82,12 +83,10 @@ struct SatDetectReceiver::Impl {
     std::vector<float> fold[kLags], foldMag;
     int foldCount = 0;
 
-    static int64_t nowUtc() { return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-
     void setup() {
         nIn = 0; nextPub = 0; ok = 0; bad = 0; ended.clear(); idTrack = 0; idBest = SdLine{}; lastIdSec = 0;
         const int64_t s = startReq.load();
-        baseUtc = s ? s : nowUtc();
+        baseUtc = s ? s : unixNow();
         pub = SatDetectTelemetry{};
         if (!sys || rate <= 0) return;
         const double thr = thrReq.load() > 0 ? thrReq.load() : sys->thresholdDb;

@@ -3,6 +3,7 @@
 
 // Tyre pressure sensors. Bytes are numbered from the first bit after the sync, MSB first.
 #include "../decoders.h"
+#include "dect2/common/str.h"
 #include "dect2/sensors/subghz_check.h"
 #include <cstdio>
 
@@ -10,13 +11,6 @@ namespace dect2::subghz {
 namespace {
 
 using Bytes = std::vector<uint8_t>;
-
-std::string hexText(const uint8_t* d, size_t n) {
-    static const char* digits = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
 
 Record rec(const char* model) {
     Record r;
@@ -63,7 +57,7 @@ int abarth(BitRows& rows, const RecordSink& sink) {
         const int t = b[6] - (q85 ? 55 : 50);
         if (q85 ? (t < -20 || t > 80) : (t < -50 || t > 125)) return kRejectContent;
         Record r = rec(q85 ? "Shenzhen-EGQQ85" : "Abarth-124Spider");
-        r.add("id", hexText(b.data(), 4)).add("flags", hexText(&b[4], 1)).add("pressure_kPa", b[5] * (q85 ? 3.0 : 1.38))
+        r.add("id", str::toHex(b.data(), 4, false)).add("flags", str::toHex(&b[4], 1, false)).add("pressure_kPa", b[5] * (q85 ? 3.0 : 1.38))
             .add("temperature_C", (double)t).add("status", b[7]).add("mic", q85 ? "CRC" : "CHECKSUM");
         return one(sink, r);
     });
@@ -81,8 +75,8 @@ int airpuxem(BitRows& rows, const RecordSink& sink) {
         const int raw = ((b[4] >> 3) & 1) << 9 | (b[4] >> 7) << 8 | b[5];
         const Bytes all = mc.extract(0, 88);
         Record r = rec("Airpuxem-TYH11EU6ZQ");
-        r.add("id", hexText(b.data(), 4)).add("position", b[4] & 7).add("flags", (b[4] >> 4) & 7).add("pressure_kPa", (double)(raw - 100))
-            .add("temperature_C", (double)(int8_t)b[6]).add("battery_V", b[7] * 0.02).add("code", hexText(all.data(), 11)).add("mic", "CRC");
+        r.add("id", str::toHex(b.data(), 4, false)).add("position", b[4] & 7).add("flags", (b[4] >> 4) & 7).add("pressure_kPa", (double)(raw - 100))
+            .add("temperature_C", (double)(int8_t)b[6]).add("battery_V", b[7] * 0.02).add("code", str::toHex(all.data(), 11, false)).add("mic", "CRC");
         return one(sink, r);
     });
 }
@@ -97,7 +91,7 @@ int ave(BitRows& rows, const RecordSink& sink) {
         static const double offset[4] = {47, 0, 18.2, 0}, scale[4] = {2.352, 2.352, 5.491, 5.491};
         const int mode = b[6] >> 6, batt = (b[6] >> 3) & 7;
         Record r = rec("AVE");
-        r.add("id", hexText(b.data(), 4)).add("mode", mode).add("pressure_kPa", (b[4] - offset[mode]) * scale[mode])
+        r.add("id", str::toHex(b.data(), 4, false)).add("mode", mode).add("pressure_kPa", (b[4] - offset[mode]) * scale[mode])
             .add("temperature_C", (double)(b[5] - 50)).add("battery_ok", batt != 7 ? 1 : 0)
             .add("battery_pct", batt == 7 ? 25 : batt == 6 ? 75 : 100).add("flags", b[6] & 7).add("mic", "CRC");
         return one(sink, r);
@@ -117,10 +111,10 @@ int bmwGen45(BitRows& rows, const RecordSink& sink) {
         const Bytes b = mc.extract(0, 8 * len);
         if (crc8(b.data(), len - 1, 0x2f, 0xaa) != b[len - 1]) return kRejectIntegrity;
         Record r = rec(bmw ? "BMW-GEN5" : "Audi-PressureAlert");
-        r.addIf(!bmw, "alert", "Alert Pressure increase/decrease !").add("brand", b[0]).add("id", hexText(&b[1], 4))
+        r.addIf(!bmw, "alert", "Alert Pressure increase/decrease !").add("brand", b[0]).add("id", str::toHex(&b[1], 4, false))
             .add("pressure_kPa", b[5] * 2.45).add("temperature_C", (double)(b[6] - 52));
         if (bmw) r.add("flags1", b[7]).add("flags2", b[8]).add("flags3", b[9]);
-        r.add("msg", hexText(b.data(), len)).add("mic", "CRC");
+        r.add("msg", str::toHex(b.data(), len, false)).add("mic", "CRC");
         return one(sink, r);
     });
 }
@@ -139,7 +133,7 @@ int bmwGen23(BitRows& rows, const RecordSink& sink) {
         const uint32_t id = (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3];
         Record r = rec(gen3 ? "BMW-GEN3" : "BMW-GEN2");
         r.add("id", id).add("uid", std::to_string(id)).add("pressure_kPa", (b[4] - 43) * 2.5).add("temperature_C", (double)(b[5] - 40))
-            .add("flags1", b[6]).add("flags2", b[7]).addIf(gen3, "flags3", b[8]).add("msg", hexText(b.data(), len)).add("mic", "CRC");
+            .add("flags1", b[6]).add("flags2", b[7]).addIf(gen3, "flags3", b[8]).add("msg", str::toHex(b.data(), len, false)).add("mic", "CRC");
         return one(sink, r);
     });
 }
@@ -153,7 +147,7 @@ int citroen(BitRows& rows, const RecordSink& sink) {
         if (xorBytes(&b[1], 9)) return kRejectIntegrity;
         if (!b[6] || !b[7]) return kRejectContent;
         Record r = rec("Citroen");
-        r.add("id", hexText(&b[1], 4)).add("state", hexText(b.data(), 1)).add("flags", b[5] >> 4).add("repeat", b[5] & 15)
+        r.add("id", str::toHex(&b[1], 4, false)).add("state", str::toHex(b.data(), 1, false)).add("flags", b[5] >> 4).add("repeat", b[5] & 15)
             .add("pressure_kPa", b[6] * 1.364).add("temperature_C", (double)(b[7] - 50)).add("maybe_battery", b[8]).add("mic", "CHECKSUM");
         return one(sink, r);
     });
@@ -170,8 +164,8 @@ int eeztire(BitRows& rows, const RecordSink& sink) {
     if ((sum & 0xff) != all[2]) return kRejectIntegrity;
     const bool inflate = d[5] & 0x20, fast = d[5] & 0x10;
     Record r = rec("EezTire-E618");
-    r.add("id", hexText(d, 3)).add("battery_ok", d[5] & 0x80 ? 0 : 1).add("pressure_kPa", ((d[6] & 1) << 8 | d[3]) * 2.5)
-        .add("temperature_C", (double)(d[4] - 50)).add("flags", hexText(d + 5, 2)).add("fast_leak", fast && !inflate ? 1 : 0)
+    r.add("id", str::toHex(d, 3, false)).add("battery_ok", d[5] & 0x80 ? 0 : 1).add("pressure_kPa", ((d[6] & 1) << 8 | d[3]) * 2.5)
+        .add("temperature_C", (double)(d[4] - 50)).add("flags", str::toHex(d + 5, 2, false)).add("fast_leak", fast && !inflate ? 1 : 0)
         .add("inflate", inflate ? 1 : 0).add("mic", "CHECKSUM");
     return one(sink, r);
 }
@@ -184,7 +178,7 @@ int elantra(BitRows& rows, const RecordSink& sink) {
         char flags[3];
         snprintf(flags, sizeof flags, "%x", b[6]);
         Record r = rec("Elantra2012");
-        r.add("id", hexText(&b[2], 4)).add("pressure_kPa", (double)(b[0] + 60)).add("temperature_C", (double)(b[1] - 50))
+        r.add("id", str::toHex(&b[2], 4, false)).add("pressure_kPa", (double)(b[0] + 60)).add("temperature_C", (double)(b[1] - 50))
             .add("battery_ok", b[6] & 2 ? 0 : 1).add("triggered", b[6] & 1).add("storage", (b[6] >> 2) & 1).add("flags", flags).add("mic", "CRC");
         return one(sink, r);
     });

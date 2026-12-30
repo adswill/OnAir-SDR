@@ -49,15 +49,6 @@ public:
         notFull_.notify_one();
         return true;
     }
-    bool tryPop(T& out) {
-        std::unique_lock<std::mutex> lk(m_);
-        if (q_.empty()) return false;
-        out = std::move(q_.front());
-        q_.pop_front();
-        lk.unlock();
-        notFull_.notify_one();
-        return true;
-    }
     // Drops everything queued (not what a consumer already took); returns how many
     size_t clear() {
         std::unique_lock<std::mutex> lk(m_);

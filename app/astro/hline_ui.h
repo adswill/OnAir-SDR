@@ -16,4 +16,3 @@ struct HlineIn {
 };
 enum class HlineTab { Velocity, Map, Pointing, Calibration, Log };
 void hlineTab(App& a, HlineTab t, const HlineIn& in);
-void hlineLog(const std::string& line);

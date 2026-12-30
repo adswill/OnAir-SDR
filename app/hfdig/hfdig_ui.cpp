@@ -6,6 +6,7 @@
 // lists what happened (ACTIVITY, on the right) and draws the spectrum and waterfall of the 8 kHz audio at the bottom, to tune the tones by eye.
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ham/ham_events_ui.h"
 #include "../hfbeacon/hfprop_ui.h"
 #include "../hfbeacon/iono_obs_ui.h"
@@ -395,11 +396,9 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     const dect2::HfdigTelemetry& t = a.rx.hfdig;
     const int dm = decMask(a);
     const SubMode* sm = curSub(a);
@@ -409,10 +408,7 @@ void status(App& a) {
     if (dm & 8) { lamp(dm == 8 && sm ? sm->name : "FT8/WSPR", on && t.ftx.total > 0 ? (t.ftx.clockWarn ? 2 : 1) : 0); flowNext(10 * gUi); }
     if (dm & 16) { lamp("HamDRM", on && t.hamdrm.state == 1 ? 1 : 0); flowNext(10 * gUi); }
     if (dm & 32) { lamp(sm ? sm->name : "Keyboard", on && t.kbd.state == 1 ? 1 : 0); flowNext(10 * gUi); }
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::hfdigSummary(t).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::hfdigSummary(t); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

@@ -5,6 +5,7 @@
 #include "dect2/net/chromecast.h"
 #include "dect2/net/swarm_net.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/timecompat.h"
 #include "netcompat.h"
 #include "tls_conn.h"
 #include <algorithm>
@@ -56,7 +57,6 @@ bool jsonStr(const std::string& j, const std::string& key, size_t from, std::str
     out = j.substr(p, e - p);
     return true;
 }
-int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool waitReadable(sock_t s, int ms) {
     return sockWait(s, false, ms) > 0;
 }
@@ -212,17 +212,17 @@ struct Chromecaster::Impl {
     // one message within ms, false on timeout / closed / bad
     bool recvMsg(CastMsg& m, int ms, bool& closed) {
         closed = false;
-        const int64_t end = nowMs() + ms;
+        const int64_t end = steadyNowMs() + ms;
         std::string buf;
         size_t need = 4;
         while (true) {
             while (buf.size() < need) {
-                if (!(conn && tls::pending(conn)) && !waitReadable(fd, (int)std::max<int64_t>(1, end - nowMs()))) return false;
+                if (!(conn && tls::pending(conn)) && !waitReadable(fd, (int)std::max<int64_t>(1, end - steadyNowMs()))) return false;
                 char t[4096];
                 const long k = rd(t, std::min(need - buf.size(), sizeof t));
                 if (k <= 0) { closed = true; return false; }
                 buf.append(t, (size_t)k);
-                if (nowMs() > end + 5000) return false;
+                if (steadyNowMs() > end + 5000) return false;
             }
             if (need == 4) {
                 need = 4 + ((size_t)(uint8_t)buf[0] << 24 | (size_t)(uint8_t)buf[1] << 16 | (size_t)(uint8_t)buf[2] << 8 | (uint8_t)buf[3]);
@@ -286,8 +286,8 @@ struct Chromecaster::Impl {
         quit = false; transport.clear(); session.clear();
         CastMsg m; bool closed = false;
         if (!send(kNsConn, "receiver-0", ccConnectPayload()) || !send(kNsRecv, "receiver-0", ccLaunchPayload(1))) { err = d.name + " closed the connection"; closeAll(); return false; }
-        const int64_t t1 = nowMs() + 12000;
-        while (transport.empty() && nowMs() < t1) {
+        const int64_t t1 = steadyNowMs() + 12000;
+        while (transport.empty() && steadyNowMs() < t1) {
             if (!recvMsg(m, 2000, closed)) { if (closed) break; continue; }
             if (m.ns == kNsBeat && m.payload.find("\"PING\"") != std::string::npos) send(kNsBeat, m.src, "{\"type\":\"PONG\"}");
             else if (m.ns == kNsRecv) {
@@ -298,8 +298,8 @@ struct Chromecaster::Impl {
         if (transport.empty()) { err = d.name + " did not start its media player"; DIAG(514735, "The Chromecast %s did not report the media receiver after LAUNCH.", d.name.c_str()); closeAll(); return false; }
         if (!send(kNsConn, transport, ccConnectPayload()) || !send(kNsMedia, transport, ccLoadPayload(2, url, ct, title, session))) { err = d.name + " closed the connection"; closeAll(); return false; }
         bool ok = false;
-        const int64_t t2 = nowMs() + 10000;
-        while (!ok && nowMs() < t2) {
+        const int64_t t2 = steadyNowMs() + 10000;
+        while (!ok && steadyNowMs() < t2) {
             if (!recvMsg(m, 2000, closed)) { if (closed) break; continue; }
             if (m.ns == kNsBeat && m.payload.find("\"PING\"") != std::string::npos) send(kNsBeat, m.src, "{\"type\":\"PONG\"}");
             else if (m.ns == kNsMedia) {
@@ -312,12 +312,12 @@ struct Chromecaster::Impl {
         if (!ok) { err = d.name + " did not start playing"; closeAll(); return false; }
         live = true;
         if (!kBrowserNoNet) beat = std::thread([this] {   // heartbeat: ping every 5 s, answer its pings, until stop
-            int64_t next = nowMs() + 5000;
+            int64_t next = steadyNowMs() + 5000;
             while (!quit) {
                 CastMsg x; bool cl = false;
                 if (recvMsg(x, 500, cl)) { if (x.ns == kNsBeat && x.payload.find("\"PING\"") != std::string::npos) send(kNsBeat, x.src, "{\"type\":\"PONG\"}"); }
                 else if (cl) { live = false; return; }
-                if (nowMs() >= next) { next = nowMs() + 5000; if (!send(kNsBeat, "receiver-0", "{\"type\":\"PING\"}")) { live = false; return; } }
+                if (steadyNowMs() >= next) { next = steadyNowMs() + 5000; if (!send(kNsBeat, "receiver-0", "{\"type\":\"PING\"}")) { live = false; return; } }
             }
         });
         return true;
@@ -337,9 +337,9 @@ struct Chromecaster::Impl {
                 sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons(5353); inet_pton(AF_INET, "224.0.0.251", &to.sin_addr);
                 sockSendTo(s, q.data(), q.size(), to);
             }
-            const int64_t end = nowMs() + 3000;
-            while (nowMs() < end && seen.size() < 32) {
-                if (!waitReadable(s, (int)std::max<int64_t>(1, end - nowMs()))) break;
+            const int64_t end = steadyNowMs() + 3000;
+            while (steadyNowMs() < end && seen.size() < 32) {
+                if (!waitReadable(s, (int)std::max<int64_t>(1, end - steadyNowMs()))) break;
                 unsigned char b[4096]; sockaddr_in from{}; socklen_t fl = sizeof from;
 #ifdef _WIN32
                 int n = recvfrom(s, (char*)b, (int)sizeof b, 0, (sockaddr*)&from, &fl);

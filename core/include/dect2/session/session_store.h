@@ -104,11 +104,9 @@ public:
     void setModeName(uint16_t mode, const std::string& name);   // "DMR": the name used in the summary events and exports
     std::string modeName(uint16_t mode) const;
     void setLimits(const DbLimits& l);
-    void setRetention(const RetentionPolicy& r);
     RetentionPolicy retention() const;
     void setEngine(automation::Engine* eng);   // where the summary events go (default: automation::global())
     void setEventsPerSecond(int n);
-    void setLibraryRoots(const std::vector<std::string>& audio, const std::vector<std::string>& iq);   // where the retention may delete files
 
     // ---- the visible state and the settings
     // "Logging: ON" / "Logging: OFF": what the mode header shows (docs/MODE-EXPERIENCE.md, 2.7). The first-run notice explains what is saved and where;

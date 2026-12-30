@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/inmc/inmc_egc.h"
+#include "dect2/common/str.h"
 #include <cctype>
 #include <vector>
 
@@ -9,7 +10,6 @@ namespace dect2 {
 namespace inmc {
 
 namespace {
-std::string up(const std::string& s) { std::string o = s; for (auto& c : o) c = (char)std::toupper((unsigned char)c); return o; }
 bool has(const std::string& u, const char* w) { return u.find(w) != std::string::npos; }
 bool wordAt(const std::string& u, size_t i, size_t n) {   // the letters at [i, i+n) form a whole word
     return (i == 0 || !std::isalnum((unsigned char)u[i - 1])) && (i + n >= u.size() || !std::isalnum((unsigned char)u[i + n]));
@@ -22,7 +22,7 @@ std::string romanNumeral(int n) {
 }
 
 int areaNumberFromText(const std::string& s0) {
-    const std::string s = up(s0);
+    const std::string s = str::upper(s0);
     if (s.empty() || s.size() > 5) return 0;
     if (std::isdigit((unsigned char)s[0])) {
         int v = 0;
@@ -35,7 +35,7 @@ int areaNumberFromText(const std::string& s0) {
 
 EgcInfo classifyEgc(int service, int priority, const std::string& text) {
     EgcInfo r;
-    const std::string u = up(text);
+    const std::string u = str::upper(text);
     // the area: the first "NAVAREA x" / "METAREA x" (x a Roman numeral or a number); a message that names both keeps the first
     for (size_t i = 0; i + 7 <= u.size() && r.areaNumber == 0; i++) {
         const bool nav = u.compare(i, 7, "NAVAREA") == 0, met = u.compare(i, 7, "METAREA") == 0;

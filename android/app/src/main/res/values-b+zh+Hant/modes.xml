@@ -789,7 +789,7 @@
         <item>DFCW 雙頻慢莫爾斯電碼：所有元素的長度相同，一個頻率上有點，第二個頻率上有破折號，字母之間有間隙。鍵控音和解碼文本的頻譜圖</item>
         <item>FSK441 流星散射（882 / 1323 / 1764 / 2205 Hz 下有 4 個音調，441 波特率，每個字符有 3 個音調）：找到雜訊上方的短 ping、調諧誤差和滴計時，并列印其中的內容</item>
         <item>ISCAT-A 和 ISCAT-B（WSJT、42 音調、帶有 Costas 同步和長度符號的 24 符號訊框）用于散射和飛機散射：自動發現變體、調諧錯誤和消息</item>
-        <item>PI4（PA0NHC，4-FSK，186 ms 146 個符號，速率 1/2 K = 32 代碼，8 個字符）：10 GHz 和 24 GHz 頻段的微波信標模式；自動找到同步、頻率和消息。轉換器將頻段引入接收機</item>
+        <item>PI4（OZ2M，4-FSK，146 個 1/6 秒的符號，速率 1/2 K = 32 碼，8 個字符）：50 MHz 至微波頻段的信標模式，每分鐘開始時發送；自動找到同步、頻率和消息。轉換器將頻段引入接收機</item>
         <item>Throb 和 ThrobX（一次一個或兩個音調，共 9 或 11 個，符號為 1、0.5 或 0.25 秒）：自動找到音調梳、變體和時間，并在出現時列印文本</item>
         <item>SuperSID：來自支援 VLF 的無線電的 VLF 海軍發射機（NAA、NLK、NPM、NWC、DHO38、GQD、HWU、ICV ...）的強度，每 5 秒一個值，以及電臺在 10 分鐘內跳躍時的標記：低電離層中太陽耀斑的特征</item>
         <item>Riometer：在抑制干擾的情況下測量的 30 MHz 附近的宇宙無線電雜訊，與每恒星小時的靜日曲線相比，以便電離層吸收（地磁或粒子事件）以 dB 為單位顯示。需要固定增益接收器、仰視天線以及一到兩天的時間來構建曲線</item>
@@ -1785,7 +1785,7 @@
         <item>dfcw dual frequency cw slow morse grabber spectrogram lf 136 137 amateur 慢速 CW，137.5 kHz</item>
         <item>fsk441 meteor scatter wsjt ping 144 50 6m 2m amateur 流星余跡散射，144.140 MHz</item>
         <item>iscat wsjt scatter aircraft 42 tone costas amateur 散射，144.140 MHz</item>
-        <item>pi4 pa0nhc microwave beacon 10 ghz 24 ghz 4fsk jt4 wspr amateur 微波信標，10 GHz</item>
+        <item>pi4 pharusignis4 oz2m oz7igy microwave beacon 10 ghz 24 ghz 4fsk jt4 wspr amateur 微波信標，10 GHz</item>
         <item>throb throbx fldigi two tone keyboard hf amateur digital 鍵盤聊天，14.075 MHz</item>
         <item>supersid sid vlf solar flare sudden ionospheric disturbance naa nlk npm nwc dho38 gqd hwu icv ionosphere stanford VLF 電臺，15 - 30 kHz</item>
         <item>riometer cosmic noise absorption ionosphere aurora geomagnetic storm sidereal quiet day curve 30 mhz 宇宙雜訊，30 MHz</item>

@@ -27,7 +27,7 @@ std::string learnedText(const dect2::MobitexTelemetry& t) {
 
 void presets(App& a) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("MOBITEX: receive only, 8 kbit/s GMSK, the frequency is set in the tuning bar"));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("MOBITEX: receive only, 8 kbit/s GMSK, the frequency is set in the tuning bar")); ImGui::PopTextWrapPos(); }
     flowNext(8 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##mobclr", tr("Clear"));
     if (ImGui::Button(cl)) a.engine.mobitexRx().clearResults();
@@ -86,9 +86,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Frames"), !on ? 0 : a.rx.mobitexTel.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

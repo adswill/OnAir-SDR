@@ -7,6 +7,7 @@
 #include "dect2/source/bluefile.h"
 #include "dect2/files/files_proto.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -84,13 +85,11 @@ IqFileTxSink::IqFileTxSink(const IqFileTxConfig& c) : cfg_(c) {}
 IqFileTxSink::~IqFileTxSink() { close(); }
 
 namespace {
-void put32(unsigned char* b, uint32_t v) { b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8); b[2] = (unsigned char)(v >> 16); b[3] = (unsigned char)(v >> 24); }
-void put16(unsigned char* b, uint16_t v) { b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8); }
 void wavHeader(unsigned char* h, uint32_t rate, uint64_t dataBytes) {
     const uint32_t d = (uint32_t)std::min<uint64_t>(dataBytes, 0xFFFFFFFFull - 36);
-    memcpy(h, "RIFF", 4); put32(h + 4, 36 + d); memcpy(h + 8, "WAVEfmt ", 8); put32(h + 16, 16);
-    put16(h + 20, 1); put16(h + 22, 2); put32(h + 24, rate); put32(h + 28, rate * 4); put16(h + 32, 4); put16(h + 34, 16);
-    memcpy(h + 36, "data", 4); put32(h + 40, d);
+    memcpy(h, "RIFF", 4); endian::storeLe32(h + 4, 36 + d); memcpy(h + 8, "WAVEfmt ", 8); endian::storeLe32(h + 16, 16);
+    endian::storeLe16(h + 20, 1); endian::storeLe16(h + 22, 2); endian::storeLe32(h + 24, rate); endian::storeLe32(h + 28, rate * 4); endian::storeLe16(h + 32, 4); endian::storeLe16(h + 34, 16);
+    memcpy(h + 36, "data", 4); endian::storeLe32(h + 40, d);
 }
 }
 
@@ -173,7 +172,7 @@ bool IqFileTxSink::write(const cf32* x, size_t n, std::string& err) {
         for (size_t i = 0; i < n; i++) {
             const int re = (int)std::lrintf(std::max(-1.f, std::min(1.f, x[i].real())) * 32767.f);
             const int im = (int)std::lrintf(std::max(-1.f, std::min(1.f, x[i].imag())) * 32767.f);
-            put16(&buf[i * 4], (uint16_t)(int16_t)re); put16(&buf[i * 4 + 2], (uint16_t)(int16_t)im);
+            endian::storeLe16(&buf[i * 4], (uint16_t)(int16_t)re); endian::storeLe16(&buf[i * 4 + 2], (uint16_t)(int16_t)im);
         }
         data = buf.data(); bytes = buf.size();
         break;

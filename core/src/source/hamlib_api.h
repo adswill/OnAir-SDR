@@ -15,7 +15,6 @@
 #include <hamlib/rig.h>
 namespace dect2 {
 inline bool hamlibLibLoad(std::string&) { return true; }   // linked: always there
-inline std::string hamlibLibPath() { return "linked at build time"; }
 }
 #else
 #include <cstdint>
@@ -111,6 +110,5 @@ using namespace hamdyn;
 // Loads the library once (a failure is tried again at most every 5 s, so a DLL added while OnAir runs is found). False: err says what was
 // looked for and where to put it.
 bool hamlibLibLoad(std::string& err);
-std::string hamlibLibPath();   // the file that was loaded ("" before)
 }   // namespace dect2
 #endif

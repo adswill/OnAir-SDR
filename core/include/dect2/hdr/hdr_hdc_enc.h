@@ -15,7 +15,6 @@ namespace dect2 { namespace hdr {
 
 bool hdcEncoderAvailable(std::string* path = nullptr, std::string* problem = nullptr);   // as hdcAvailable(): problem "" = no file found
 bool hdcEncoderRescan();
-std::vector<std::string> hdcEncoderFileNames();
 
 // One programme: 44.1 kHz stereo in, HDC packets out, each 2048 samples and at most maxBytes() long
 class HdcFeed {

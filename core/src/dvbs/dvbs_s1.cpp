@@ -30,8 +30,6 @@ void alignStart(int rate, int s0, int& drop, int& phase) {
 }
 } // namespace
 
-int s1PeriodSymbols(int rate) { return kSymPer[rate]; }
-
 // ============================================================================ sync bytes
 int s1FindSync(const std::vector<uint8_t>& bits, int& bestOff, int& bestPos, bool& inverted, int& blocks) {
     int bestScore = 0, bestPol = 0;

@@ -8,6 +8,7 @@
 #include <cstring>
 #include "dect2/common/crc.h"
 #include "dect2/common/str.h"
+#include "dect2/common/endian.h"
 
 namespace dect2 {
 namespace ant {
@@ -204,13 +205,11 @@ const char* batteryStatusName(int s) {
     switch (s) { case 1: return "new"; case 2: return "good"; case 3: return "ok"; case 4: return "low"; case 5: return "critical"; default: return "unknown"; }
 }
 
-static int u16(const uint8_t* p) { return p[0] | p[1] << 8; }
-
 static void commonPage(Reading& r, const uint8_t* p, char* b, size_t bn) {
     // the manufacturer and product pages every profile shares (80, 81, 82)
     if (r.page == 80) {
         r.pageName = "Manufacturer";
-        r.hwRev = p[3]; r.manufacturer = u16(p + 4); r.model = u16(p + 6);
+        r.hwRev = p[3]; r.manufacturer = endian::loadLe16(p + 4); r.model = endian::loadLe16(p + 6);
         const char* m = manufacturerName(r.manufacturer);
         snprintf(b, bn, "%s%s%s, model %d, hardware rev %d", m[0] ? m : "manufacturer ", m[0] ? "" : std::to_string(r.manufacturer).c_str(), "", r.model, r.hwRev);
         r.text = b;
@@ -241,17 +240,17 @@ Reading decodePayload(int type, const uint8_t p[kPayload]) {
     switch (type) {
     case HeartRate: {
         // every page carries the heart rate fields in bytes 4 - 7
-        r.beatTimeSec = u16(p + 4) / 1024.0;
+        r.beatTimeSec = endian::loadLe16(p + 4) / 1024.0;
         r.beatCount = p[6];
         r.heartRate = p[7];
         char extra[120] = "";
         switch (r.page) {
         case 0: r.pageName = "Heart rate"; break;
         case 1: r.pageName = "Operating time"; r.operatingTimeSec = (double)(p[1] | p[2] << 8 | p[3] << 16) * 2; snprintf(extra, sizeof extra, ", on for %.1f h", r.operatingTimeSec / 3600); break;
-        case 2: { r.pageName = "Manufacturer"; r.manufacturer = p[1]; r.serial = u16(p + 2); const char* m = manufacturerName(r.manufacturer);
+        case 2: { r.pageName = "Manufacturer"; r.manufacturer = p[1]; r.serial = endian::loadLe16(p + 2); const char* m = manufacturerName(r.manufacturer);
                   snprintf(extra, sizeof extra, ", %s%s serial %d", m[0] ? m : "manufacturer ", m[0] ? "," : std::to_string(r.manufacturer).c_str(), r.serial); break; }
         case 3: r.pageName = "Product"; r.hwRev = p[1]; r.swRev = p[2]; r.model = p[3]; snprintf(extra, sizeof extra, ", hw %d sw %d model %d", r.hwRev, r.swRev, r.model); break;
-        case 4: { r.pageName = "Previous beat"; const double prev = u16(p + 2) / 1024.0; double rr = r.beatTimeSec - prev; if (rr < 0) rr += 64; r.rrIntervalSec = rr;
+        case 4: { r.pageName = "Previous beat"; const double prev = endian::loadLe16(p + 2) / 1024.0; double rr = r.beatTimeSec - prev; if (rr < 0) rr += 64; r.rrIntervalSec = rr;
                   snprintf(extra, sizeof extra, ", R-R %.0f ms", rr * 1000); break; }
         case 5: r.pageName = "Swim interval"; snprintf(extra, sizeof extra, ", interval average %d bpm, max %d bpm", p[1], p[2]); break;
         case 6: r.pageName = "Capabilities"; snprintf(extra, sizeof extra, ", features 0x%02X enabled 0x%02X", p[2], p[3]); break;
@@ -268,17 +267,17 @@ Reading decodePayload(int type, const uint8_t p[kPayload]) {
     case BikeSpeedCadence:
         r.page = -1; r.toggle = false;   // this profile has no page byte: all 8 bytes are counters
         r.pageName = "Speed and cadence";
-        r.cadenceEventTime = u16(p); r.cadenceRevs = u16(p + 2); r.speedEventTime = u16(p + 4); r.speedRevs = u16(p + 6);
+        r.cadenceEventTime = endian::loadLe16(p); r.cadenceRevs = endian::loadLe16(p + 2); r.speedEventTime = endian::loadLe16(p + 4); r.speedRevs = endian::loadLe16(p + 6);
         snprintf(b, sizeof b, "cadence %d revs at %.3f s, wheel %d revs at %.3f s", r.cadenceRevs, r.cadenceEventTime / 1024.0, r.speedRevs, r.speedEventTime / 1024.0);
         r.text = b;
         break;
     case BikeCadence: case BikeSpeed: {
         r.pageName = type == BikeCadence ? "Cadence" : "Speed";
-        if (type == BikeCadence) { r.cadenceEventTime = u16(p + 4); r.cadenceRevs = u16(p + 6); }
-        else { r.speedEventTime = u16(p + 4); r.speedRevs = u16(p + 6); }
+        if (type == BikeCadence) { r.cadenceEventTime = endian::loadLe16(p + 4); r.cadenceRevs = endian::loadLe16(p + 6); }
+        else { r.speedEventTime = endian::loadLe16(p + 4); r.speedRevs = endian::loadLe16(p + 6); }
         char extra[100] = "";
         if (r.page == 1) { r.operatingTimeSec = (double)(p[1] | p[2] << 8 | p[3] << 16) * 2; snprintf(extra, sizeof extra, ", on for %.1f h", r.operatingTimeSec / 3600); }
-        else if (r.page == 2) { r.manufacturer = p[1]; r.serial = u16(p + 2); snprintf(extra, sizeof extra, ", %s serial %d", manufacturerName(r.manufacturer)[0] ? manufacturerName(r.manufacturer) : "manufacturer", r.serial); }
+        else if (r.page == 2) { r.manufacturer = p[1]; r.serial = endian::loadLe16(p + 2); snprintf(extra, sizeof extra, ", %s serial %d", manufacturerName(r.manufacturer)[0] ? manufacturerName(r.manufacturer) : "manufacturer", r.serial); }
         else if (r.page == 3) { r.hwRev = p[1]; r.swRev = p[2]; r.model = p[3]; snprintf(extra, sizeof extra, ", hw %d sw %d model %d", r.hwRev, r.swRev, r.model); }
         snprintf(b, sizeof b, "%d revs at %.3f s%s", type == BikeCadence ? r.cadenceRevs : r.speedRevs, (type == BikeCadence ? r.cadenceEventTime : r.speedEventTime) / 1024.0, extra);
         r.text = b;
@@ -288,7 +287,7 @@ Reading decodePayload(int type, const uint8_t p[kPayload]) {
         if (r.page == 0x10) {
             r.pageName = "Power";
             r.powerEvents = p[1]; r.pedalPowerPct = p[2] == 0xFF ? -1 : (p[2] & 0x7F); r.instCadenceRpm = p[3] == 0xFF ? -1 : p[3];
-            r.accumPowerW = u16(p + 4); r.instPowerW = u16(p + 6);
+            r.accumPowerW = endian::loadLe16(p + 4); r.instPowerW = endian::loadLe16(p + 6);
             snprintf(b, sizeof b, "%d W%s%s", r.instPowerW, r.instCadenceRpm >= 0 ? (", " + std::to_string(r.instCadenceRpm) + " rpm").c_str() : "",
                      r.pedalPowerPct >= 0 ? (", " + std::to_string(r.pedalPowerPct) + "% " + ((p[2] & 0x80) ? "right" : "pedal")).c_str() : "");
             r.text = b;
@@ -317,7 +316,7 @@ Reading decodePayload(int type, const uint8_t p[kPayload]) {
     case Environment:
         if (r.page == 1) {
             r.pageName = "Temperature";
-            const int16_t cur = (int16_t)u16(p + 6);
+            const int16_t cur = (int16_t)endian::loadLe16(p + 6);
             r.temperatureC = cur / 100.0;
             const int lo = (p[3] | (p[4] & 0x0F) << 8), hi = ((p[4] >> 4) | p[5] << 4);
             const double lo24 = (lo & 0x800 ? lo - 0x1000 : lo) / 10.0, hi24 = (hi & 0x800 ? hi - 0x1000 : hi) / 10.0;

@@ -96,7 +96,6 @@ public:
     void setKey(const std::string& key);
     void setOpts(const MatchOpts& mo, const PropModel& pm);
     void setRefs(const std::vector<RefTx>& refs);   // the references the stations may use (by id)
-    void setAllowed(const std::vector<uint32_t>& ids) { allowed_ = ids; }   // empty: any station that knows the key
     enum class In { Ok, Auth, Replay, Malformed, NotAllowed, Full };
     In ingest(const uint8_t* d, size_t n, int64_t nowNs);   // one datagram
     void local(const Packet& p, int64_t nowNs);              // the server's own station, no encoding

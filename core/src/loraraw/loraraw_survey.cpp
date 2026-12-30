@@ -3,6 +3,7 @@
 
 // Wideband LoRa survey (loraraw_survey.h).
 #include "dect2/loraraw/loraraw_survey.h"
+#include "dect2/dsp/scalar_math.h"
 #include "loraraw_bank.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/lorawan/lorawan_plan.h"
@@ -19,12 +20,6 @@ namespace lora {
 using namespace detail;
 
 namespace {
-
-double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::sort(v.begin(), v.end());
-    return v[v.size() / 2];
-}
 
 const uint8_t kCommonSync[] = {0x12, 0x34, 0x2B, 0x14, 0x44, 0x24, 0x16, 0x18, 0x22};
 
@@ -253,7 +248,7 @@ SurveyResult loraSurvey(const cf32* x, size_t n, double fs, const SurveyOptions&
                     if (e.cr == 0) e.cr = q.cr;
                     if (f->crcOk && e.sample.empty()) e.sample.assign(f->payload.begin(), f->payload.begin() + (long)std::min<size_t>(32, f->payload.size()));
                 }
-                e.snrDb = median(snr); e.cfoHz = median(cfo);
+                e.snrDb = dsp::upperMedian(snr); e.cfoHz = dsp::upperMedian(cfo);
                 e.firstSec = first; e.lastSec = last;
                 e.dutyPct = 100.0 * e.airtimeSec / r.seconds;
                 e.freqHz = o.centerHz > 0 ? o.centerHz + c.off + e.cfoHz : 0;

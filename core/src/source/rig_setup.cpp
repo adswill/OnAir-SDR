@@ -20,7 +20,6 @@ namespace dect2 {
 
 namespace {
 
-std::string lower(const std::string& s) { return dect2::str::lower(s); }
 // lower case with spaces, dashes, underscores, dots and slashes removed: "IC-R8600" and "ic r8600" compare equal
 std::string squash(const std::string& s) {
     std::string r;
@@ -144,7 +143,7 @@ int rigDefaultBaud(const RigModelInfo& m) {
 
 bool looksLikeNetworkRigPath(const std::string& path) {
     if (path.empty() || path[0] == '/' || path[0] == '\\') return false;
-    if (startsWith(lower(path), "com") && allDigits(path.substr(3))) return false;
+    if (startsWith(str::lower(path), "com") && allDigits(path.substr(3))) return false;
     const size_t c = path.rfind(':');
     if (c == std::string::npos || c == 0 || c + 1 >= path.size()) return false;
     if (!allDigits(path.substr(c + 1))) return false;
@@ -170,7 +169,7 @@ std::vector<SerialPortInfo> filterSerialPorts(PortPlatform platform, const std::
     if (platform == PortPlatform::Mac) {
         for (const auto& e : devEntries) {
             if (!startsWith(e, "cu.")) continue;
-            const std::string l = lower(e);
+            const std::string l = str::lower(e);
             if (l.find("bluetooth") != std::string::npos || l.find("debug-console") != std::string::npos || l.find("wlan-debug") != std::string::npos) continue;
             SerialPortInfo p;
             p.path = "/dev/" + e;
@@ -205,7 +204,7 @@ std::vector<SerialPortInfo> filterSerialPorts(PortPlatform platform, const std::
         }
     } else {
         for (const auto& e : devEntries) {
-            const std::string l = lower(e);
+            const std::string l = str::lower(e);
             if (!startsWith(l, "com") || !allDigits(e.substr(3))) continue;
             SerialPortInfo p;
             p.path = "COM" + e.substr(3);
@@ -215,7 +214,7 @@ std::vector<SerialPortInfo> filterSerialPorts(PortPlatform platform, const std::
         }
         for (const auto& n : named) {
             for (auto& o : out)
-                if (lower(o.path) == lower(n.first) && !n.second.empty()) { o.display = o.path + "  (" + n.second + ")"; o.usb = lower(n.second).find("usb") != std::string::npos; }
+                if (str::lower(o.path) == str::lower(n.first) && !n.second.empty()) { o.display = o.path + "  (" + n.second + ")"; o.usb = str::lower(n.second).find("usb") != std::string::npos; }
         }
     }
     auto rank = [&](const SerialPortInfo& p) { return platform == PortPlatform::Linux && p.path.find("/dev/ttyS") == 0 ? 2 : (p.usb ? 0 : 1); };
@@ -243,7 +242,7 @@ std::vector<SerialPortInfo> listSerialPorts() {
             data[dl < sizeof data ? dl : sizeof data - 1] = 0;
             coms.push_back(data);
             // the value name is the driver's device: \Device\USBSER000, \Device\Silabser0, \Device\VCP0, \Device\Serial0 (a real COM port)
-            const std::string l = lower(name);
+            const std::string l = str::lower(name);
             std::string friendly;
             if (l.find("usbser") != std::string::npos) friendly = "USB serial";
             else if (l.find("silabser") != std::string::npos) friendly = "USB serial (Silicon Labs)";

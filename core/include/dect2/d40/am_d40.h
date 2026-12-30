@@ -13,6 +13,7 @@
 //                        bundles a third party schedule, the user loads his own (e.g. a EiBi export).
 #pragma once
 #include <algorithm>
+#include "dect2/dsp/scalar_math.h"
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
@@ -22,7 +23,6 @@
 namespace dect2::d40 {
 
 namespace detail {
-inline double medianOf(std::vector<double> v) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
 inline double pctOf(std::vector<double> v, double p) { if (v.empty()) return 0; std::sort(v.begin(), v.end()); return v[std::min(v.size() - 1, (size_t)(p * (double)(v.size() - 1) + 0.5))]; }
 }
 
@@ -38,7 +38,7 @@ inline CarrierOffset carrierOffset(const std::vector<float>& db, double binHz, d
     const double den = a - 2 * b + c;
     const double d = std::fabs(den) > 1e-9 ? 0.5 * (a - c) / den : 0.0;
     std::vector<double> all(db.begin(), db.end());
-    if (b - detail::medianOf(all) < 15) return r;
+    if (b - dsp::upperMedian(all) < 15) return r;
     r.ok = true;
     r.carrierKhz = centreKhz + ((pk + d) - n / 2) * binHz / 1000.0;
     double best = 1e9;
@@ -62,7 +62,7 @@ inline std::vector<Tone> findHeterodynes(const std::vector<float>& audioDb, doub
         if (!(v > audioDb[(size_t)i - 1] && v >= audioDb[(size_t)i + 1])) continue;
         std::vector<double> nb;
         for (int k = -40; k <= 40; k++) if (std::abs(k) > 3 && i + k >= 0 && i + k < n) nb.push_back(audioDb[(size_t)(i + k)]);
-        const double prom = v - detail::medianOf(nb);
+        const double prom = v - dsp::upperMedian(nb);
         if (prom < minProminenceDb) continue;
         // narrow: 3 bins away must be well below (speech harmonics and music are wider)
         if (v - std::max<double>(audioDb[(size_t)i - 3], audioDb[(size_t)i + 3]) < 10) continue;
@@ -110,9 +110,9 @@ public:
         const int wi = w * 8 / 10;
         for (int k = -wi; k <= wi; k++) { in.push_back(sm[(size_t)(c + k)]); raw.push_back(db[(size_t)(c + k)]); }
         for (int k = w + w / 2; k < w + w; k++) if (c + k < n) edge.push_back(sm[(size_t)(c + k)]);
-        const double top = detail::pctOf(raw, 1.0), med = detail::medianOf(in);
+        const double top = detail::pctOf(raw, 1.0), med = dsp::upperMedian(in);
         const double p10 = detail::pctOf(in, 0.1), p90 = detail::pctOf(in, 0.9);
-        const double floorDb = edge.empty() ? p10 : detail::medianOf(edge);
+        const double floorDb = edge.empty() ? p10 : dsp::upperMedian(edge);
         Kind v = Unknown;
         if (med - floorDb < 6) return kind;   // nothing there
         if (top - med > 20) v = Am;           // a carrier line

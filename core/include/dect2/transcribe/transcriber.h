@@ -124,7 +124,6 @@ public:
     void configure(const TranscribeConfig& c);
     TranscribeConfig config() const;
     void setBackend(std::shared_ptr<SpeechBackend> b);
-    bool hasBackend() const;
     // The audio of a source: mono floats at `rate`. Cheap; never waits for the speech engine.
     void feed(const SourceInfo& src, const float* mono, size_t n, int rate, int64_t wallMs);
     void endSource(int64_t key, int64_t wallMs);         // the channel went away: finish its transmission
@@ -136,7 +135,6 @@ public:
     bool active() const;                                  // a transmission is being cut or transcribed now
     void waitIdle();                                      // tests: until the queue is empty and nothing runs
     void setSynchronous(bool on);                         // tests: the work runs in feed(), no threads
-    void clearStats();
     void shutdown();                                      // the program is ending: aborts the running transcription, stops the workers and waits for them
 
 private:

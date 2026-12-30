@@ -13,6 +13,7 @@
 #ifdef __EMSCRIPTEN__
 
 #include "dect2/codec/wasm_module.h"
+#include "dect2/common/str.h"
 
 #include <algorithm>
 #include <cctype>
@@ -43,12 +44,10 @@ struct Slot {
 };
 Slot gSlot[kKinds] = {{"libfaad"}, {"libfaad_hdc"}, {"libfdk-aac"}, {"libcodec2"}, {"libonair_dra"}, {"libmp3lame"}};
 
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-
 // Which library a file name asks for (any folder, any extension or version number)
 Kind kindOf(const char* path) {
     if (!path) return kKinds;
-    std::string b = lower(std::filesystem::path(path).filename().string());
+    std::string b = dect2::str::lower(std::filesystem::path(path).filename().string());
     const auto has = [&](const char* p) { return b.rfind(p, 0) == 0; };
     if (has("libfaad_hdc") || has("libfaad2-hdc") || has("faad_hdc") || has("faad2-hdc")) return FaadHdc;
     if (has("libfaad") || has("faad")) return Faad;
@@ -450,7 +449,7 @@ static const char* const kNative[] = {"airspyhf", "airspy", "rtlsdr"};   // (air
 static int gNativeHandle[3];
 static int nativeOf(const char* path) {
     if (!path || !onair_native_web_symbol) return -1;
-    std::string b = lower(std::filesystem::path(path).filename().string());
+    std::string b = dect2::str::lower(std::filesystem::path(path).filename().string());
     if (b.rfind("lib", 0) == 0) b = b.substr(3);
     for (int i = 0; i < 3; i++) if (b.rfind(kNative[i], 0) == 0) return i;
     return -1;

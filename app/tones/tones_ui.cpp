@@ -5,6 +5,7 @@
 // spectrum, the 50 CTCSS tones as bars, a history of everything heard (CTCSS, DCS, DTMF, five-tone calls, SELCAL, two-tone pages) and the gate
 // that opens the sound only for a chosen tone or code. Input is an FM channel from a radio or, from a sound-card source, audio.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../d40/d40_ui.h"
 #include "../ui/msglog_ui.h"
 #include "dect2/tones/tones_proto.h"
@@ -12,7 +13,6 @@
 #include "dect2/tones/tones_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -60,13 +60,6 @@ void save() {
 }
 
 bool live(const App& a) { return a.rx.standard == 90; }   // the engine reports its standard code minus one
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string clockText(int64_t sec) {
     const time_t t = (time_t)sec;
@@ -257,9 +250,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Audio"), !on ? 0 : a.rx.tones.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("CTCSS / DCS", !on ? 0 : (a.rx.tones.ctcssIdx >= 0 || a.rx.tones.dcsCode >= 0) ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Gate"), !on ? 0 : a.rx.tones.gateMode == 0 ? 2 : a.rx.tones.gateOpen ? 1 : 0); flowNext(10 * gUi);

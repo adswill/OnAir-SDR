@@ -2451,24 +2451,7 @@ Skip silence in the recording	录音时跳过静音
 Nothing is recorded while the silence gate holds the sound off.	静音门挡住声音时不会录制任何内容。
 Reset to the preset	恢复为预设
 Auto gain	自动增益
-AGC settings	AGC 设置
-Let AGC turn the amp on/off by itself	允许 AGC 自行开关放大器
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	默认关闭。关闭时 AGC 只调节 LNA 和 VGA，从不动放大器：保持您的设置。放大器是第一级，强信号可能将其损坏。
-This radio has no amp for the AGC to switch.	这台收音设备没有可供 AGC 切换的放大器。
-The amp can fry itself on strong signals while on	开启时放大器可能因强信号烧毁
-Aims for: %s	目标：%s
-wide channel: ADC headroom	宽信道：ADC 余量
-narrow channel: lowest noise, neighbours kept out	窄信道：最低噪声，隔离邻道
-pulsed signals: peaks decide	脉冲信号：以峰值为准
-strong stations: front end protected	强电台：保护前端
 Now: %s	当前：%s
-cut after an overload	过载后已降低
-lowering the gain	正在降低增益
-raising the gain	正在提高增益
-strong neighbour: front gain limited	邻道强信号：限制前级增益
-decoder locked: gain frozen	解码器已锁定：增益冻结
-at the end of the gain range	已到增益范围的尽头
-holding the level	保持当前电平
 CTCSS tone	CTCSS 音
 Choose a signal in the list.	请在列表中选择一个信号。
 Default: %s	默认值：%s
@@ -4932,7 +4915,6 @@ Audio recording carries on when you change the mode or the frequency, or stop th
 Audio recording writes to the file only while there is sound, like a squelch: the silent parts are left out, with a short lead-in and tail kept around each burst of sound.	录音仅在有声音时写入文件，类似静噪：静音部分被略去，每段声音前后保留少量引入和尾音。
 Audio track n uses the audio PID + n, up to	音轨 n 使用音频 PID + n，最多
 Audio tracks	音轨
-Audio##tvaudio	音频##tvaudio
 Austria	奥地利
 Authentication	认证
 Auto (from the band)	自动（按频段）
@@ -5302,7 +5284,6 @@ Choose a passphrase	设置口令
 Choose a radio below, or send to a dummy load (test, no RF) or an IQ file.	在下方选择无线电，或发送到假负载（测试，无射频）或 IQ 文件。
 Choose a service below to send one programme, or the whole multiplex. Examples: udp://127.0.0.1:1234 (OBS, VLC, ffmpeg), udp://239.1.1.1:5000 (multicast), rtp://192.168.1.20:5004, http://:8080 (the stream is then at http://this-computer:8080/stream.ts).	在下方选择一个业务以发送单套节目或整个复用流。示例：udp://127.0.0.1:1234（OBS、VLC、ffmpeg）、udp://239.1.1.1:5000（组播）、rtp://192.168.1.20:5004、http://:8080（码流位于 http://this-computer:8080/stream.ts）。
 Choose a signal above.	请在上方选择信号。
-Choose a signal first.	请先选择信号。
 Choose file...	选择文件...
 Choose one your receiver decodes. MPEG-1 Layer II is accepted by nearly every DVB receiver; AAC sounds better at the same bitrate; AC-3 is common on HD channels. Only the encoders of this FFmpeg are listed.	请选择您的接收机能解码的格式。几乎所有 DVB 接收机都支持 MPEG-1 Layer II；同码率下 AAC 音质更好；AC-3 常见于高清频道。仅列出此 FFmpeg 的编码器。
 Choose the link from the tuned frequency (within 1 MHz) when you tune the radio.	调谐无线电时根据调谐频率（1 MHz 以内）选择链路。
@@ -8034,7 +8015,6 @@ Send positions	发送位置
 Send report	发送报告
 Send the clock time	发送时钟时间
 Send the microphone or a file with the generator's modulation, instead of the test signal	用发生器的调制发送麦克风或文件，代替测试信号
-Send the microphone or a file with the modulation above, instead of the test signal	用上面的调制发送麦克风或文件，代替测试信号
 Send the stream over the network	通过网络发送流
 Send to	发送到
 Send to aggregators (each target is off until you tick it, with your own account details)	发送到聚合服务（每个目标在勾选前关闭，使用您自己的账户信息）
@@ -8814,7 +8794,6 @@ This encoder makes no B-frames	此编码器不生成 B 帧
 This field in every frame	每帧中的此字段
 This file is not complete yet (the carousel is still being received).	此文件尚不完整（轮播仍在接收中）。
 This frequency and mode is already in the table.	此频率和模式已在表中。
-This generator sends its built-in demo programme: there is nothing to type.	此生成器发送内置演示节目：无需输入任何内容。
 This is a Windows driver problem. On this system, close any other program that uses the radio, unplug the I/Q USB cable, plug it in again and press the refresh button.	这是 Windows 驱动问题。在此系统上，请关闭占用电台的其他程序，拔下 I/Q USB 线后重新插入，然后点击刷新按钮。
 This is a Windows driver. On this system, unplug the radio, plug it into a USB 3 port and try again.	这是 Windows 驱动。在此系统上，请拔下电台，插入 USB 3 端口后重试。
 This is a temporary Cloudflare link (it changes when you share again). OnAir SDR switches to the OnAir SDR relay by itself when it answers.	这是临时 Cloudflare 链接（再次共享时会变化）。OnAir SDR 中继应答后会自动切换过去。
@@ -9759,7 +9738,6 @@ last strike	最后雷击
 last strike strength	最后雷击强度
 last upload:	最后上传：
 latency %.0f ms	延迟 %.0f ms
-least attenuation: this radio sets its own level	最小衰减：本电台自行设定电平
 length/width code	长度/宽度代码
 less than asked: the network or the server is the limit (8-bit IQ needs 16 Mbit/s per Msps; Wi-Fi often gives 100-300)	少于请求值：受网络或服务器限制（8-bit IQ 每 Msps 需 16 Mbit/s；Wi-Fi 通常为 100-300）
 level, one value per minute (right = now)	电平，每分钟一个值（右 = 现在）
@@ -13587,7 +13565,6 @@ Browse...##kavbfile	浏览...##kavbfile
 Browse...##kavbout	浏览...##kavbout
 BS channel	BS 信道
 Buffer	缓冲
-buffer##tvbuf	缓冲##tvbuf
 Build plug-ins for %s (uname -m in a Terminal shows the Mac's own), or universal: add -arch arm64 -arch x86_64 to the cc line.	为 %s 构建插件（在终端中运行 uname -m 可显示 Mac 自身的架构），或构建通用版本：在 cc 命令行中添加 -arch arm64 -arch x86_64。
 Build steps	构建步骤
 built for %s	为 %s 构建
@@ -14678,7 +14655,6 @@ landing (estimate)	着陆 (估计)
 landing average	着陆平均值
 landing from you	着陆点距你
 landing spread	落点散布
-language	语言
 LAP, address, class	LAP、地址、类别
 Largest	最大值
 Last (s)	最后（s）
@@ -15562,7 +15538,7 @@ RBW %s  floor %.1f dBFS  peak %.1f dBFS  input %.1f dBFS	RBW %s  底噪 %.1f dBF
 re-anchors	重新锚定
 Read as	读取方式
 Read as the published Standard / Networked layout (TSB-69.3), or Extended Addressing; check bits verified (BCH 40,28).	按公开的 Standard / Networked 布局（TSB-69.3）或 Extended Addressing 读取；校验位已验证（BCH 40,28）。
-read service names (slower, ~9 s per mux)	读取服务名称（较慢，每个复用器约 9 s）
+read service names (slower)	读取服务名称（较慢）
 reading the file: %.0f %%	正在读取文件: %.0f %%
 reading the program list	正在读取节目列表
 Receive only, as the Open Glider Network does. Positions are what the aircraft broadcast openly. The no-track and stealth flags are respected: such aircraft are never listed, mapped, saved or sent anywhere, only counted. The newer FLARM protocol cannot be decoded and is only counted.	仅接收，与 Open Glider Network 的做法相同。位置信息是航空器公开广播的内容。会遵守 no-track 和 stealth 标志：此类航空器绝不会被列出、绘制在地图上、保存或发送到任何地方，只会被计数。较新的 FLARM 协议无法解码，只会被计数。
@@ -16734,3 +16710,95 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.	AMBE+2 插件。加密通话显示为 ENC，只有使用您自己的密钥才能解码。
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.	使用您安装的 mbelib 解码 AMBE+2。加密通话只有使用您自己的密钥才能解码。
 The sound carrier is outside the capture: choose a higher sample rate.	声音载波在采集范围之外：请选择更高的采样率。
+Switching to HackRF mode...	正在切换到 HackRF 模式...
+Switch to HackRF mode	切换到 HackRF 模式
+The PortaPack's screen says HackRF mode. To get its own menu back, press its reset button.	PortaPack 的屏幕会显示 HackRF 模式。要恢复它自己的菜单，请按其复位按钮。
+OnAir SDR may not use the PortaPack's USB port (%s). Close other programs that use it, or tap HackRF on its own screen.	OnAir SDR 无法使用 PortaPack 的 USB 端口（%s）。请关闭正在使用它的其他程序，或在它自己的屏幕上点按 HackRF。
+The PortaPack did not switch. Tap HackRF on its own screen, then press the refresh button next to the radio list.	PortaPack 没有切换。请在它自己的屏幕上点按 HackRF，然后按无线电列表旁边的刷新按钮。
+Narrow deviation	窄频偏
+Picture above the spectrum##stage	画面显示在频谱上方##stage
+Show the received picture large in the middle, with the spectrum and waterfall under it. Off: the picture is in this tab.	在中间以大尺寸显示接收到的画面，频谱和瀑布图在其下方。关闭：画面显示在此标签页中。
+Full screen (Esc to leave)	全屏（按 Esc 退出）
+Move the picture into the tab on the right	将画面移到右侧的标签页
+Live buffer	直播缓冲
+Subtitles	字幕
+No spectrum in this mode: the RTL-SDR decodes DVB-T itself and sends the finished TV stream.\nTo see the spectrum, switch off "DVB-T by the stick itself" in the radio settings.	此模式下没有频谱：RTL-SDR 自行解码 DVB-T 并直接送出电视码流。\n要查看频谱，请在电台设置中关闭“由电视棒自行解码 DVB-T”。
+The network name receivers show: plain Latin letters, digits and signs.	接收机显示的网络名称：仅限普通拉丁字母、数字和符号。
+A text of your own, sent all the time beside the sound. Every language works.	您自己的文字，与声音一起持续发送。支持所有语言。
+DRA+ encoder	DRA+ 编码器
+Whether the encoder for the digital sound was found, and how to add it.	是否找到了数字声音的编码器，以及如何添加它。
+Saved DRA+ file	已保存的 DRA+ 文件
+A .dra file (Save stream on the CDR screen writes one). It is sent as the digital sound over and over, and needs no encoder. Empty: the audio input.	.dra 文件（可用 CDR 界面上的“保存码流”生成）。它作为数字声音循环发送，不需要编码器。留空：使用音频输入。
+Spectrum mode	频谱模式
+The first two are digital only. The others put digital blocks on both sides of a normal FM programme, which every FM radio plays.	前两种只有数字信号。其余几种在普通调频节目的两侧加上数字块，任何调频收音机都能收听该节目。
+1: digital, 100 kHz	1：数字，100 kHz
+2: digital, 200 kHz	2：数字，200 kHz
+9: digital beside stereo FM	9：数字与立体声调频并存
+10: digital beside stereo FM, wider	10：数字与立体声调频并存，更宽
+22: digital beside mono FM	22：数字与单声道调频并存
+23: digital beside mono FM, wider	23：数字与单声道调频并存，更宽
+Transmission mode	传输模式
+How the carriers are spaced. Mode 1 is the usual one.	子载波的间隔方式。通常使用模式 1。
+The carriers of the programmes: 64QAM carries three times as much as QPSK and needs a stronger signal.	节目所用的子载波：64QAM 的容量是 QPSK 的三倍，但需要更强的信号。
+How much of the signal carries the programmes; the rest is error correction. 1/4 is the most robust, 3/4 carries the most.	信号中用于承载节目的比例，其余用于纠错。1/4 最稳健，3/4 容量最大。
+Modulation of the service data	业务数据的调制方式
+The carriers of the station's name and service list.	承载电台名称和业务列表的子载波。
+Time interleaving	时间交织
+Longer interleaving rides through longer fades; the receiver starts later.	交织越长，越能承受较长的衰落；但接收机开始播放得更晚。
+1 frame (640 ms)	1 帧（640 毫秒）
+2 frames	2 帧
+4 frames	4 帧
+The normal FM signal between the digital blocks. Off: only the digital blocks are sent.	数字块之间的普通调频信号。关闭：只发送数字块。
+Test tone	测试音
+The pitch of the test tone.	测试音的音高。
+Digital sound: bit rate	数字声音：比特率
+Automatic: as much as the signal has room for, up to 128 kbit/s.	自动：在信号容量允许的范围内尽量高，最高 128 kbit/s。
+Digital sound: sampling rate	数字声音：采样率
+Automatic: follows the bit rate.	自动：由比特率决定。
+Digital sound: channels	数字声音：声道
+Automatic: stereo from 32 kbit/s on.	自动：32 kbit/s 及以上为立体声。
+Three letters, for example CHN. Empty: CHN.	三个字母，例如 CHN。留空：CHN。
+The number of the station's network.	电台所属网络的编号。
+The number of the sound service. The text service has this number plus 2.	声音业务的编号。文字业务的编号为此编号加 2。
+The country must be three letters, for example CHN: CHN is sent.	国家必须是三个字母，例如 CHN：现在发送 CHN。
+No DRA+ encoder is installed. The sound goes out on the analog FM signal only, the digital programme has none.	未安装 DRA+ 编码器。声音仅通过模拟调频信号发送，数字节目没有声音。
+No DRA+ encoder is installed. This signal has no analog FM, so no sound is sent. Pick a spectrum mode with FM, or a saved DRA+ file.	未安装 DRA+ 编码器。此信号没有模拟调频部分，因此不发送声音。请选择带调频的频谱模式，或选择已保存的 DRA+ 文件。
+The network name can only hold plain Latin letters, digits and signs: the others are left out.	网络名称只能包含普通拉丁字母、数字和符号：其他字符已省略。
+The text is left out: there is no room for it beside the sound.	文字未发送：除声音外没有剩余容量。
+DRA+ encoder found: the digital programme carries your sound	已找到 DRA+ 编码器：数字节目会携带您的声音
+DRA+ encoder not usable	DRA+ 编码器无法使用
+No DRA+ encoder: your name, text and FM sound are sent, the digital sound is not.	没有 DRA+ 编码器：会发送您的名称、文字和调频声音，但不发送数字声音。
+How to add a DRA+ encoder	如何添加 DRA+ 编码器
+OnAir has no DRA+ encoder and does not download one. 1. Build or get one that fits OnAir (the page behind the button says how it must look). 2. Put it in the codecs folder. 3. Press Look again. A saved DRA+ file needs no encoder.	OnAir 不含 DRA+ 编码器，也不会下载。1. 自行编译或获取适用于 OnAir 的编码器（按钮所链接的页面说明了具体要求）。2. 将其放入编解码器文件夹。3. 点击“重新查找”。已保存的 DRA+ 文件不需要编码器。
+Opening the radio	正在打开电台
+Looking at the band	正在查看频段
+Looking again at the quiet channels	正在再次查看安静的频道
+Optimising the gain	正在优化增益
+Reading the programme guides	正在读取节目指南
+Reading channel names, %d of %d	正在读取频道名称，已完成 %d / %d
+Reading channels, %d of %d	正在读取频道，已完成 %d / %d
+Checking weak signals	正在检查弱信号
+reading the guide	正在读取指南
+reading names	正在读取名称
+reading the signal	正在读取信号
+names follow	名称稍后显示
+weak, trying again	信号弱，稍后重试
+done	完成
+finished	已完成
+The channel's app led to an address that is not allowed.	该频道的应用指向了不允许访问的地址。
+The channel's app is of a kind that cannot be shown.	该频道的应用类型无法显示。
+The channel's app did not load.	该频道的应用未能加载。
+The channel's app stopped.	该频道的应用已停止。
+Interactive	互动
+Open the channel's app##tvapp	打开频道应用##tvapp
+Close##tvapp	关闭##tvapp
+Red##tvapp	红##tvapp
+Green##tvapp	绿##tvapp
+Yellow##tvapp	黄##tvapp
+Blue##tvapp	蓝##tvapp
+OK##tvapp	确定##tvapp
+Back##tvapp	返回##tvapp
+This channel has an app of its own (HbbTV, the red button on a TV set):\nolder programmes, news, more about what is on now.\nThe page comes from the broadcaster over the internet, not from the antenna,\nso the broadcaster sees that you opened it. It never opens by itself.	此频道有自己的应用（HbbTV，即电视机上的红色按钮）：\n往期节目、新闻、当前节目的更多信息。\n该页面由广播机构通过互联网提供，而不是来自天线，\n因此广播机构会知道您打开了它。它绝不会自行打开。
+It is shown over the picture, with a remote control here.	它显示在画面之上，遥控器在此处。
+It opens in your web browser.	它会在您的网页浏览器中打开。
+Close the channel's app (Esc).\nKeys: R, G, Y and B are the colour keys; the arrows, Enter, Backspace (back) and 0 to 9 work too.	关闭频道应用（Esc）。\n按键：R、G、Y、B 为彩色键；方向键、Enter、Backspace（返回）和 0 至 9 也可使用。

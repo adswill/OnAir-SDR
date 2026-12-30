@@ -7,6 +7,7 @@
 // Front end, per pair: mix the pair's middle to 0 Hz, decimate to about 100 kHz, resample to exactly 96 kHz; each channel is mixed to zero, filtered
 // and decimated to 48 kHz (5 samples per bit). A power detector finds the bursts (they are short and stand alone), each one is cut out of a ring of samples
 // and decoded offline by aisDecodeBurst (ais_phy.cpp). The message layer and the station table are here.
+#include "../dsp/decimation.h"
 #include "dect2/limits.h"
 #include "dect2/wirecap/wire.h"
 #include "dect2/session/mode_adapters.h"
@@ -53,38 +54,6 @@ constexpr double kOn = 2.0;                 // burst starts at 3 dB above the no
 constexpr double kEndAbs = 1.5, kEndRel = 0.08;
 constexpr size_t kMaxVessels = limits::kVessels, kTrackCap = 100, kTrackShown = 25, kNmeaCap = 50;
 constexpr size_t kPublishSamples = 12000;   // 0.25 s at 48 kHz
-
-int pickDecimation(double fs) {
-    const int hi = std::max(1, (int)std::floor(fs / kMidRate));
-    const int lo = std::max(1, (int)std::floor(fs / 130000.0));
-    auto largestPrime = [](int v) {
-        int lp = 1;
-        for (int p = 2; p <= v; p++) while (v % p == 0) { lp = p; v /= p; }
-        return lp;
-    };
-    int best = hi, bestPrime = largestPrime(hi);
-    for (int d = hi; d >= lo; d--) {
-        const int lp = largestPrime(d);
-        if (lp <= 7) { best = d; bestPrime = lp; break; }
-        if (lp < bestPrime) { best = d; bestPrime = lp; }
-    }
-    return best;
-}
-
-std::vector<int> splitFactors(int d) {
-    std::vector<int> primes;
-    for (int p = 2; d > 1;) {
-        if (d % p == 0) { primes.push_back(p); d /= p; }
-        else p++;
-    }
-    std::sort(primes.rbegin(), primes.rend());
-    std::vector<int> stages;
-    for (int p : primes) {
-        if (!stages.empty() && stages.back() * p <= 8) stages.back() *= p;
-        else stages.push_back(p);
-    }
-    return stages;
-}
 
 struct Pending { uint64_t start, end, decodeAt; };
 
@@ -198,7 +167,7 @@ struct AisReceiver::Impl {
 
     bool designFront(Front& F) {
         F.stages.clear();
-        const int d = pickDecimation(fs);
+        const int d = pickDecimation(fs, kMidRate, 130000.0);
         const std::vector<int> f = splitFactors(d);
         double r = fs;
         F.stages.assign(f.size(), dmr::Fir<cf32>());

@@ -22,12 +22,16 @@
 //   modeOpt[5]  sub-frame allocation: 0 mode 1 (default), 1 .. 3 = mode 1 .. 3 (time interleaving over 1, 2 or 4 logical frames)
 //   modeOpt[6]  analogue FM programme in the middle of the hybrid spectrum modes: 0 on, 10 dB above the digital signal; 1 off
 //   modeOpt[7]  text service: 0 on, 1 off
+//
+// CdrTxConfig::ownContent sends the user's station instead of the test multiplex (makeCdrStation): service 0x1001 carries finished audio units
+// (for example a saved stream, cdr_units.h), service 0x1003 the user's text, and the hybrid modes the user's FM sound. Nothing is encoded here.
 // SynthConfig::snrDb is the carrier to noise ratio in the digital signal's own bandwidth (its active carriers), cfoHz a carrier offset.
 #pragma once
 #include "cdr_defs.h"
 #include "cdr_mux.h"
 #include "dect2/engine/mode_synth.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -50,6 +54,18 @@ struct CdrTxConfig {
     // Bytes of service 0x1001, split across its audio units and repeated for as long as the signal runs.
     // Empty: filler bytes. This is not DRA+; a receiver can only play it with a decoder written for these bytes.
     std::vector<uint8_t> audioA;
+    std::string country = "CHN";   // three letters, in the network information table
+
+    // The user's own station. false: the test multiplex above, and the fields below are not used.
+    // true: service B is left out, service A is sent only with `audioUnits`, the text service only when `text` is not empty.
+    bool ownContent = false;
+    // The next audio unit (one DRA+ frame of 1024 samples with its extension bytes), sent as it is. false: none now, the rest of this logical
+    // frame (640 ms) stays without sound. Called from the constructor (the units of the first logical frame) and from nextSubframe.
+    std::function<bool(std::vector<uint8_t>& unit)> audioUnits;
+    int audioRate = 24000;         // sample rate of the units, Hz (16000, 22050, 24000, 32000, 44100, 48000, 96000)
+    int audioChannels = 2;         // 1, 2 or 6 (5.1)
+    // The user's FM programme in the hybrid spectrum modes, L/R at 48 kHz (as FmGenConfig::pull48k). Empty: the two test tones. For makeCdrStation.
+    std::function<void(float* stereo, int frames)> fmAudio;
 };
 CdrTxConfig cdrTxConfigFrom(const SynthConfig& sc);
 
@@ -61,6 +77,8 @@ struct CdrTxPlan {
     cdr::Smct smct;
     cdr::Nit nit;
     std::vector<cdr::AudioStreamDesc> streamA, streamB;
+    bool audio = true;             // service A is sent
+    std::string text;              // the text that is sent ("" without the text service); own content can shorten it
 };
 
 class CdrTransmitter {
@@ -70,6 +88,8 @@ public:
     bool ok() const;
     const CdrTxConfig& config() const;
     const CdrTxPlan& plan() const;
+    // What of the own content could not be sent as asked, in plain words ("" when all of it is on air). May be called from any thread.
+    std::string note() const;
     // The next physical sub-frame at 816 ksps: kSubframeLen samples, mean power about 1 (the windowed guard interval runs on into the next)
     void nextSubframe(std::vector<cf32>& out);
 private:
@@ -78,5 +98,13 @@ private:
 };
 
 std::unique_ptr<ModeSynth> makeCdrSynth(const SynthConfig& cfg, double sampleRate);
+
+// The signal of a given configuration as a source. Only snrDb, cfoHz and modeOpt[6] (FM programme off) of the SynthConfig are used.
+class CdrStation : public ModeSynth {
+public:
+    virtual std::string note() const = 0;        // CdrTransmitter::note
+    virtual const CdrTxPlan& plan() const = 0;
+};
+std::unique_ptr<CdrStation> makeCdrStation(const CdrTxConfig& tx, const SynthConfig& cfg, double sampleRate);   // null: a mode that does not exist
 
 } // namespace dect2

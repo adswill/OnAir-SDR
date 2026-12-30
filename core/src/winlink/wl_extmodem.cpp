@@ -1,6 +1,7 @@
 // External modem transport (ARDOP / VARA HF / VARA FM / Mercury over TCP). See wl_extmodem.h and docs/HFMODEMS-3.9.md.
 // Written from the published command descriptions only; no code from Pat, ardopcf, VARA or Mercury is used.
 #include "dect2/winlink/wl_extmodem.h"
+#include "dect2/common/str.h"
 #include "../net/tcp_client.h"
 
 #include <algorithm>
@@ -14,8 +15,6 @@ namespace dect2 {
 namespace winlink {
 
 namespace {
-
-std::string up(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
 
 // only letters, digits, '-' and '/': nothing that could end a command line or add a second one
 bool safeToken(const std::string& s, size_t maxLen = 24) {
@@ -86,14 +85,14 @@ bool modemBwValid(ModemType t, const std::string& bw) {
     size_t i = 0;
     while (i < bw.size() && isdigit((unsigned char)bw[i])) i++;
     if (i < 3 || i > 4) return false;
-    const std::string rest = up(bw.substr(i));
+    const std::string rest = str::upper(bw.substr(i));
     if (t == ModemType::Ardop) return rest.empty() || rest == "MAX" || rest == "FORCE";
     return rest.empty();
 }
 
 std::string modemBwCommand(ModemType t, const std::string& bw) {
     if (bw.empty() || !modemBwValid(t, bw)) return std::string();
-    if (t == ModemType::Ardop) return "ARQBW " + up(bw);
+    if (t == ModemType::Ardop) return "ARQBW " + str::upper(bw);
     return "BW" + bw;
 }
 
@@ -415,7 +414,7 @@ void ExtModemLink::handleLine(const std::string& l, double now) {
     if (log) log("modem -> " + l);
     const std::vector<std::string> w = words(l);
     if (w.empty()) return;
-    const std::string k = up(w[0]);
+    const std::string k = str::upper(w[0]);
     const ModemType t = c_.profile.type;
     auto rest = [&](size_t from) { std::string o; for (size_t i = from; i < w.size(); i++) o += (o.empty() ? "" : " ") + w[i]; return o; };
 
@@ -442,7 +441,7 @@ void ExtModemLink::handleLine(const std::string& l, double now) {
         } else {
             // CONNECTED <source> <destination> [via <digis>] [<bw>]
             if (w.size() >= 3) {
-                const bool mine = up(w[1]) == up(c_.mycall);
+                const bool mine = str::upper(w[1]) == str::upper(c_.mycall);
                 remote_ = mine ? w[2] : w[1];
             }
             if (w.size() >= 4) {
@@ -467,11 +466,11 @@ void ExtModemLink::handleLine(const std::string& l, double now) {
     }
     if (k == "BUFFER") { if (w.size() >= 2) buffer_ = std::max(0, atoi(w[1].c_str())); return; }
     if (k == "BUSY") {
-        if (w.size() >= 2) { const std::string v = up(w[1]); busy_ = v == "ON" || v == "TRUE"; }
+        if (w.size() >= 2) { const std::string v = str::upper(w[1]); busy_ = v == "ON" || v == "TRUE"; }
         return;
     }
     if (k == "PTT") {
-        if (w.size() >= 2) { const std::string v = up(w[1]); ptt_ = v == "ON" || v == "TRUE"; }
+        if (w.size() >= 2) { const std::string v = str::upper(w[1]); ptt_ = v == "ON" || v == "TRUE"; }
         return;
     }
     if (k == "PENDING") { pending_ = true; return; }
@@ -498,7 +497,7 @@ void ExtModemLink::handleLine(const std::string& l, double now) {
     }
     if (k == "STATUS") {
         // ardopcf: "STATUS CONNECT TO <call> FAILED!" ends a call that got no answer
-        const std::string r = up(rest(1));
+        const std::string r = str::upper(rest(1));
         if (st_ == LinkState::Connecting && r.find("FAILED") != std::string::npos) failNow(rest(1));
         return;
     }

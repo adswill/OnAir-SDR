@@ -3,6 +3,7 @@
 
 // P25 Phase 2 protocol pieces (see p25p2_proto.h for what is established and what is this program's own layout).
 #include "dect2/p25p2/p25p2_proto.h"
+#include "dect2/common/bits.h"
 #include "dect2/p25/p25_proto.h"
 #include <cstdio>
 #include <cstring>
@@ -41,7 +42,6 @@ struct VoiceMap {
 };
 const VoiceMap& voiceMap() { static const VoiceMap m; return m; }
 
-int ones(uint64_t v) { return __builtin_popcountll(v); }
 int burstBit(const uint8_t* burst, int p) {          // bit p counted from dibit 20, high bit of a dibit first
     const int d = burst[kIschDibits + (p >> 1)] & 3;
     return (p & 1) ? (d & 1) : (d >> 1);
@@ -71,7 +71,7 @@ uint64_t ischValue(const uint8_t dibits[kIschDibits]) {
     return v;
 }
 
-int syncDistance(const uint8_t dibits[kIschDibits]) { return ones(ischValue(dibits) ^ kSyncWord); }
+int syncDistance(const uint8_t dibits[kIschDibits]) { return bits::popcount64(ischValue(dibits) ^ kSyncWord); }
 
 uint64_t ischWord(int info) {
     info &= 127;
@@ -89,7 +89,7 @@ void ischInfo(int info, uint8_t dibits[kIschDibits]) {
 int ischDecode(uint64_t v, int* errs) {
     int best = 41, bestInfo = 0;
     for (int info = 0; info < 128; info++) {
-        const int d = ones(v ^ ischWord(info));
+        const int d = bits::popcount64(v ^ ischWord(info));
         if (d < best) { best = d; bestInfo = info; }
     }
     if (errs) *errs = best;
@@ -123,7 +123,7 @@ int duidGet(const uint8_t* burst, int* raw) {
     for (int i = 0; i < 4; i++) v = (v << 2) | (burst[kDuidPos[i]] & 3);
     if (raw) *raw = v;
     for (int d = 0; d < 16; d++)
-        if (ones((uint64_t)(v ^ kDuidWords[d])) <= 1) return d;
+        if (bits::popcount64((uint64_t)(v ^ kDuidWords[d])) <= 1) return d;
     return -1;
 }
 
@@ -428,19 +428,6 @@ bool macDecodeAir(bool facch, const uint8_t payload[kPayloadDibits], uint8_t* ma
     return false;
 }
 
-// ---------------------------------------------------------------- MAC PDU
-const char* macOpName(int op) {
-    switch (op) {
-    case kMacSignal: return "MAC_SIGNAL";
-    case kMacPtt: return "MAC_PTT";
-    case kMacEndPtt: return "MAC_END_PTT";
-    case kMacIdle: return "MAC_IDLE";
-    case kMacActive: return "MAC_ACTIVE";
-    case kMacHangtime: return "MAC_HANGTIME";
-    default: return "MAC reserved";
-    }
-}
-
 const char* macMsgName(int op) {
     switch (op) {
     case kMsgNull: return "Null";
@@ -543,9 +530,6 @@ std::vector<uint8_t> macIdle(int n) { return pad({macHeaderByte(kMacIdle, 0)}, n
 
 std::vector<uint8_t> msgGrpVGrant(int svc, int channel, int group, int src) {
     return argMsg(kMsgGrpVGrant, ((uint64_t)(svc & 0xFF) << 56) | ((uint64_t)(channel & 0xFFFF) << 40) | ((uint64_t)(group & 0xFFFF) << 24) | ((uint64_t)src & 0xFFFFFF));
-}
-std::vector<uint8_t> msgGrpVGrantUpd(int ch1, int g1, int ch2, int g2) {
-    return argMsg(kMsgGrpVGrantUpd, ((uint64_t)(ch1 & 0xFFFF) << 48) | ((uint64_t)(g1 & 0xFFFF) << 32) | ((uint64_t)(ch2 & 0xFFFF) << 16) | (uint64_t)(g2 & 0xFFFF));
 }
 std::vector<uint8_t> msgUuVGrant(int channel, int target, int src) {
     return argMsg(kMsgUuVGrant, ((uint64_t)(channel & 0xFFFF) << 48) | ((uint64_t)(target & 0xFFFFFF) << 24) | ((uint64_t)src & 0xFFFFFF));

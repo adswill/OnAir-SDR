@@ -3,12 +3,12 @@
 // A beacon is an unmodulated or phase-modulated carrier from a geostationary satellite; the frame layout of a given satellite is not decoded, only recovered as bits.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/satbeacon/satbeacon_live.h"
 #include "dect2/satbeacon/satbeacon_tel.h"
 #include <fstream>
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -24,13 +24,6 @@ struct State {
 State S;
 
 bool live(const App& a) { return a.rx.standard == 145; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string logFile() { return plat::dataDir() + "/satellite_beacon.csv"; }
 
@@ -111,7 +104,7 @@ void carrierView(App& a) {
         if (t.lineSpacingHz > 0) kvRow(a, tr("other lines"), "second carrier %.3f kHz away", t.lineSpacingHz / 1e3);
     }
     ImGui::Spacing();
-    ImGui::TextDisabled("%s", tr("capture spectrum (dB over the noise): the narrow lines are carriers"));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("capture spectrum (dB over the noise): the narrow lines are carriers")); ImGui::PopTextWrapPos(); }
     plot("##sbrf", t.rfSpectrum, -t.inputRate / 2e3, t.inputRate / 2e3, std::max(100.f * gUi, ImGui::GetContentRegionAvail().y * 0.45f), IM_COL32(120, 170, 240, 255));
     if (ImGui::BeginTable("##sblines", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV)) {
         ImGui::TableSetupColumn(tr("lines")); ImGui::TableSetupColumn(tr("offset")); ImGui::TableSetupColumn(tr("level")); ImGui::TableSetupColumn("");
@@ -186,7 +179,7 @@ void summaryBlock(App& a) {
     const dect2::SbInfo* hl = find("Frame health");
     if (sat) { ImGui::TextColored(confColor(sat->confidence), "%s: %s [%s]", tr("Satellite"), sat->value.c_str(), confText(sat->confidence)); }
     const double mhz = t.centreHz > 0 ? (t.centreHz + t.cfoHz) / 1e6 : 0.0;
-    if (t.state > 0) ImGui::Text("%s %s  %.1f dB-Hz  %.1f dBFS  %llu %s%s%s", tr("Frequency"), mhz > 0 ? (std::to_string(mhz).substr(0, 10) + " MHz").c_str() : "", (double)t.snrDb, (double)t.levelDb, (unsigned long long)t.framesTotal, tr("frames"), hl ? ", " : "", hl ? hl->value.c_str() : "");
+    if (t.state > 0) { ImGui::PushTextWrapPos(0); ImGui::Text("%s %s  %.1f dB-Hz  %.1f dBFS  %llu %s%s%s", tr("Frequency"), mhz > 0 ? (std::to_string(mhz).substr(0, 10) + " MHz").c_str() : "", (double)t.snrDb, (double)t.levelDb, (unsigned long long)t.framesTotal, tr("frames"), hl ? ", " : "", hl ? hl->value.c_str() : ""); ImGui::PopTextWrapPos(); }
     ImGui::PopFont();
     ImGui::Separator();
 }
@@ -287,9 +280,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Carrier"), !on ? 0 : a.rx.satbeacon.carrierLocked ? 1 : 2); flowNext(10 * gUi);
     lamp(tr("Telemetry"), !on ? 0 : a.rx.satbeacon.state >= 3 ? 1 : (a.rx.satbeacon.state == 2 ? 2 : 0)); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

@@ -8,21 +8,6 @@
 namespace dect2 {
 namespace marine {
 
-const char* dscGroupName(DscGroup g) {
-    switch (g) {
-    case DscGroup::Distress: return "distress and safety";
-    case DscGroup::WorldwideShip: return "worldwide, ship";
-    case DscGroup::WorldwideCoast: return "worldwide, coast";
-    case DscGroup::SeriesAShip: return "series A, ship";
-    case DscGroup::SeriesACoast: return "series A, coast";
-    case DscGroup::SeriesBShip: return "series B, ship";
-    case DscGroup::SeriesBCoast: return "series B, coast";
-    case DscGroup::Vhf: return "VHF channel 70";
-    case DscGroup::Mf455: return "455 kHz band";
-    }
-    return "";
-}
-
 const std::vector<DscFreq>& dscFrequencies() {
     static const std::vector<DscFreq> v = [] {
         std::vector<DscFreq> r;

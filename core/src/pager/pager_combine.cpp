@@ -3,6 +3,7 @@
 
 // Pagers: multi-copy combining (see pager_combine.h).
 #include "dect2/pager/pager_combine.h"
+#include "dect2/common/bits.h"
 #include "dect2/pager/pager_proto.h"
 #include <algorithm>
 
@@ -10,7 +11,6 @@ namespace dect2 {
 namespace pager {
 
 namespace {
-inline int pop32(uint32_t v) { return __builtin_popcount(v); }
 }
 
 CombinedWord combineWord(const uint32_t* raw, int n) {
@@ -51,13 +51,13 @@ CombinedWord combineWord(const uint32_t* raw, int n) {
         const Fixed f = correctWord(maj);
         if (f.ok) {
             r.raw = encodeWord(f.data); r.ok = true; r.voted = true;
-            for (int i = 0; i < n; i++) if (pop32(raw[i] ^ r.raw) <= 4) r.agree++;
+            for (int i = 0; i < n; i++) if (bits::popcount32(raw[i] ^ r.raw) <= 4) r.agree++;
         }
         return r;
     }
     if (n == 2) {
         const uint32_t d = raw[0] ^ raw[1];
-        const int pc = pop32(d);
+        const int pc = bits::popcount32(d);
         if (pc == 0 || pc > 10) return r;
         int pos[10], np = 0;
         for (int b = 0; b < 32; b++) if ((d >> b) & 1u) pos[np++] = b;

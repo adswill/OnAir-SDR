@@ -84,7 +84,6 @@ public:
     }
     int resets() const { return resets_; }
     size_t readings() const { return r_.size(); }
-    double lastLitres() const { return r_.empty() ? 0 : r_.back().v; }
 
     std::string save() const {
         std::ostringstream o; o.precision(12);

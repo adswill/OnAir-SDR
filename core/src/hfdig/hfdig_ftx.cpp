@@ -6,6 +6,7 @@
 // (non-coherent likelihoods) -> LDPC / CRC (FT) or deinterleaving and Fano (WSPR) -> the message; each decoded signal is rebuilt and
 // subtracted from the slot, and the search runs again on what is left.
 #include "dect2/common/thread_name.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/hfdig/hfdig_ftx.h"
 #include "dect2/net/pskreporter.h"
 #include "dect2/net/wsprnet.h"
@@ -62,7 +63,7 @@ Spec specCfg(int mode, int sub, double period) {
     Spec s = spec(mode);
     switch (mode) {
     case kJt65: s.spacing *= (double)(1 << std::max(0, std::min(2, sub))); break;
-    case kJt4: s.spacing *= (double)(1 << std::max(0, std::min(6, sub))); break;
+    case kJt4: s.spacing *= wsjt::jt4Multiple(sub); break;
     case kQ65: {
         static const double per[5] = {15, 30, 60, 120, 300};
         static const int nsps[5] = {1800, 3600, 7200, 16000, 41472};
@@ -283,10 +284,6 @@ namespace {
 using namespace ftx;
 using cd = std::complex<double>;
 
-double nowSystemUtc() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
 // ---------------------------------------------------------------- 8 kHz -> the mode rates (polyphase, L / M)
 class Resampler {
 public:
@@ -371,6 +368,7 @@ static const bool kOsdDebug = envOr("HFDIG_FTX_OSDDBG", 0) != 0;
 static const int kOsdPairs = (int)envOr("HFDIG_FTX_OSDPAIRS", 40);
 static const float kOsdMinScore = (float)envOr("HFDIG_FTX_OSDSCORE", 2.5);
 static const double kOsdMaxDist = envOr("HFDIG_FTX_OSDDIST", 1.0), kOsdMinMargin = envOr("HFDIG_FTX_OSDMARGIN", 0.0);
+static const double kOsdSure = envOr("HFDIG_FTX_OSDSURE", -0.055), kApCqAgree = envOr("HFDIG_FTX_APCQAGREE", 0.904);   // FT4 / FT2 (see osdSure)
 
 // ---------------------------------------------------------------- what the decoder remembers from slot to slot (worker thread only)
 // Calls in a message: tokens with digits and letters that are not a grid, a report or a closing word.
@@ -983,6 +981,24 @@ private:
                 const std::string call = m.substr(3, sp == std::string::npos ? std::string::npos : sp - 3);
                 return !call.empty() && call[0] != '0' && call[0] != '1' && call[0] != 'Q' && call.find('/') == std::string::npos;
             };
+            // FT4 and FT2 have several times the slots of FT8 an hour, so several times the chances of a noise word. There a word found by OSD must fit the
+            // soft bits better, or stand further ahead of the runner-up, and its calls must be possible ones (measured on 5 h of noise: 1 false decode
+            // in 8 is left, and 1 real one in 25 at the weakest level is lost)
+            const bool strict = j_.mode != kFt8;
+            auto osdSure = [&](const OsdStats& os, const uint8_t* w) {
+                if (os.dist > kOsdMaxDist || os.margin < kOsdMinMargin) return false;
+                if (!strict) return true;
+                if (os.margin - os.dist < kOsdSure) return false;
+                uint8_t b[77];
+                for (int i = 0; i < 77; i++) b[i] = (uint8_t)(w[i] ^ kFt4Rvec[i]);
+                return messageCallsPlausible(unpack77(b, &hash_));
+            };
+            // the share of the soft bits' reliability that a word found with the CQ bits assumed agrees with, over the bits that were not assumed
+            auto cqAgree = [&](const float* l, const uint8_t* w) {
+                double ag = 0, tot = 0;
+                for (int i = 29; i < kN; i++) if (i < 74 || i >= 77) { const double v = std::fabs(l[i]); tot += v; if ((l[i] > 0) == (w[i] != 0)) ag += v; }
+                return tot > 0 ? ag / tot : 0.0;
+            };
             bool viaOsd = false;
             if (!got && !kFtxCoherent) { std::copy(llr, llr + kN, llrC[0]); std::copy(llr, llr + kN, llrC[1]); }
             const float* sets[3] = {llr, llrC[0], llrC[1]};
@@ -992,7 +1008,7 @@ private:
                     OsdStats os;
                     const bool crc = osdDecode(sets[q], kOsdPairs, cw, &os);
                     if (kOsdDebug && crc) fprintf(stderr, "osd set %d score %.2f hard %d dist %.3f margin %.3f\n", q, c.score, os.hardErrors, os.dist, os.margin);
-                    got = viaOsd = crc && os.dist <= kOsdMaxDist && os.margin >= kOsdMinMargin && plausible(cw, false);
+                    got = viaOsd = crc && osdSure(os, cw) && plausible(cw, false);
                 }
             // a-priori decoding (WSJT-X's AP type 1, "CQ ??? ???"): the 29 bits of CQ and the message type taken as known; needs nobody's call
             if (!got && kFtxApCq && nudge_ == 0) {
@@ -1008,7 +1024,7 @@ private:
                     for (int i = 74; i < 77; i++) put(i);
                     got = ldpcDecode(a, 40, cw) == 0 && checkCrc(cw);
                     if (!got && kFtxOsd && c.score >= kOsdMinScore) { OsdStats os; got = osdDecode(a, kOsdPairs, cw, &os); }
-                    got = got && plausible(cw, true) && (!kFtxApCqShape || cqShapeOk(cw));
+                    got = got && plausible(cw, true) && (!kFtxApCqShape || cqShapeOk(cw)) && (!strict || cqAgree(sets[q], cw) >= kApCqAgree);
                     viaOsd |= got;
                     if (got && kOsdDebug) fprintf(stderr, "ap set %d score %.2f\n", q, c.score);
                 }
@@ -1034,7 +1050,7 @@ private:
                     for (int q = 0; q < 3 && !got && kFtxOsd && c.score >= kOsdMinScore; q++) {
                         OsdStats os;
                         const bool crc = osdDecode(s3[q], kOsdPairs, cw, &os);
-                        got = crc && os.dist <= kOsdMaxDist && os.margin >= kOsdMinMargin && plausible(cw, false);
+                        got = crc && osdSure(os, cw) && plausible(cw, false);
                     }
                     if (got) lastHow_ = 1;
                 }
@@ -1283,7 +1299,7 @@ struct HfdigFtx::Impl {
     double clockNow() {
         std::function<double()> f;
         { std::lock_guard<std::mutex> lk(setMu); f = wall; }
-        return f ? f() : nowSystemUtc();
+        return f ? f() : systemNowSec();
     }
 
     void resetState() {
@@ -1641,7 +1657,6 @@ void HfdigFtx::setAutoOption(int m, bool on) {
     std::lock_guard<std::mutex> lk(p_->mu);
     if (!on) p_->autoFound[m] = false;
 }
-bool HfdigFtx::autoOption(int m) const { return m >= 0 && m < kFtxModes && ((p_->autoMask.load() >> m) & 1); }
 void HfdigFtx::telemetry(HfdigFtxTelemetry& out) const {
     std::lock_guard<std::mutex> lk(p_->mu);
     out = p_->tel;

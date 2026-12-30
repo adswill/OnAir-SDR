@@ -3,6 +3,7 @@
 
 #include "dect2/marine/wefax_archive.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 #include "dect2/marine/marine_wefax_stations.h"
 #include <algorithm>
 #include <cctype>
@@ -35,7 +36,6 @@ void civilFromDays(long long z, long long& y, unsigned& m, unsigned& d) {
     m = mp < 10 ? mp + 3 : mp - 9;
     y += m <= 2;
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 std::string jsonEsc(const std::string& s) {
     std::string o;
@@ -190,13 +190,13 @@ std::vector<size_t> wefaxCleanupPlan(const std::vector<WefaxArchiveEntry>& e, lo
 }
 
 std::vector<size_t> wefaxGalleryList(const std::vector<WefaxArchiveEntry>& e, WefaxSort sort, const std::string& query, bool starredOnly) {
-    const std::string q = lower(query);
+    const std::string q = str::lower(query);
     std::vector<size_t> out;
     for (size_t i = 0; i < e.size(); i++) {
         if (starredOnly && !e[i].starred) continue;
         if (!q.empty()) {
             char kb[32]; snprintf(kb, sizeof kb, "%.1f", e[i].dialKhz);
-            const std::string hay = lower(e[i].station + " " + e[i].base + " " + kb);
+            const std::string hay = str::lower(e[i].station + " " + e[i].base + " " + kb);
             if (hay.find(q) == std::string::npos) continue;
         }
         out.push_back(i);
@@ -205,7 +205,7 @@ std::vector<size_t> wefaxGalleryList(const std::vector<WefaxArchiveEntry>& e, We
         switch (sort) {
         case WefaxSort::TimeOldest: return e[a].startUtc < e[b].startUtc;
         case WefaxSort::Station: {
-            const std::string sa = lower(e[a].station), sb = lower(e[b].station);
+            const std::string sa = str::lower(e[a].station), sb = str::lower(e[b].station);
             if (sa.empty() != sb.empty()) return sb.empty();     // unknown stations last
             if (sa != sb) return sa < sb;
             return e[a].startUtc > e[b].startUtc;

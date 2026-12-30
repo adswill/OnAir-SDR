@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // D-STAR receiver (see dstar_rx.h).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/dstar/dstar_rx.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/dsp/mean_afc.h"
 #include "dect2/results/results_io.h"
 #include "dect2/dstar/dstar_tel.h"
@@ -12,8 +12,6 @@
 #include "dect2/dstar/dstar_ambe.h"
 #include "dect2/dstar/dstar_slow.h"
 #include "dect2/dstar/dstar_repair.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -30,6 +28,8 @@ namespace dect2 {
 namespace {
 using dect2::math::kPi;
 constexpr double kFs = 48000;            // demodulator rate, 10 samples per bit
+using voice::pearson;
+using voice::lsFit;
 constexpr int kSps = 10;
 constexpr int kYMask = 16383;
 constexpr int kHdrSyncLen = 39;          // the last 24 bits of the bit sync and the 15-bit frame sync
@@ -45,23 +45,6 @@ struct TInit {
     }
 } gTInit;
 
-float pearson(const float* v, const int8_t* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
-// least squares v = g * s + d
-void lsFit(const float* v, const int8_t* s, int n, double& g, double& d) {
-    double ms = 0, mv = 0;
-    for (int i = 0; i < n; i++) { ms += s[i]; mv += v[i]; }
-    ms /= n; mv /= n;
-    double c = 0, a = 0;
-    for (int i = 0; i < n; i++) { c += (s[i] - ms) * (v[i] - mv); a += (s[i] - ms) * (s[i] - ms); }
-    g = a > 0 ? c / a : 0; d = mv - g * ms;
-}
 std::string trimmed(std::string s) {
     for (auto& c : s) if ((unsigned char)c < 32 || (unsigned char)c > 126) c = ' ';
     while (!s.empty() && s.back() == ' ') s.pop_back();
@@ -69,19 +52,14 @@ std::string trimmed(std::string s) {
 }
 } // namespace
 
-struct DstarReceiver::Impl {
+struct DstarReceiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("dstar") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0;
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::function<void(const uint8_t*)> vtapSet, vtap;
     std::atomic<bool> tapReq{false};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
-    voice::Monitor* monSet = nullptr;   // setVoiceMonitor; else voice::monitor("dstar") while not silent
-    voice::CallInfo playing;            // the call whose voice is in aud8
-    voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("dstar"); }
     DstarTelemetry pub;
 
     double rate = 0, offset = 0;
@@ -92,24 +70,15 @@ struct DstarReceiver::Impl {
     struct Front {
         Impl* m = nullptr;
         int idx = 0;
-        int D = 1;
-        double fd = 0;
-        std::complex<double> lo{1, 0}, loStep{1, 0};
-        int loCount = 0;
+        voice::ChannelFront front;
+        std::vector<float> fir;          // the channel filter
         MeanAfc afc;
         double afcHz = 0, off = 0, rateF = 0;   // frequency capture: the oscillator's move so far, the nominal offset and the input rate
         void moveLo(double hz) {
             if (std::fabs(afcHz + hz) > MeanAfc::kMaxTotalHz || rateF <= 0) return;
             afcHz += hz;
-            loStep = std::polar(1.0, -2 * kPi * (off + afcHz) / rateF);
+            front.tune(off + afcHz);
         }
-        Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
-        int decCount = 0;
-        std::vector<cf32> dbuf;
-        int64_t dN = 0;
-        double rp = 0, rstep = 0;
-        int M = 0, nPh = 64;
-        std::vector<float> fir;
         cf32 prevZ{0, 0};
         float box[kSps] = {}; int boxPos = 0; float boxSum = 0;
         std::vector<float> ybuf = std::vector<float>(kYMask + 1, 0.f);
@@ -121,67 +90,20 @@ struct DstarReceiver::Impl {
         std::vector<SyncSeen> syncs;
         float yAt(int64_t i) const { return ybuf[(size_t)(i & kYMask)]; }
         void init(double rate, double offset) {
-            D = std::max(1, (int)std::floor(rate / 100000.0));
-            fd = rate > 0 ? rate / D : 0;
-            lo = 1; loCount = 0;
             off = offset; rateF = rate; afc.reset(); afc.enableFine(true, 1200.0); afcHz = 0;
-            loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-            cic.reset();
-            decCount = 0;
-            dbuf.assign(8192, cf32(0, 0)); dN = 0;
-            rstep = fd / kFs;
-            M = std::max(8, (int)std::ceil(5.5 * fd / 5000.0 / 2));
-            fir.assign((size_t)nPh * 2 * M, 0.f);
+            front.start(rate, offset, 5.5, 5000.0);
             // the channel filter: +-4.5 kHz holds the GMSK signal (+-3 kHz) with a 2 kHz tuning error; the +-7 kHz used before let in noise that
             // the discriminator turns into clicks (about 2 dB at the threshold)
-            const double fc = 4500.0 / std::max(1.0, fd);
-            for (int ph = 0; ph < nPh; ph++) {
-                const double frac = (double)ph / nPh;
-                double sum = 0;
-                for (int k = 0; k < 2 * M; k++) {
-                    const double t = (double)(k - M + 1) - frac;
-                    const double x = 2 * fc * t;
-                    const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                    const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                    const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                    fir[(size_t)ph * 2 * M + k] = (float)v;
-                    sum += v;
-                }
-                for (int k = 0; k < 2 * M; k++) fir[(size_t)ph * 2 * M + k] /= (float)sum;
-            }
-            rp = M + 2;
+            front.design(fir, 4500.0 / std::max(1.0, front.midRate()));
             prevZ = cf32(0, 0);
             std::fill(box, box + kSps, 0.f); boxPos = 0; boxSum = 0;
             std::fill(ybuf.begin(), ybuf.end(), 0.f); yN = 0;
             hc = Cand(); dc_ = Cand(); syncs.clear();
         }
 
-        void input(std::complex<double> x, double inv) {
-            const std::complex<double> v = x * lo;
-            lo *= loStep;
-            if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-            cic.integrate(v);
-            if (++decCount >= D) {
-                decCount = 0;
-                const std::complex<double> c = cic.comb();
-                pushDecimated(cf32((float)(c.real() * inv), (float)(c.imag() * inv)));
-            }
-        }
-
-        void pushDecimated(cf32 z) {
-            dbuf[(size_t)(dN & 8191)] = z;
-            dN++;
-            while (dN > (int64_t)std::floor(rp) + M) {
-                const int64_t base = (int64_t)std::floor(rp);
-                const double frac = rp - (double)base;
-                const int ph = std::min(nPh - 1, (int)std::lround(frac * nPh));
-                const float* h = &fir[(size_t)ph * 2 * M];
-                cf32 acc(0, 0);
-                const int64_t i0 = base - M + 1;
-                for (int k = 0; k < 2 * M; k++) acc += dbuf[(size_t)((i0 + k) & 8191)] * h[k];
-                rp += rstep;
-                demod(acc);
-            }
+        void input(std::complex<double> x) {
+            cf32 z;
+            if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); });
         }
 
         float pwr = 0;               // the channel power, averaged over about 10 ms
@@ -229,11 +151,8 @@ struct DstarReceiver::Impl {
     std::vector<uint8_t> hdrBuf;
     std::string lastPosCall; double lastPosLat = 1e9, lastPosLon = 1e9, lastPosSec = -1e9;
     std::unique_ptr<DstarAmbe> ambe;
-    std::unique_ptr<AudioOut> audioOut;
-    std::vector<float> aud8, pcmOut;
     voice::HeardIds heard;   // callsigns heard on this channel, for repairing a damaged header
     std::vector<std::vector<uint8_t>> pend;   // the voice of weak frames, held back
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
 
     double sigSec() const { return (double)fr[0].yN / kFs; }
     float yAt(int64_t i) const { return fr[lp].yAt(i); }
@@ -603,24 +522,6 @@ struct DstarReceiver::Impl {
         if (aud8.size() >= 1600) flushAudio();
     }
 
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
-            }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
-    }
-
     // The call log, messages and positions stay through resets: Clear and a loaded file reach the feed thread's copy through these requests (mu), and the
     // published report at once
     bool clearReq = false, loadReq = false;
@@ -683,13 +584,12 @@ void DstarReceiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    const double inv = 1.0 / ((double)m.fr[0].D * m.fr[0].D * m.fr[0].D);
     for (size_t i = 0; i < n; i++) {
         float re = x[i].real(), im = x[i].imag();
         if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
         m.power += (double)re * re + (double)im * im;
-        m.fr[0].input(std::complex<double>(re, im), inv);
-        m.fr[1].input(std::complex<double>(re, -im), inv);   // the mirrored spectrum (I and Q swapped, or an inverted tuner)
+        m.fr[0].input(std::complex<double>(re, im));
+        m.fr[1].input(std::complex<double>(re, -im));   // the mirrored spectrum (I and Q swapped, or an inverted tuner)
         m.nIn++;
         if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
     }

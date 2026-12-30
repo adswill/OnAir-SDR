@@ -14,7 +14,6 @@ namespace wb {
 namespace {
 using dect2::math::kPi;
 
-double bessel0(double x) { return dect2::window::besselI0(x, 40, 1e-12); }
 } // namespace
 
 const char* windowName(int w) {
@@ -35,7 +34,7 @@ std::vector<float> makeWindow(int w, int n) {
         case WinBlackman: v = 0.42 - 0.5 * std::cos(x) + 0.08 * std::cos(2 * x); break;
         case WinBlackmanHarris: v = 0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x); break;
         case WinFlatTop: v = 0.21557895 - 0.41663158 * std::cos(x) + 0.277263158 * std::cos(2 * x) - 0.083578947 * std::cos(3 * x) + 0.006947368 * std::cos(4 * x); break;
-        case WinKaiser: { const double r = 2.0 * i / N - 1.0; v = bessel0(8 * std::sqrt(std::max(0.0, 1 - r * r))) / bessel0(8); break; }
+        case WinKaiser: { const double r = 2.0 * i / N - 1.0; v = window::besselI0(8 * std::sqrt(std::max(0.0, 1 - r * r)), 40, 1e-12) / window::besselI0(8, 40, 1e-12); break; }
         default: break;
         }
         o[(size_t)i] = (float)v;

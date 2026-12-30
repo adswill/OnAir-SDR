@@ -112,7 +112,6 @@ public:
     void setSatellite(const Tle& t);             // the receiving satellite: elevation of each reception, footprints
     void clearSatellite();
     bool hasSatellite() const;
-    void setPassGapSec(double s) { gapSec_ = s; }   // a silence this long ends a pass (default 15 minutes)
     void setMinElevDeg(double d) { minEl_ = d; }    // the footprint edge for "expected" (default 0)
     // a predicted pass window: receptions between aos and los belong to it
     void beginPass(const std::string& satName, double aosUtc, double losUtc);

@@ -61,7 +61,6 @@ struct Glyph {
 // program handed over (the desktop app: its bundled Noto Sans CJK SC subset, SIL OFL 1.1), and the built-in Latin glyphs of the Hellschreiber mode
 // (ASCII, accented Latin, Cyrillic, Greek) drawn in the middle of the cell. Thread-safe.
 bool loadFontFile(const std::string& path, std::string& err);   // empty path: forget the user's font
-std::string fontFilePath();
 bool setDefaultFontData(std::vector<uint8_t> ttf, const std::string& name, std::string& err);   // TrueType / OpenType bytes
 std::string fontName();                                         // what draws the CJK characters now ("" none: only the built-in Latin glyphs)
 bool glyphFor(uint32_t cp, Glyph& g);                           // false: no font has it (g is then a box)
@@ -87,7 +86,6 @@ public:
     size_t pending() const { return rows_.size() - next_; }
     // Up to n samples; returns how many were made (fewer only when the rows ran out)
     size_t generate(std::complex<float>* out, size_t n);
-    double samplesPerRow() const { return spr_; }
 private:
     Params p_;
     double rate_, amp_, spr_;
@@ -103,7 +101,6 @@ private:
 // set and the full-width ASCII (or `only` when not empty). score 0 .. 1; second: the runner-up's score.
 struct Match { uint32_t cp = 0; float score = 0, second = 0; };
 Match recognise(const float dots[kRows][kCarriers], const std::vector<uint32_t>* only = nullptr);
-void clearGlyphCache();                                         // after the font changed
 
 } // namespace cp16
 } // namespace dect2

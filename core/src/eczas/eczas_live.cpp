@@ -3,6 +3,7 @@
 #include "dect2/eczas/eczas_rx.h"
 #include "dect2/eczas/eczas_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -35,8 +36,6 @@ constexpr double kStampAfterFrameStartSec = 0.0;
 // The front end's delay from the end of a bit on air to the instant the frame reader samples it: the group delay of the channel filter
 // (tests/eczas/test_eczas_live.cpp measures the frame timing that is left against the sample timing of the generator).
 constexpr double kFrontEndDelaySec = 0.0092;
-
-double wallNow() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 struct Biquad {
     double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
@@ -258,7 +257,7 @@ struct EczasLiveReceiver::Impl {
     void addFrameLog(int kind, bool ok, const std::string& text, const uint8_t* f, double startSec) {
         EczasFrameLog l;
         l.streamSec = startSec;
-        l.wallTime = (int64_t)wallNow();
+        l.wallTime = (int64_t)systemNowSec();
         l.kind = kind; l.ok = ok; l.text = text;
         char b[40];
         for (int i = 0; i < eczas::kFrameBytes; i++) { snprintf(b, sizeof b, "%02X", f[i]); l.hex += b; if (i < eczas::kFrameBytes - 1) l.hex += ' '; }
@@ -458,7 +457,7 @@ void EczasLiveReceiver::feed(const cf32* x, size_t n) {
         }
     }
     if (m.clockMode.load() == 1) {   // the earliest arrival over the last half minute stands for sample 0's time
-        const double w = wallNow();
+        const double w = systemNowSec();
         const double v = w - (double)m.nIn / r;
         if (m.wallWin == 0) m.wallWin = w;
         if (w - m.wallWin > 30) { m.wallMinPrev = m.wallMinCur; m.wallMinCur = 1e300; m.wallWin = w; }

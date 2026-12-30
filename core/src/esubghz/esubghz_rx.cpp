@@ -5,6 +5,8 @@
 #include "dect2/esubghz/esubghz_rx.h"
 #include "dect2/esubghz/esubghz_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -22,17 +24,6 @@ constexpr double kChanRate = 200e3;     // the channel stream, about
 constexpr double kChanCutHz = 65e3;     // its low-pass: the signal (+-25 kHz) and +-15 kHz of carrier offset pass
 constexpr double kMaxBurstSec = 0.25;
 constexpr size_t kMinPreambleBits = 8;  // alternating bits right before the sync word
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
-std::string hexOf(const uint8_t* p, size_t n) {
-    static const char* d = "0123456789ABCDEF";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { if (i) s += ' '; s += d[p[i] >> 4]; s += d[p[i] & 15]; }
-    return s;
-}
 
 struct Found {
     std::vector<uint8_t> payload;
@@ -193,8 +184,8 @@ struct EsubghzReceiver::Impl {
         std::lock_guard<std::mutex> lk(mu);
         for (const Found& f : found) {
             EsgPacket pk;
-            pk.wallTime = wallNow(); pk.sec = t; pk.len = (int)f.payload.size(); pk.crcOk = f.crcOk; pk.inverted = f.inverted;
-            pk.levelDb = levelDb; pk.snrDb = snr; pk.cfoHz = cfo; pk.hex = hexOf(f.payload.data(), f.payload.size());
+            pk.wallTime = unixNow(); pk.sec = t; pk.len = (int)f.payload.size(); pk.crcOk = f.crcOk; pk.inverted = f.inverted;
+            pk.levelDb = levelDb; pk.snrDb = snr; pk.cfoHz = cfo; pk.hex = str::toHex(f.payload.data(), f.payload.size(), true, ' ');
             packets.push_front(pk);
             if (packets.size() > kEsgPacketMax) packets.pop_back();
             if (!f.crcOk) { bad++; continue; }
@@ -216,8 +207,8 @@ struct EsubghzReceiver::Impl {
         if (pending.empty()) return;
         const esubghz::Message m = esubghz::decodeMessage(key.on ? &key : nullptr, pending.data(), pending.size());
         EsgChatLine c;
-        c.wallTime = wallNow(); c.sec = now(); c.dir = 0;
-        c.hex = hexOf(pending.data(), pending.size());
+        c.wallTime = unixNow(); c.sec = now(); c.dir = 0;
+        c.hex = str::toHex(pending.data(), pending.size(), true, ' ');
         c.packets = pendingPackets; c.levelDb = pendLevel; c.snrDb = pendSnr; c.cfoHz = pendCfo;
         if (m.ok && m.encrypted) {
             c.runId = m.runId; c.counter = m.counter;
@@ -309,7 +300,7 @@ void EsubghzReceiver::clearResults() {
 void EsubghzReceiver::noteSent(const std::string& line, bool encrypted, size_t octets) {
     std::lock_guard<std::mutex> lk(p_->mu);
     EsgChatLine c;
-    c.wallTime = wallNow(); c.sec = p_->now(); c.dir = 1; c.kind = encrypted ? 1 : 0; c.text = line;
+    c.wallTime = unixNow(); c.sec = p_->now(); c.dir = 1; c.kind = encrypted ? 1 : 0; c.text = line;
     c.packets = (int)((octets + esubghz::kMaxChunk - 1) / esubghz::kMaxChunk);
     p_->chat.push_back(c);
     if (p_->chat.size() > kEsgChatMax) p_->chat.pop_front();

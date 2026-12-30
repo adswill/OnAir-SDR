@@ -53,7 +53,4 @@ private:
     bool synced_ = false;
 };
 
-// Message names, for the table on screen ("SYNC", "UCD", "MAP", "RNG-RSP", ...; numbers not known: nullptr)
-const char* docsisMessageName(int type);
-
 } // namespace dect2

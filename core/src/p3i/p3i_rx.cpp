@@ -6,6 +6,7 @@
 // polarities, up to 2 errors); the best phase of a group of matches reads the 31 bytes after the sync, then the net ID, length, seed, CRC-8 and the
 // payload's own checks (see p3i_proto.h) decide. The frame facts come from the public SoftRF source (Linar Yusupov, GPL-3.0-or-later).
 #include "dect2/p3i/p3i_rx.h"
+#include "dect2/common/bits.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/p3i/p3i_proto.h"
 #include "dect2/results/results_io.h"
@@ -26,8 +27,6 @@ constexpr int kBits = p3i::kAfterSync * 8;
 constexpr uint32_t kPat = 0xAAAAb42bu;
 constexpr int kTaps = 97;
 constexpr size_t kBlock = 4096;
-
-int pop(uint32_t v) { return __builtin_popcount(v); }
 
 struct Rec {
     P3iAircraft a;
@@ -190,7 +189,7 @@ struct P3iReceiver::Impl {
         uint32_t& r = reg[n & (kSps - 1)];
         r = (r << 1) | (v > 0 ? 1u : 0u);
         if (n >= inhibitUntil && n > 64) {
-            const int e0 = pop(r ^ kPat), e1 = pop(r ^ ~kPat);
+            const int e0 = bits::popcount32(r ^ kPat), e1 = bits::popcount32(r ^ ~kPat);
             const int e = std::min(e0, e1);
             if (e <= 2) {
                 float conf = 0;

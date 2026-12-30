@@ -21,7 +21,6 @@ constexpr int kSymSep = 200;         // samples between symbols
 constexpr int kCarrSep = 4;          // FFT bins between carriers
 constexpr int kShortIntl = 32, kLongIntl = 64;
 
-inline bool validBandwidth(int bw) { return bw == 500 || bw == 1000 || bw == 2000; }
 inline double internalRate(int bw) { return 2.0 * bw; }                 // complex samples per second of the pulse/FFT domain
 inline double symbolSec(int bw) { return kSymSep / internalRate(bw); }  // 0.2 s, 0.1 s, 0.05 s
 inline double carrierSpacingHz(int bw) { return bw / 64.0; }

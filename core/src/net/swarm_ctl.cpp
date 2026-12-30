@@ -3,6 +3,9 @@
 
 // LAN swarm control channel. See dect2/net/swarm_ctl.h for the wire format and the rules.
 #include "dect2/net/swarm_ctl.h"
+#include "dect2/common/str.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include "dect2/net/swarm_net.h"
 #include "tcp_client.h"
@@ -19,8 +22,6 @@
 namespace dect2::swarm {
 namespace {
 
-int64_t steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
 void derive(const std::string& token, const std::string& label, const std::string& nc, const std::string& ns, uint8_t out[32]) {
     std::string m = label + "|" + nc + "|" + ns;
     meshcrypto::hmacSha256((const uint8_t*)token.data(), token.size(), (const uint8_t*)m.data(), m.size(), out);
@@ -29,14 +30,6 @@ bool ctEq(const uint8_t* a, const uint8_t* b, size_t n) {
     uint8_t d = 0;
     for (size_t i = 0; i < n; i++) d |= a[i] ^ b[i];
     return d == 0;
-}
-void putBe64(uint8_t* p, uint64_t v) { for (int i = 7; i >= 0; i--) { p[i] = (uint8_t)v; v >>= 8; } }
-uint64_t getBe64(const uint8_t* p) { uint64_t v = 0; for (int i = 0; i < 8; i++) v = (v << 8) | p[i]; return v; }
-std::string hex(const uint8_t* p, size_t n) {
-    static const char* h = "0123456789abcdef";
-    std::string s;
-    for (size_t i = 0; i < n; i++) { s.push_back(h[p[i] >> 4]); s.push_back(h[p[i] & 15]); }
-    return s;
 }
 bool isHex(const std::string& s, size_t n) {
     if (s.size() != n) return false;
@@ -90,9 +83,9 @@ ControlSession::ControlSession(const std::string& token, const std::string& nc, 
 std::string ControlSession::seal(const std::string& plain) {
     if (plain.size() > kMaxPlain) return std::string();
     uint8_t iv[16] = {};
-    putBe64(iv, sendSeq_);
+    endian::storeBe64(iv, sendSeq_);
     std::string f(8 + plain.size() + 32, '\0');
-    putBe64((uint8_t*)&f[0], sendSeq_);
+    endian::storeBe64((uint8_t*)&f[0], sendSeq_);
     std::memcpy(&f[8], plain.data(), plain.size());
     if (!plain.empty()) meshcrypto::aesCtr(encOut_, 32, iv, (uint8_t*)&f[8], plain.size());
     uint8_t tag[32];
@@ -107,10 +100,10 @@ bool ControlSession::open(const std::string& f, std::string& plain) {
     uint8_t tag[32];
     meshcrypto::hmacSha256(macIn_, 32, (const uint8_t*)f.data(), 8 + n, tag);
     if (!ctEq(tag, (const uint8_t*)&f[8 + n], 32)) return false;   // checked before anything is decrypted
-    uint64_t seq = getBe64((const uint8_t*)f.data());
+    uint64_t seq = endian::loadBe64((const uint8_t*)f.data());
     if (seq != recvSeq_) return false;
     uint8_t iv[16] = {};
-    putBe64(iv, seq);
+    endian::storeBe64(iv, seq);
     std::string p = f.substr(8, n);
     if (n) meshcrypto::aesCtr(encIn_, 32, iv, (uint8_t*)&p[0], n);
     recvSeq_++;
@@ -481,7 +474,7 @@ struct SwarmCtlServer::Impl {
                 std::string reply;
                 {
                     std::lock_guard<std::mutex> g(mu);
-                    reply = pair.handle(line, peer, steadyMs());
+                    reply = pair.handle(line, peer, steadyNowMs());
                 }
                 // the token goes into the book before the OK is sent: the client may open its session the moment it reads the OK
                 const bool ok = reply.compare(0, 11, "OAPAIR1 OK ") == 0;
@@ -510,7 +503,7 @@ struct SwarmCtlServer::Impl {
         { std::lock_guard<std::mutex> g(mu); if (!book.findByKeyId(w[2], token, &label)) { st.rejected++; const char* r = "OACTL1 ERR unknown\n"; sockSendAll(s, r, strlen(r)); return; } }
         uint8_t nsb[16];
         systemRandom()(nsb, 16);
-        std::string ns = hex(nsb, 16);
+        std::string ns = str::toHex(nsb, 16, false);
         std::string chal = "OACTL1 CHAL " + ns + "\n";
         if (!sockSendAll(s, chal.data(), chal.size())) return;
         ControlSession sess(token, w[3], ns, false);
@@ -523,7 +516,7 @@ struct SwarmCtlServer::Impl {
             std::string tok2;
             { std::lock_guard<std::mutex> g(mu); if (!book.findByKeyId(w[2], tok2)) break; st.requests++; }   // revoked while connected: end it
             std::string reply;
-            if (!rl.allow(steadyMs())) reply = "ERR rate limited";
+            if (!rl.allow(steadyNowMs())) reply = "ERR rate limited";
             else { std::lock_guard<std::mutex> g(hostMu); reply = runCommand(host, plain); }
             if (reply.size() > kMaxPlain) reply = "ERR reply too large";
             std::string out = frameWithLength(sess.seal(reply));
@@ -598,7 +591,7 @@ CtlServerStatus SwarmCtlServer::status() const { std::lock_guard<std::mutex> g(p
 std::string SwarmCtlServer::startPairing() {
     std::string code = newPairingCode(systemRandom());
     std::lock_guard<std::mutex> g(p_->mu);
-    p_->pair.offer(code, steadyMs());
+    p_->pair.offer(code, steadyNowMs());
     return code;
 }
 void SwarmCtlServer::cancelPairing() { std::lock_guard<std::mutex> g(p_->mu); p_->pair.cancel(); }
@@ -649,7 +642,7 @@ bool SwarmClient::connect(const std::string& host, int port, const std::string& 
     sockRecvTimeout(s, 5000);
     uint8_t ncb[16];
     systemRandom()(ncb, 16);
-    std::string nc = hex(ncb, 16);
+    std::string nc = str::toHex(ncb, 16, false);
     std::string hello = "OACTL1 HELLO " + keyIdOf(token) + " " + nc + "\n", chal;
     if (!sockSendAll(s, hello.data(), hello.size()) || !readLine(s, chal, 100)) { err = "no answer from the node"; sockClose(s); return false; }
     if (chal.compare(0, 12, "OACTL1 CHAL ") != 0) { err = "the node does not know this pairing (pair again)"; sockClose(s); return false; }

@@ -56,7 +56,6 @@ public:
     double baud() const { return baud_; }
     bool midpoint() const { return midpoint_; }
     int symbolsOut() const { return nOut_; }
-    double symbolPhase() const { return ph_; }
 private:
     double fs_ = 1, baud_ = 1, dp_ = 0, dp0_ = 0, ph_ = 0;
     int L_ = 1, wpos_ = 0;

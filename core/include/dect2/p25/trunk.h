@@ -76,7 +76,6 @@ public:
     // The control channels of this site only (its own and the secondary ones its SCCB messages list), current one first. An adjacent site's
     // channel is placed with this site's identifier table, which is not the neighbour's: a search must not visit those.
     std::vector<double> ownControlChannels() const;
-    void setSitePosition(int sysId, int rfss, int site, double lat, double lon);
     uint64_t tsbks() const { return nTsbk_; }
     uint64_t grants() const { return nGrant_; }
     void clear();
@@ -276,10 +275,8 @@ private:
 
 // The Tier III channel grants as CSBKs (ETSI TS 102 361-4). The opcode numbers are kept in one table; see docs/trunking.md for what is verified.
 struct DmrOpcodes { int aloha = 0x19, tvGrant = 0x30, pvGrant = 0x31, btvGrant = 0x32; };
-struct DmrLcn { int lcn = 0; double freqHz = 0; };
 class DmrModel {
 public:
-    void setOpcodes(const DmrOpcodes& o) { ops_ = o; }
     void setChannel(int lcn, double freqHz);    // the user's logical channel table (the grants carry channel numbers only)
     double lcnFreq(int lcn) const;
     // csbk: opcode, feature ID, 8 data bytes. The grant layout used: logical channel (12 bits, bits 0-11) + slot (bit 12), then 24-bit target and 24-bit source.

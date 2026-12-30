@@ -488,22 +488,6 @@ void Analyzer::setObserver(bool have, double lat, double lon) { p_->haveObs = ha
 void Analyzer::setSelected(int i) { p_->sel = i; }
 const std::vector<Beacon>& Analyzer::beacons() const { return p_->list; }
 double Analyzer::rate1() const { return p_->r1; }
-std::string Analyzer::debugRuns(int bi) const {
-    const Impl& m = *p_;
-    std::string o;
-    for (const Meas& me : m.meas)
-        for (int b : me.bs) {
-            if (b != bi) continue;
-            char t[160];
-            snprintf(t, sizeof t, "nb %.3g gain %.2f thr %.0f/%.1f j0 %d runs %zu\n", me.nb, me.gain, me.onThr, me.offThr, me.j0, me.runs.size());
-            o += t;
-            for (const Run& r : me.runs) { snprintf(t, sizeof t, "%s %.3f s %.3f x %.1f\n", r.on ? "on " : "off", r.t0, r.dur, (double)r.mean); o += t; }
-            int ok, bad; double u;
-            m.letterMatch(me, m.list[(size_t)bi].letter, ok, bad, u);
-            snprintf(t, sizeof t, "letter match ok %d bad %d unit %.3f\n", ok, bad, u); o += t;
-        }
-    return o;
-}
 uint64_t Analyzer::falseRuns() const { return p_->falseRuns; }
 
 void Analyzer::feed(const cf32* x, size_t n) {

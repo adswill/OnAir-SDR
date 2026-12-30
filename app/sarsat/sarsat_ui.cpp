@@ -6,6 +6,7 @@
 #include "dect2/common/time_fmt.h"
 #include "dect2/common/timecompat.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../d40/d40_ui.h"
 #include "state/results_export.h"
 #include "../adsb/adsb_map.h"
@@ -13,7 +14,6 @@
 #include "dect2/sarsat/sarsat_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <set>
@@ -78,13 +78,6 @@ const char* typeName(const sarsat::Beacon& b) {
     if (b.beaconType == "Ship security") return tr("Ship security");
     if (b.beaconType == "Test") return tr("Test");
     return "?";
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 void helpButton() {
@@ -170,7 +163,7 @@ void beaconsView(App& a) {
     const dect2::SarsatTelemetry& t = a.rx.sarsat;
     d40SarsatIncidentsCard();   // 4.0: incidents grouped by beacon (app/d40)
     if (t.log.empty()) {
-        ImGui::TextDisabled("%s", tr("no beacon decoded yet; a beacon sends a burst about every 50 seconds"));
+        ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("no beacon decoded yet; a beacon sends a burst about every 50 seconds")); ImGui::PopTextWrapPos();
         return;
     }
     S.sel = std::max(0, std::min((int)t.log.size() - 1, S.sel));
@@ -362,9 +355,7 @@ void list(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::SarsatTelemetry& t = a.rx.sarsat;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Carrier"), !on ? 0 : t.bursts > 0 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Beacon"), !on ? 0 : t.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

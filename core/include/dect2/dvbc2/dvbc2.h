@@ -170,7 +170,6 @@ struct L1Part2 {
     int64_t kMax() const { return startFrequency + (int64_t)bandwidth * dx(guardInterval); }
     int64_t sliceKMin(const L1DataSlice& s) const { return startFrequency + (int64_t)(s.tunePos + s.offsetLeft) * dx(guardInterval); }
     int64_t sliceKMax(const L1DataSlice& s) const { return startFrequency + (int64_t)(s.tunePos + s.offsetRight) * dx(guardInterval) - 1; }
-    int64_t sliceTuneCarrier(const L1DataSlice& s) const { return startFrequency + (int64_t)s.tunePos * dx(guardInterval); }
     int64_t notchKMin(const L1Notch& n) const { return startFrequency + (int64_t)n.start * dx(guardInterval) + 1; }
     int64_t notchKMax(const L1Notch& n) const { return startFrequency + (int64_t)(n.start + n.width) * dx(guardInterval) - 1; }
 };

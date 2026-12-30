@@ -3,6 +3,7 @@
 // text). PACTOR-II, -III and -IV are separate modes that show the physical layer only (docs/pactorhf.md).
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "state/results_export.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
@@ -238,10 +239,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Signal"), !on ? 0 : (a.rx.pactor.state >= 1 || a.rx.pactor.hfVariant) ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Packets"), !on ? 0 : a.rx.pactor.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

@@ -109,6 +109,14 @@ int main() {
         }
         CHECK(std::fabs(b.hfdig.ftx.nowUtc - t.hfdig.ftx.nowUtc) < 0.01, "the slot clock keeps its seconds: %.2f", b.hfdig.ftx.nowUtc);
     }
+    {   // a list of lists: every inner list goes out whole (the writer once took the row number from the inner loop: 1, 5, 9)
+        RxTelemetry t;
+        t.blockMap = {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+        const std::string s = full(t);
+        CHECK(s.find("\"blockMap\":[[1,2,3],[4,5,6],[7,8,9]]") != std::string::npos, "the inner lists");
+        RxTelemetry b;
+        CHECK(webimport::panelImport(s, b) && b.blockMap == t.blockMap, "and back");
+    }
     {   // 3. pictures and the parser
         uint8_t g[15];
         for (int i = 0; i < 15; i++) g[i] = (uint8_t)(i * 17);

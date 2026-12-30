@@ -36,7 +36,6 @@ constexpr int kNeed = (kMaxBytes * 8 + 2) * kSps + 8;   // samples after the acc
 constexpr int kHist = 40 * kSps + 16;     // samples kept before the oldest pending candidate
 constexpr int kBlock = 1024;              // input samples mixed at a time
 
-int popc(uint32_t v) { return dect2::bits::popcount(v); }
 }
 
 struct BleReceiver::Impl {
@@ -283,7 +282,7 @@ struct BleReceiver::Impl {
             const uint32_t bit = sm > (float)(ms / kMean) ? 1u : 0u;
             reg[ph] = (reg[ph] >> 1) | (bit << 31);
             if (gg >= skipUntil) {
-                const int e = popc(reg[ph] ^ ble::kAdvAccess);
+                const int e = bits::popcount32(reg[ph] ^ ble::kAdvAccess);
                 if (e <= 1) { cands.push_back({gg, e}); skipUntil = gg + kSps; tel.aaHits++; }
             }
         }

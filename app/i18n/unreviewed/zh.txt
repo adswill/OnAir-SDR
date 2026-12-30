@@ -3199,7 +3199,7 @@ RBW %s  floor %.1f dBFS  peak %.1f dBFS  input %.1f dBFS
 re-anchors
 Read as
 Read as the published Standard / Networked layout (TSB-69.3), or Extended Addressing; check bits verified (BCH 40,28).
-read service names (slower, ~9 s per mux)
+read service names (slower)
 reading the file: %.0f %%
 reading the program list
 Receive only, as the Open Glider Network does. Positions are what the aircraft broadcast openly. The no-track and stealth flags are respected: such aircraft are never listed, mapped, saved or sent anywhere, only counted. The newer FLARM protocol cannot be decoded and is only counted.
@@ -4324,3 +4324,71 @@ Leave blank to match any. A call that carries a key ID uses only the keys with t
 AMBE+2 plug-in. Encrypted calls are shown as ENC and decoded only with your own key.
 AMBE+2 through the mbelib you installed. Encrypted calls are decoded only with your own key.
 The sound carrier is outside the capture: choose a higher sample rate.
+Switching to HackRF mode...
+Switch to HackRF mode
+The PortaPack's screen says HackRF mode. To get its own menu back, press its reset button.
+OnAir SDR may not use the PortaPack's USB port (%s). Close other programs that use it, or tap HackRF on its own screen.
+The PortaPack did not switch. Tap HackRF on its own screen, then press the refresh button next to the radio list.
+No spectrum in this mode: the RTL-SDR decodes DVB-T itself and sends the finished TV stream.\nTo see the spectrum, switch off "DVB-T by the stick itself" in the radio settings.
+The network name receivers show: plain Latin letters, digits and signs.
+A text of your own, sent all the time beside the sound. Every language works.
+DRA+ encoder
+Whether the encoder for the digital sound was found, and how to add it.
+Saved DRA+ file
+A .dra file (Save stream on the CDR screen writes one). It is sent as the digital sound over and over, and needs no encoder. Empty: the audio input.
+Spectrum mode
+The first two are digital only. The others put digital blocks on both sides of a normal FM programme, which every FM radio plays.
+1: digital, 100 kHz
+2: digital, 200 kHz
+9: digital beside stereo FM
+10: digital beside stereo FM, wider
+22: digital beside mono FM
+23: digital beside mono FM, wider
+Transmission mode
+How the carriers are spaced. Mode 1 is the usual one.
+The carriers of the programmes: 64QAM carries three times as much as QPSK and needs a stronger signal.
+How much of the signal carries the programmes; the rest is error correction. 1/4 is the most robust, 3/4 carries the most.
+Modulation of the service data
+The carriers of the station's name and service list.
+Time interleaving
+Longer interleaving rides through longer fades; the receiver starts later.
+1 frame (640 ms)
+2 frames
+4 frames
+The normal FM signal between the digital blocks. Off: only the digital blocks are sent.
+Test tone
+The pitch of the test tone.
+Digital sound: bit rate
+Automatic: as much as the signal has room for, up to 128 kbit/s.
+Digital sound: sampling rate
+Automatic: follows the bit rate.
+Digital sound: channels
+Automatic: stereo from 32 kbit/s on.
+Three letters, for example CHN. Empty: CHN.
+The number of the station's network.
+The number of the sound service. The text service has this number plus 2.
+The country must be three letters, for example CHN: CHN is sent.
+No DRA+ encoder is installed. The sound goes out on the analog FM signal only, the digital programme has none.
+No DRA+ encoder is installed. This signal has no analog FM, so no sound is sent. Pick a spectrum mode with FM, or a saved DRA+ file.
+The network name can only hold plain Latin letters, digits and signs: the others are left out.
+The text is left out: there is no room for it beside the sound.
+DRA+ encoder found: the digital programme carries your sound
+DRA+ encoder not usable
+No DRA+ encoder: your name, text and FM sound are sent, the digital sound is not.
+How to add a DRA+ encoder
+OnAir has no DRA+ encoder and does not download one. 1. Build or get one that fits OnAir (the page behind the button says how it must look). 2. Put it in the codecs folder. 3. Press Look again. A saved DRA+ file needs no encoder.
+Opening the radio
+Looking at the band
+Looking again at the quiet channels
+Optimising the gain
+Reading the programme guides
+Reading channel names, %d of %d
+Reading channels, %d of %d
+Checking weak signals
+reading the guide
+reading names
+reading the signal
+names follow
+weak, trying again
+done
+finished

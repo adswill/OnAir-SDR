@@ -6,6 +6,7 @@
 #include "dect2/packs/datasets.h"
 #include "dect2/channels/freq_db.h"
 #include "dect2/common/u8file.h"
+#include "dect2/common/str.h"
 #include "dect2/engine/updater.h"
 #include <algorithm>
 #include <cctype>
@@ -164,7 +165,6 @@ bool isHex64(const std::string& h) {
     for (char c : h) if (!std::isxdigit((unsigned char)c)) return false;
     return true;
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 }  // namespace
 
 // ---------------------------------------------------------------- manifest
@@ -186,10 +186,10 @@ bool validAllowListEntry(const std::string& src) {
 bool urlAllowed(const std::string& url, const std::vector<std::string>& allowList) {
     if (!validAllowListEntry(url) && url.compare(0, 8, "https://") != 0) return false;
     if (url.find('@') != std::string::npos && url.find('@') < url.find('/', 8)) return false;   // user info smuggles another host
-    const std::string u = lower(url);
+    const std::string u = str::lower(url);
     for (std::string a : allowList) {
         if (!validAllowListEntry(a)) continue;
-        a = lower(a);
+        a = str::lower(a);
         while (a.size() > 8 && a.back() == '/') a.pop_back();
         if (u.compare(0, a.size(), a) != 0) continue;
         if (u.size() == a.size() || u[a.size()] == '/') return true;   // path boundary
@@ -223,7 +223,7 @@ bool parseManifest(const std::string& text, Manifest& out, std::string& err) {
         if (m.url.compare(0, 8, "https://") != 0 || m.url.size() > 1024) { err = at + "url must be https"; return false; }
         for (char c : m.url) if (std::isspace((unsigned char)c) || (unsigned char)c < 0x21) { err = at + "bad url"; return false; }
         if (!isHex64(m.sha256)) { err = at + "sha256 must be 64 hex digits"; return false; }
-        m.sha256 = lower(m.sha256);
+        m.sha256 = str::lower(m.sha256);
         const J* sz = e.get("size");
         if (!sz || sz->k != J::Num || sz->num < 1 || sz->num > 64.0 * 1048576) { err = at + "size must be 1 to 67108864 bytes"; return false; }
         m.size = (unsigned long long)sz->num;
@@ -247,7 +247,7 @@ std::vector<UpdateOffer> selectUpdates(const Manifest& m, const std::map<std::st
 bool verifyDownload(const ManifestEntry& e, const std::string& body, std::string& err) {
     if (body.size() != e.size) { err = "size " + std::to_string(body.size()) + " bytes, the manifest says " + std::to_string(e.size); return false; }
     const std::string h = dect2::sha256Bytes(body.data(), body.size());
-    if (lower(h) != lower(e.sha256)) { err = "sha256 does not match the manifest"; return false; }
+    if (str::lower(h) != str::lower(e.sha256)) { err = "sha256 does not match the manifest"; return false; }
     return true;
 }
 
@@ -266,20 +266,8 @@ std::vector<std::string> lines(const std::string& t) {
     }
     return v;
 }
-std::vector<std::string> splitC(const std::string& s, char d) {
-    std::vector<std::string> o;
-    size_t p = 0;
-    for (;;) { const size_t e = s.find(d, p); if (e == std::string::npos) { o.push_back(s.substr(p)); break; } o.push_back(s.substr(p, e - p)); p = e + 1; }
-    return o;
-}
-std::string trimS(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::string joinC(const std::vector<std::string>& f, char d) { std::string o; for (size_t i = 0; i < f.size(); i++) { if (i) o += d; o += f[i]; } return o; }
-bool isNum(const std::string& s) { char* e = nullptr; const std::string t = trimS(s); if (t.empty()) return false; std::strtod(t.c_str(), &e); return *e == 0; }
+bool isNum(const std::string& s) { char* e = nullptr; const std::string t = str::trimSpace(s); if (t.empty()) return false; std::strtod(t.c_str(), &e); return *e == 0; }
 }  // namespace
 
 // ---------------------------------------------------------------- validation
@@ -310,7 +298,7 @@ Validation validateText(const Schema& s, const std::string& text, size_t preview
             for (size_t i = 0; i < L.size(); i++) {
                 const std::string& l = L[i];
                 if (l.empty() || l[0] == '#') continue;
-                const auto f = splitC(l, '\t');
+                const auto f = str::split(l, '\t');
                 const int ln = (int)i + 1;
                 if (f[0] == "A") {
                     open = true;
@@ -344,22 +332,22 @@ Validation validateText(const Schema& s, const std::string& text, size_t preview
             size_t hi = 0;
             while (hi < L.size() && (L[hi].empty() || L[hi][0] == '#')) hi++;
             if (hi >= L.size()) { add(0, "no header row"); break; }
-            const auto head = splitC(L[hi], s.delim);
+            const auto head = str::split(L[hi], s.delim);
             std::set<std::string> names;
-            for (const std::string& h : head) if (!names.insert(trimS(h)).second) add((int)hi + 1, "duplicate column " + trimS(h));
+            for (const std::string& h : head) if (!names.insert(str::trimSpace(h)).second) add((int)hi + 1, "duplicate column " + str::trimSpace(h));
             for (const std::string& k : s.keyColumns) if (!names.count(k)) add((int)hi + 1, "key column \"" + k + "\" missing in the header");
             std::vector<size_t> kc;
-            for (const std::string& k : s.keyColumns) for (size_t i = 0; i < head.size(); i++) if (trimS(head[i]) == k) kc.push_back(i);
+            for (const std::string& k : s.keyColumns) for (size_t i = 0; i < head.size(); i++) if (str::trimSpace(head[i]) == k) kc.push_back(i);
             std::set<std::string> keys;
             keep(L[hi]);
             for (size_t i = hi + 1; i < L.size(); i++) {
                 if (L[i].empty() || L[i][0] == '#') continue;
-                const auto f = splitC(L[i], s.delim);
+                const auto f = str::split(L[i], s.delim);
                 if (f.size() != head.size()) { add((int)i + 1, "expected " + std::to_string(head.size()) + " columns, found " + std::to_string(f.size())); continue; }
                 if (!kc.empty()) {
                     std::string k;
-                    for (size_t c : kc) k += trimS(f[c]) + "\x1f";
-                    if (trimS(f[kc[0]]).empty()) { add((int)i + 1, "empty key"); continue; }
+                    for (size_t c : kc) k += str::trimSpace(f[c]) + "\x1f";
+                    if (str::trimSpace(f[kc[0]]).empty()) { add((int)i + 1, "empty key"); continue; }
                     if (!keys.insert(k).second) add((int)i + 1, "duplicate key (the later row wins)", false);
                 }
                 v.records++;
@@ -381,28 +369,28 @@ std::string layerDelimited(const std::string& bundled, const std::string& user, 
     auto headerAt = [](const std::vector<std::string>& v) { size_t i = 0; while (i < v.size() && (v[i].empty() || v[i][0] == '#')) i++; return i; };
     const size_t bh = headerAt(B), uh = headerAt(U);
     if (bh >= B.size() || uh >= U.size()) { if (err) *err = "no header row"; return bundled; }
-    const auto bHead = splitC(B[bh], delim), uHead = splitC(U[uh], delim);
+    const auto bHead = str::split(B[bh], delim), uHead = str::split(U[uh], delim);
     std::vector<size_t> bk;
     for (const std::string& k : keyColumns) {
         bool f = false;
-        for (size_t i = 0; i < bHead.size(); i++) if (trimS(bHead[i]) == k) { bk.push_back(i); f = true; }
+        for (size_t i = 0; i < bHead.size(); i++) if (str::trimSpace(bHead[i]) == k) { bk.push_back(i); f = true; }
         if (!f) { if (err) *err = "key column \"" + k + "\" is not in the bundled header"; return bundled; }
     }
     if (bk.empty()) { if (err) *err = "no key column"; return bundled; }
     std::vector<int> map(bHead.size(), -1);   // bundled column -> user column
-    for (size_t i = 0; i < bHead.size(); i++) for (size_t j = 0; j < uHead.size(); j++) if (trimS(uHead[j]) == trimS(bHead[i])) map[i] = (int)j;
-    for (size_t c : bk) if (map[c] < 0) { if (err) *err = "the file has no key column \"" + trimS(bHead[c]) + "\""; return bundled; }
-    auto keyOf = [&](const std::vector<std::string>& f) { std::string k; for (size_t c : bk) k += trimS(f[c]) + "\x1f"; return k; };
+    for (size_t i = 0; i < bHead.size(); i++) for (size_t j = 0; j < uHead.size(); j++) if (str::trimSpace(uHead[j]) == str::trimSpace(bHead[i])) map[i] = (int)j;
+    for (size_t c : bk) if (map[c] < 0) { if (err) *err = "the file has no key column \"" + str::trimSpace(bHead[c]) + "\""; return bundled; }
+    auto keyOf = [&](const std::vector<std::string>& f) { std::string k; for (size_t c : bk) k += str::trimSpace(f[c]) + "\x1f"; return k; };
     std::vector<std::string> out(B.begin(), B.end());
     std::unordered_map<std::string, size_t> at;
     for (size_t i = bh + 1; i < B.size(); i++) {
         if (B[i].empty() || B[i][0] == '#') continue;
-        const auto f = splitC(B[i], delim);
+        const auto f = str::split(B[i], delim);
         if (f.size() == bHead.size()) at[keyOf(f)] = i;
     }
     for (size_t i = uh + 1; i < U.size(); i++) {
         if (U[i].empty() || U[i][0] == '#') continue;
-        const auto uf = splitC(U[i], delim);
+        const auto uf = str::split(U[i], delim);
         if (uf.size() != uHead.size()) continue;
         std::vector<std::string> f(bHead.size());
         for (size_t c = 0; c < f.size(); c++) if (map[c] >= 0) f[c] = uf[(size_t)map[c]];
@@ -422,7 +410,7 @@ std::string layerGrouped(const std::string& bundled, const std::string& user, co
         std::vector<Rec> r;
         for (const std::string& l : lines(t)) {
             if (l.empty()) continue;
-            const auto f = splitC(l, delim);
+            const auto f = str::split(l, delim);
             if (f[0] == startTag) { r.push_back({keyField < f.size() ? f[keyField] : std::string(), {l}}); }
             else if (!r.empty() && l[0] != '#') r.back().ls.push_back(l);
             else if (r.empty()) head.push_back(l);
@@ -476,7 +464,6 @@ bool safeId(const std::string& id) { return validDatasetId(id); }
 
 void setUserDir(const std::string& dir) { gDir = dir; }
 const std::string& userDir() { return gDir; }
-std::string userCopyPath(const std::string& id) { return gDir.empty() || !safeId(id) ? std::string() : gDir + "/" + id + "/override.dat"; }
 bool hasUserCopy(const std::string& id) { if (gDir.empty() || !safeId(id)) return false; std::error_code ec; return fs::is_regular_file(dirOf(id) / "override.dat", ec); }
 unsigned long long userCopyBytes(const std::string& id) { if (!hasUserCopy(id)) return 0; std::error_code ec; const auto n = fs::file_size(dirOf(id) / "override.dat", ec); return ec ? 0 : (unsigned long long)n; }
 std::string userText(const std::string& id) { std::string t; if (!hasUserCopy(id) || !readAll(dirOf(id) / "override.dat", t)) return std::string(); return t; }
@@ -519,7 +506,7 @@ bool importFolder(const Descriptor& d, const std::string& folder, Validation& v,
     std::vector<fs::path> files;
     for (const auto& e : fs::directory_iterator(dect2::u8file(folder), ec)) {
         if (!e.is_regular_file()) continue;
-        std::string x = lower(e.path().extension().string());
+        std::string x = str::lower(e.path().extension().string());
         if (x == ".tsv" || x == ".csv" || x == ".txt" || x == ".json") files.push_back(e.path());
     }
     std::sort(files.begin(), files.end());

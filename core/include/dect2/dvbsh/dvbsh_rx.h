@@ -31,7 +31,6 @@ public:
     void configure(double fs);                 // input rate (Hz); the OFDM elementary rate of the channel
     void reset();
     void setLowPriority(bool lp);              // hierarchical modulation: decode the LP stream
-    void setMaxInterleaverBytes(size_t b);     // default 768 MB
     void setPacketCallback(std::function<void(const uint8_t* pkts, size_t count)> cb);
     void feed(const cf32* x, size_t n);
     RxStatus status() const;

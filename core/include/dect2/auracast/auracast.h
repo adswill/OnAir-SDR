@@ -22,7 +22,6 @@ struct SyncInfo {
     int offsetUnits = 0; bool us300 = false; int intervalUnits = 0;     // packet offset (30 or 300 us units), interval (1.25 ms units)
     uint8_t chMap[5] = {}; int sca = 0;
     uint32_t aa = 0, crcInit = 0; int eventCounter = 0;
-    double intervalMs() const { return intervalUnits * 1.25; }
     int usedChannels() const;
 };
 bool parseSyncInfo(const uint8_t* d, size_t n, SyncInfo& o);          // 18 bytes
@@ -89,7 +88,6 @@ struct BigInfo {
 };
 bool parseBigInfo(const uint8_t* d, size_t n, BigInfo& o);   // false unless n is 33 or 57
 std::vector<uint8_t> buildBigInfo(const BigInfo& b);
-const char* samplingName(int idx);   // 1..13 -> "16 kHz" ...
 int samplingHzOf(int idx);
 
 } // namespace auracast

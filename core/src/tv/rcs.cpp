@@ -152,19 +152,6 @@ std::string rcsTableLabel(int id) {
     return b;
 }
 
-const char* rcsDescriptorName(int tag) {
-    static const char* const names[] = {
-        "network layer info", "correction message", "logon initialize", "ACQ assign", "SYNC assign", "encrypted logon id", "echo value",
-        "RCS content", "satellite forward link", "satellite return link", "table update", "contention control", "correction control",
-        "forward interaction path", "return interaction path", "connection control", "mobility control", "correction message extension",
-        "return transmission modes", "mesh logon initialize", "reserved", "implementation type", "link layer FEC identifier"};
-    // names[] follows table 50 from tag 0xA0 on
-    if (tag == 0x40) return "network name";
-    if (tag == 0x4A) return "linkage";
-    if (tag >= 0xA0 && tag <= 0xB6) return names[tag - 0xA0];
-    return tag >= 0xE0 && tag <= 0xFE ? "user defined" : "reserved";
-}
-
 const char* rcsRateName(int code) {
     static const char* const r[16] = {"1/2", "2/3", "3/4", "5/6", "7/8", "1/3", "2/5", "4/5", "6/7", "1/4", "3/5", "8/9", "9/10", "reserved", "reserved", "uncoded"};
     return code >= 0 && code < 16 ? r[code] : "reserved";

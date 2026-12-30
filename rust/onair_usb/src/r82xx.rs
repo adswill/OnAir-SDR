@@ -171,7 +171,7 @@ impl<T: UsbTransfer> RtlSdr<T> {
         }
     }
 
-    fn r82_write_reg_mask(&mut self, reg: u8, val: u8, bit_mask: u8) -> i32 {
+    pub(crate) fn r82_write_reg_mask(&mut self, reg: u8, val: u8, bit_mask: u8) -> i32 {
         let rc = self.r82_read_cache_reg(reg as i32);
         if rc < 0 {
             return rc;

@@ -5,6 +5,7 @@
 // multicast group, a file, demo traffic, the radar's position). The data comes from a network or a file, not from the radio: the receiver (in the engine
 // object) runs by itself. Receive only; the UDP port is closed until Listen is pressed and listens on this computer only unless the box is ticked.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/common/diag.h"
 #include "ui/kit/mode_export_ui.h"
 #include "dect2/export/mode_exports.h"
@@ -13,7 +14,6 @@
 #include "dect2/geo/maidenhead.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -57,13 +57,6 @@ void loadState() {
     snprintf(S.posText, sizeof S.posText, "%.5f, %.5f", S.lat, S.lon);
 }
 
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
-
 bool catShown(int cat) { return cat == 21 ? S.showCat[0] : cat == 48 ? S.showCat[1] : S.showCat[2]; }
 ImU32 catColour(int cat, double age) {
     const ImU32 c = cat == 48 ? IM_COL32(110, 170, 240, 255) : cat == 21 ? IM_COL32(236, 238, 240, 255) : IM_COL32(240, 190, 90, 255);
@@ -97,14 +90,14 @@ void controls(App& a) {
     ImGui::SetNextItemWidth(80 * gUi);
     ImGui::InputInt("##astport", &S.port, 0, 0);
     S.port = std::max(1, std::min(65535, S.port));
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     ImGui::SetNextItemWidth(120 * gUi);
     ImGui::InputTextWithHint("##astgrp", tr("multicast group"), S.group, sizeof S.group);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Optional: a multicast group address (224.0.0.0 to 239.255.255.255) to join, as radars and ground stations often send to one.\nLeave empty for a unicast port."));
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     ImGui::Checkbox(tr("let other computers send"), &S.lan);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Off: the port listens on this computer only (loopback). On: it listens on every network interface, so other computers can send data to it.\nA multicast group needs the second."));
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     if (!t.listening) {
         if (ImGui::Button(tr("Listen"))) {
             std::string err;
@@ -115,27 +108,28 @@ void controls(App& a) {
             } else S.msg = err;
         }
     } else if (ImGui::Button(tr("Stop"))) { rx.stopUdp(); S.msg = "stopped"; }
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     if (ImGui::Button(tr("Open file..."))) {
         const std::string p = openFileDialog();
         if (!p.empty()) { std::string err; S.msg = rx.loadFile(p, err) ? "reading " + p : err; }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("A recording: ASTERIX data blocks one after another, or a classic pcap capture (Ethernet, IPv4, UDP). pcapng: save as pcap first."));
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     if (ImGui::Checkbox(tr("demo traffic"), &S.demo)) rx.setDemo(S.demo);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Made-up aircraft in all three categories (a radar, an ADS-B ground station and a system track server), sent through the same decoder."));
-    ImGui::SameLine(0, 8 * gUi);
+    flowNext(8 * gUi);
     if (ImGui::Button(tr("Clear"))) { rx.clear(); S.sel = 0; }
     {
         static std::string note;
-        ImGui::SameLine(0, 8 * gUi);
+        flowNext(8 * gUi);
         if (kit::exportButton("Save tracks CSV...", "The tracks as a table", "asterix-tracks", ".csv", [&] { return dect2::xport::toCsv(dect2::xport::asterixTable(t.tracks)); }, note) < 0) DIAG(481204, "The ASTERIX track table could not be written (%s).", note.c_str());
-        ImGui::SameLine(0, 4 * gUi);
+        flowNext(4 * gUi);
         if (kit::exportButton("Sources CSV...", "What each sensor or system centre sent", "asterix-sources", ".csv", [&] { return dect2::xport::toCsv(dect2::xport::asterixSourcesTable(t.sources)); }, note) < 0) DIAG(481205, "The ASTERIX source table could not be written (%s).", note.c_str());
-        ImGui::SameLine(0, 4 * gUi);
+        flowNext(4 * gUi);
         if (kit::exportButton("KML...", "Track positions and trails for Google Earth", "asterix", ".kml", [&] { const auto g = dect2::xport::asterixGeo(t.tracks); return dect2::xport::toKml(g.points, g.tracks, "ASTERIX"); }, note) < 0) DIAG(481206, "The ASTERIX positions file could not be written (%s).", note.c_str());
-        ImGui::SameLine(0, 4 * gUi);
+        flowNext(4 * gUi);
         if (kit::exportButton("GPX...", "Track positions and trails for a GPS app", "asterix", ".gpx", [&] { const auto g = dect2::xport::asterixGeo(t.tracks); return dect2::xport::toGpx(g.points, g.tracks, "ASTERIX"); }, note) < 0) DIAG(481214, "The ASTERIX GPX file could not be written (%s).", note.c_str());
+        flowEnd();
         kit::exportNote(note);
     }
 

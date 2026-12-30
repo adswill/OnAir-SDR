@@ -50,7 +50,6 @@ struct CustomPlan {
 
 // The receive frequency of a channel number in Hz, 0 when the number is not a channel of the plan. Auto is not a plan: it returns 0.
 double channelHz(Band b, const CustomPlan& c, int chan);
-inline bool isChannel(Band b, const CustomPlan& c, int chan) { return channelHz(b, c, chan) > 0; }
 inline bool isCustomTx(Band b, const CustomPlan& c, int chan) { return b == Band::Custom && chan >= 0 && chan < c.baseOffset; }
 // The band for a control channel frequency: the plan in which channel number chan is at tunedHz (within 7 kHz). Auto when no plan fits; chan -1: from the frequency range alone.
 Band bandFromControl(int chan, double tunedHz);

@@ -379,20 +379,6 @@ static void setupApplyRegion(App& a, const setup::Derived& d, int units) {
     plat::prefs().setI("setupRegion", a.setupRegion);
 }
 
-void setupApplyPreset(App& a, const std::string& presetId, int units) {
-    const setup::RegionPreset* p = setup::regionPresetById(presetId);
-    if (!p) return;
-    const setup::Country* c = setup::countryOrEu(p->country);
-    if (!c) return;
-    setup::Derived d = setup::derive(c, c->lat, c->lon, true);
-    d.approx = true;
-    setupApplyRegion(a, d, units);
-    plat::prefs().setS("setupCountry", p->country);
-    plat::prefs().setS("setupLoc", "");
-    savePrefs(a);
-    plat::prefs().flush();
-}
-
 // how = 0 skip (change nothing), 1 finish
 static void setupFinish(App& a, int how) {
     a.setupOpen = false;

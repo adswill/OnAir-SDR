@@ -5,6 +5,7 @@
 // kernel's TV driver holds an RTL-SDR. Read from sysfs, which needs no root. The paths go under DECT2_SYSFS_ROOT when it is set (the tests
 // build a fake /sys and /dev tree in a temp folder), so this code is compiled and tested on every platform.
 #include "dect2/source/usb_diag.h"
+#include "dect2/source/portapack.h"
 #include "native_common.h"
 #include <cstdint>
 #include <cstdio>
@@ -149,6 +150,12 @@ std::vector<UsbRadio> usbRadiosPresent() {
 #endif
     };
     usbForEachDevice([&out](uint16_t vid, uint16_t pid, int openError) {
+        if (vid == portapack::kVid && pid == portapack::kPid) {   // not a radio until it is switched (portapack.h)
+            UsbRadio p;
+            p.radio = "PortaPack"; p.vid = vid; p.pid = pid; p.problem = portapack::hint();
+            out.push_back(p);
+            return;
+        }
         const char* r = radioOf(vid, pid);
         if (!r) return;
         UsbRadio u;
@@ -158,6 +165,11 @@ std::vector<UsbRadio> usbRadiosPresent() {
         out.push_back(u);
     }, tryOpen);
     return out;
+}
+
+std::vector<std::string> portapackHints() {
+    if (!portapack::present()) return {};
+    return {portapack::hint()};
 }
 
 std::vector<std::string> sdrplayApiHints() {

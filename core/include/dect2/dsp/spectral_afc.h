@@ -30,8 +30,6 @@ public:
     // open loop: adjustHz() is the offset of the signal from 0 Hz of the stream that is fed (nothing is retuned, the caller shifts its
     // filter instead); the estimate counts as settled when two looks agree inside the dead band
     void setOpenLoop(bool on) { open_ = on; }
-    void setDeadBandHz(double hz) { dead_ = hz; }
-    void setAverageSec(double s) { sec_ = s; }
 public:
     void push(const cf32* x, size_t n) {
         if (!afcFft_) {

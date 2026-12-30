@@ -6,6 +6,7 @@
 // (hex and text, lines starting at each sync word) and the log; the constellation and the eye diagram in the analysis row. Everything is
 // automatic; the order, rate, roll-off, span, differential coding, scrambler and sync word can be set by hand under Decoder options.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
@@ -334,10 +335,8 @@ void list(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Signal"), !on ? 0 : a.rx.pskd.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Lock"), !on ? 0 : a.rx.pskd.state == 2 ? 1 : 0); flowNext(10 * gUi);
     if (!S.cfg.sync.empty()) { lamp(tr("Sync"), !on ? 0 : a.rx.pskd.syncs > 0 ? 1 : 0); flowNext(10 * gUi); }
@@ -356,22 +355,25 @@ void decoder(App&, bool&) {
     load();
     ImGui::TextDisabled("%s", tr("Automatic unless set here"));
     const float w = 150 * gUi;
+    const bool wide = ImGui::GetContentRegionAvail().x >= 230 * gUi;   // else each control goes under its label
+    auto col = [&] { if (wide) ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(std::min(w, ImGui::GetContentRegionAvail().x)); };
     static const char* orders[] = {"auto", "BPSK", "QPSK", "OQPSK", "8PSK"};
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Modulation")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Modulation")); col();
     if (ImGui::Combo("##pskdmodulation", &S.cfg.order, orders, 5)) store();
     float baud = (float)S.cfg.baud;
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Symbol rate (0 = auto)")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Symbol rate (0 = auto)")); col();
     if (ImGui::InputFloat("##pskdsymbolrate", &baud, 0, 0, "%.2f")) { S.cfg.baud = std::max(0.f, baud); store(); }
     static const char* shapes[] = {"auto", "rectangular", "RRC 0.2", "RRC 0.25", "RRC 0.35", "RRC 0.5", "RRC 0.8", "RRC 1.0"};
     static const double shapeVal[] = {-2, -1, 0.2, 0.25, 0.35, 0.5, 0.8, 1.0};
     int si = 0;
     for (int i = 0; i < 8; i++) if (std::fabs(shapeVal[i] - S.cfg.alpha) < 1e-6) si = i;
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Pulse shape")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Pulse shape")); col();
     if (ImGui::Combo("##pskdpulseshape", &si, shapes, 8)) { S.cfg.alpha = shapeVal[si]; store(); }
     {   // the channel: the standard 200 kHz around the dial, or Custom (tick) from 2.5 to 200 kHz to cut one signal out of several close together (#308), or wider
         char sb[64]; std::snprintf(sb, sizeof sb, "%s: 200 kHz (%s)", tr("Channel bandwidth"), tr("standard"));
-        ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", S.spanCustom ? tr("Channel bandwidth") : sb); ImGui::SameLine(170 * gUi);
+        ImGui::AlignTextToFramePadding(); ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", S.spanCustom ? tr("Channel bandwidth") : sb); ImGui::PopTextWrapPos();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The width of the channel around the dial that the analyser looks at; it takes the signal nearest the dial.\nThe standard is 200 kHz. Tick Custom to make it narrower by hand and isolate one signal, or wider."));
+        if (wide) ImGui::SameLine(170 * gUi);
         if (ImGui::Checkbox(tr("Custom##pskdbwcustom"), &S.spanCustom)) {
             if (S.spanCustom && S.customSpan <= 0) S.customSpan = 25e3;
             S.cfg.spanHz = bwEffective(S.spanCustom, S.customSpan); store();
@@ -380,7 +382,7 @@ void decoder(App&, bool&) {
             static const char* spans[] = {"manual (2.5 - 200 kHz)", "500 kHz", "2 MHz", "whole capture"};
             const double sp = S.customSpan;
             int pi = sp <= 200e3 + 1 ? 0 : sp < 1e6 ? 1 : sp < 5e6 ? 2 : 3;
-            ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Width")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+            ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Width")); col();
             if (ImGui::Combo("##pskdsearchspan", &pi, spans, 4)) {
                 static const double fixedVal[] = {0, 500e3, 2e6, 1e9};
                 S.customSpan = pi == 0 ? (sp > 0 && sp <= 200e3 + 1 ? sp : 25e3) : fixedVal[pi];
@@ -388,19 +390,19 @@ void decoder(App&, bool&) {
             }
             if (pi == 0) {
                 float khz = (float)(S.customSpan / 1e3);
-                ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Bandwidth")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+                ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Bandwidth")); col();
                 if (ImGui::SliderFloat("##pskdbwkhz", &khz, 2.5f, 200.f, "%.1f kHz", ImGuiSliderFlags_Logarithmic)) { S.customSpan = std::max((double)khz, 0.1) * 1e3; S.cfg.spanHz = S.customSpan; store(); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Ctrl-click to type any value (no limit). Keep the signal and its sidebands inside it, and the neighbours outside."));
             }
         }
     }
     static const char* diffs[] = {"none", "DPSK (symbol differential)", "NRZ-M (1 = change)", "NRZ-S / NRZI (0 = change)"};
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Differential")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Differential")); col();
     if (ImGui::Combo("##pskddifferenti", &S.cfg.diff, diffs, 4)) store();
     static const char* scrs[] = {"none", "G3RUH (1 + x^12 + x^17)", "CCSDS randomiser"};
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Descrambler")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Descrambler")); col();
     if (ImGui::Combo("##pskddescramble", &S.cfg.scrambler, scrs, 3)) store();
-    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Sync word")); ImGui::SameLine(170 * gUi); ImGui::SetNextItemWidth(w);
+    ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Sync word")); col();
     if (ImGui::InputText("##pskdsyncword", S.sync, sizeof S.sync, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) { S.cfg.sync = S.sync; store(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Bits (0101...) or hex (1ACFFC1D for CCSDS). Fixes the phase ambiguity and starts each line of the bit view; empty: none"));
     { char lb[96]; snprintf(lb, sizeof lb, "%s##pskdinvertbits", tr("Invert bits")); if (ImGui::Checkbox(lb, &S.cfg.invert)) store(); }

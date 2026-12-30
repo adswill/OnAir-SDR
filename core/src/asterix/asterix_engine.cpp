@@ -1,5 +1,6 @@
 // ASTERIX receiver: UDP and file input, track table, demo traffic. See asterix_engine.h.
 #include "dect2/limits.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/wirecap/wire.h"
 #include "dect2/asterix/asterix_engine.h"
 #include "../net/netcompat.h"
@@ -28,7 +29,6 @@ constexpr double kEarthR = 6371008.8;
 constexpr size_t kMaxTracks = limits::kAircraft;
 constexpr size_t kTrail = 40;
 
-double steadyS() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 }  // namespace
 
 void asterixPolarToLatLon(double lat0, double lon0, double rhoNm, double thetaDeg, double altFt, double& lat, double& lon) {
@@ -306,7 +306,7 @@ void AsterixReceiver::setLogCallback(std::function<void(const std::string&)> cb)
 
 void AsterixReceiver::ingest(const uint8_t* d, size_t n, double nowS) {
     const bool live = nowS != -2;
-    p_->process(d, n, nowS < 0 ? steadyS() : nowS, live);
+    p_->process(d, n, nowS < 0 ? steadyNowSec() : nowS, live);
 }
 
 void AsterixReceiver::clear() {
@@ -366,7 +366,7 @@ bool AsterixReceiver::startUdp(int port, bool lan, const std::string& group, std
                 std::lock_guard<std::mutex> lk(ip->mu);
                 ip->datagrams++; ip->bytes += (uint64_t)n;
             }
-            ip->process(buf.data(), (size_t)n, steadyS(), true);
+            ip->process(buf.data(), (size_t)n, steadyNowSec(), true);
         }
     });
     return true;
@@ -424,7 +424,7 @@ bool AsterixReceiver::loadFile(const std::string& path, std::string& err) {
                     end += len;
                 }
                 if (end == pos) break;                                   // a bad length or a cut block: stop here
-                ip->process(data.data() + pos, end - pos, steadyS(), false);
+                ip->process(data.data() + pos, end - pos, steadyNowSec(), false);
                 pos = end;
                 ip->fileFrac = (double)pos / (double)data.size();
             }
@@ -434,7 +434,7 @@ bool AsterixReceiver::loadFile(const std::string& path, std::string& err) {
                     std::lock_guard<std::mutex> lk(ip->mu);
                     ip->datagrams++; ip->bytes += payloads[i].size();
                 }
-                ip->process(payloads[i].data(), payloads[i].size(), steadyS(), false);
+                ip->process(payloads[i].data(), payloads[i].size(), steadyNowSec(), false);
                 ip->fileFrac = (double)(i + 1) / (double)payloads.size();
             }
         }
@@ -463,9 +463,9 @@ void AsterixReceiver::setDemo(bool on) {
     }
     Impl* ip = &p;
     p.demoThread = std::thread([ip]() {
-        const double t0 = steadyS();
+        const double t0 = steadyNowSec();
         for (;;) {
-            const double t = steadyS() - t0;
+            const double t = steadyNowSec() - t0;
             double lat, lon;
             {
                 std::lock_guard<std::mutex> lk(ip->mu);
@@ -474,7 +474,7 @@ void AsterixReceiver::setDemo(bool on) {
             }
             for (int s = 0; s < 3; s++) {
                 const std::vector<uint8_t> b = asterixDemoBlock(s, t, lat, lon);
-                ip->process(b.data(), b.size(), steadyS(), true);
+                ip->process(b.data(), b.size(), steadyNowSec(), true);
             }
             std::unique_lock<std::mutex> lk(ip->demoMu);
             if (ip->demoCv.wait_for(lk, std::chrono::milliseconds(1000), [ip] { return ip->demoStop.load(); })) break;
@@ -485,7 +485,7 @@ void AsterixReceiver::setDemo(bool on) {
 bool AsterixReceiver::telemetry(AsterixTelemetry& out, uint64_t lastSeq) {
     Impl& p = *p_;
     std::lock_guard<std::mutex> lk(p.mu);
-    const double now = steadyS();
+    const double now = steadyNowSec();
     if (now - p.lastSnapS >= 0.5) { p.lastSnapS = now; p.seq++; }
     if (p.seq <= lastSeq) return false;
     // live tracks age out

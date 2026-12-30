@@ -71,14 +71,12 @@ void detect(const char* glRenderer) {
             gSoftware ? " (software: every frame is drawn by the processor; View > Low-power drawing, or ONAIR_LOW_POWER_DRAW=1)" : "");
 }
 bool software() { return gSoftware; }
-const char* rendererName() { return gRenderer.c_str(); }
 void forceLowPower(bool on) { force(); gForce = on ? 1 : 0; }
 void setUnpaced(bool on) { gUnpaced = on; }
 static bool gNoVsync = false;
 void setNoVsync(bool on) { gNoVsync = on; }
 bool noVsync() { return gNoVsync; }
 bool lowPowerDraw() { return lowPowerWanted(choice(), force()); }
-int lowPowerChoice() { return choice(); }
 void setLowPowerChoice(int c) {
     gChoice = c;
     plat::basePrefs().setI("lowPowerDraw", c);

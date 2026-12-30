@@ -3,6 +3,7 @@
 
 // BeiDou B1C: ranging codes, B-CNAV1 coding and fields, and a test signal (see gnss_b1c.h). The ICD tables are in gnss_b1c_tables.inc.
 #include "dect2/gnss/gnss_b1c.h"
+#include "dect2/common/bits.h"
 #include "dect2/gnss/gnss_msg.h"
 #include <algorithm>
 #include <cmath>
@@ -123,13 +124,8 @@ bool syndromeOk(const Ldpc& c, const uint8_t* sym) {
 }
 
 // ------------------------------------------------------------------ bit fields
-uint64_t getU(const uint8_t* b, int pos, int len) {
-    uint64_t v = 0;
-    for (int k = 0; k < len; k++) v = (v << 1) | (uint64_t)(b[pos + k] & 1u);
-    return v;
-}
 int64_t getS(const uint8_t* b, int pos, int len) {
-    const uint64_t v = getU(b, pos, len);
+    const uint64_t v = bits::getMsb(b, pos, len);
     if ((v >> (len - 1)) & 1u) return (int64_t)v - ((int64_t)1 << len);
     return (int64_t)v;
 }
@@ -165,7 +161,7 @@ void b1cSf1Prn(int prn, uint8_t* out21) { lfsr(21, revBits((uint32_t)prn & 0x3Fu
 void b1cSf1Soh(int soh, uint8_t* out51) { lfsr(51, revBits((uint32_t)soh & 0xFFu, 8), 0x9Fu, 8, out51); }
 
 void b1cSetCrc(uint8_t* bits, int n) { putBits(bits, n - 24, 24, (int64_t)crc24q(bits, n - 24)); }
-bool b1cCrcOk(const uint8_t* bits, int n) { return crc24q(bits, n - 24) == (uint32_t)getU(bits, n - 24, 24); }
+bool b1cCrcOk(const uint8_t* bits, int n) { return crc24q(bits, n - 24) == (uint32_t)bits::getMsb(bits, n - 24, 24); }
 
 bool b1cLdpcEncode(int which, const uint8_t* info, uint8_t* code) {
     const Ldpc& c = ldpcOf(which);
@@ -173,7 +169,7 @@ bool b1cLdpcEncode(int which, const uint8_t* info, uint8_t* code) {
     const Gf64& g = gf();
     const int k = c.n - c.m;
     std::vector<uint8_t> v((size_t)c.n, 0), s((size_t)c.m, 0);
-    for (int i = 0; i < k; i++) v[(size_t)i] = (uint8_t)getU(info, 6 * i, 6);
+    for (int i = 0; i < k; i++) v[(size_t)i] = (uint8_t)bits::getMsb(info, 6 * i, 6);
     // H1 v + H2 p = 0  ->  p = H2^-1 (H1 v)
     for (int r = 0; r < c.m; r++)
         for (int j = 0; j < 4; j++) if (c.idx[r][j] < k) s[(size_t)r] ^= g.mul(c.ele[r][j], v[c.idx[r][j]]);
@@ -348,19 +344,19 @@ void b1cDecodeFrame(const float* llr, B1cFrame& f) {
 
 // ------------------------------------------------------------------ subframe 2 (ICD 6.2.3: Figures 6-8 .. 6-11, Tables 6-6 .. 6-9)
 void b1cParseSf2(const uint8_t* b, B1cSf2& s) {
-    s.wn = (int)getU(b, 0, 13);
-    s.how = (int)getU(b, 13, 8);
-    s.iodc = (int)getU(b, 21, 10);
-    s.iode = (int)getU(b, 31, 8);
+    s.wn = (int)bits::getMsb(b, 0, 13);
+    s.how = (int)bits::getMsb(b, 13, 8);
+    s.iodc = (int)bits::getMsb(b, 21, 10);
+    s.iode = (int)bits::getMsb(b, 31, 8);
     // ephemeris I (203 bits)
-    s.toe = (double)getU(b, 39, 11) * 300.0;
-    s.satType = (int)getU(b, 50, 2);
+    s.toe = (double)bits::getMsb(b, 39, 11) * 300.0;
+    s.satType = (int)bits::getMsb(b, 50, 2);
     s.dA = (double)getS(b, 52, 26) * P2(-9);
     s.adot = (double)getS(b, 78, 25) * P2(-21);
     s.dn0 = (double)getS(b, 103, 17) * P2(-44) * kPi;
     s.dn0dot = (double)getS(b, 120, 23) * P2(-57) * kPi;
     s.m0 = (double)getS(b, 143, 33) * P2(-32) * kPi;
-    s.e = (double)getU(b, 176, 33) * P2(-34);
+    s.e = (double)bits::getMsb(b, 176, 33) * P2(-34);
     s.omega = (double)getS(b, 209, 33) * P2(-32) * kPi;
     // ephemeris II (222 bits)
     s.omega0 = (double)getS(b, 242, 33) * P2(-32) * kPi;
@@ -374,7 +370,7 @@ void b1cParseSf2(const uint8_t* b, B1cSf2& s) {
     s.cus = (double)getS(b, 422, 21) * P2(-30);
     s.cuc = (double)getS(b, 443, 21) * P2(-30);
     // clock (69 bits) and the group delays
-    s.toc = (double)getU(b, 464, 11) * 300.0;
+    s.toc = (double)bits::getMsb(b, 464, 11) * 300.0;
     s.a0 = (double)getS(b, 475, 25) * P2(-34);
     s.a1 = (double)getS(b, 500, 22) * P2(-50);
     s.a2 = (double)getS(b, 522, 11) * P2(-66);
@@ -440,20 +436,20 @@ void b1cEphemeris(const B1cSf2& s, int prn, GpsEphemeris& e) {
 // ------------------------------------------------------------------ subframe 3 (ICD 6.2.4)
 void b1cParseSf3(const uint8_t* b, B1cSf3& s) {
     s = B1cSf3();
-    s.pageType = (int)getU(b, 0, 6);
+    s.pageType = (int)bits::getMsb(b, 0, 6);
     if (s.pageType != 1) return;
-    s.health = (int)getU(b, 6, 2);
-    s.dif = (int)getU(b, 8, 1); s.sif = (int)getU(b, 9, 1); s.aif = (int)getU(b, 10, 1);
-    s.sismai = (int)getU(b, 11, 4);
+    s.health = (int)bits::getMsb(b, 6, 2);
+    s.dif = (int)bits::getMsb(b, 8, 1); s.sif = (int)bits::getMsb(b, 9, 1); s.aif = (int)bits::getMsb(b, 10, 1);
+    s.sismai = (int)bits::getMsb(b, 11, 4);
     // BDT - UTC after the SISAI fields (42 bits) and the BDGIM parameters (74 bits)
     const int u = 116;
     s.a0utc = (double)getS(b, u, 16) * P2(-35);
     s.a1utc = (double)getS(b, u + 16, 13) * P2(-51);
     s.dtls = (int)getS(b, u + 36, 8);
-    s.tot = (double)getU(b, u + 44, 16) * 16.0;
-    s.wnot = (int)getU(b, u + 60, 13);
-    s.wnlsf = (int)getU(b, u + 73, 13);
-    s.dn = (int)getU(b, u + 86, 3);
+    s.tot = (double)bits::getMsb(b, u + 44, 16) * 16.0;
+    s.wnot = (int)bits::getMsb(b, u + 60, 13);
+    s.wnlsf = (int)bits::getMsb(b, u + 73, 13);
+    s.dn = (int)bits::getMsb(b, u + 86, 3);
     s.dtlsf = (int)getS(b, u + 89, 8);
     s.utcValid = true;
 }

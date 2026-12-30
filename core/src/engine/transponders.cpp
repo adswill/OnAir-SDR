@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/engine/transponders.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -18,7 +19,6 @@ double snapRollOff(double a) {
 }
 
 namespace {
-inline double toDb(double v) { return 10.0 * std::log10(std::max(v, 1e-30)); }
 struct Run { int s, e; };
 }
 
@@ -59,7 +59,7 @@ std::vector<Transponder> detectTransponders(const std::vector<float>& psdDb, dou
         }
     }
     std::vector<double> smDb((size_t)N);
-    for (int k = 0; k < N; k++) smDb[(size_t)k] = toDb(sm[(size_t)k]);
+    for (int k = 0; k < N; k++) smDb[(size_t)k] = dsp::powerDb(sm[(size_t)k]);
 
     // the floor: the 10th percentile of each segment, a line fitted through them, segments well above the line (signals) dropped one by one
     const int seg = std::max(16, (hi - lo) / 32), M = std::max(1, (hi - lo) / seg);
@@ -106,7 +106,7 @@ std::vector<Transponder> detectTransponders(const std::vector<float>& psdDb, dou
         const int w2 = std::max(ws, (int)std::lround(p.minRsHz / bin / 6.0)) | 1;
         std::vector<double> cum((size_t)N + 1, 0.0);
         for (int k = 0; k < N; k++) cum[(size_t)k + 1] = cum[(size_t)k] + lin[(size_t)k];
-        auto hv = [&](int k) { const int a = std::max(0, k - w2 / 2), b = std::min(N, k + w2 / 2 + 1); return toDb((cum[(size_t)b] - cum[(size_t)a]) / (b - a)); };
+        auto hv = [&](int k) { const int a = std::max(0, k - w2 / 2), b = std::min(N, k + w2 / 2 + 1); return dsp::powerDb((cum[(size_t)b] - cum[(size_t)a]) / (b - a)); };
         for (const Run& r : runs) {
             int s = r.s;
             double runMax = -1e9, minV = 1e9;

@@ -751,7 +751,6 @@ Point GetPlotMousePos() {
 bool IsPlotHovered() { return C.active && C.hovered; }
 double PanOverflowX() { return gPanOverflowX; }
 bool IsPlotHeld() { return C.active && C.held; }
-bool IsPlotPanning() { return C.active && (C.dragTune ? C.st->panBtn >= 0 : C.held && ImGui::IsMouseDragging(0, 4)); }
 void SetupDragBand(double centre, double halfWidth, float minRadiusPx) {
     if (!C.active) return;
     if (C.setupDone) return;

@@ -18,7 +18,6 @@ constexpr int kYRing = 1024, kBitRing = 4096;
 constexpr double kVoiceTimeout = 60, kPreambleMemory = 4;
 
 uint32_t txMask(uint32_t cw) { uint32_t m = 0; for (int k = 0; k < 23; k++) m |= (uint32_t)golayTxBit(cw, k) << k; return m; }
-int pc(uint32_t v) { return dect2::bits::popcount(v); }
 
 struct Slow { uint32_t hard = 0; std::array<float, 23> soft{}; };
 
@@ -112,16 +111,16 @@ private:
     Cand bestW1(uint32_t hard) const {
         Cand c;
         for (int i = 0; i < 50; i++) {
-            const int d = pc(hard ^ w1Tx_[i]);
+            const int d = bits::popcount32(hard ^ w1Tx_[i]);
             if (d < c.dist) { c.dist = d; c.idx = i; c.inv = false; }
             if (23 - d < c.dist) { c.dist = 23 - d; c.idx = i; c.inv = true; }
         }
         return c;
     }
     bool knownWord(uint32_t tx) const {
-        for (int i = 0; i < 50; i++) { const int d = pc(tx ^ w1Tx_[i]); if (d <= 4 || d >= 19) return true; }
-        for (int i = 0; i < 10; i++) { const int d = pc(tx ^ preTx_[i]); if (d <= 4 || d >= 19) return true; }
-        const int d = pc(tx ^ scTx_);
+        for (int i = 0; i < 50; i++) { const int d = bits::popcount32(tx ^ w1Tx_[i]); if (d <= 4 || d >= 19) return true; }
+        for (int i = 0; i < 10; i++) { const int d = bits::popcount32(tx ^ preTx_[i]); if (d <= 4 || d >= 19) return true; }
+        const int d = bits::popcount32(tx ^ scTx_);
         return d <= 4 || d >= 19;
     }
     voicefec::Decoded soft23(const Slow& w) const {
@@ -156,8 +155,8 @@ private:
     }
     bool scMatch(int64_t st, int pol, int maxTotal, int& rawPol) const {
         const Slow s1 = slow(st + kCommaBits, pol), s2 = slow(st + kCommaBits + 47, pol);
-        const int dn = pc(s1.hard ^ scTx_) + pc(s2.hard ^ scTx_ ^ 0x7FFFFFu);
-        const int di = pc(s1.hard ^ scTx_ ^ 0x7FFFFFu) + pc(s2.hard ^ scTx_);
+        const int dn = bits::popcount32(s1.hard ^ scTx_) + bits::popcount32(s2.hard ^ scTx_ ^ 0x7FFFFFu);
+        const int di = bits::popcount32(s1.hard ^ scTx_ ^ 0x7FFFFFu) + bits::popcount32(s2.hard ^ scTx_);
         if (dn <= maxTotal && dn <= di) { rawPol = pol; return true; }
         if (di <= maxTotal) { rawPol = -pol; return true; }
         return false;
@@ -168,7 +167,7 @@ private:
         for (int k = 0; k < 23; k++) { const float v = s1.soft[(size_t)k] - s2.soft[(size_t)k]; c.soft[(size_t)k] = v; if (v > 0) c.hard |= 1u << k; }
         const voicefec::Decoded d = soft23(c);
         const uint32_t cw = golayWord(d.data), tx = txMask(cw);
-        if (pc(s1.hard ^ tx) + pc(s2.hard ^ tx ^ 0x7FFFFFu) > maxTotal) return false;
+        if (bits::popcount32(s1.hard ^ tx) + bits::popcount32(s2.hard ^ tx ^ 0x7FFFFFu) > maxTotal) return false;
         if (knownWord(tx)) return false;
         word = (int)d.data;
         return true;
@@ -218,10 +217,10 @@ private:
         for (int pol : {1, -1}) {
             const Slow w = slow(bi_ - 45, pol);
             for (int i = 0; i < 10; i++) {
-                const int d = pc(w.hard ^ preTx_[i]);
+                const int d = bits::popcount32(w.hard ^ preTx_[i]);
                 if (d > 2) continue;
                 const Slow w0 = slow(bi_ - 45 - 46, pol);
-                if (pc(w0.hard ^ preTx_[i]) > 3) continue;
+                if (bits::popcount32(w0.hard ^ preTx_[i]) > 3) continue;
                 preIdx_ = i; preRawInv_ = pol < 0; preT_ = now();
                 if (now() - lastPreEvent_ > 1.0) { lastPreEvent_ = now(); out->energy(); nPre_++; }
                 return;
@@ -230,8 +229,8 @@ private:
     }
     int scScore(int64_t st, int& rawPol) const {
         const Slow s1 = slow(st + kCommaBits, 1), s2 = slow(st + kCommaBits + 47, 1);
-        const int dn = pc(s1.hard ^ scTx_) + pc(s2.hard ^ scTx_ ^ 0x7FFFFFu);
-        const int di = pc(s1.hard ^ scTx_ ^ 0x7FFFFFu) + pc(s2.hard ^ scTx_);
+        const int dn = bits::popcount32(s1.hard ^ scTx_) + bits::popcount32(s2.hard ^ scTx_ ^ 0x7FFFFFu);
+        const int di = bits::popcount32(s1.hard ^ scTx_ ^ 0x7FFFFFu) + bits::popcount32(s2.hard ^ scTx_);
         rawPol = dn <= di ? 1 : -1;
         return std::min(dn, di);
     }
@@ -242,7 +241,7 @@ private:
     int acScore(int64_t st, int word) const {
         const Slow s1 = slow(st + kCommaBits, pol_), s2 = slow(st + kCommaBits + 47, pol_);
         const uint32_t tx = txMask(golayWord((uint32_t)word));
-        return pc(s1.hard ^ tx) + pc(s2.hard ^ tx ^ 0x7FFFFFu);
+        return bits::popcount32(s1.hard ^ tx) + bits::popcount32(s2.hard ^ tx ^ 0x7FFFFFu);
     }
     bool voiceEndSearch() {
         const int64_t st = bi_ - kBlockBits;

@@ -12,6 +12,7 @@
 // The channel is filtered, FM-demodulated, resampled to 48 kHz, low-passed; the sync word is found by correlation on every sample (its sign gives the polarity,
 // its least-squares fit the level and the carrier offset), every next sync a frame later within a few samples. When the span holds two or more channels of the
 // plan (dcr_plan.h) and the tuning is known, every channel is watched for energy and a decoder is started on each active one (scan).
+#include "../voice/channel_front.h"
 #include "x40_dsp.h"
 #include "dect2/nxdn/nxdn_proto.h"
 #include "dect2/x40/dcr_plan.h"
@@ -28,25 +29,11 @@ namespace {
 constexpr double kFs = 48000;
 constexpr int kYMask = 32767;
 constexpr double kUnitHz = 315.0;          // one level step of the 4-level FSK: +-315 Hz and +-945 Hz
+using voice::lsFit;
+using voice::nearestLevel;
+using voice::pearson;
 constexpr int kFrameSym = nxdn::kFrameSym, kFswSym = nxdn::kFswSym, kPayloadSym = nxdn::kPayloadSym;
 
-float pearson(const float* v, const int* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
-void lsFit(const float* v, const int* s, int n, double& g, double& d) {   // v = g * s + d
-    double ms = 0, mv = 0;
-    for (int i = 0; i < n; i++) { ms += s[i]; mv += v[i]; }
-    ms /= n; mv /= n;
-    double c = 0, a = 0;
-    for (int i = 0; i < n; i++) { c += (s[i] - ms) * (v[i] - mv); a += (s[i] - ms) * (s[i] - ms); }
-    g = a > 0 ? c / a : 0; d = mv - g * ms;
-}
-int nearestLevel(double v) { return v >= 2 ? 3 : v >= 0 ? 1 : v >= -2 ? -1 : -3; }
 
 std::string hexOf(const uint8_t* bits, int n) {
     std::string s;

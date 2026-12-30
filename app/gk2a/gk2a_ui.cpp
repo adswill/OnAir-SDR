@@ -5,6 +5,7 @@
 // segments, schedule and additional-data text), the receiver details, a "why not decoding" line, and the KMA decryption keys.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ease/ease_ui.h"
 #include "panels/gallery.h"
 #include "gfx/gfx.h"
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -63,13 +63,6 @@ void loadState(int link) {
     s.saveRaw = plat::prefs().getB(key(link, "SaveRaw"), true);
     s.stretch = plat::prefs().getB(key(link, "Stretch"), true);
     s.filter = std::clamp((int)plat::prefs().getI(key(link, "Filter"), 0), 0, 2);
-}
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
 }
 
 bool isImage(const Product& p) { return p.w > 0 || p.hdr.hasImage; }
@@ -352,18 +345,13 @@ void panels(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     const Gk2aTelemetry& t = telOf(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Carrier", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("Frames", !on ? 0 : t.state >= 3 ? 1 : t.state == 2 ? 2 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::gk2aSummary(t).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::gk2aSummary(t); });
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

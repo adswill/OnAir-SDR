@@ -6,6 +6,7 @@
 #include "dect2/common/incognito.h"
 #include "dect2/image/gif_loop.h"
 #include "dect2/common/png.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -55,21 +56,20 @@ void lzw(std::vector<uint8_t>& out, const uint8_t* px, size_t n) {
     b.put(end, size);
     b.finish();
 }
-void le16(std::vector<uint8_t>& o, int v) { o.push_back((uint8_t)(v & 0xff)); o.push_back((uint8_t)(v >> 8)); }
 }  // namespace
 
 std::vector<uint8_t> gifEncodeGray(const std::vector<std::vector<uint8_t>>& frames, int w, int h, int delayCs) {
     std::vector<uint8_t> o;
     const char* hdr = "GIF89a";
     o.insert(o.end(), hdr, hdr + 6);
-    le16(o, w); le16(o, h);
+    endian::putLe16(o, w); endian::putLe16(o, h);
     o.push_back(0xF7); o.push_back(0); o.push_back(0);   // global table of 256 colours, 8 bits
     for (int i = 0; i < 256; i++) { o.push_back((uint8_t)i); o.push_back((uint8_t)i); o.push_back((uint8_t)i); }
     const uint8_t loop[] = {0x21, 0xFF, 0x0B, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0', 0x03, 0x01, 0x00, 0x00, 0x00};
     o.insert(o.end(), loop, loop + sizeof loop);
     for (const auto& f : frames) {
-        o.push_back(0x21); o.push_back(0xF9); o.push_back(4); o.push_back(0x04); le16(o, delayCs); o.push_back(0); o.push_back(0);   // keep the frame
-        o.push_back(0x2C); le16(o, 0); le16(o, 0); le16(o, w); le16(o, h); o.push_back(0);
+        o.push_back(0x21); o.push_back(0xF9); o.push_back(4); o.push_back(0x04); endian::putLe16(o, delayCs); o.push_back(0); o.push_back(0);   // keep the frame
+        o.push_back(0x2C); endian::putLe16(o, 0); endian::putLe16(o, 0); endian::putLe16(o, w); endian::putLe16(o, h); o.push_back(0);
         lzw(o, f.data(), std::min(f.size(), (size_t)w * h));
     }
     o.push_back(0x3B);

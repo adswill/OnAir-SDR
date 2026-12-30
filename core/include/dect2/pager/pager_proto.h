@@ -46,7 +46,6 @@ class PocsagParser {
 public:
     int readMode = kPocsagReadAuto;                // PocsagReadMode
     void reset();                                  // a new lock: the open message goes; the history of copies stays (clearCopies())
-    void clearCopies();
     void word(uint32_t raw, int slot, std::vector<PagerMessage>& out);   // slot 0 to 15 in the batch; finished pages are appended to out
     void flush(std::vector<PagerMessage>& out);
     int ok = 0, fixed = 0, failed = 0;             // code words since the caller cleared them

@@ -41,7 +41,6 @@ inline float bqRun(const BiquadCoef& c, BiquadState& s, float x) {
 constexpr int kEqBands = 5;
 extern const float kEqHz[kEqBands];   // 120, 400, 1000, 2500, 6000
 enum class EqPreset { Flat = 0, Voice, Music, CW, Custom, Count };
-const char* eqPresetName(EqPreset p);
 void eqPresetGains(EqPreset p, float gainDb[kEqBands]);   // Custom leaves the array alone
 // Band 0 is a low shelf, band 4 a high shelf, the three between are peaking (Q 1.0).
 void eqDesign(const float gainDb[kEqBands], float rate, BiquadCoef out[kEqBands]);

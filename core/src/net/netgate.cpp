@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/net/netgate.h"
+#include "dect2/common/str.h"
 #include "netcompat.h"
 #include <algorithm>
 #include <atomic>
@@ -25,7 +26,6 @@ bool loopback(const ::sockaddr* sa) {
     if (sa->sa_family == AF_INET6) return IN6_IS_ADDR_LOOPBACK(&((const sockaddr_in6*)sa)->sin6_addr);
     return false;
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 bool endsWith(const std::string& s, const char* e) { const size_t n = std::strlen(e); return s.size() > n && s.compare(s.size() - n, n, e) == 0; }
 
 // "host", "host:port", "[v6]:port" -> host
@@ -70,7 +70,7 @@ bool nameAllowed(const std::string& host) {
     if (!active()) return true;
     if (host.empty()) return true;   // a passive (listening) lookup
     unsigned char buf[16];
-    const std::string h = lower(host);
+    const std::string h = str::lower(host);
     if (inet_pton(AF_INET, h.c_str(), buf) == 1 || inet_pton(AF_INET6, h.substr(0, h.find('%')).c_str(), buf) == 1) return true;
     if (h.find_first_not_of("0123456789.") == std::string::npos) return false;
     return h == "localhost" || h.find('.') == std::string::npos || endsWith(h, ".local") || endsWith(h, ".lan") || endsWith(h, ".home.arpa") || endsWith(h, ".localhost");
@@ -91,7 +91,7 @@ bool hostAllowed(const std::string& host) {
 
 bool uriAllowed(const std::string& uri) {
     if (!active()) return true;
-    const std::string u = lower(uri);
+    const std::string u = str::lower(uri);
     if (u.rfind("usb:", 0) == 0 || u.rfind("local:", 0) == 0 || u.rfind("serial:", 0) == 0) return true;
     if (u == "ip:") return true;   // libiio looks for the radio on the local network
     size_t at = u.find("://");
@@ -103,7 +103,7 @@ bool argsAllowed(const std::string& args) {
     if (!active()) return true;
     for (size_t pos = 0; pos <= args.size();) {
         const size_t end = std::min(args.find(',', pos), args.size());
-        const std::string item = lower(args.substr(pos, end - pos));
+        const std::string item = str::lower(args.substr(pos, end - pos));
         pos = end + 1;
         const size_t eq = item.find('=');
         if (eq == std::string::npos) continue;
@@ -122,7 +122,7 @@ bool urlAllowed(const std::string& url) {
     if (!active()) return true;
     const size_t at = url.find("://");
     if (at == std::string::npos) return false;
-    const std::string h = hostOf(lower(url.substr(at + 3, url.find_first_of("/?#", at + 3) - (at + 3))));
+    const std::string h = hostOf(str::lower(url.substr(at + 3, url.find_first_of("/?#", at + 3) - (at + 3))));
     return h == "localhost" || h == "127.0.0.1" || h == "::1";
 }
 }

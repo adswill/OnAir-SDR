@@ -19,9 +19,6 @@ constexpr int kWsHopMax = 3000;
 constexpr int kWsPpsHist = 120;   // seconds
 constexpr int kWsUttTypes = 12;
 
-// colour index (0..11) of a node, from its EUI-64; receiver and display use the same one
-inline int wisunNodeColour(uint64_t eui) { return (int)(((eui * 0x9E3779B97F4A7C15ULL) >> 32) % 12); }
-
 struct WsPan {
     uint16_t pan = 0;              // PAN identifier
     std::string netName;           // network name

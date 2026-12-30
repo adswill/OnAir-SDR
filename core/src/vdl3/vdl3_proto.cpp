@@ -3,6 +3,7 @@
 
 // VDL Mode 3 bit layer: see vdl3_proto.h.
 #include "dect2/vdl3/vdl3_proto.h"
+#include "dect2/common/bits.h"
 #include "dect2/modebuilder/modebuilder.h"
 #include <array>
 #include <cstdio>
@@ -74,8 +75,6 @@ const modebuilder::ReedSolomon& rs() {
     static const modebuilder::ReedSolomon r(8, 0x187, 255, 245, 120, 1);   // roots alpha^120 .. alpha^129, shortened to (72,62)
     return r;
 }
-
-int popcount(uint32_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
 
 } // namespace
 
@@ -179,7 +178,7 @@ int vdl3GolayDecode(uint32_t w, uint32_t& d) {
     if (!e1) return -1;
     const uint32_t e = e1 - 1;
     d = (w ^ e) & 0xFFF;
-    return popcount(e);
+    return bits::popcount32(e);
 }
 
 void vdl3Scramble(std::vector<uint8_t>& bits, size_t from) {

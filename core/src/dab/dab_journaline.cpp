@@ -140,8 +140,6 @@ struct Parser {
     }
 };
 
-uint16_t be16(const uint8_t* p) { return (uint16_t)dect2::endian::loadBe16(p); }
-
 } // namespace
 
 // The framing checks (data group, TOC block, user application data, packet headers) are dab_proto (Rust).
@@ -163,7 +161,7 @@ bool jlParseObject(const uint8_t* d, size_t n, int extHeader, JlObject& o) {
     }
     if (n > kMaxField) { DIAG_DEBUG_EVERY(375892, 30.0, "A Journaline object of %zu bytes is over the %zu byte limit of a data field, so it is dropped.", n, kMaxField); return false; }
     JlObject r;
-    r.id = be16(d);
+    r.id = endian::loadBe16(d);
     r.type = d[2] >> 5;
     r.isStatic = d[2] & 0x10;
     r.compressed = d[2] & 0x08;

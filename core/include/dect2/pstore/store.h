@@ -29,7 +29,6 @@ extern const char* const kDefaultRegistryUrl;
 
 struct Download { std::string url; uint64_t size = 0; std::string sha256; };
 enum class Review { Listed, Reviewed, Verified };
-const char* reviewName(Review r);                   // "listed", "reviewed", "verified"
 
 // One plugin as the registry describes it. The index holds the summary part; detail() fills in the rest from the per-plugin manifest.
 struct Listing {
@@ -42,7 +41,6 @@ struct Listing {
     std::string description, author, homepage, source;
     std::vector<std::string> screenshots;
     std::map<std::string, Download> downloads;     // by platform
-    Review reviewLevel() const { return review == "verified" ? Review::Verified : review == "reviewed" ? Review::Reviewed : Review::Listed; }
 };
 
 struct Revocation { std::string id, version, reason; };   // version: "*", "1.2.0" (exactly) or "<=1.2.0"

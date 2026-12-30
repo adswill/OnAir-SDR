@@ -12,21 +12,6 @@
 
 namespace dect2 {
 
-// What one carrier receiver reports (kept small: it is copied at every update)
-struct ChvCarrierTel {
-    uint64_t seq = 0;
-    int state = 0;                    // 0 listening, 2 squelch open
-    double cfoHz = 0;
-    float snrDb = 0;
-    bool dataValid = false;
-    uint64_t blocksOk = 0, blocksBad = 0;
-    bool open = false;
-    double levelDb = -200;
-    double quietDb = -30;
-    int demod = 0;                    // chv::Demod in use now
-    chv::SubTone tone;
-};
-
 // One row of the channel list: a channel of the plan, or a carrier outside the plan (key >= the plan size)
 // DMR heard on an amateur FM channel (Service::Ham), read from the DMR receiver that runs beside the FM one
 struct ChvDmrSlot {

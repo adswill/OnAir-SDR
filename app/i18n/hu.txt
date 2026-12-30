@@ -2466,24 +2466,7 @@ Nothing is recorded while the silence gate holds the sound off.	Semmi sem kerül
 Reset to the preset	Visszaállítás az előbeállításra
 # auto gain (AGC): the gear button, the amp switch, what the AGC is doing
 Auto gain	Automatikus erősítés
-AGC settings	AGC beállítások
-Let AGC turn the amp on/off by itself	Az AGC maga kapcsolhassa be és ki az előerősítőt
-Off by default. With this off the AGC only moves the LNA and VGA and never touches the amp: it stays as you set it. The amp is the first stage and can be damaged by strong signals.	Alapból ki van kapcsolva. Kikapcsolva az AGC csak az LNA-t és a VGA-t mozgatja, az előerősítőhöz soha nem nyúl: úgy marad, ahogy beállítottad. Az előerősítő az első fokozat, és az erős jelek tönkretehetik.
-This radio has no amp for the AGC to switch.	Ennek a rádiónak nincs olyan előerősítője, amit az AGC kapcsolhatna.
-The amp can fry itself on strong signals while on	Az előerősítő erős jeleken tönkremehet, amíg be van kapcsolva
-Aims for: %s	Cél: %s
-wide channel: ADC headroom	széles csatorna: ADC-tartalék
-narrow channel: lowest noise, neighbours kept out	keskeny csatorna: legkisebb zaj, a szomszédok távol
-pulsed signals: peaks decide	impulzusos jelek: a csúcsok döntenek
-strong stations: front end protected	erős adók: a bemenet védve
 Now: %s	Most: %s
-cut after an overload	túlvezérlés után csökkentve
-lowering the gain	az erősítés csökken
-raising the gain	az erősítés nő
-strong neighbour: front gain limited	erős szomszéd: a bemeneti erősítés korlátozva
-decoder locked: gain frozen	dekóder bekapcsolódott: az erősítés rögzítve
-at the end of the gain range	az erősítési tartomány végén
-holding the level	a szint tartása
 # transmit panel: top bar, Basic / Advanced, per-signal parameters
 CTCSS tone	CTCSS hang
 Choose a signal in the list.	Válassz egy jelet a listából.
@@ -6945,7 +6928,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.	
 Frequency MHz	Frekvencia MHz
 Pages	Üzenetek
 no pages yet	még nincs üzenet
-least attenuation: this radio sets its own level	legkisebb csillapítás: ez a rádió maga állítja be a szintet
 can be damaged by strong signals	erős jelek károsíthatják
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.	Az erősítő bekapcsolt állapotban erős jeleknél tönkremehet. Hagyd kikapcsolva, hacsak az antenna gyenge, és nincs közelben erős adó.
 IP datagrams	IP-datagramok

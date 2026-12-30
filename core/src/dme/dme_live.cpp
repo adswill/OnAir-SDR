@@ -46,7 +46,9 @@ void DmeLiveReceiver::feed(const cf32* x, size_t n) {
     std::lock_guard<std::mutex> lk(mu_);
     if (!ready_) return;
     env_.resize(n);
-    for (size_t k = 0; k < n; k++) env_[k] = std::abs(x[k]);
+    const float* p = reinterpret_cast<const float*>(x);
+    float* __restrict e = env_.data();
+    for (size_t k = 0; k < n; k++) e[k] = std::sqrt(p[2 * k] * p[2 * k] + p[2 * k + 1] * p[2 * k + 1]);   // std::abs is hypot: many times slower
     rx_.feed(env_.data(), n);
     iq_.feed(x, n);
     publish();

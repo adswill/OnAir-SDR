@@ -528,7 +528,6 @@ void ShortwaveReceiver::setDecoderOpts(Dec d, const swr::Opts& o) { std::lock_gu
 swr::Opts ShortwaveReceiver::decoderOpts(Dec d) const { std::lock_guard<std::mutex> lk(p_->mu); return p_->router.opts(d); }
 void ShortwaveReceiver::clearDecoder(Dec d) { std::lock_guard<std::mutex> lk(p_->mu); p_->clearMask |= 1ull << (int)d; }
 std::vector<Dec> ShortwaveReceiver::running() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->router.running(); }
-swr::Router ShortwaveReceiver::routerCopy() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->router; }
 void ShortwaveReceiver::setDetected(Dec d, float c) { std::lock_guard<std::mutex> lk(p_->mu); p_->router.setDetected(d, c); p_->detected = d == Dec::Count ? -1 : (int)d; p_->detectedConf = c; }
 void ShortwaveReceiver::setAuto(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->autoReq = on; }
 bool ShortwaveReceiver::autoOn() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->autoReq; }

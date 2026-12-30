@@ -25,7 +25,6 @@ double nowSec() { timespec ts; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts); retu
 #else
 double nowSec() { return dect2::steadyNowSec(); }
 #endif
-double wallSec() { return dect2::steadyNowSec(); }
 constexpr size_t kGpuBatch = 32;      // codewords the GPU takes at once
 }
 
@@ -275,9 +274,9 @@ void FecChain::decodeBatch(std::vector<Job>& jobs, std::vector<Result>& out, Ldp
         for (size_t i = 0; i < m; i++) std::memcpy(&llr[i * kLdpcSent], jobs[onGpu[i]].llr.data(), (size_t)kLdpcSent * sizeof(float));
         std::vector<uint8_t> info(m * infoN), ok(m);
         std::vector<int> iters(m);
-        const double t0 = wallSec();
+        const double t0 = steadyNowSec();
         if (GpuLdpc::instance().decodeQc(code_.qcTable(), llr.data(), (int)m, kMaxIter, info.data(), ok.data(), iters.data(), 0.6f)) {
-            const double dt = wallSec() - t0;
+            const double dt = steadyNowSec() - t0;
             for (size_t i = 0; i < m; i++) {
                 Result r;
                 r.iterations = iters[i];
@@ -293,14 +292,14 @@ void FecChain::decodeBatch(std::vector<Job>& jobs, std::vector<Result>& out, Ldp
             gpuBad_ = true;   // no usable GPU kernel (or it failed): from now on the CPU
         }
     }
-    const double t1 = wallSec();
+    const double t1 = steadyNowSec();
     size_t cpu = 0;
     for (size_t i = 0; i < n; i++) {
         if (done[i]) continue;
         out[i] = decode(jobs[i], dec, kMaxIter);
         cpu++;
     }
-    if (cpu && !gpu) compute_->report(false, 1e3 * (wallSec() - t1) / (double)cpu / (double)std::max(1, nWorkers_));   // throughput of the worker pool, comparable with the GPU's
+    if (cpu && !gpu) compute_->report(false, 1e3 * (steadyNowSec() - t1) / (double)cpu / (double)std::max(1, nWorkers_));   // throughput of the worker pool, comparable with the GPU's
     else if (cpu) compute_->lastOnGpu = false;
 }
 

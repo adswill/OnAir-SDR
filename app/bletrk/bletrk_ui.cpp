@@ -6,13 +6,13 @@
 // Identifiers are kept in memory for a short window and shown as the last two address bytes.
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/ble/ble_proto.h"
 #include "dect2/bletrk/bletrk_live.h"
 #include "dect2/bletrk/bletrk_proto.h"
 #include "dect2/bletrk/bletrk_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -38,13 +38,6 @@ void loadState() {
 }
 
 bool live(const App& a) { return a.rx.standard == 144; }   // the engine reports its standard code minus one
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 std::string clock(int64_t t) {
     if (t <= 0) return "-";
@@ -191,9 +184,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Adverts"), !on ? 0 : a.rx.bletrk.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Alert"), !on ? 0 : a.rx.bletrk.followingNow > 0 ? 3 : 1); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
@@ -235,6 +226,7 @@ void tuner(App& a, bool& retune) {
     ImGui::SetNextItemWidth(std::min(100 * gUi, ImGui::GetContentRegionAvail().x));
     if (ImGui::SliderInt("##btnear", &S.nearDb, -100, -20, "%d dBFS")) { plat::prefs().setI("bletrkNear", S.nearDb); plat::prefs().flush(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The averaged level from which a tracker counts as near. The radio's level, not a calibrated distance."));
+    flowEnd();
 }
 
 } // namespace

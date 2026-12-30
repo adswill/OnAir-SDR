@@ -1,6 +1,7 @@
 // EchoLink wire formats: see el_proto.h. Packet layouts after SvxLink's echolib (GPL-2.0-or-later, Copyright (C) 2003-2026 Tobias Blomberg /
 // SM0SVX), re-written for OnAir; every parser here is bounded by the received length.
 #include "dect2/echolink/el_proto.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -48,7 +49,6 @@ std::string noCrLf(std::string s) {
     s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return c == '\r' || c == '\n'; }), s.end());
     return s;
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 } // namespace
 
 // ---- RTCP ------------------------------------------------------------------------------------------------------------------------------------
@@ -238,15 +238,6 @@ StationKind stationKind(const std::string& call) {
     return StationKind::User;
 }
 
-const char* stationKindName(StationKind k) {
-    switch (k) {
-    case StationKind::Link: return "Link";
-    case StationKind::Repeater: return "Repeater";
-    case StationKind::Conference: return "Conference";
-    default: return "Station";
-    }
-}
-
 void StationListParser::reset() { *this = StationListParser(); }
 
 void StationListParser::feed(const char* p, size_t n) {
@@ -323,10 +314,10 @@ bool StationListParser::badPassword() const { return msg_.rfind("INCORRECT PASSW
 
 std::vector<Station> searchStations(const std::vector<Station>& all, const std::string& query, unsigned kinds) {
     std::vector<Station> out;
-    const std::string q = lower(query);
+    const std::string q = str::lower(query);
     for (const Station& s : all) {
         if (kinds && !(kinds & (1u << (unsigned)s.kind))) continue;
-        if (!q.empty() && lower(s.call).find(q) == std::string::npos && lower(s.description).find(q) == std::string::npos &&
+        if (!q.empty() && str::lower(s.call).find(q) == std::string::npos && str::lower(s.description).find(q) == std::string::npos &&
             std::to_string(s.id).find(q) == std::string::npos)
             continue;
         out.push_back(s);

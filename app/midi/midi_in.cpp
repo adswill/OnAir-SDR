@@ -266,8 +266,6 @@ bool Output::isOpen() const { return false; }
 void Output::send(const uint8_t*, size_t) {}
 #endif
 
-// ---------------------------------------------------------------------------------------------------------------------------- shared
-const std::string& Input::portId() const { return p_->id; }
 const std::string& Input::error() const { return p_->err; }
 
 void Input::poll(std::vector<Msg>& out) {

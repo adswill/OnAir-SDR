@@ -95,8 +95,6 @@ public:
     void scanDone(double nowSec, double spanLoHz, double spanHiHz, const std::vector<Detection>& found);
     // the radio was retuned by the user (or the sample rate changed): scan again soon, forget which labels are in view
     void retuned(double nowSec);
-    // a scan result for a different centre than the radio's now (late result): the caller drops it; this tells it
-    bool resultStale(double scanCentreHz, double radioCentreHz, double tolHz = 1.0) const { return scanCentreHz - radioCentreHz > tolHz || radioCentreHz - scanCentreHz > tolHz; }
 
     // ---- every frame (cheap)
     // tunedHz: the frequency the user is on (the radio's, or the General receiver's listen cursor). Releases a decoder the user tuned away from
@@ -119,7 +117,6 @@ public:
     // labels that are shown and in view (what the spectrum labels), strongest first
     std::vector<const Label*> visible() const;
     size_t ignoredCount() const { return ignored_.size(); }
-    double activeRfHz() const { return lockRfHz_; }
     double activeReleaseHz() const { return lockReleaseHz_; }
 
 private:

@@ -165,8 +165,6 @@ void PocsagParser::combineCopies(int64_t wall) {
     }
 }
 
-void PocsagParser::clearCopies() { groups_.clear(); raw_.clear(); combinedMessages = recoveredWords = 0; }
-
 void PocsagParser::flush(std::vector<PagerMessage>& out) { hasTerm_ = false; finish(out); }
 
 namespace { constexpr size_t kMaxPageWords = 100;   // longest page kept open (about 285 characters)

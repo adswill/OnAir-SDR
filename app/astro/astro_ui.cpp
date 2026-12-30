@@ -499,7 +499,7 @@ void receiver(App& a) {
                        t.rate / 1e6, t.rate / restHz() * as::kC);
     ImGui::TextWrapped(tr("Reference: %s%s"), kRefName[S.ref], S.ref == 1 ? (S.refSpec.empty() ? " (not captured)" : (" - " + S.refNote).c_str()) : S.ref == 2 ? (t.switching ? " (running)" : " (needs a radio)") : "");
     if (S.res.peak >= 0) ImGui::TextWrapped(tr("Peak %.4f MHz, %+.1f km/s, %.3f%% over the reference, SNR %.1f (noise %.3f%% rms)"), S.res.peakHz / 1e6, S.res.peakKms, 100 * S.res.peakRatio, S.res.snr, 100 * S.res.rms);
-    ImGui::TextDisabled(tr("Velocities: radio convention, topocentric (no LSR correction, up to about +-30 km/s)"));
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("Velocities: radio convention, topocentric (no LSR correction, up to about +-30 km/s)")); ImGui::PopTextWrapPos();
     smart5AstroCard(a);   // round-5 smart checks (app/smart5, docs/SMART5-UI-3.9.md)
 }
 

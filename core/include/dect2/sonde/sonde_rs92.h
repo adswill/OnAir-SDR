@@ -44,8 +44,6 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
-std::unique_ptr<SondeBitDecoder> makeRs92Decoder();
-
 // test signal side
 struct Rs92Truth {
     std::string serial;

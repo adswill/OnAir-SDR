@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/tv/ts_remux.h"
+#include "dect2/common/endian.h"
 
 #include "dect2/tv/ts_proto.h"
 
@@ -17,16 +18,10 @@ constexpr size_t kNameMax = 60;
 
 int get12(const uint8_t* p) { return ((p[0] & 0x0F) << 8) | p[1]; }
 int get13(const uint8_t* p) { return ((p[0] & 0x1F) << 8) | p[1]; }
-int get16(const uint8_t* p) { return (p[0] << 8) | p[1]; }
 
 void put13(uint8_t* p, int v) {     // keeps the three bits above the PID
     p[0] = uint8_t((p[0] & 0xE0) | ((v >> 8) & 0x1F));
     p[1] = uint8_t(v);
-}
-
-void push16(std::vector<uint8_t>& s, int v) {
-    s.push_back(uint8_t(v >> 8));
-    s.push_back(uint8_t(v));
 }
 
 // A section that starts and ends inside this packet and has a good CRC.
@@ -48,8 +43,8 @@ void finishSection(std::vector<uint8_t>& s) {
     s[1] = uint8_t((s[1] & 0xF0) | ((n >> 8) & 0x0F));
     s[2] = uint8_t(n);
     const uint32_t c = tsp::crc32(s.data(), int(s.size()));
-    push16(s, int(c >> 16));
-    push16(s, int(c & 0xFFFF));
+    endian::putBe16(s, int(c >> 16));
+    endian::putBe16(s, int(c & 0xFFFF));
 }
 
 std::string cut(const std::string& s) {
@@ -155,7 +150,7 @@ bool TsRemux::take(int k, const uint8_t* in, uint8_t* out) {
         const uint8_t* sec = wholeSection(in, len);
         if (!sec || sec[0] != 0x00) return false;
         for (int i = 8; i + 4 <= len - 4; i += 4) {
-            const int programme = get16(sec + i);
+            const int programme = endian::loadBe16(sec + i);
             if (programme == 0) continue;
             s.programme = programme;
             s.pmtInPid = get13(sec + i + 2);
@@ -195,7 +190,7 @@ bool TsRemux::takePmt(int k, const uint8_t* in, uint8_t* out) {
     State& s = st_[k];
     int len = 0;
     const uint8_t* sec = wholeSection(in, len);
-    if (!sec || sec[0] != 0x02 || len < 16 || len > 183 || get16(sec + 3) != s.programme) return false;
+    if (!sec || sec[0] != 0x02 || len < 16 || len > 183 || endian::loadBe16(sec + 3) != s.programme) return false;
 
     std::vector<uint8_t> m(sec, sec + len - 4);
     std::map<int, int> pids;
@@ -238,12 +233,12 @@ bool TsRemux::takePmt(int k, const uint8_t* in, uint8_t* out) {
 
 void TsRemux::queuePat() {
     std::vector<uint8_t> s = {0x00, 0xB0, 0};
-    push16(s, cfg_.tsid);
+    endian::putBe16(s, cfg_.tsid);
     s.insert(s.end(), {0xC1, 0, 0});
     for (size_t k = 0; k < st_.size(); k++) {
         if (!st_[k].running || !st_[k].havePmt) continue;
-        push16(s, cfg_.firstServiceId + int(k));
-        push16(s, 0xE000 | pmtPid(int(k)));
+        endian::putBe16(s, cfg_.firstServiceId + int(k));
+        endian::putBe16(s, 0xE000 | pmtPid(int(k)));
     }
     s[5] = uint8_t(0xC1 | (pat_.update(s) << 1));
     finishSection(s);
@@ -252,9 +247,9 @@ void TsRemux::queuePat() {
 
 void TsRemux::queueSdt() {
     std::vector<uint8_t> s = {0x42, 0xF0, 0};
-    push16(s, cfg_.tsid);
+    endian::putBe16(s, cfg_.tsid);
     s.insert(s.end(), {0xC1, 0, 0});
-    push16(s, cfg_.onid);
+    endian::putBe16(s, cfg_.onid);
     s.push_back(0xFF);
     for (size_t k = 0; k < st_.size(); k++) {
         const State& st = st_[k];
@@ -263,9 +258,9 @@ void TsRemux::queueSdt() {
         if (name.empty()) name = "Generator " + std::to_string(k + 1);
         const std::string provider = !in_[k].provider.empty() ? dvbText(in_[k].provider) : cut(st.provider);
         const int desc = int(3 + provider.size() + name.size());
-        push16(s, cfg_.firstServiceId + int(k));
+        endian::putBe16(s, cfg_.firstServiceId + int(k));
         s.push_back(0xFC);                          // no EIT
-        push16(s, 0x8000 | (desc + 2));             // running, free to air, loop length
+        endian::putBe16(s, 0x8000 | (desc + 2));             // running, free to air, loop length
         s.insert(s.end(), {0x48, uint8_t(desc), uint8_t(st.serviceType), uint8_t(provider.size())});
         s.insert(s.end(), provider.begin(), provider.end());
         s.push_back(uint8_t(name.size()));

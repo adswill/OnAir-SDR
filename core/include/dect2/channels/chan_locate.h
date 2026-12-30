@@ -21,6 +21,8 @@ public:
     // The centre from the two edges of the channel (where its power falls to half) instead of the box with the most power: a channel whose
     // spectrum is tilted by strong echoes pulls the box towards its strong side by a good part of a hundred kHz
     void setEdgeCentre(bool on) { edgeCentre_ = on; }
+    // A channel standing at the tuned centre with both its edges clear is the one wanted, however strong a neighbour in the same band is
+    void setPreferCentre(bool on) { preferCentre_ = on; }
     // Feed input; returns true when an estimate is ready (about every 50 ms of input). found: a clear channel was seen, at hz from the centre.
     bool feed(const std::complex<float>* x, size_t n, double& hz, bool& found) {
         const size_t stride = (size_t)std::max<double>(kF, rate_ * 0.0015);   // one FFT every 1.5 ms: a few percent of the cost of the receiver
@@ -46,7 +48,7 @@ private:
     std::vector<std::complex<float>> have_;
     int blocks_ = 0;
     size_t skip_ = 0;
-    bool edgeCentre_ = false;
+    bool edgeCentre_ = false, preferCentre_ = false;
 
     void block() {
         Fft f(kF);
@@ -68,8 +70,19 @@ private:
         int best = -1; double bs = -1;
         for (int a = 0; a + W <= kF; a++) { const double v = cum[(size_t)(a + W)] - cum[(size_t)a]; if (v > bs) { bs = v; best = a; } }
         if (best < 0 || bs <= 0) return;
-        const double inside = bs / W;
         const int e = std::max(2, W / 25);
+        if (preferCentre_) {
+            const int c = (kF - W) / 2, m = std::max(2, W / 50);
+            if (c - m - 2 >= 0 && c + W + m + 2 <= kF) {
+                const double in = (cum[(size_t)(c + W)] - cum[(size_t)c]) / W;
+                const double lo = (cum[(size_t)(c - 2)] - cum[(size_t)(c - 2 - m)]) / m, hi = (cum[(size_t)(c + W + 2 + m)] - cum[(size_t)(c + W + 2)]) / m;
+                // (the outer tenths of the channel carry power as well: a lone carrier at the centre is no channel)
+                const int t = std::max(1, W / 10);
+                const double l = (cum[(size_t)(c + t)] - cum[(size_t)c]) / t, h = (cum[(size_t)(c + W)] - cum[(size_t)(c + W - t)]) / t;
+                if (lo < 0.25 * in && hi < 0.25 * in && l > 0.1 * in && h > 0.1 * in) { found = true; return; }
+            }
+        }
+        const double inside = bs / W;
         auto edgeOk = [&](int a0, int a1) {
             a0 = std::max(0, a0); a1 = std::min(kF, a1);
             if (a1 - a0 < 2) return true;            // the band beside this edge is outside the input band

@@ -77,6 +77,13 @@ void Engine::followRetune(const TuneSettings& tune, bool moved) {
     placeReceiverAsPrimary(a, false);
 }
 
+// Only for DVB-T chosen by the user (the automatic search between DVB-T and T2 needs samples), one channel, and a width the chip can do
+bool Engine::wantsTvChip(const DeviceInfo& dev, const TuneSettings& tune) const {
+    if (dev.kind != DeviceInfo::Native || dev.board != "rtlsdr" || stdMode_.load() != 2 || mtvOn_.load() || dev.name == tvChipRefused_) return false;
+    const double w = tune.channelBwMhz > 0 ? tune.channelBwMhz : tune.bandwidthMhz;
+    return radioFlag(tune, "tvchip", true) && w >= 5 && w <= 8 && tune.centerHz >= 40e6;
+}
+
 bool Engine::retune(const TuneSettings& tune) {
     std::lock_guard<std::recursive_mutex> ctl(engineControlMutex());   // the tuning thread and the UI's start / stop take turns
     if (remote_) {   // an OnAir server: the gain and the rate go over; the frequency and the mode follow the app (remoteSync)
@@ -87,7 +94,11 @@ bool Engine::retune(const TuneSettings& tune) {
     }
     if (!src_) { DIAG_DEBUG(913103, "A retune was requested while no radio is open, so it is ignored."); return false; }
     std::string err;
-    holdDelivery(300);
+    {   // a gain alone does not make the radio pause: while a slider is dragged the check for lost samples goes on
+        bool pause;
+        { std::lock_guard<std::mutex> lk(tuneMu_); pause = std::fabs(lastTune_.centerHz - tune.centerHz) > 0.5 || lastTune_.sampleRate != tune.sampleRate || lastTune_.bandwidthMhz != tune.bandwidthMhz; }
+        if (pause) holdDelivery(300);
+    }
     if (!src_->retune(hwTune(tune), err)) {
         log("retune failed: " + err);
         DIAG(903454, "The radio refused the new tuning (%s), so it stays on the previous frequency and rate.", err.c_str());
@@ -121,10 +132,14 @@ void Engine::setNote(const std::string& n, bool retune) {
 }
 
 bool Engine::restartIfRateChanged(const TuneSettings& tune) {
-    if (!src_ || std::fabs(src_->sampleRate() - srcRate_) < 0.5) return false;
-    char b[160];
-    snprintf(b, sizeof b, "the radio now runs at %.3f Msps (was %.3f): restarting the receivers", src_->sampleRate() / 1e6, srcRate_ / 1e6);
-    log(b);
+    if (!src_) return false;
+    const bool chip = wantsTvChip(lastDev_, tune) != tvChip_.load();   // into or out of DVB-T by the stick's own receiver: another source
+    if (!chip && (tvChip_ || std::fabs(src_->sampleRate() - srcRate_) < 0.5)) return false;
+    if (!chip) {
+        char b[160];
+        snprintf(b, sizeof b, "the radio now runs at %.3f Msps (was %.3f): restarting the receivers", src_->sampleRate() / 1e6, srcRate_ / 1e6);
+        log(b);
+    }
     const DeviceInfo dev = lastDev_;
     const FileOptions file = lastFile_;
     stop();

@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
@@ -59,6 +60,20 @@ class AndroidUsbBackend(private val ctx: Context) : UsbBackend {
         }
     }
 
+    override fun portapackToHackrf(name: String): Boolean {
+        val d = device(name) ?: return false
+        val data = (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_CDC_DATA } ?: return false
+        val out = (0 until data.endpointCount).map { data.getEndpoint(it) }
+            .firstOrNull { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_OUT } ?: return false
+        val c = try { um?.openDevice(d) } catch (e: Exception) { AppLog.e("usb", "openDevice failed", e); null } ?: return false
+        return try {
+            if (!c.claimInterface(data, true)) return false
+            c.controlTransfer(0x21, 0x22, 3, 0, null, 0, 500)   // CDC SET_CONTROL_LINE_STATE, DTR and RTS on: the firmware starts its shell
+            Thread.sleep(300)
+            c.bulkTransfer(out, PORTAPACK_COMMAND, PORTAPACK_COMMAND.size, 2000) == PORTAPACK_COMMAND.size
+        } catch (e: Exception) { AppLog.e("usb", "PortaPack switch failed", e); false } finally { c.close() }
+    }
+
     /**
      * Registers the receiver; [onAttach] / [onDetach] / [onPermission] run on the main thread (keep them short: post to a scope).
      * Returns a function that unregisters it.
@@ -87,6 +102,9 @@ class AndroidUsbBackend(private val ctx: Context) : UsbBackend {
     companion object {
         /** A descriptor is usable when it is not negative (UsbDeviceConnection.getFileDescriptor returns -1 once the connection is gone). */
         fun isUsableFd(fd: Int): Boolean = fd >= 0
+
+        /** The PortaPack shell command (core/src/source/portapack.cpp sends the same); the first line end clears what was typed before. */
+        val PORTAPACK_COMMAND: ByteArray = "\r\nhackrf\r\n".toByteArray(Charsets.US_ASCII)
 
         const val ACTION_PERMISSION = "io.github.adswill.onair.USB_PERMISSION"
 

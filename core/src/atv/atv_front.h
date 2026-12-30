@@ -32,6 +32,9 @@ public:
     int spectra() const { return count_; }
     // the averaged spectrum is judged after enough spectra; returns candidates, best first (empty if none stands out)
     std::vector<AtvCarrier> candidates() const;
+    // The sound carrier that belongs to a vision carrier, wherever within reach of a standard spacing it stands. spacingMhz 0: none.
+    struct Sound { double spacingMhz = 0, offsetHz = 0, promDb = 0, relDb = -99; };   // offsetHz: from the standard spacing (0: within 30 kHz of it)
+    Sound soundOf(double visionHz) const;
     // averaged power spectrum in dB relative to the strongest bin, the bin width in Hz, bin 0 = DC (fftshifted: bin n/2 = DC)
     void spectrumDb(std::vector<float>& db, double& binHz) const;
     // true: keep a running average, one spectrum every 25 ms, for the display (the picture is being decoded) instead of collecting for the search
@@ -48,6 +51,9 @@ public:
     // above the rest of that stretch, dB, and its level (dB, arbitrary reference). False when there is no spectrum yet.
     bool peakNear(double centreHz, double halfWidthHz, double& fHz, double& promDb, double& levelDb) const;
 private:
+    double edgeHz() const { return (band_ > 0 && band_ < fs_ / 2 ? band_ : fs_ / 2) - 150e3; }
+    double noiseFloor() const;                             // power of a bin with nothing but noise in it
+    double around(double hz, bool quieter) const;          // mean power of a bin 0.25 to 0.9 MHz either side: the video of a vision carrier
     double fs_ = 0, exclHz_ = 12e3, only_ = 0, band_ = 0;
     bool monitor_ = false;
     size_t nfft_ = 8192, fill_ = 0, skip_ = 0;
@@ -78,12 +84,15 @@ public:
     float devKhz() const { return devKhz_; }
     float levelDb() const { return levelDb_; }
     double trimHz() const { return trim_; }
+    // what the carrier itself says it is, whichever demodulator runs: 1 AM (the envelope moves, the frequency stands), 0 FM, -1 not known yet
+    int kind() const { return votes_ >= 5 ? 1 : votes_ <= -5 ? 0 : -1; }
 private:
     struct Impl;
     std::shared_ptr<Impl> p_;
     double fs_ = 0, carrier_ = 0, trim_ = 0;
     bool present_ = false, am_ = false, gate_ = false, pll_ = false;
     double amDepth_ = 0.8;
+    int votes_ = 0;
     float devKhz_ = 0, levelDb_ = -120;
 };
 

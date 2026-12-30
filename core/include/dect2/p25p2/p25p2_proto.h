@@ -115,7 +115,6 @@ bool macDecodeAir(bool facch, const uint8_t payload[kPayloadDibits], uint8_t* ma
 
 // ---- MAC PDU
 enum MacOp { kMacSignal = 0, kMacPtt = 1, kMacEndPtt = 2, kMacIdle = 3, kMacActive = 4, kMacHangtime = 6 };
-const char* macOpName(int op);
 // Message opcodes inside a MAC PDU (the TSBK opcode plus 0x40 for the ones that exist in both)
 enum MacMsg {
     kMsgNull = 0x00, kMsgGrpVUser = 0x01, kMsgUuVUser = 0x02,
@@ -157,7 +156,6 @@ std::vector<uint8_t> macActiveUu(int n, int svcOpts, int target, int src);      
 std::vector<uint8_t> macSignal(int n, const std::vector<std::vector<uint8_t>>& msgs); // MAC_SIGNAL with the given messages (each starts with its opcode byte)
 std::vector<uint8_t> macIdle(int n);
 std::vector<uint8_t> msgGrpVGrant(int svc, int channel, int group, int src);
-std::vector<uint8_t> msgGrpVGrantUpd(int ch1, int g1, int ch2, int g2);
 std::vector<uint8_t> msgUuVGrant(int channel, int target, int src);
 std::vector<uint8_t> msgRfssSts(int lra, int sysId, int rfss, int site, int channel, int ssc);
 std::vector<uint8_t> msgNetSts(int lra, int wacn, int sysId, int channel, int ssc);

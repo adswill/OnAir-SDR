@@ -51,7 +51,6 @@ inline double elektroSymbolRate(int link) {
     default: return 665400.0;
     }
 }
-inline double elektroLinkMhz(int link) { return elektroIsGgak(link) ? kGgakMhz : 1691.0; }
 
 struct ElektroTelemetry {
     GoesTelemetry hrit;

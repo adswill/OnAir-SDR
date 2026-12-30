@@ -6,6 +6,7 @@
 // PACTOR-II (and PACTOR-III level 1) packets are decoded to text from the SCS protocol documents; PACTOR-III levels 2 to 6 and PACTOR-IV are physical layer only (docs/pactorhf.md).
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "gfx/gfx.h"
 #include "i18n/i18n.h"
 #include "dect2/pactorhf/pactorhf_rx.h"
@@ -156,10 +157,8 @@ template <int V> void receiver(App& a) {
 
 template <int V> void status(App& a) {
     const bool run = a.engine.running(), on = live<V>(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Signal"), !on ? 0 : a.rx.pactorhf.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Frames"), !on ? 0 : a.rx.pactorhf.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

@@ -192,6 +192,5 @@ bool DabCensus::ready() const { std::lock_guard<std::mutex> g(p_->mu); return p_
 void DabCensus::reset() { std::lock_guard<std::mutex> g(p_->mu); p_->slots.clear(); p_->now = 0; for (auto& c : p_->ch) c.row = [&] { DabCensusRow r; r.channel = c.p->name; r.mhz = c.p->mhz; return r; }(); }
 void DabCensus::feed(const cf32* x, size_t n) { p_->feed(x, n); }
 std::vector<DabCensusRow> DabCensus::rows() const { std::lock_guard<std::mutex> g(p_->mu); std::vector<DabCensusRow> v; for (const auto& c : p_->ch) if (c.row.locked || c.row.active || !c.row.ensemble.empty()) v.push_back(c.row); return v; }
-int DabCensus::ensemblesDecoding() const { std::lock_guard<std::mutex> g(p_->mu); return (int)p_->slots.size(); }
 
 } // namespace dect2

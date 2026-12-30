@@ -135,13 +135,6 @@ void feedLogos(App& a, Guide& g, const DabEnsemble& ens) {
     }
 }
 
-void refreshSnap(App& a, Guide& g) {
-    const uint64_t s = a.engine.dabSpi().store().seq();
-    if (s == g.snapSeq) return;
-    g.snap = a.engine.dabSpi().store().snapshot();
-    g.snapSeq = s;
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------- per frame

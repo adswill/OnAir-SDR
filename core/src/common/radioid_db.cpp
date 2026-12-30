@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/radioid_db.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -38,13 +39,6 @@ bool nextRecord(const std::string& t, size_t& p, char sep, std::vector<std::stri
     return true;
 }
 
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-
 bool allDigits(const std::string& s) {
     if (s.empty() || s.size() > 9) return false;
     for (unsigned char c : s) if (!std::isdigit(c)) return false;
@@ -74,7 +68,7 @@ size_t RadioIdDb::parse(const std::string& csvIn) {
         if (f.empty()) continue;
         if (firstRow) {
             firstRow = false;
-            if (!allDigits(trim(f[0]))) {   // a header
+            if (!allDigits(str::trimSpace(f[0]))) {   // a header
                 cId = cCall = cFirst = cLast = cCity = cState = cCountry = -1;
                 for (size_t i = 0; i < f.size(); i++) {
                     const std::string n = norm(f[i]);
@@ -90,7 +84,7 @@ size_t RadioIdDb::parse(const std::string& csvIn) {
                 continue;
             }
         }
-        auto get = [&](int c) { return c >= 0 && (size_t)c < f.size() ? trim(f[(size_t)c]) : std::string(); };
+        auto get = [&](int c) { return c >= 0 && (size_t)c < f.size() ? str::trimSpace(f[(size_t)c]) : std::string(); };
         const std::string ids = get(cId);
         if (!allDigits(ids)) { skipped_++; continue; }
         const uint32_t id = (uint32_t)std::strtoul(ids.c_str(), nullptr, 10);

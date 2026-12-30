@@ -4,6 +4,7 @@
 // Conversations: the state machine that turns detections into conversations (overs, speakers, nets, ended / active), the list with filters and sorting,
 // the export, the timeline, the band labels, the auto-listen choice, the sweep plan for narrow radios and the audio clip files. See ssbconv.h.
 #include "dect2/common/incognito.h"
+#include "dect2/common/endian.h"
 #include "dect2/ssbconv/ssbconv.h"
 #include <algorithm>
 #include <cctype>
@@ -55,7 +56,6 @@ Side conventionSide(double hz) {
     return hz < 10e6 ? Side::Lsb : Side::Usb;
 }
 double estimateS(double snrDb) { return std::max(0.0, std::min(9.0, 1.0 + snrDb / 6.0)); }
-double overS9Db(double snrDb) { return std::max(0.0, snrDb - 48.0); }
 std::string sText(double snrDb) {
     char b[24];
     if (snrDb > 48.0 + 1.0) snprintf(b, sizeof b, "S9+%d", (int)std::lround(snrDb - 48.0));
@@ -506,7 +506,6 @@ SweepPlanner::SweepPlanner(std::vector<SweepRange> ranges, double spanHz, double
     }
 }
 double SweepPlanner::centreHz() const { return centres_.empty() ? 0 : centres_[idx_]; }
-const std::string& SweepPlanner::rangeName() const { static const std::string e; return centres_.empty() ? e : ranges_[rangeOf_[idx_]].name; }
 bool SweepPlanner::update(double now, int activeSignals) {
     if (centres_.empty()) return false;
     if (stepStart_ < 0) { stepStart_ = now; return true; }
@@ -517,12 +516,10 @@ bool SweepPlanner::update(double now, int activeSignals) {
 
 // ------------------------------------------------------------------ clips
 namespace {
-void put32(unsigned char* p, uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
-void put16(unsigned char* p, uint16_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
 void wavHeader(FILE* f, uint32_t samples, uint32_t rate) {
     unsigned char h[44];
-    memcpy(h, "RIFF", 4); put32(h + 4, 36 + samples * 2); memcpy(h + 8, "WAVEfmt ", 8); put32(h + 16, 16); put16(h + 20, 1); put16(h + 22, 1);
-    put32(h + 24, rate); put32(h + 28, rate * 2); put16(h + 32, 2); put16(h + 34, 16); memcpy(h + 36, "data", 4); put32(h + 40, samples * 2);
+    memcpy(h, "RIFF", 4); endian::storeLe32(h + 4, 36 + samples * 2); memcpy(h + 8, "WAVEfmt ", 8); endian::storeLe32(h + 16, 16); endian::storeLe16(h + 20, 1); endian::storeLe16(h + 22, 1);
+    endian::storeLe32(h + 24, rate); endian::storeLe32(h + 28, rate * 2); endian::storeLe16(h + 32, 2); endian::storeLe16(h + 34, 16); memcpy(h + 36, "data", 4); endian::storeLe32(h + 40, samples * 2);
     fseek(f, 0, SEEK_SET); fwrite(h, 1, 44, f);
 }
 }  // namespace
@@ -553,7 +550,7 @@ void ClipRecorder::append(const Conversation& c, const float* pcm, size_t n, dou
     for (size_t i = 0; i < n; i++) {
         float v = pcm[i] * 0.25f;
         v = v > 1 ? 1 : v < -1 ? -1 : v;
-        put16(&b[i * 2], (uint16_t)(int16_t)std::lrintf(v * 32767.f));
+        endian::storeLe16(&b[i * 2], (uint16_t)(int16_t)std::lrintf(v * 32767.f));
     }
     fwrite(b.data(), 1, b.size(), f);
     cl.samples += n;

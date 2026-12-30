@@ -3,6 +3,7 @@
 
 // CATS receiver and test signal (see cats_rx.h). The packet format is in cats.h.
 #include "dect2/cats/cats_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/net/felinet.h"
 #include "dect2/cats/cats.h"
 #include "dect2/cats/cats_tel.h"
@@ -22,7 +23,6 @@ namespace {
 constexpr double kFs = 76800.0;                 // 8 samples per symbol
 constexpr size_t kBuf = (size_t)(kFs * 1.5);    // the last 1.5 s are searched
 constexpr size_t kHop = (size_t)(kFs * 0.5);    // every 0.5 s
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 }
 
 struct CatsReceiver::Impl {
@@ -61,7 +61,7 @@ struct CatsReceiver::Impl {
         ring.assign(kBuf, {0, 0});
         wr = 0; nOut = 0; nIn = 0; nextReport = 0; secPow = 0; secN = 0;
         seen.clear();
-        t0 = nowUtc();
+        t0 = systemNowSec();
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         changed = true;
         if (cb && curRate > 0) cb(running ? "CATS: 2-FSK 9600 bd, deviation 4.8 kHz, LDPC rate 1/2; identification, time, position and comment whiskers" : "CATS: the sample rate is too low (250 kHz or more)");

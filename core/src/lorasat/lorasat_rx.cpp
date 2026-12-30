@@ -28,7 +28,6 @@ LoraSatSettings sanitize(LoraSatSettings s) {
     s.offsetHz = std::max(-1e6, std::min(1e6, s.offsetHz));
     return s;
 }
-std::string hexOf(const std::vector<uint8_t>& p) { return dect2::str::toHex(p.data(), p.size(), true, ' ', 255); }
 std::string textOf(const std::vector<uint8_t>& p) {
     std::string s;
     for (size_t i = 0; i < p.size() && i < 255; i++) s += (p[i] >= 32 && p[i] < 127) ? (char)p[i] : '.';
@@ -139,7 +138,7 @@ struct LoraSatReceiver::Impl {
         r.cfoHz = d.f.cfoHz; r.cfoStartHz = cfg.track ? d.f.cfoStartHz : d.f.cfoHz; r.rateHzS = cfg.track ? d.f.cfoRateHzS : 0;
         r.freqHz = (tel.dialHz > 0 ? tel.dialHz : 0) + cfg.offsetHz + r.cfoStartHz;
         { std::lock_guard<std::mutex> lk(mu); r.sat = trackedName; }
-        r.hex = hexOf(d.f.payload); r.ascii = textOf(d.f.payload);
+        r.hex = str::toHex(d.f.payload, true, ' '); r.ascii = textOf(d.f.payload);
         if (tel.decoders.size() > 0) {
             for (auto& di : tel.decoders) if (di.sf == d.sf && di.sync == d.sync && std::fabs(di.bwHz - d.bwHz) < 1) { di.frames++; if (!good) di.crcBad++; break; }
         }

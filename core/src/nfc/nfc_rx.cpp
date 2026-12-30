@@ -173,9 +173,6 @@ static std::vector<uint8_t> manchesterBits(const std::vector<float>& e, double s
     return bits;
 }
 
-void Demod::processTagSubcarrier(const std::complex<float>*, size_t, double) {}
-void Demod::processReaderEnvelope(const float*, size_t, double) {}
-
 // decode one captured burst (field envelope + the two subcarrier envelopes), emit any frames found
 static void decodeBurst(const std::function<void(const RawFrame&)>& onFrame, double fs,
                         const std::vector<float>& env, const std::vector<float>& subA, const std::vector<float>& subV,

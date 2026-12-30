@@ -3,6 +3,7 @@
 
 // Radio-control and mesh link monitor; see rc_rx.h and docs/MESH-RC-3.8.md.
 #include "dect2/rclink/rc_rx.h"
+#include "dect2/common/timecompat.h"
 #include "dect2/rclink/rc_fsk.h"
 #include "dect2/rclink/rc_crossfire.h"
 #include "dect2/mesh/mesh_lora.h"
@@ -18,10 +19,6 @@ namespace dect2 {
 
 using lora::detail::Bank;
 using namespace rclink;
-
-static int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 const std::vector<RcElrsDomain>& rcElrsDomains() {
     static const std::vector<RcElrsDomain> d = {
@@ -102,7 +99,7 @@ struct RcLinkReceiver::Impl {
 
     void addFrame(const Decoded& d, double freqHz, float snr, const uint8_t* raw, size_t n) {
         std::lock_guard<std::mutex> g(m);
-        const int64_t now = wallNow();
+        const int64_t now = unixNow();
         RcFrame f;
         f.utc = now;
         f.timeSec = fs > 0 ? (double)nIn / fs : 0;

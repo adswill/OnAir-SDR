@@ -437,7 +437,6 @@ void SmartnetReceiver::setRecordDir(const std::string& d) { std::lock_guard<std:
 void SmartnetReceiver::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
 void SmartnetReceiver::setMuted(bool m) { p_->muted = m; }
 void SmartnetReceiver::setSilent(bool s) { p_->silent = s; }
-void SmartnetReceiver::setOswTap(std::function<void(const smartnet::Osw&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->oswTap = std::move(cb); }
 void SmartnetReceiver::setAudioTap(std::function<void(int, const float*, size_t, int)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->audioTap = std::move(cb); }
 
 } // namespace dect2

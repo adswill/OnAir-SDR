@@ -87,7 +87,7 @@ void TsDataScan::packet(const uint8_t* p) {
 void TsDataScan::section(int pid, const uint8_t* s, int len) {
     Pid& st = pids_[pid];
     const int tid = s[0];
-    if (tid == 0x74) { if (len >= 18 && dvbsip::crc32Mpeg2(s, (size_t)len) == 0) { st.kind = "AIT (application signalling)"; ait(pid, s, len); } }
+    if (tid == 0x74) { if (len >= 16 && dvbsip::crc32Mpeg2(s, (size_t)len) == 0) { st.kind = "AIT (application signalling)"; ait(pid, s, len); } }
     else if (tid == 0xFC) { st.kind = "SCTE-35 (splice information)"; scte(pid, s, len); }
     else if (tid == 0x3B || tid == 0x3C || tid == 0x3D) st.kind = "DSM-CC carousel";
     else if (tid == 0x3E) st.kind = "MPE (IP data)";
@@ -173,7 +173,7 @@ void TsDataScan::ait(int pid, const uint8_t* s, int len) {
         if (use) { a.baseUrl = use->baseUrl; a.componentTag = use->componentTag; }
         apps.push_back(std::move(a));
     }
-    if (apps.empty()) return;
+    if (apps.empty() && al) return;   // damaged; a loop of length 0 is an application the channel has withdrawn
     sections[s[6]] = std::move(apps);   // a table can span several sections: the list is all of them, in section order
     t.apps.clear();
     for (const auto& kv : sections) t.apps.insert(t.apps.end(), kv.second.begin(), kv.second.end());

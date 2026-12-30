@@ -195,7 +195,6 @@ static std::vector<std::string> splitFields(const std::string& line, char sep, b
     v.push_back(cur);
     return v;
 }
-static std::string trim(std::string s) { return dect2::str::trimSpace(s); }
 
 size_t AdsbRegDb::loadText(const std::string& text, size_t* skipped) {
     size_t n = 0, bad = 0;
@@ -203,7 +202,7 @@ size_t AdsbRegDb::loadText(const std::string& text, size_t* skipped) {
     std::string line;
     bool first = true;
     while (std::getline(in, line)) {
-        line = trim(line);
+        line = str::trimSpace(line);
         if (line.empty() || line[0] == '#') continue;
         const size_t sc = line.find(';'), cm = line.find(',');
         const char sep = sc != std::string::npos && (cm == std::string::npos || sc < cm) ? ';' : ',';
@@ -211,19 +210,19 @@ size_t AdsbRegDb::loadText(const std::string& text, size_t* skipped) {
         std::vector<std::string> f = splitFields(line, sep, ok);
         if (first) {
             first = false;
-            std::string h = trim(f[0]);
+            std::string h = str::trimSpace(f[0]);
             for (char& c : h) c = (char)tolower((unsigned char)c);
             if (h == "icao" || h == "icao24" || h == "hex") continue;   // the header line
         }
-        const std::string hex = trim(f[0]);
+        const std::string hex = str::trimSpace(f[0]);
         char* end = nullptr;
         const unsigned long v = strtoul(hex.c_str(), &end, 16);
         if (!ok || f.size() < 2 || hex.empty() || hex.size() > 6 || !end || *end || !isxdigit((unsigned char)hex[0])) { bad++; continue; }
         AdsbRegEntry e;
-        e.registration = trim(f[1]);
-        if (f.size() > 2) e.type = trim(f[2]);
-        if (sep == ';') { if (f.size() > 8) e.operatorName = trim(f[8]); }
-        else if (f.size() > 3) e.operatorName = trim(f[3]);
+        e.registration = str::trimSpace(f[1]);
+        if (f.size() > 2) e.type = str::trimSpace(f[2]);
+        if (sep == ';') { if (f.size() > 8) e.operatorName = str::trimSpace(f[8]); }
+        else if (f.size() > 3) e.operatorName = str::trimSpace(f[3]);
         if (e.registration.empty() && e.type.empty() && e.operatorName.empty()) { bad++; continue; }
         map_[(uint32_t)v] = std::move(e);
         n++;

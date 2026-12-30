@@ -86,7 +86,6 @@ public:
     int pid() const;
     void pushTs(const uint8_t* packets, size_t nPackets, double secs);   // 188-byte packets
     void pushFile(FazztFile f);                     // a whole file, as the assembler hands it over (tests, real files)
-    void pushFazzt(const uint8_t* f, size_t n, double now);              // one Fazzt packet (tests, real packet captures)
     void flush();                                   // waits for the worker, closes the open pictures (tests)
     void reset();                                   // forget the half-received files and the counters; saved files stay
     FilecastTelemetry telemetry() const;

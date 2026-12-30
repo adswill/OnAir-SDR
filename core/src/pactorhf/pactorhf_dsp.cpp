@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dsp/simd.h"
 #include "dect2/pactorhf/pactorhf_tel.h"
 
@@ -275,8 +276,6 @@ Timing findTiming(const std::vector<std::vector<double>>& envs, double baud) {
     return t;
 }
 
-double wrapPi(double a) { while (a > kPi) a -= 2 * kPi; while (a < -kPi) a += 2 * kPi; return a; }
-
 // the weights of a symbol's samples -w/2 .. w/2 - 1: a raised-cosine taper, or all alike
 std::vector<double> taper(int w, bool rect) {
     std::vector<double> t;
@@ -298,12 +297,6 @@ cd symbolAt(const std::vector<cd>& z, double t, const std::vector<double>& wt) {
 }
 
 } // namespace
-
-double clockLineDb(const float* x, size_t n, double fc, double baud) {
-    std::vector<double> e;
-    envelopeOf(x, n, fc, baud, e);
-    return toDb(lineStat(e, baud));
-}
 
 int levelForCarriers(int n) {
     switch (n) { case 2: return 1; case 6: return 2; case 14: return 3; case 16: return 5; case 18: return 6; default: return 0; }
@@ -419,7 +412,7 @@ void demod100(const float* x, size_t n, const std::vector<double>& fcs, Analysis
                 off[b] = angRes + (std::abs(acc) > 0.15 * (double)(hi - lo) ? std::arg(acc) / order : 0.0);
             }
             for (size_t k = 1; k < K; k++) {
-                const double v = wrapPi(d[k - 1] - off[(k - 1) / B]);
+                const double v = dsp::wrapPi(d[k - 1] - off[(k - 1) / B]);
                 long q = (long)std::lround(v / step);
                 q %= order; if (q < 0) q += order;
                 car.sym[k] = (uint8_t)q;

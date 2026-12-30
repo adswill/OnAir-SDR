@@ -5,6 +5,7 @@
 // authentication code and CRC), the 192 kHz waterfall of the bursts, and the devices. Receive only: nothing is decrypted, and the
 // authentication code is never checked (it needs the device's secret key).
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/common/time_fmt.h"
 #include "state/results_export.h"
 #include "dect2/sigfox/sigfox_proto.h"
@@ -12,7 +13,6 @@
 #include "dect2/sigfox/sigfox_tel.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -54,13 +54,6 @@ const char* kHelp = N_(
     "a 12 bit message counter, the 32 bit device ID, 0 to 12 payload bytes (or a single bit), 2 to 5 bytes of authentication code and a CRC-16. The second and "
     "third ranks are the same content under a convolution code.\n\nOnAir SDR only receives. The CRC is checked; the authentication code needs the device's secret key "
     "and is never checked, and payloads are often encrypted by the application, so they are shown as hex.");
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void helpButton() {
     if (ImGui::SmallButton("?##sfxhelp")) ImGui::OpenPopup("##sfxhelppop");
@@ -267,9 +260,7 @@ void list(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::SigfoxModeTelemetry& t = a.rx.sigfoxm;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Carrier"), !on ? 0 : t.sf.carriers > 0 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Uplink"), !on ? 0 : t.state >= 2 ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

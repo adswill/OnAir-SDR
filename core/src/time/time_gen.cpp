@@ -10,6 +10,7 @@
 #include <map>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
@@ -17,7 +18,6 @@ namespace {
 using dect2::math::kPi;
 using namespace timesig;
 
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 } // namespace
 
 struct TimeGenerator::Impl {
@@ -34,7 +34,7 @@ struct TimeGenerator::Impl {
     std::vector<uint8_t> mcEl;           // BPM coded: the code elements of the current second
 
     explicit Impl(const TimeGenConfig& cfg) : c(cfg), noise(cfg.seed) {
-        if (c.startUtc <= 0) c.startUtc = nowUtc();
+        if (c.startUtc <= 0) c.startUtc = systemNowSec();
         if (c.snrDb < 99) {
             const double n1k = c.amp * c.amp / std::pow(10.0, c.snrDb / 10);   // in 1 kHz
             sigma = (float)std::sqrt(n1k * c.rate / 1000 / 2);

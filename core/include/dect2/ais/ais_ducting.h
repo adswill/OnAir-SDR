@@ -57,7 +57,6 @@ public:
     double thresholdKm() const { return factor * normalKm(); }
     bool active() const { return active_; }
     double activeSince() const { return since_; }
-    double recordKm() const { return record_; }
     size_t learned() const { return samples_.size(); }
 
     static bool excluded(uint32_t mmsi, const std::string& cls, double freqHz) {
@@ -87,14 +86,6 @@ public:
     }
     // call now and then (once a minute) so an event can end without new reports
     void tick(double t, std::vector<AisDuctEvent>& out) { evaluate(t, out); }
-
-    struct FarVessel { uint32_t mmsi; double km, lat, lon, t; };
-    std::vector<FarVessel> farVessels(double now) const {
-        std::vector<FarVessel> v;
-        for (const auto& [m, f] : far_) if (now - f.t <= windowSec) v.push_back({m, f.km, f.lat, f.lon, f.t});
-        std::sort(v.begin(), v.end(), [](const FarVessel& a, const FarVessel& b) { return a.km > b.km; });
-        return v;
-    }
 
 private:
     struct Far { double t = 0, km = 0, lat = 0, lon = 0; };

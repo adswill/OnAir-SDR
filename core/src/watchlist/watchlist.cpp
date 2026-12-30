@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/thread_name.h"
+#include "dect2/common/str.h"
 #include "dect2/watchlist/watchlist.h"
 #include "dect2/automation/json_mini.h"
 #include <algorithm>
@@ -22,14 +23,6 @@ constexpr size_t kQueueMax = 2000;
 constexpr size_t kHistoryMax = 300;
 constexpr size_t kMaxEntries = 500;
 
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
-std::string upper(std::string s) { for (char& c : s) c = (char)toupper((unsigned char)c); return s; }
-std::string lower(std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }
 
 std::string field(const au::Event& ev, const char* k) {
     auto it = ev.f.find(k);
@@ -47,12 +40,12 @@ bool idEq(const std::string& entry, bool prefix, const std::string& value) {
 }
 
 bool freqRange(const std::string& e, double tol, double& lo, double& hi) {
-    std::string s = lower(trim(e));
+    std::string s = str::lower(str::trimSpace(e));
     if (s.empty()) return false;
     double mult = 1e6;
     auto unit = [&](const char* u, double m) {
         const size_t n = strlen(u);
-        if (s.size() > n && s.compare(s.size() - n, n, u) == 0) { mult = m; s = trim(s.substr(0, s.size() - n)); return true; }
+        if (s.size() > n && s.compare(s.size() - n, n, u) == 0) { mult = m; s = str::trimSpace(s.substr(0, s.size() - n)); return true; }
         return false;
     };
     if (!unit("mhz", 1e6) && !unit("khz", 1e3) && !unit("ghz", 1e9)) unit("hz", 1);
@@ -64,7 +57,7 @@ bool freqRange(const std::string& e, double tol, double& lo, double& hi) {
     };
     double a = 0, b = 0;
     if (dash != std::string::npos) {
-        if (!num(trim(s.substr(0, dash)), a) || !num(trim(s.substr(dash + 1)), b)) return false;
+        if (!num(str::trimSpace(s.substr(0, dash)), a) || !num(str::trimSpace(s.substr(dash + 1)), b)) return false;
         lo = std::min(a, b) * mult; hi = std::max(a, b) * mult;
     } else {
         if (!num(s, a)) return false;
@@ -176,7 +169,7 @@ bool matchList(const List& l, const au::Event& ev, std::string& matched, std::st
         if (!(ev.freqHz > 0)) return false;
         for (const std::string& e : l.values) {
             double lo, hi;
-            if (freqRange(e, l.tolHz, lo, hi) && ev.freqHz >= lo && ev.freqHz <= hi) { matched = trim(e); ident = ""; return true; }
+            if (freqRange(e, l.tolHz, lo, hi) && ev.freqHz >= lo && ev.freqHz <= hi) { matched = str::trimSpace(e); ident = ""; return true; }
         }
         return false;
     }
@@ -186,11 +179,11 @@ bool matchList(const List& l, const au::Event& ev, std::string& matched, std::st
         for (const char* p : types) if (startsWith(t, p)) { ok = true; break; }
         if (!ok) return false;
         std::string hay;
-        for (const char* k : {"text", "info", "summary", "destination", "name", "callsign"}) { const std::string v = field(ev, k); if (!v.empty()) hay += lower(v) + "\n"; }
+        for (const char* k : {"text", "info", "summary", "destination", "name", "callsign"}) { const std::string v = field(ev, k); if (!v.empty()) hay += str::lower(v) + "\n"; }
         if (hay.empty()) return false;
         for (const std::string& e : l.values) {
-            const std::string w = trim(e);
-            if (wordIn(hay, lower(stripStar(w)), isPrefix(w))) {
+            const std::string w = str::trimSpace(e);
+            if (wordIn(hay, str::lower(stripStar(w)), isPrefix(w))) {
                 matched = w;
                 ident = firstOf(ev, {"tail", "hex", "icao", "mmsi", "from_mmsi", "from", "src", "serial", "id", "mac", "address"});
                 return true;
@@ -200,7 +193,7 @@ bool matchList(const List& l, const au::Event& ev, std::string& matched, std::st
     }
     }
     for (const std::string& raw : l.values) {
-        const std::string e = trim(raw);
+        const std::string e = str::trimSpace(raw);
         if (e.empty()) continue;
         // "DSC distress" in a ship list: every DSC distress alert, relay or acknowledgement, whoever sends it
         if (l.kind == Kind::Ship && startsWith(t, "dsc.") && normId(e) == "DSCDISTRESS") {
@@ -212,7 +205,7 @@ bool matchList(const List& l, const au::Event& ev, std::string& matched, std::st
         for (const auto& c : cand) {
             bool hit;
             if (l.kind == Kind::Aprs) {
-                const std::string want = upper(body), have = upper(trim(c.second));
+                const std::string want = str::upper(body), have = str::upper(str::trimSpace(c.second));
                 const bool hasSsid = want.find('-') != std::string::npos;
                 const std::string haveBase = have.substr(0, have.find('-'));
                 hit = idEq(want, pre, hasSsid ? have : haveBase) || (!hasSsid && idEq(want, pre, have));
@@ -235,7 +228,7 @@ bool inQuietHours(const Settings& s, double t) {
 }
 
 bool buildNtfy(const Channels& c, const std::string& title, const std::string& body, Request& out, std::string& err) {
-    std::string server = trim(c.ntfyServer);
+    std::string server = str::trimSpace(c.ntfyServer);
     while (!server.empty() && server.back() == '/') server.pop_back();
     if (!httpUrlOk(server)) { err = "the ntfy server address is not a web address"; return false; }
     if (!charsOk(c.ntfyTopic, "_-", 64)) { err = "the ntfy topic may hold letters, digits, - and _ only"; return false; }
@@ -262,7 +255,7 @@ bool buildTelegram(const Channels& c, const std::string& title, const std::strin
 }
 
 bool buildWebhook(const Channels& c, const Hit& h, const au::Event& ev, Request& out, std::string& err) {
-    const std::string url = trim(c.webhookUrl);
+    const std::string url = str::trimSpace(c.webhookUrl);
     if (!httpUrlOk(url)) { err = "the webhook address is not a web address"; return false; }
     if (!c.webhookToken.empty() && !tokenOk(c.webhookToken)) { err = "the webhook token has odd characters"; return false; }
     js::Value o = js::Value::object();
@@ -290,10 +283,10 @@ std::vector<std::string> splitValues(const std::string& text) {
     std::set<std::string> seen;
     std::string cur;
     auto flush = [&] {
-        std::string t = trim(cur);
+        std::string t = str::trimSpace(cur);
         cur.clear();
         if (t.empty() || t.size() > 120 || v.size() >= kMaxEntries) return;
-        if (seen.insert(lower(t)).second) v.push_back(t);
+        if (seen.insert(str::lower(t)).second) v.push_back(t);
     };
     for (char c : text) { if (c == '\n' || c == '\r' || c == ',' || c == ';') flush(); else cur += c; }
     flush();
@@ -384,7 +377,7 @@ bool fromJson(const std::string& text, std::vector<List>& lists, Settings& s, st
                 if (!kindFromName(o.str("kind"), l.kind)) continue;
                 l.enabled = o.flag("enabled", true);
                 l.tolHz = std::max(0.0, std::min(10e6, o.num("tol_hz", 5000)));
-                if (const js::Value* vals = o.get("values")) if (vals->type == js::Value::Arr) for (const js::Value& v : vals->a) if (v.type == js::Value::Str && !trim(v.s).empty() && l.values.size() < kMaxEntries) l.values.push_back(trim(v.s));
+                if (const js::Value* vals = o.get("values")) if (vals->type == js::Value::Arr) for (const js::Value& v : vals->a) if (v.type == js::Value::Str && !str::trimSpace(v.s).empty() && l.values.size() < kMaxEntries) l.values.push_back(str::trimSpace(v.s));
                 if (l.id.empty()) l.id = "l" + std::to_string(out.size() + 1);
                 if (out.size() < 100) out.push_back(l);
             }

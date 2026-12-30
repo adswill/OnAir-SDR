@@ -1495,7 +1495,7 @@ void drawPopups(App& a) {
 
     // the helper download consent (a modal, as before)
     if (g.phase == Phase::NeedHelper) ImGui::OpenPopup("##wsHelper");
-    if (ImGui::BeginPopupModal("##wsHelper", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    if (ImGui::BeginPopupModal("##wsHelper", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("%s", tr("To give your radio a public link right now OnAir SDR needs a small free helper program, cloudflared by Cloudflare (no account needed)."));
         ImGui::TextWrapped("%s", tr("It will be downloaded once from github.com/cloudflare/cloudflared into OnAir SDR's folder (about 30 MB). While you share, traffic to your page goes through Cloudflare."));
         if (ImGui::Button(tr("Download and continue"))) {

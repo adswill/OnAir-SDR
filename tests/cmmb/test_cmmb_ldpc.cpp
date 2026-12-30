@@ -22,7 +22,7 @@ inline void setBit(uint8_t* buf, int i) { buf[i >> 3] |= (uint8_t)(1u << (i & 7)
 const uint16_t* colOrder(LdpcRate rate) { return rate == LdpcRate::Half ? kColOrderHalf : kColOrderThreeQuarters; }
 int matrixRows(LdpcRate rate) { return rate == LdpcRate::Half ? 4608 : 2304; }
 int matrixDeg(LdpcRate rate) { return rate == LdpcRate::Half ? 6 : 12; }
-const uint16_t* matrixRow(LdpcRate rate, int r) { return rate == LdpcRate::Half ? kH1[r] : kH3q[r]; }
+const uint16_t* matrixRow(LdpcRate rate, int r) { return ldpcCheckRow(rate, r); }
 
 // H * C^T = 0 (equation 11): the columns of H are the codeword positions, so the parity of every
 // row of H over the codeword has to be zero. Equation (10) puts the parity bit p_i at the

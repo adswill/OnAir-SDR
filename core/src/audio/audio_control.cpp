@@ -66,10 +66,6 @@ float bqMagnitudeDb(const BiquadCoef& c, float hz, float rate) {
 
 // ---- EQ --------------------------------------------------------------------------------------------------------------------------------
 const float kEqHz[kEqBands] = {120.f, 400.f, 1000.f, 2500.f, 6000.f};
-const char* eqPresetName(EqPreset p) {
-    static const char* const n[] = {"Flat", "Voice", "Music", "CW", "Custom"};
-    return n[(int)p < 5 ? (int)p : 4];
-}
 void eqPresetGains(EqPreset p, float g[kEqBands]) {
     static const float t[4][kEqBands] = {{0, 0, 0, 0, 0}, {-9, -2, 2, 4, -3}, {4, 1, -1, 1, 4}, {-12, -6, 6, 0, -9}};
     if ((int)p < 4) for (int i = 0; i < kEqBands; i++) g[i] = t[(int)p][i];

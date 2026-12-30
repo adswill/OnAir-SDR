@@ -23,7 +23,6 @@
     {"freedv/neg", "unrealistic: HF: +-2 kHz is more than a 50 ppm crystal gives below 30 MHz and outside an SSB-audio decoder's window"},
     {"fst4/clean", "too short: needs a longer signal than the short sweep (60 s or longer slots): the long run (ONAIR_TEST_LONG=1)"},
     {"fst4/tx", "too short: the transmitter's slot or message needs more than 32 s (60 s or longer slots)"},
-    {"ft4/pos", "unrealistic: HF: +-2 kHz is more than a 50 ppm crystal gives below 30 MHz and outside an SSB-audio decoder's window"},
     {"hamdrm/snr", "threshold: 12 dB in HamDRM's 2.5 kHz OFDM is at its edge: nothing saved at 12 dB, the picture at 13 dB"},
     {"hamdrm/pos", "unrealistic: HF: +-2 kHz is more than a 50 ppm crystal gives below 30 MHz and outside an SSB-audio decoder's window"},
     {"hamdrm/neg", "unrealistic: HF: +-2 kHz is more than a 50 ppm crystal gives below 30 MHz and outside an SSB-audio decoder's window"},

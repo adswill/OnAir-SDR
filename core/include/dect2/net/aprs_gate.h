@@ -28,7 +28,6 @@ struct AprsGateConfig {
 };
 
 enum class AprsGateVerdict { Gate, NoCall, BadCall, NotUi, Empty, ThirdParty, Query, NoGatePath, FromInternet, OwnPacket, BadSource, TooLong, BadChars, Duplicate, RateLimited, StationLimited, kCount };
-const char* aprsGateVerdictText(AprsGateVerdict v);
 
 struct AprsGateStats {
     uint64_t gated = 0, duplicates = 0, rateLimited = 0, stationLimited = 0, notGateable = 0;   // notGateable: every rule above except the dedup and the limits

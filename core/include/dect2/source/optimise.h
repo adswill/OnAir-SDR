@@ -55,7 +55,6 @@ public:
     bool finished() const { return opt_.finished(); }
     bool improved() const { return opt_.improved(); }
     double gainDb() const { return opt_.current().gainDb; }
-    double startGainDb() const { return start_; }
     double progress() const { return total_ ? double(opt_.active() ? done_ : total_) / total_ : 0; }
     std::string verdict() const { return opt_.verdict(); }
 private:

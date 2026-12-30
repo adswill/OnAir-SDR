@@ -4,6 +4,7 @@
 // The SSB scanner: Welch spectrum of the captured span -> narrow occupied bands -> sideband decision -> per candidate a baseband channel (CIC3 to
 // ~48 kHz, mix the suppressed carrier to 0, FIR, decimate to ~8 kHz) -> VoiceAnalyzer. Tracks keep a station across windows and follow its drift.
 #include "dsp_util.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/ssbconv/ssbconv.h"
 #include <algorithm>
 #include <chrono>
@@ -113,7 +114,6 @@ std::vector<cf> sidebandFilter(const cf* x, size_t n, double rate) {
     return y;
 }
 
-double medianOf(std::vector<double> v) { if (v.empty()) return 0; std::nth_element(v.begin(), v.begin() + (long)v.size() / 2, v.end()); return v[v.size() / 2]; }
 }  // namespace
 
 struct Scanner::Impl {
@@ -152,7 +152,6 @@ Scanner::~Scanner() = default;
 void Scanner::setOptions(const ScannerOptions& o) { p_->o = o; p_->fill = 0; }
 const ScannerOptions& Scanner::options() const { return p_->o; }
 void Scanner::reset() { p_->tracks.clear(); p_->fill = 0; p_->bands.clear(); }
-std::vector<Scanner::Band> Scanner::lastBands() const { return p_->bands; }
 double Scanner::noiseFloorDb() const { return p_->noiseDb; }
 size_t Scanner::trackCount() const { return p_->tracks.size(); }
 double Scanner::busy() const { return p_->busy; }
@@ -219,7 +218,7 @@ std::vector<Scanner::Impl::Cand> Scanner::Impl::findCandidates(double& noiseChan
         const size_t a = j >= sm / 2 ? j - sm / 2 : 0, e = std::min(N, j + sm / 2 + 1);
         S[j] = (pre[e] - pre[a]) / (double)(e - a);
     }
-    const double floorLin = medianOf(S);
+    const double floorLin = dsp::upperMedian(S);
     noiseDb = 10 * std::log10(floorLin + 1e-30);
     noiseChanDb = 10 * std::log10(floorLin * 6400.0 / binHz + 1e-30);
     const double decay = std::pow(10.0, -0.06);   // 0.6 dB per window

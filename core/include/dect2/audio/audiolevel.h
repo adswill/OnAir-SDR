@@ -54,6 +54,7 @@ public:
         }
     }
     void reset() { pw_ = 0.f; gain_ = 1.f; }
+    float gain() const { return gain_; }
 private:
     // time constants at 48 kHz: power 50 ms, gain 5 ms down / 500 ms up
     static constexpr float kPow = 1.f / 2400.f, kGainAtk = 1.f / 240.f, kGainRel = 1.f / 24000.f;

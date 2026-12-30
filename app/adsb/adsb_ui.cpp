@@ -6,6 +6,7 @@
 // radar and map in adsb_map_ui.cpp.
 #include "../d40/d40_ui.h"
 #include "adsb_internal.h"
+#include "ui/ui_common.h"
 #include "ui/kit/session_list.h"
 #include "ui/streamer.h"
 #include "ui/kit/kit.h"
@@ -110,7 +111,7 @@ void positionFields(App& a) {
         plat::prefs().setD("rxAltM", S.refAltM); savePrefs(a);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Height of the antenna above sea level, metres (the pass planner's look angles and Doppler)"));
-    ImGui::SameLine(0, 4 * gUi);
+    sameLineIf(ImGui::CalcTextSize(S.locBusy ? "Locating..." : "Locate (Wi-Fi)").x + 2 * ImGui::GetStyle().FramePadding.x, 4 * gUi);
     if (ImGui::Button(S.locBusy ? "Locating..." : "Locate (Wi-Fi)") && !S.locBusy) { plat::locateStart(); S.locBusy = 1; S.locMsg = "asking the location service..."; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Ask the system for this computer's position (Wi-Fi positioning). macOS asks for permission the first time."));
     if (!S.locMsg.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", S.locMsg.c_str()); ImGui::PopTextWrapPos(); }
@@ -305,10 +306,8 @@ void panels(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const AdsbTelemetry& t = a.rx.adsb;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Messages", !on ? 0 : t.state == 2 ? 1 : t.state == 1 ? 2 : 0); flowNext(12 * gUi);
     lamp("Positions", !on ? 0 : t.withPosition > 0 ? 1 : t.aircraftCount > 0 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

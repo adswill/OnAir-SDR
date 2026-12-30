@@ -7,6 +7,7 @@
 #include "dect2/dsp/fftutil.h"
 #include "dect2/isdbt/isdbt.h"
 #include "dect2/isdbt/isdbt_demod.h"
+#include "dect2/ofdm/echo_window.h"
 #include "dect2/t2/t2ofdm.h"
 #include <algorithm>
 #include <atomic>
@@ -74,6 +75,7 @@ struct IsdbtReceiver::Impl {
     int state = 0;                 // 0 searching, 1 tracking and looking for the TMCC, 2 locked
     int modeIdx = -1, gi = -1, mode = 0, N = 0, G = 0, K = 0, kc = 0;   // mode: 1, 2, 3
     double symStart = 0, timingAcc = 0, epsFrac = 0;
+    ofdm::EchoWindow window; int64_t placed = 0; double lastDelay = 0;   // the window's place from the impulse response; samples it was moved for that
     int64_t cumStep = 0;                // whole samples the symbol position was moved by the timing loop
     uint64_t clockMarkSym = 0; double clockMarkTau = 0, sroPpm = 0;
     double cfoPhase = 0; int64_t cfoPhaseW = 0; bool cfoPhaseValid = false;
@@ -120,6 +122,8 @@ struct IsdbtReceiver::Impl {
         wantTsb = 0; tried3 = false;
         buf.clear(); base = 0; resampler.reset();
         mixCand = {{0.0, false}, {0.0, true}}; candIdx = 0; mirror = false; setMix(0); estDone = false; estBuf.clear(); estPow.clear(); estBlocks = 0; estTries = 0; searchedSince = 0;
+        std::lock_guard<std::mutex> lk(mu);
+        tel = RxTelemetry();   // nothing to report until new samples come: the last report is the old channel's (the numbers go on)
     }
 
     // ------------------------------------------------------------------ the channel's place in the input band
@@ -309,7 +313,9 @@ struct IsdbtReceiver::Impl {
                 mean /= P;
                 const double ratio = mean > 0 ? mx / mean : 0;
                 const double score = mx * std::min(ratio, 12.0) / 12.0;
-                if (mx > 0.12 && ratio > 3.0 && score > best.score) {
+                // Two strong paths a long guard interval apart flatten the peak to twice its width and half its height (a ratio of 2.5 at 1/4)
+                const bool flat = !tsb && G_ >= 256 && mx > 0.2 && ratio > 1.8;
+                if (mx > 0.12 && (ratio > 3.0 || flat) && score > best.score) {
                     best.score = score; best.m = m; best.g = g;
                     const int64_t first = b0 + (int64_t)buf.size() - B;
                     best.pos = first + arg;
@@ -327,7 +333,7 @@ struct IsdbtReceiver::Impl {
         while (s < base + (int64_t)buf.size() - (int64_t)(6 * P)) s += P;
         while (s - P >= base + 16) s -= P;
         symStart = (double)s;
-        timingAcc = 0; cumStep = 0; clockMarkSym = 0; cfoPhase = 0; cfoPhaseValid = false;
+        timingAcc = 0; cumStep = 0; placed = 0; window.reset(N, G); clockMarkSym = 0; cfoPhase = 0; cfoPhaseValid = false;
         epsFrac = -std::arg(best.corr) / (2 * M_PI);
         intShift = 0;
         back = std::min(G / 4, 24);
@@ -401,7 +407,7 @@ struct IsdbtReceiver::Impl {
     // symbols gives the error, and the resampler's ratio follows it (otherwise the carriers turn into each other at the band edges).
     void trackClock() {
         if (decimate == false && !rateOk) return;
-        const double tau = (double)cumStep + timingAcc;
+        const double tau = (double)(cumStep - placed) + timingAcc;
         if (clockMarkSym == 0 || symbols < clockMarkSym) { clockMarkSym = symbols + 1; clockMarkTau = tau; return; }
         const uint64_t span = symbols - (clockMarkSym - 1);
         if (span < 200) return;
@@ -422,7 +428,10 @@ struct IsdbtReceiver::Impl {
         if (s - 16 < base) { symStart += P; return true; }
         double terr, eraw, mag;
         cpTrack(s, terr, eraw, mag);
-        timingAcc += 0.08 * terr;
+        // Under strong echoes the correlation's peak wanders between the paths: once the impulse response has placed the window, only the drift of
+        // the clock moves it (processLocked), and the next look at the impulse response
+        const bool ir = state == 2 && window.anchored();
+        if (!ir) timingAcc += 0.08 * terr;
         // a whole-sample step moves the window from the next symbol on (this one's start s is already taken), so its compensation (cumStep)
         // starts with the next symbol too; counting it for this symbol gave it a phase ramp of one sample across the band
         int64_t stepNow = 0;
@@ -439,9 +448,28 @@ struct IsdbtReceiver::Impl {
         trackClock();
         symStart += P;
         if (state == 1) { huntStore(); absSym++; }
-        else { processLocked(); absSym++; }
+        else {
+            if (!tsb && (!ir || absSym % 4 == 0)) window.foldPrefix(&at(s), s);
+            processLocked(); absSym++;
+            if (state == 2) followPaths();
+        }
         symbols++;
         return true;
+    }
+
+    void followPaths() {
+        if (demod.takeJump()) window.reset(N, G);
+        const double d = -demod.slopeDelay();
+        if (window.anchored()) timingAcc += d - lastDelay;
+        lastDelay = d;
+        const std::vector<cf32>& g = demod.windowGrid();
+        if (g.empty()) return;
+        window.addGrid(g.data(), (int)g.size());
+        int move = 0; double lo = 0, hi = 0;
+        if (!window.place((int64_t)std::llround(symStart), (double)back + (double)cumStep - d, move, lo, hi)) return;
+        symStart += move; cumStep += move; placed += move;
+        demod.setPaths(lo, hi);
+        if (getenv("ISDBT_DEBUG")) fprintf(stderr, "[isdbt] paths %.0f .. %.0f samples from the window, moved %d\n", lo - (back + (double)cumStep - d), hi - (back + (double)cumStep - d), move);
     }
 
     // ------------------------------------------------------------------ TMCC search
@@ -569,7 +597,7 @@ struct IsdbtReceiver::Impl {
             tmcc = t; prm = q; tmccOk = true;
             frameStartAbs = specBase + (uint64_t)f;
             tmccFailures = 0; secSinceTmcc = 0;
-            demod.configure(prm);
+            demod.configure(prm); window.reset(N, G); lastDelay = 0;
             demod.setDelayCentre((double)back + G / 2.0);
             demod.setTmccInfo(info);
             prevTmcc.clear(); tmccSoft.clear();
@@ -635,7 +663,7 @@ struct IsdbtReceiver::Impl {
                 if (paramsFromTmcc(t, q)) {
                     ok = true;
                     tmcc = t;
-                    if (!(q == prm)) { prm = q; demod.configure(prm); demod.setDelayCentre((double)back + G / 2.0); }
+                    if (!(q == prm)) { prm = q; demod.configure(prm); window.reset(N, G); lastDelay = 0; demod.setDelayCentre((double)back + G / 2.0); }
                     // the word can change without a change of the parameters (the switching countdown, the next parameters): the demodulator
                     // uses its TMCC bits as pilots
                     uint8_t inf2[kTmccInfoBits]; std::memcpy(inf2, w, kTmccInfoBits); demod.setTmccInfo(inf2);

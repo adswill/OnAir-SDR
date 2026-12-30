@@ -47,7 +47,6 @@ private:
 // ---- OFB keystream (SP 800-38A) ---------------------------------------------------------------------
 // Generate n bytes of OFB keystream from a block cipher. BlockFn encrypts one block in place-ish: out = E(in).
 // blockBytes is 8 (DES) or 16 (AES). iv is blockBytes long. These wrappers avoid duplicating the feedback loop.
-void desOfbKeystream(const Des& des, const uint8_t* iv, uint8_t* out, size_t n);
 void aesOfbKeystream(const uint8_t* key, size_t keyLen, const uint8_t iv[16], uint8_t* out, size_t n);   // keyLen 16 or 32
 
 // ---- scrambler (15-bit LFSR) ------------------------------------------------------------------------

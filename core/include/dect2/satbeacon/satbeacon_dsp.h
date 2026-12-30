@@ -84,7 +84,6 @@ public:
     void fill(SbTelemetry& t) const;
     double workRate() const { return wrate_; }
     const Analyzer& analyzer() const { return an_; }   // what the frames carry (see satbeacon_decode.h)
-    const std::vector<uint8_t>& recentBits() const { return ch_[active()].recent(); }   // tests
 private:
     int active() const { return biphase_ ? 1 : 0; }   // the stream the telemetry shows
     void startCarrier(double hz);

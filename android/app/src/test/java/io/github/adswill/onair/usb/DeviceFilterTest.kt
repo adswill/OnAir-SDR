@@ -48,14 +48,14 @@ class DeviceFilterTest {
         assertTrue("no wildcard entries: ${p.wildcards}", p.wildcards.isEmpty())
         assertTrue("unreadable entries: ${p.errors}", p.errors.isEmpty())
         assertEquals("no duplicates", p.ids.size, p.ids.toSet().size)
-        assertEquals(UsbCatalog.all.keys, p.ids.toSet())
+        assertEquals(UsbCatalog.all.keys + UsbCatalog.portapackId, p.ids.toSet())
     }
 
-    @Test fun everyFamilyIsInTheFilterAndOfSdrplayOnlyTheRsp1() {
+    @Test fun everyFamilyIsInTheFilterAndOfSdrplayOnlyTheRsp1AndRsp1a() {
         val ids = DeviceFilter.parse(filterXml()).ids.toSet()
         for (f in UsbCatalog.Family.entries) assertTrue(f.name, UsbCatalog.all.any { it.value == f && it.key in ids })
-        // SDRplay: the closed API does not exist for Android; only the RSP1 (MSi2500 + MSi001), which OnAir drives itself, is in the filter
-        assertEquals(listOf(UsbCatalog.UsbId(0x1df7, 0x2500)), ids.filter { it.vid == 0x1df7 })
+        // SDRplay: the closed API does not exist for Android; only the RSP1 and the RSP1A id of its clones (#1049), which OnAir drives itself, are in the filter
+        assertEquals(setOf(UsbCatalog.UsbId(0x1df7, 0x2500), UsbCatalog.UsbId(0x1df7, 0x3000)), ids.filter { it.vid == 0x1df7 }.toSet())
     }
 
     @Test fun identifiesModels() {
@@ -68,7 +68,12 @@ class DeviceFilterTest {
         assertEquals("HackRF Pro", UsbCatalog.identify(0x1d50, 0x6089, "Great Scott Gadgets", "HackRF Pro")?.name)
         assertEquals(UsbCatalog.Family.AIRSPY, UsbCatalog.identify(0x1d50, 0x60a1, "Airspy", "AIRSPY")?.family)
         assertEquals("Airspy HF+", UsbCatalog.identify(0x03eb, 0x800c, "Airspy", "AIRSPY HF+")?.name)
-        assertNull(UsbCatalog.identify(0x1df7, 0x3000, "SDRplay", "RSP1A"))
+        assertNull(UsbCatalog.identify(0x1df7, 0x3010, "SDRplay", "RSP2"))
+        val rsp1a = UsbCatalog.identify(0x1df7, 0x3000, null, null)!!
+        assertEquals(UsbCatalog.Family.MIRICS, rsp1a.family)
+        assertTrue(rsp1a.name.contains("RSP1A") && rsp1a.name.contains("untested"))
+        assertEquals("PortaPack", UsbCatalog.identify(0x1d50, 0x6018, null, null)?.name)
+        assertNull(UsbCatalog.family(0x1d50, 0x6018))   // never handed to the HackRF driver
         val rsp1 = UsbCatalog.identify(0x1df7, 0x2500, null, null)!!
         assertEquals(UsbCatalog.Family.MIRICS, rsp1.family)
         assertTrue(rsp1.name.contains("RSP1") && rsp1.name.contains("untested"))

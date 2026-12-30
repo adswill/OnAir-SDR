@@ -656,7 +656,6 @@ std::string batchValue(const std::string& v, bool path) {
     }
     return o;
 }
-std::string trim(const std::string& s) { return dect2::str::trimSpace(s); }
 }
 
 std::string debInstallCommand(const std::string& debFile) {
@@ -717,7 +716,7 @@ UpdateResult parseUpdateResult(const std::string& text) {
         if (!line.empty() && (unsigned char)line[0] == 0xEF && line.size() >= 3) line.erase(0, 3);   // a byte order mark
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
-        const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        const std::string k = str::trimSpace(line.substr(0, eq)), v = str::trimSpace(line.substr(eq + 1));
         if (k == "version") r.version = v;
         else if (k == "setup_exit") { char* end = nullptr; const long x = strtol(v.c_str(), &end, 10); if (end != v.c_str()) { r.setupExit = (int)x; haveExit = true; } }
         else if (k == "time") r.time = v;
@@ -770,8 +769,6 @@ void Updater::loadResult() {
     std::lock_guard<std::mutex> lk(mu_);
     st_.lastResult = r;
 }
-
-void Updater::dismissResult() { std::lock_guard<std::mutex> lk(mu_); st_.lastResult = UpdateResult(); }
 
 void Updater::check(bool pre) {
     {

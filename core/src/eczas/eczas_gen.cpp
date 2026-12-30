@@ -3,6 +3,7 @@
 #include "dect2/eczas/eczas_live.h"
 #include "dect2/dsp/gen_util.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -16,8 +17,6 @@ using namespace eczas;
 
 constexpr double kBitSec = 0.02, kRampSec = 0.019, kSlotLen = 3.0;
 constexpr double kRampRad = 36.0 * kPi / 180;
-
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 // day of the week, 0 = Sunday, of a day count since 1970-01-01
 int weekday(int64_t days) { return (int)(((days % 7) + 11) % 7); }
@@ -53,7 +52,7 @@ struct EczasGenerator::Impl {
     int lastState = 1;
 
     explicit Impl(const EczasGenConfig& cfg) : c(cfg), noise(cfg.seed) {
-        if (c.startUtc <= 0) c.startUtc = nowUtc();
+        if (c.startUtc <= 0) c.startUtc = systemNowSec();
         if (c.snrDb < 99) {
             const double n100 = c.amp * c.amp / std::pow(10.0, c.snrDb / 10);   // in 100 Hz
             sigma = (float)std::sqrt(n100 * c.rate / 100 / 2);

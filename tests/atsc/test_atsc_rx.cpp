@@ -6,6 +6,7 @@
 #include "dect2/common/stable_random.h"
 #include "dect2/atsc/atsc_rx.h"
 #include "dect2/dvbt/dvbt_gen.h"
+#include <atomic>
 #include <chrono>
 #include <random>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <thread>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -68,9 +70,45 @@ static Result run(const atsc::ChannelConfig& cc, double inRate, double seconds, 
     return r;
 }
 
+// Another channel while the decoder is still at work on the last field of this one: nothing of the old channel may come after reset(), no report (the
+// channel scan called a bare carrier ATSC) and no packet
+static bool restart() {
+    atsc::ChannelConfig cc; cc.snrDb = 25;
+    atsc::Generator gen(dvbt::testTsSource(), cc, 8e6, 5);
+    std::vector<cf32> sig;
+    gen.generate((size_t)(1.0 * 8e6), sig);
+    const std::vector<cf32> none(1 << 15, cf32(0, 0));
+    int busy = 0, reports = 0, packets = 0;
+    for (int k = 0; k < 12; k++) {
+        AtscReceiver rx;
+        rx.configure(8e6);
+        std::atomic<int> pk{0};
+        rx.setPacketCallback([&](const uint8_t*, size_t n, double) { pk += (int)n; });
+        const size_t end = (size_t)((0.5 + 0.0021 * k) * 8e6);   // at another place in the field each time
+        for (size_t o = 0; o < end; o += 1 << 15) rx.feed(&sig[o], std::min<size_t>(1 << 15, end - o));
+        AtscTelemetry t;
+        uint64_t seq = 0;
+        if (rx.telemetry(t, 0)) { seq = t.seq; busy += t.fieldSync; }
+        rx.reset();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));   // a block that was already on its way out
+        const int had = pk;
+        bool old = false;
+        for (int i = 0; i < 40; i++) {
+            rx.feed(none.data(), none.size());
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (rx.telemetry(t, seq)) { CHECK(t.seq > seq, "the report numbers go back"); seq = t.seq; old |= t.fieldSync || t.tsOk || t.fields || t.rsClean || t.eqTrained; }
+        }
+        reports += old;
+        packets += pk != had;
+    }
+    printf("restart: locked %d of 12 times, old reports after it %d times, old packets %d times\n", busy, reports, packets);
+    return busy == 12 && !reports && !packets;
+}
+
 struct Case { const char* name; atsc::ChannelConfig cc; double rate; double minGoodPct; double maxLock; };
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "restart") { const bool ok = restart(); printf(ok ? "restart: ok\n" : "restart: FAILED\n"); return ok && !fails ? 0 : 1; }
     const bool verbose = argc > 1;
     std::vector<Case> cases;
     auto mk = [](double snr, double cfo, double sro, std::vector<atsc::Echo> e) { atsc::ChannelConfig c; c.snrDb = snr; c.cfoHz = cfo; c.sroPpm = sro; c.echoes = std::move(e); return c; };
@@ -155,6 +193,7 @@ int main(int argc, char** argv) {
         printf("dropout: %zu packets before the gap, %zu during, %zu after; level %d\n", before, mid - before, pk - mid, rx.detectLevel());
         CHECK(before > 2000 && pk - mid > 5000, "no recovery after a dropout (%zu before, %zu after)", before, pk - mid);
     }
+    if (!restart()) CHECK(false, "a restart");
     printf(fails ? "ATSC receiver tests FAILED\n" : "ATSC receiver tests passed\n");
     return fails ? 1 : 0;
 }

@@ -57,7 +57,6 @@ public:
 
     DecryptStatus status() const { return status_; }
     const std::string& keyName() const { return name_; }
-    const std::string& unsupportedNote() const { return note_; }
 
     // Build the status for the no-key / not-encrypted cases without a Decryptor.
     static std::string statusLine(DecryptStatus s, const std::string& keyName = std::string());

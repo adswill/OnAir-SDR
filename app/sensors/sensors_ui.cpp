@@ -5,6 +5,7 @@
 // and the decoder list. Receive only. The decoders are rtl_433's (docs/SENSORS-3.7.md says which ones are supported and how far they were tested).
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ease/ease_ui.h"
 #include "dect2/sensors/sensors_re.h"
 #include <sstream>
@@ -197,7 +198,7 @@ void writeFile(const std::string& path, const std::string& text, std::string& no
 
 void banner(App& a) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("433.92 MHz, 250 kHz. RTL-SDR or HackRF; 315, 868 and 915 MHz work the same way."));
+    ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("433.92 MHz, 250 kHz. RTL-SDR or HackRF; 315, 868 and 915 MHz work the same way.")); ImGui::PopTextWrapPos();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Decoders from rtl_433 (OOK / ASK and FSK sensors: weather stations, thermometers, tyre pressure, door and smoke sensors, meters, remotes). Not every sensor on the air is covered: the list of supported protocols is in the Decoders view. A signal that no decoder takes is shown in Unknown signals, where you can turn it into your own decoder."));
     flowNext(10 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##sens", tr("Clear"));
@@ -222,14 +223,15 @@ void sensorsView(App& a) {
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("A sensor that has not been heard for this long leaves the list (a car passing with tyre sensors, a neighbour's thermometer). Sensors you pin keep their place. Most sensors send every 30 to 180 seconds."));
-    ImGui::SameLine(0, 12 * gUi);
+    flowNext(12 * gUi);
     if (ImGui::Button(tr("Export CSV...##sens"))) { const std::string p = saveFileDialog("sensors.csv"); if (!p.empty()) writeFile(p, dect2::sensorsCsv(t), S.note); }
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Button(tr("JSON...##sens"))) { const std::string p = saveFileDialog("sensors.json"); if (!p.empty()) writeFile(p, dect2::sensorsJson(t), S.note); }
-    ImGui::SameLine();
+    flowNext();
     if (ImGui::Button(tr("MQTT lines...##sens"))) { const std::string p = saveFileDialog("sensors-mqtt.txt"); if (!p.empty()) writeFile(p, dect2::sensorsMqtt(t), S.note); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("One line per value: topic and payload, topics as rtl_433's MQTT output (rtl_433/devices/<model>/<channel>/<id>/<value>), ready for mosquitto_pub."));
-    if (!S.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.note.c_str()); }
+    if (!S.note.empty()) { flowNext(); ImGui::TextDisabled("%s", S.note.c_str()); }
+    flowEnd();
 
     // a named sensor went quiet and one of the same model and channel appeared just after: a battery change gives most sensors a new id
     {
@@ -799,9 +801,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Pulses"), !on ? 0 : a.rx.sensors.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Sensor"), !on ? 0 : a.rx.sensors.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
@@ -827,6 +827,7 @@ void tuner(App& a, bool& retune) {
         if (on) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", p.tip);
     }
+    flowEnd();
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

@@ -40,10 +40,6 @@ std::string hexOf(uint64_t v, int digits) {
 
 // ------------------------------------------------------------------ test signal
 
-std::vector<uint8_t> sigfoxFrameBits(uint32_t id, uint32_t seq, const std::vector<uint8_t>& payload, bool bf, int rank) {
-    return sigfox::buildFrame(id, seq & 0xFFF, payload, rank, bf);
-}
-
 void sigfoxAddBurst(cf32* x, size_t n, int64_t first, const SigfoxTx& t, double rate, double freqHz, double amp) {
     const std::vector<uint8_t> bits = sigfox::buildFrame(t.id, t.seq & 0xFFF, t.payload, t.rank, t.downlinkRequest, t.singleBit, t.bitValue);
     std::vector<int> s(bits.size() + 1, 1);   // one reference symbol, then a phase inversion for each 0 bit

@@ -84,7 +84,6 @@ public:
     void stop();                                   // goes back to idle; frames in the decoder threads are finished, symbols still queued are dropped
     S2Stats stats() const;
     void cells(std::vector<cf32>& out) const;      // recent data symbols after carrier recovery
-    double phaseRms() const;                       // rms of the phase error on known symbols, radians
     bool carrierLocked() const;
     bool inverted() const { return inverted_.load(); }
     bool takePilotEqUpdate(float wr[9], float wi[9]);

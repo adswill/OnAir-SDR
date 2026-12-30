@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 // CATS framing and whiskers (cats.h). The LDPC chunk choice and the circulant encoder follow libCATS (Cam K. VE3KCN, BSD-3-Clause).
 #include "dect2/cats/cats.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -81,8 +82,6 @@ void interleave(std::vector<uint8_t>& d, bool inverse) {
     d = o;
 }
 
-void put16(std::vector<uint8_t>& v, uint16_t x) { v.push_back((uint8_t)x); v.push_back((uint8_t)(x >> 8)); }
-void put32(std::vector<uint8_t>& v, uint32_t x) { for (int i = 0; i < 4; i++) v.push_back((uint8_t)(x >> (8 * i))); }
 }  // namespace
 
 uint16_t crc16(const uint8_t* p, size_t n) {
@@ -118,7 +117,7 @@ float halfToFloat(uint16_t h) {
 
 bool Builder::addId(const std::string& call, int ssid, int icon) {
     if (call.empty() || call.size() > 252 || semi.size() + 5 + call.size() > (size_t)kMaxLen - 2) return false;
-    semi.push_back(0); semi.push_back((uint8_t)(3 + call.size())); put16(semi, (uint16_t)icon);
+    semi.push_back(0); semi.push_back((uint8_t)(3 + call.size())); endian::putLe16(semi, (uint16_t)icon);
     semi.insert(semi.end(), call.begin(), call.end()); semi.push_back((uint8_t)ssid);
     return true;
 }
@@ -131,12 +130,12 @@ bool Builder::addTime(uint64_t t) {
 bool Builder::addGps(double lat, double lon, double altM, int errM, double headingDeg, double speedMps) {
     if (semi.size() + 16 > (size_t)kMaxLen - 2) return false;
     semi.push_back(2); semi.push_back(14);
-    put32(semi, (uint32_t)(int32_t)std::lround(lat * 2147483648.0 / 90.0));
-    put32(semi, (uint32_t)(int32_t)std::lround(lon * 2147483648.0 / 180.0));
-    put16(semi, floatToHalf((float)altM));
+    endian::putLe32(semi, (uint32_t)(int32_t)std::lround(lat * 2147483648.0 / 90.0));
+    endian::putLe32(semi, (uint32_t)(int32_t)std::lround(lon * 2147483648.0 / 180.0));
+    endian::putLe16(semi, floatToHalf((float)altM));
     semi.push_back((uint8_t)errM);
     semi.push_back((uint8_t)std::lround(headingDeg * M_PI / 180.0 * 128.0 / M_PI) );
-    put16(semi, floatToHalf((float)speedMps));
+    endian::putLe16(semi, floatToHalf((float)speedMps));
     return true;
 }
 bool Builder::addComment(const std::string& text) {

@@ -3070,7 +3070,6 @@ Scanning the span: %.0f s of signal. Pages come in bursts, so give it a minute.
 Frequency MHz
 Pages
 no pages yet
-least attenuation: this radio sets its own level
 can be damaged by strong signals
 The amp can fry itself on strong signals while it is on. Leave it off unless the antenna is weak and nothing strong is near.
 IP datagrams
@@ -4210,7 +4209,6 @@ Schedule
 min
 Open TS file...##tvopents
 Plays a transport stream (.ts) from disk in the player, T2-MI recordings too.
-Choose a signal first.
 Radio filter
 The radio's analogue filter in front of its transmit converter. Automatic follows the sample rate (about 95 percent of it; the HackRF picks its own nearest width). A width is sent to the driver as typed; the driver takes its nearest.
 Automatic##txbw
@@ -4334,7 +4332,6 @@ Clear##tvudp
 Listen on udp://@:1234##tvudp
 Send an MPEG-TS stream here from OBS, ffmpeg or another program, for example ffmpeg ... -f mpegts udp://127.0.0.1:1234. Type the address in the video file field to change the port or to join a multicast group (udp://239.1.1.1:1234); RTP works too. When nothing arrives the transmitter sends null packets, when too much arrives the oldest packets are dropped.
 Listening on %s: %llu packets in, %llu queued, %llu null packets inserted, %llu dropped, %llu re-syncs
-Send the microphone or a file with the modulation above, instead of the test signal
 Multiplex
 Network name
 Provider
@@ -4386,7 +4383,6 @@ Send the microphone or a file with the generator's modulation, instead of the te
 Your DMR ID and callsign go on the air. Voice bits are a test pattern (OnAir cannot encode AMBE+2). Not tested on air against a real repeater.
 The Winlink screen fills this transmission with its session's frames. From here: one test frame.
 ATSC 3.0 sends its own ROUTE / fMP4 test programme: there is no file or name to set.
-This generator sends its built-in demo programme: there is nothing to type.
 TETRA sends the downlink test pattern: there is nothing to type.
 The weather fax sends its test chart (a custom image is not wired).
 No callsign: the demo LoRa APRS stations are sent (EU settings).

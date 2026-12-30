@@ -261,7 +261,7 @@ void side(App& a, const dect2::HfdigSstvTelemetry& tel, float width, bool wrap) 
     }
     if (wrap) flowNext(12 * gUi);
     if (ImGui::Checkbox(tr("Save every picture"), &S.autoSave)) plat::prefs().setB("hfdigSstvAutoSave", S.autoSave);
-    if (wrap) flowNext(12 * gUi); else ImGui::SameLine();
+    if (wrap) flowNext(12 * gUi); else sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("Reduce noise")).x);
     if (ImGui::Checkbox(tr("Reduce noise"), &S.noise)) plat::prefs().setB("hfdigSstvNoiseFilter", S.noise);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Smooths the grain of a weak or noisy signal and keeps the edges.\nOff: the picture exactly as the decoder measured it."));
     a.engine.hfdig().setSstvNoiseFilter(S.noise);   // every frame: a cheap flag, so the saved choice is in force from the first picture

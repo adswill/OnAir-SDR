@@ -8,6 +8,7 @@
 #include "state/results_export.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "../adsb/adsb_map.h"
 #include "dect2/same/same_proto.h"
 #include "dect2/same/same_rx.h"
@@ -450,10 +451,8 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::SameTelemetry& t = a.rx.same;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Signal", !on ? 0 : t.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("1050 Hz tone", !on ? 0 : t.toneNow ? 3 : t.timeSec - t.lastToneSec < 60 ? 2 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

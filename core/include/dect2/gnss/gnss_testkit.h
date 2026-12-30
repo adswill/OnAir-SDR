@@ -236,13 +236,6 @@ inline void trueVelocity(const GnssSim& sim, double tow, double* speed, double* 
     *courseDeg = std::fmod(std::atan2(e, n) * 180.0 / 3.14159265358979 + 360.0, 360.0);
 }
 
-// How the receiver starts. Only a cold start is a real one today: GnssReceiver takes no almanac, ephemeris or clock from outside (it has setApproxPosition and
-// setFrequencyHint, which only choose the search order).
-// TODO(4.8 phase 2, warm/hot start): when the receiver can be given its remembered state, fill in Warm (time, position and almanac known) and Hot (ephemeris
-// known too) here and return true; gnss_bench then prints their time to first fix instead of N/A.
-enum class StartMode { Cold, Warm, Hot };
-inline bool applyStart(GnssReceiver&, const GnssSim&, StartMode m) { return m == StartMode::Cold; }
-
 // pseudorange errors of the measurements made after `from` seconds, per satellite: the receiver's transmit-time reading against the ideal one, in metres
 struct RangeStats { int n = 0; double mean = 0, rms = 0, maxAbs = 0; };
 inline RangeStats rangeError(const GnssSim& sim, const Run& r, int prn, double from) {

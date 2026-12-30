@@ -67,8 +67,6 @@ struct HfBand { const char* name; double loMhz, hiMhz; bool broadcast; };
 const std::vector<HfBand>& hfBands();
 // 1 open (below the MUF and above the lowest echo), 0 closed (above the MUF), -1 absorbed (below the lowest echo), -2 unknown
 int bandState(const HfBand& b, double mufMhz, double fminMhz);
-// The usable MUF of a sounder's scaling: oblique the path MUF, vertical MUF(3000)F2 (NAN none)
-double scalingMuf(const IonoScaling& s);
 
 // History as CSV (UTC time, geometry, the values), one line per point
 std::string historyCsv(const std::vector<IonoHistPt>& h, const IonoSounder& s, const char* knownName);

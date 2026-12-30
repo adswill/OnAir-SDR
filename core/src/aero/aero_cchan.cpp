@@ -1,5 +1,6 @@
 // Inmarsat Aero C channel framing and coding (aero_cchan.h). Follows JAERO's AeroL::DecodeC (MIT, Jonti Olds, see THIRD_PARTY.md).
 #include "dect2/aero/aero_cchan.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,7 +8,6 @@
 namespace dect2 {
 
 namespace {
-inline int popc64(uint64_t v) { return __builtin_popcountll(v); }
 constexpr int kDepunctured = 2 * kAeroCCodedPairs;      // 5460
 constexpr int kBlockBits = 256, kBlocks = kAeroCDataBits / kBlockBits, kCols = 4;
 
@@ -118,7 +118,7 @@ struct AeroCFramer::Impl {
             wa = (wa << 1) | (uint64_t)(at(end - 2 * (uint64_t)(kAeroCUwSyms - 1 - n)) > 0);
             wb = (wb << 1) | (uint64_t)(at(end - 1 - 2 * (uint64_t)(kAeroCUwSyms - 1 - n)) > 0);
         }
-        const int aQ = popc64(wa ^ kAeroCUwQ), aI = popc64(wa ^ kAeroCUwI), bQ = popc64(wb ^ kAeroCUwQ), bI = popc64(wb ^ kAeroCUwI);
+        const int aQ = bits::popcount64(wa ^ kAeroCUwQ), aI = bits::popcount64(wa ^ kAeroCUwI), bQ = bits::popcount64(wb ^ kAeroCUwQ), bI = bits::popcount64(wb ^ kAeroCUwI);
         auto m = [](int e) { return std::min(e, kAeroCUwSyms - e); };
         const int opt1 = m(aQ) + m(bI), opt2 = m(aI) + m(bQ);
         int ea, eb;

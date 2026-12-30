@@ -90,7 +90,6 @@ public:
     const TdmParams& params() const { return p_; }
     // one PL slot of 2 176 symbols (scrambled), unit mean power on the data symbols
     void nextSlot(std::vector<cf32>& out);
-    long codewordsSent() const { return codewords_; }
     long framesStarted() const { return frames_; }
 private:
     void buildFrame();
@@ -99,7 +98,7 @@ private:
     TimeInterleaver<uint8_t> ti_;
     std::vector<uint8_t> frameBits_;
     size_t pos_ = 0;
-    long codewords_ = 0, frames_ = 0;
+    long frames_ = 0;
 };
 
 // The TDM signal at a sample rate: RRC shaping (4 samples per symbol), resampling to sampleRate with the transmitter clock error, the
@@ -147,7 +146,6 @@ public:
     void configure(double fs, double bwMhz);
     void setSymbolRate(double symPerSec);       // 0: automatic
     void setGoldCode(int n);                    // PL scrambling code number (default 0)
-    void setMaxInterleaverBytes(size_t b);
     void setPacketCallback(std::function<void(const uint8_t* pkts, size_t count)> cb);
     void reset();
     void feed(const cf32* x, size_t n);

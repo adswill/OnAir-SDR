@@ -6,6 +6,7 @@
 #include "dect2/dvbt/dvbt.h"
 #include "dect2/tv/ts.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -33,7 +34,6 @@ struct BitReader {
 };
 
 uint32_t rb16(const uint8_t* p) { return (uint32_t)(p[0] << 8 | p[1]); }
-uint32_t rb32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 // an MPEG-4 descriptor: tag and expandable size (ISO/IEC 14496-1 clause 8.3.3)
 bool readDescr(const uint8_t*& p, const uint8_t* end, int& tag, size_t& len) {
@@ -61,7 +61,7 @@ SlConfig parseSlConfig(const uint8_t* p, size_t n) {
     if (n < 16 || p[0] != 0) { c.none = true; return c; }   // predefined 1 (null header) and 2 (MP4 files) carry nothing a stream needs here
     const int f = p[1];
     c.useStart = f & 0x80; c.useEnd = f & 0x40; c.rap = f & 0x20; c.padding = f & 0x08; c.timestamps = f & 0x04; c.idle = f & 0x02;
-    c.tsRes = rb32(p + 2);
+    c.tsRes = endian::loadBe32(p + 2);
     c.tsLen = std::min<int>(p[10], 64); c.ocrLen = std::min<int>(p[11], 64); c.auLen = std::min<int>(p[12], 32); c.ibLen = std::min<int>(p[13], 32);
     const uint32_t l = rb16(p + 14);
     c.degLen = (int)(l >> 12); c.auSeqLen = (int)((l >> 7) & 31); c.pktSeqLen = (int)((l >> 2) & 31);

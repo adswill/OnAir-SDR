@@ -63,7 +63,7 @@ and M17. If a digital-voice mode says "mbelib not found", you need **mbelib**, a
 
 OnAir tries these file names. Folders are searched in this order; inside each folder every name is tried before the next folder.
 
-1. The `DECT2_MBELIB_PATH` / `DECT2_CODEC2_PATH` / `DECT2_FAAD_HDC_PATH` / `DECT2_DRA_PATH` environment variable (a full path), if set.
+1. The `DECT2_MBELIB_PATH` / `DECT2_CODEC2_PATH` / `DECT2_FAAD_HDC_PATH` / `DECT2_DRA_PATH` / `DECT2_DRAENC_PATH` environment variable (a full path), if set.
 2. The OnAir **codecs folders** (below).
 3. The libraries that ship with OnAir: the program's own folder (Windows: next to `OnAir.exe`; Linux: next to `dect2`, and `../lib/onair` and `../lib` of it, which is where the `.deb` and the portable package put codec2; macOS: inside the app, `Contents/Frameworks` and `Contents/Resources`). A copy you put in a codecs folder (step 2) wins over the shipped one.
 4. The system: Windows `PATH`; macOS `/opt/homebrew/lib`, `/usr/local/lib`, `/opt/local/lib`; Linux `/usr/local/lib`, `/usr/lib`, `/usr/lib64`, the multiarch folder.
@@ -73,6 +73,7 @@ OnAir tries these file names. Folders are searched in this order; inside each fo
 | mbelib | `mbelib.dll`, `libmbe.dll`, `libmbe-1.dll`, `mbe.dll` | `libmbe.1.3.dylib`, `libmbe.1.dylib`, `libmbe.dylib` | `libmbe.so.1.3`, `libmbe.so.1`, `libmbe.so` |
 | HDC (patched FAAD2) | `libfaad_hdc.dll`, `faad_hdc.dll`, `libfaad2-hdc.dll`, `faad2-hdc.dll` | `libfaad_hdc.dylib`, `libfaad_hdc.2.dylib`, `libfaad2-hdc.dylib` | `libfaad_hdc.so`, `libfaad_hdc.so.2`, `libfaad2-hdc.so` (any `libfaad_hdc.so.*`) |
 | DRA+ add-on | `onair_dra.dll`, `libonair_dra.dll` | `libonair_dra.dylib` | `libonair_dra.so` |
+| DRA+ encoder add-on (CDR transmit) | `onair_draenc.dll`, `libonair_draenc.dll` | `libonair_draenc.dylib` | `libonair_draenc.so` |
 | codec2 | `codec2.dll`, `libcodec2.dll` | `libcodec2.1.2.dylib` ... `libcodec2.dylib` | `libcodec2.so.1.2` ... `libcodec2.so` (any `libcodec2.so.*`) |
 
 ### The OnAir SDR codecs folders
@@ -257,6 +258,8 @@ Then open **HD Radio** and press **Look again** in the **?** popup next to the s
   message instead of risking a crash. Set `DECT2_FAAD_HDC_PATH` to the full path of the file to use one that is not in a codecs folder.
 - The sound is 44.1 kHz stereo, played with the same volume, mute and automatic level control as the other modes. A missing or damaged packet is
   silence for that packet, and the decoder starts again after it; three decode errors in a row also restart it.
+- Left and right are the right way round with every version of the patch. nrsc5 gave them out swapped until 18 December 2026; OnAir tests which kind
+  your library is and turns the sound round when it needs to, so an older library does not have to be built again.
 - Only the main stream of each program is played (the digital "core"); the hybrid enhancement streams are ignored, as in nrsc5.
 - OnAir has been tested against a stand-in library, not against a real patched FAAD2 and a real station; if the real library behaves differently
   (a different file name, or a version the check refuses), please open an issue with the message the **?** popup shows.
@@ -329,6 +332,7 @@ Then press **Look again** on the HD Radio transmit page. `DECT2_HDC_ENC_PATH` ca
 
 - FM: HD1 at 48 and HD2 at 32 kbit/s, or 64 and 16 (Advanced); HD3 and HD4 (MP3, MP11) at 20 kbit/s. AM: HD1 at 16 kbit/s, HD2 at 14 (MA1) or 18 (MA3).
   All programmes carry the same sound.
+- Left and right go out the right way round with every version of the encoder (it was corrected on 25 December 2026; an older one works as well).
 - The digital sound arrives several seconds after the analog sound: OnAir does not delay the analog signal to match it.
 - OnAir has been tested against a stand-in library, not the real encoder or an HD Radio receiver.
 
@@ -392,6 +396,39 @@ downloading, you can point it at a copy of the patch you already have: `python3 
 
 Whether you may build and use it depends on the patent and licence rules of your country; check them first. OnAir has been tested with a stand-in
 library in its automated tests and with the decoder built from the source above on recordings; there is no guarantee for other builds.
+
+## CDR sound, transmit (DRA+ encoder)
+
+The CDR transmitter sends your station without any add-on: its name, your text, the IDs and, in the spectrum modes with FM (9, 10, 22 and 23), your
+microphone or sound file on the analog FM programme. The **digital** sound is DRA+. There are two ways to send it:
+
+- **A saved DRA+ file.** Choose a `.dra` file under *Saved DRA+ file* on the CDR transmit page (**Save stream** on the CDR screen writes one). It is
+  sent as it is, over and over, and needs no encoder. Send only recordings you have the right to broadcast.
+- **Live sound through a DRA+ encoder add-on.** OnAir includes no DRA+ encoder, does not download one, and contains no encoder source, because the
+  patent and licence status of DRA+ has not been verified. **We know of no ready-made encoder that fits.** The decoder add-on described above
+  cannot encode. This is a hook for people who have an encoder, or write one: check first whether you may use it in your country.
+
+Without either, the panel says that the digital programme has no sound, and the rest of the station is sent.
+
+**What the add-on must look like:** one shared library with four C functions:
+
+```c
+void* DRAEncCreate(int sampleRate, int channels, int bitrate);   // 24000, 32000 or 48000 Hz; 1 or 2 channels; bit/s. NULL: cannot do this
+int   DRAEncFrameSize(void* enc);                                // samples per channel in one frame: must be 1024 for CDR
+int   DRAEncEncode(void* enc, const short* pcm, int frames, unsigned char* out, int outCap);
+void  DRAEncDestroy(void* enc);
+```
+
+`DRAEncEncode` takes one frame of interleaved 16-bit samples and writes one DRA frame (it starts with `7F FF` and has its length in the header),
+optionally followed by extension bytes. It returns the number of bytes, 0 while it has nothing to give yet, or a negative number on failure.
+`core/include/dect2/cdr/cdr_dra_enc.h` in the source has the details. When OnAir looks for the add-on it creates a 48 kHz stereo encoder at
+64 kbit/s as a check, so these settings must work.
+
+**Where it goes:** `libonair_draenc.dylib` (macOS), `libonair_draenc.so` (Linux) or `onair_draenc.dll` (Windows), in the
+[codecs folder](#the-onair-sdr-codecs-folders). Then press **Look again** on the CDR transmit page. `DECT2_DRAENC_PATH` can hold the full path of
+another file.
+
+OnAir has been tested against a stand-in library and with its own CDR receiver, not with a real encoder or a commercial CDR receiver.
 
 ### DRA+ on Android
 

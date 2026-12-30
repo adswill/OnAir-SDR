@@ -4,6 +4,7 @@
 // Mode Builder FEC: repetition, positional Hamming (and the extended codes), convolutional codes with a hard-decision Viterbi decoder,
 // and Reed-Solomon over GF(2^m) for any field polynomial, first root and root spacing (Berlekamp-Massey, Chien, Forney).
 #include "dect2/modebuilder/modebuilder.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <numeric>
 
@@ -136,7 +137,6 @@ int ReedSolomon::decode(std::vector<int>& cw, const std::vector<int>& erasures) 
 namespace stage {
 namespace {
 
-int parity(uint32_t v) { v ^= v >> 16; v ^= v >> 8; v ^= v >> 4; v ^= v >> 2; v ^= v >> 1; return (int)(v & 1); }
 int pcnt(unsigned v) { int c = 0; while (v) { v &= v - 1; c++; } return c; }
 int hamBase(const Definition& d) { return d.hamExtended ? d.hamN - 1 : d.hamN; }
 
@@ -178,7 +178,7 @@ std::vector<uint8_t> convEncode(const Definition& d, const std::vector<uint8_t>&
     o.reserve((in.size() + (size_t)K) * d.convPolys.size());
     auto step = [&](int b) {
         reg = (reg >> 1) | ((uint32_t)(b & 1) << (K - 1));
-        for (uint32_t g : d.convPolys) o.push_back((uint8_t)parity(reg & g));
+        for (uint32_t g : d.convPolys) o.push_back((uint8_t)bits::parity32(reg & g));
     };
     for (uint8_t b : in) step(b);
     if (d.convTail) for (int i = 0; i < K - 1; i++) step(0);
@@ -194,7 +194,7 @@ std::vector<uint8_t> viterbi(const Definition& d, const std::vector<uint8_t>& co
     std::vector<uint8_t> outBits((size_t)1 << K);
     for (uint32_t reg = 0; reg < (1u << K); reg++) {
         uint8_t v = 0;
-        for (int j = 0; j < np; j++) v = (uint8_t)((v << 1) | parity(reg & d.convPolys[(size_t)j]));
+        for (int j = 0; j < np; j++) v = (uint8_t)((v << 1) | bits::parity32(reg & d.convPolys[(size_t)j]));
         outBits[reg] = v;
     }
     const int words = (S + 63) / 64;

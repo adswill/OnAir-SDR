@@ -73,7 +73,6 @@ public:
     void setSilent(bool s);                           // decode but do not open the sound device (tests, command line)
     // tests: the 48 kHz audio of each channel after the squelch (the gated stream; silence while closed)
     void setChannelTap(std::function<void(int number, char suffix, const float* x, size_t n)> cb);
-    int carrierCount() const;
     std::pair<int, char> playingChannel() const;      // the channel whose audio plays now: number and suffix, (0, 0) none
 
 private:

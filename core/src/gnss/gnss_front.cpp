@@ -14,7 +14,6 @@
 namespace dect2 {
 
 namespace {
-double bessel0(double x) { return dect2::window::besselI0(x, 40, 0.0); }
 constexpr int kMixBlock = 256;
 }
 
@@ -25,7 +24,7 @@ void GnssBand::init(double fsIn, double offsetHz, double fsOut, size_t keepSampl
     taps = std::min(128, std::max(16, (taps + 3) & ~3));
     taps_ = taps;
     const double fc = std::min(0.5 * fsOut, 0.47 * fsIn) / fsIn;      // cycles per input sample
-    const double beta = 6.5, i0b = bessel0(beta);
+    const double beta = 6.5, i0b = window::besselI0(beta);
     h_.assign((size_t)kPhases * taps_ * 2, 0.f);
     for (int q = 0; q < kPhases; q++) {
         const double frac = (double)q / kPhases;
@@ -36,7 +35,7 @@ void GnssBand::init(double fsIn, double offsetHz, double fsOut, size_t keepSampl
             const double arg = 2 * fc * x;
             const double sinc = std::fabs(arg) < 1e-12 ? 1.0 : std::sin(M_PI * arg) / (M_PI * arg);
             const double r = x / (taps_ / 2.0);
-            const double win = std::fabs(r) >= 1 ? 0.0 : bessel0(beta * std::sqrt(1 - r * r)) / i0b;
+            const double win = std::fabs(r) >= 1 ? 0.0 : window::besselI0(beta * std::sqrt(1 - r * r)) / i0b;
             t[k] = sinc * win;
             sum += t[k];
         }

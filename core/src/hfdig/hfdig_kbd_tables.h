@@ -12,7 +12,6 @@ bool hellGlyph(int cp, unsigned short out[14]);
 // A font file (.ttf / .otf) the user chose for the characters the built-in glyphs cannot draw (Chinese, Japanese, Korean, symbols, ...): hellGlyph
 // asks it before it gives up with '?'. Empty path: back to the built-in glyphs. False with err when the file cannot be used.
 bool hellLoadUserFont(const std::string& path, std::string& err);
-std::string hellUserFontPath();
 bool hellUserGlyph(int cp, unsigned short out[14]);   // the 10-pixel high picture of cp in the user's font (rows 2 .. 11), false when there is none
 } // namespace kbd
 } // namespace dect2

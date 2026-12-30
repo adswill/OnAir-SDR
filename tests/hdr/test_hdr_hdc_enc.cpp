@@ -70,6 +70,17 @@ int main() {
     setEnv("DECT2_FAAD_HDC_PATH", FAKE_HDC_GOOD);
     CHECK(hdr::hdcRescan(), "the decoder was refused");
 
+    // HDC sends the right channel first (the stand-in: 30 is sound in the first channel only, 35 in the second only)
+    for (int side : {0, 1}) {
+        hdr::HdcFeed feed(48000, 2);
+        std::vector<float> st(2 * 2048 * 6, 0.f);
+        for (size_t i = (size_t)side; i < st.size(); i += 2) st[i] = 0.5f;
+        feed.push(st.data(), st.size() / 2);
+        std::vector<uint8_t> p;
+        for (int i = 0; i < 6; i++) p = feed.take();
+        CHECK(!p.empty() && p[0] == (side ? 30 : 35), "sound on the %s went out as %d", side ? "right" : "left", p.empty() ? -1 : p[0]);
+    }
+
     const struct { const char* name; int wave, split, programs; int rate[4]; } cases[] = {
         {"MP1", 0, 0, 2, {48000, 32000}}, {"MP1", 0, 1, 2, {64000, 16000}}, {"MP11", 4, 0, 4, {48000, 32000, 20000, 20000}},
         {"MA1", 1, 0, 2, {16000, 14000}}, {"MA3", 3, 0, 2, {16000, 18000}}};

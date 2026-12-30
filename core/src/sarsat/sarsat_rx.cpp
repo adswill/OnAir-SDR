@@ -1027,7 +1027,6 @@ void SarsatReceiver::setRepairCostLimit(double perBit) {
 void SarsatReceiver::setBurstExport(const std::string& dir) { std::lock_guard<std::mutex> lk(p_->mu); std::lock_guard<std::mutex> lk2(p_->ex->mu); p_->ex->dir = dir; }
 void SarsatReceiver::setWideSearch(bool on) { std::lock_guard<std::mutex> lk(p_->mu); if (on != p_->wide) { p_->wide = on; p_->kidsDirty = true; } }
 void SarsatReceiver::setWideMaxChannels(int n) { std::lock_guard<std::mutex> lk(p_->mu); n = std::max(0, n); if (n != p_->wideMaxCh) { p_->wideMaxCh = n; p_->kidsDirty = true; } }
-bool SarsatReceiver::wideSearch() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->wide; }
 double SarsatReceiver::wideSpanHz() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->wide ? p_->wideSpan : 0; }
 
 void SarsatReceiver::feed(const cf32* x, size_t n) {

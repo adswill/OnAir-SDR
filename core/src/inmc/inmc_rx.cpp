@@ -35,8 +35,6 @@ constexpr int kRing = 16384;         // symbol history, a power of two above the
 constexpr double kCarrierBnHz = 15;  // carrier loop noise bandwidth
 constexpr double kMaxCfoHz = 20000;  // search range (a radio 10 ppm off at 1.54 GHz is 15 kHz away)
 
-inline int64_t unixNow() { return dect2::unixNow(); }
-
 } // namespace
 
 namespace {

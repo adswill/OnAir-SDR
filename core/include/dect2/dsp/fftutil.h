@@ -22,9 +22,14 @@ public:
 
 private:
     void run(cf32* x, bool inv) {
-        for (int i = 0; i < n_; i++) { re_[i] = x[i].real(); im_[i] = x[i].imag(); }
-        fftSplit(re_.data(), im_.data(), log2n_, inv);
-        for (int i = 0; i < n_; i++) x[i] = cf32(re_[i], im_[i]);
+        // plain float pointers that do not overlap: without that the compiler copies one value at a time
+        float* __restrict v = reinterpret_cast<float*>(x);
+        float* __restrict re = re_.data();
+        float* __restrict im = im_.data();
+        const size_t n = (size_t)n_;
+        for (size_t i = 0; i < n; i++) { re[i] = v[2 * i]; im[i] = v[2 * i + 1]; }
+        fftSplit(re, im, log2n_, inv);
+        for (size_t i = 0; i < n; i++) { v[2 * i] = re[i]; v[2 * i + 1] = im[i]; }
     }
     int n_, log2n_;
     std::vector<float> re_, im_;

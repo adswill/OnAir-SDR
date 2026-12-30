@@ -4,6 +4,7 @@
 // EBICab / Eurobalise screens: the Eurobalise telegrams heard (SUBSET-036 coding, the SUBSET-026 header fields), the balises, and the FSK bursts
 // that gave no telegram (length and first bits; EBICab 700 / 900 formats are not published). "Needs a user test": no real recording was available.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/ebicab/ebicab_rx.h"
@@ -26,7 +27,7 @@ void banner(App& a) {
     ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s", tr("Needs a user test"));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Written from the public Eurobalise specification (UNISIG SUBSET-036) only; no real recording was available. EBICab 700 and 900 telegram formats are not public and are not decoded: such bursts are listed with their length."));
     flowNext(8 * gUi);
-    ImGui::TextDisabled("%s", tr("Radio: HackRF or another receiver that reaches 4.2 MHz at 4 Msps or more, antenna: a small loop near the track-side antenna."));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Radio: HackRF or another receiver that reaches 4.2 MHz at 4 Msps or more, antenna: a small loop near the track-side antenna.")); ImGui::PopTextWrapPos(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The up-link is a magnetic field around 4.234 MHz (FSK 3.951 / 4.516 MHz, 564.48 kbit/s). It exists only while a train's 27.095 MHz tele-powering field is over the balise. The radio is tuned 1 MHz higher so the signal stays clear of the DC spike."));
     flowNext(10 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##ebi", tr("Clear"));
@@ -145,10 +146,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Burst"), !on ? 0 : a.rx.ebicab.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Telegram"), !on ? 0 : a.rx.ebicab.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

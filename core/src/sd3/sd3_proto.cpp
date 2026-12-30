@@ -1,5 +1,6 @@
 // See sd3_proto.h. Formats from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/sd3/sd3_proto.h"
+#include "dect2/common/endian.h"
 #include "dect2/ccsds/ccsds_tm.h"
 #include "dect2/image/j2k.h"
 #include <algorithm>
@@ -217,8 +218,6 @@ void GrbDecoder::reset() {
     p_->wip[0].clear(); p_->wip[1].clear();
 }
 
-static uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-
 void GrbDecoder::pushCadu(const uint8_t* c) {
     const int vcid = c[5] & 0x3F;
     if (vcid != 5 && vcid != 6) return;
@@ -234,7 +233,7 @@ void GrbDecoder::pushCadu(const uint8_t* c) {
         if (variant == 2 || variant == 3) {
             if (d.size() < 34 || d[0] != 1) return;              // 1: JPEG 2000 (the others are not used on GRB)
             const uint32_t row = (uint32_t)d[11] << 16 | (uint32_t)d[12] << 8 | d[13];
-            const uint32_t lx = be32(&d[14]), ly = be32(&d[18]), bh = be32(&d[22]), bw = be32(&d[26]), dqf = be32(&d[30]);
+            const uint32_t lx = endian::loadBe32(&d[14]), ly = endian::loadBe32(&d[18]), bh = endian::loadBe32(&d[22]), bw = endian::loadBe32(&d[26]), dqf = endian::loadBe32(&d[30]);
             const size_t size = std::min<size_t>(dqf, d.size() - 34);
             j2k::Image im = j2k::decode(&d[34], size);
             if (!im.ok) { j2kBad++; lastError = im.error; return; }
@@ -277,7 +276,7 @@ void GrbDecoder::pushCadu(const uint8_t* c) {
             if (d.size() < 21) return;
             const std::vector<uint8_t> body(d.begin() + 21, d.end());
             char nm[64];
-            snprintf(nm, sizeof nm, "%03X_%u.%s", apid, be32(&d[1]), apid >= 0x301 && apid <= 0x303 ? "bin" : "xml");
+            snprintf(nm, sizeof nm, "%03X_%u.%s", apid, endian::loadBe32(&d[1]), apid >= 0x301 && apid <= 0x303 ? "bin" : "xml");
             if (onFile) onFile(nm, body);
             if (onProduct && !name.empty()) onProduct(apid, name);
         }
@@ -287,7 +286,7 @@ void GrbDecoder::pushCadu(const uint8_t* c) {
         packets++;
         if (onPacket) onPacket(p);
         if (p.raw.size() < 6 + 8 + 4) return;
-        const bool crcOk = crc32Hdlc(p.raw.data(), p.raw.size() - 4) == be32(&p.raw[p.raw.size() - 4]);
+        const bool crcOk = crc32Hdlc(p.raw.data(), p.raw.size() - 4) == endian::loadBe32(&p.raw[p.raw.size() - 4]);
         auto& map = p_->wip[pol];
         Impl::Wip& w = map[p.apid];
         const uint8_t* payload = p.raw.data() + 6;
@@ -309,8 +308,6 @@ void GrbDecoder::pushCadu(const uint8_t* c) {
     dem.push(c);
 }
 
-static void pushBe32(std::vector<uint8_t>& v, uint32_t x) { v.push_back((uint8_t)(x >> 24)); v.push_back((uint8_t)(x >> 16)); v.push_back((uint8_t)(x >> 8)); v.push_back((uint8_t)x); }
-
 static std::vector<std::vector<uint8_t>> grbSplit(int apid, uint16_t& seq, int variant, const std::vector<uint8_t>& payload) {
     std::vector<std::vector<uint8_t>> out;
     size_t at = 0;
@@ -329,7 +326,7 @@ static std::vector<std::vector<uint8_t>> grbSplit(int apid, uint16_t& seq, int v
         const size_t total = raw.size() + 4;
         const size_t len = total - 7;
         raw[4] = (uint8_t)(len >> 8); raw[5] = (uint8_t)len;
-        pushBe32(raw, crc32Hdlc(raw.data(), raw.size()));
+        endian::putBe32(raw, crc32Hdlc(raw.data(), raw.size()));
         out.push_back(std::move(raw));
         at += n;
         first = false;
@@ -340,10 +337,10 @@ static std::vector<std::vector<uint8_t>> grbSplit(int apid, uint16_t& seq, int v
 std::vector<std::vector<uint8_t>> grbImagePackets(int apid, uint16_t& seq, uint32_t seconds, int compression, const std::vector<uint8_t>& data, uint32_t lx, uint32_t ly, uint32_t row, uint32_t h, uint32_t w) {
     std::vector<uint8_t> p;
     p.push_back((uint8_t)compression);
-    pushBe32(p, seconds); pushBe32(p, 0);
+    endian::putBe32(p, seconds); endian::putBe32(p, 0);
     p.push_back(0); p.push_back(0);                     // block sequence
     p.push_back((uint8_t)(row >> 16)); p.push_back((uint8_t)(row >> 8)); p.push_back((uint8_t)row);
-    pushBe32(p, lx); pushBe32(p, ly); pushBe32(p, h); pushBe32(p, w); pushBe32(p, (uint32_t)data.size());
+    endian::putBe32(p, lx); endian::putBe32(p, ly); endian::putBe32(p, h); endian::putBe32(p, w); endian::putBe32(p, (uint32_t)data.size());
     p.insert(p.end(), data.begin(), data.end());
     return grbSplit(apid, seq, 2, p);
 }
@@ -386,7 +383,7 @@ void UhritDecoder::pushCadu(const uint8_t* c) {
         if (onPacket) onPacket(p);
         if (p.raw.size() < 6 + 4) return;
         auto& f = p_->wip[vc][p.apid];
-        const uint32_t sent = be32(&p.raw[p.raw.size() - 4]);
+        const uint32_t sent = endian::loadBe32(&p.raw[p.raw.size() - 4]);
         if (crc32Hdlc(p.raw.data(), p.raw.size() - 4) != sent) { crcBad++; f.clear(); return; }
         const size_t plen = p.raw.size() - 6;
         if (p.seqFlag == 1 || p.seqFlag == 3) {
@@ -403,7 +400,7 @@ void UhritDecoder::pushCadu(const uint8_t* c) {
 
 std::string xritAnnotation(const std::vector<uint8_t>& f) {
     if (f.size() < 16 || f[0] != 0) return "";
-    uint32_t total = be32(&f[4]);
+    uint32_t total = endian::loadBe32(&f[4]);
     if (total > f.size()) return "";
     size_t at = 0;
     while (at + 3 <= total) {

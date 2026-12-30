@@ -16,7 +16,6 @@ namespace dect2 {
 using namespace atsc3;
 
 namespace {
-double wallNow() { return dect2::steadyNowSec(); }
 }
 
 Atsc3Rx::Atsc3Rx() {}
@@ -161,12 +160,12 @@ void Atsc3Rx::worker() {
             }
         }
         if (have) {
-            const double t0 = wallNow();
+            const double t0 = steadyNowSec();
             DECT2_STAGE_VAR(stSync, "a3.sync");
             if (lost) sync_->skip(lost);
             sync_->push(blk.data(), blk.size());
             stSync.stop();
-            const double dt = wallNow() - t0;
+            const double dt = steadyNowSec() - t0;
             // the load over about the last ten seconds of signal
             busySec_ = busySec_ + dt;
             signalSec_ = signalSec_ + (double)blk.size() / rate_;
@@ -175,7 +174,7 @@ void Atsc3Rx::worker() {
         // also while no samples arrive: frames still being decoded on the worker threads commit after the last block (the end of a file, a
         // radio that stopped), and their services and counts must still be selected and shown
         autoSelect();
-        const double now = wallNow();
+        const double now = steadyNowSec();
         if (now - lastTel > 0.1) {
             lastTel = now;
             Atsc3Telemetry t;
@@ -223,7 +222,7 @@ void Atsc3Rx::pump() {
     // The transport stream in whole packets. The remuxer delivers a segment's worth of packets at once, so the stream time handed on is the wall
     // clock time since the last call, also when nothing came: the bit rate shown is then an average, not the rate of a burst.
     std::vector<uint8_t> buf(188 * 256), acc;
-    double last = wallNow();
+    double last = steadyNowSec();
     std::deque<std::pair<double, double>> win;
     while (!stop_) {
         Atsc3Receiver* r = rx_.get();
@@ -235,7 +234,7 @@ void Atsc3Rx::pump() {
         while (start < acc.size() && acc[start] != 0x47) start++;
         if (start) acc.erase(acc.begin(), acc.begin() + start);
         const size_t whole = acc.size() / 188 * 188;
-        const double now = wallNow();
+        const double now = steadyNowSec();
         if (whole || now - last >= 2.0) {   // empty gaps between segment bursts are not reported, so the bitrate display does not sag to zero
             // segments arrive in bursts; report the rate over the last two seconds so the display does not spike
             double secs = std::min(2.0, now - last);

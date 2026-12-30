@@ -3,6 +3,7 @@
 
 // Receiver frequency self-calibration (selfcal.h, docs/self-calibration.md).
 #include "dect2/common/incognito.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/selfcal/selfcal.h"
 #include <algorithm>
 #include <cmath>
@@ -40,7 +41,6 @@ void fft(std::vector<cd>& a) {
         }
     }
 }
-double wrapPi(double x) { while (x > kPi) x -= 2 * kPi; while (x < -kPi) x += 2 * kPi; return x; }
 }   // namespace
 
 // ---------------------------------------------------------------- ToneMeter
@@ -138,7 +138,7 @@ Estimate ToneMeter::estimate() const {
     // the phase of the block sums grows by 2 pi dF blockSec: unwrap and fit a line
     std::vector<double> ph(K);
     ph[0] = std::arg(z_[0]);
-    for (size_t k = 1; k < K; k++) ph[k] = ph[k - 1] + wrapPi(std::arg(z_[k]) - std::arg(z_[k - 1]));
+    for (size_t k = 1; k < K; k++) ph[k] = ph[k - 1] + dsp::wrapPi(std::arg(z_[k]) - std::arg(z_[k - 1]));
     double sx = 0, sy = 0;
     for (size_t k = 0; k < K; k++) { sx += (double)k; sy += ph[k]; }
     const double mx = sx / (double)K, my = sy / (double)K;

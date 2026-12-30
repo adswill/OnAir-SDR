@@ -35,7 +35,6 @@ public:
     void generate(size_t n, std::vector<cf32>& out);   // appends n samples
     const ChannelConfig& config() const { return cfg_; }
     void setConfig(const ChannelConfig& c) { cfg_ = c; }
-    uint64_t fieldsGenerated() const { return fields_; }
 
 private:
     void makeField();             // appends one field of channel-impaired samples at 2 samples/symbol to hi_

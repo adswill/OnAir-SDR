@@ -13,6 +13,7 @@ namespace dect2 {
 
 struct DmrScore {
     int voiceSent = 0, voiceFound = 0;        // group, private and all calls that ended before the cut-off; found with the right kind, IDs and about the right length
+    int idsFalse = 0;                         // of those: IDs shown that are not the ones sent (the rest shows none, or too few frames)
     int idsWrong = 0;                         // calls found at the right time with wrong or missing IDs
     int aliasSent = 0, aliasFound = 0;
     int messagesSent = 0, messagesFound = 0;  // text messages with identical text and a good CRC

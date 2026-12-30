@@ -25,7 +25,6 @@ constexpr int kFrameSyms = 24 * kSlotSyms;       // 936
 constexpr double kChanSpacing = 31250.0;
 constexpr double kDownlinkBaseHz = 1525.0e6;     // carrier N: 1525 MHz + N x 31.25 kHz, 1 <= N <= 1087 (05.005 table 4.1)
 inline double arfcnToHz(int n) { return kDownlinkBaseHz + kChanSpacing * n; }
-inline double arfcnToUplinkHz(int n) { return 1626.5e6 + kChanSpacing * n; }
 
 enum class BurstType : uint8_t {
     Bcch,        // 6 slots QPSK, 424 bits, broadcast control

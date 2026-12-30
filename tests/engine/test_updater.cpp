@@ -35,6 +35,9 @@ int main() {
     CHECK(compareVersions("0.2.6-beta.2", "0.2.6-beta.1") > 0 && compareVersions("0.2.6", "0.2.6-beta.9") > 0 && compareVersions("0.2.6-beta.1", "0.2.5") > 0 && compareVersions("0.2.6-beta", "0.2.6-beta.0") == 0, "a beta is newer than the last release and older than the finished version");
     CHECK(startupCheckAction(true, 3, 0, false, 0) == 1 && startupCheckAction(true, 1, 0, false, 0) == 0 && startupCheckAction(false, 99, 0, false, 0) == 0, "start-up check runs every start unless switched off");
     CHECK(startupCheckAction(true, 99, 1, true, 30) == 2 && startupCheckAction(true, 99, 1, true, 5) == 0 && startupCheckAction(true, 99, 1, false, 99) == 0 && startupCheckAction(true, 99, 2, true, 99) == 0, "one retry after a failed start-up check");
+    CHECK(updateWindowDue("5.8", "", "", false) && updateWindowDue("5.8", "5.7", "5.7", false), "the update window opens by itself for a new version");
+    CHECK(!updateWindowDue("5.8", "5.8", "", false) && !updateWindowDue("5.8", "5.9", "", false), "the update window opens once for a version");
+    CHECK(!updateWindowDue("5.8", "", "5.8", false) && !updateWindowDue("5.8", "", "", true) && !updateWindowDue("", "", "", false), "not for a skipped version, over another window or without a version");
     CHECK(sha256Bytes("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA-256 of nothing");
     CHECK(sha256Bytes("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of abc");
     const std::string million(1000000, 'a');

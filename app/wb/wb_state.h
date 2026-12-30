@@ -113,7 +113,6 @@ void audioTick(App& a);
 void stopAudio();
 void recomputeBits();
 double rateHz();
-bool haveSource();
 // the selection as a sample range / band (the whole recording and the whole band when none is made)
 void selection(uint64_t& t0, uint64_t& t1, double& f0, double& f1);
 void noSource(const char* what);

@@ -3,6 +3,7 @@
 
 // Mode definitions: reading the JSON (docs/MODE-BUILDER.md) with a message for every problem, the checks of meaning, and writing it back.
 #include "dect2/modebuilder/modebuilder.h"
+#include "dect2/common/str.h"
 #include "dect2/automation/json_mini.h"
 #include <algorithm>
 #include <cctype>
@@ -111,8 +112,6 @@ std::string makeId(const std::string& name) {
 }
 
 namespace {
-
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 struct Ctx {
     std::vector<Issue>& out;
@@ -304,12 +303,12 @@ ParseResult parseDefinition(const std::string& text) {
     d.showBadFrames = flag(c, root, "", "show_bad_frames", false);
     d.squelchDb = num(c, root, "", "squelch_db", 6, 0, 60);
     {
-        const std::string p = lower(str(c, root, "", "polarity", "auto"));
+        const std::string p = str::lower(str(c, root, "", "polarity", "auto"));
         if (p == "normal") d.polarity = Polarity::Normal;
         else if (p == "inverted") d.polarity = Polarity::Inverted;
         else if (p == "auto") d.polarity = Polarity::Auto;
         else c.err("polarity", "normal, inverted or auto");
-        const std::string b = lower(str(c, root, "", "bit_order", "msb"));
+        const std::string b = str::lower(str(c, root, "", "bit_order", "msb"));
         if (b == "msb") d.lsbFirst = false;
         else if (b == "lsb") d.lsbFirst = true;
         else c.err("bit_order", "msb or lsb");
@@ -318,7 +317,7 @@ ParseResult parseDefinition(const std::string& text) {
     if (const aj::Value* m = obj(c, root, "", "modulation")) {
         const std::string P = "modulation";
         c.keys(*m, P, {"type", "order", "symbol_rate", "deviation_hz", "bt", "differential", "gray", "symbol_map", "offset_hz", "fft_size", "cyclic_prefix", "used_carriers", "pilot_every", "carrier_delay_symbols"});
-        const std::string t = lower(str(c, *m, P, "type", ""));
+        const std::string t = str::lower(str(c, *m, P, "type", ""));
         if (t == "ook") d.mod = Mod::OOK;
         else if (t == "ask") d.mod = Mod::ASK;
         else if (t == "fsk" || t == "2fsk" || t == "4fsk" || t == "8fsk") d.mod = Mod::FSK;
@@ -364,7 +363,7 @@ ParseResult parseDefinition(const std::string& text) {
         c.keys(*f, P, {"bandwidth_hz", "pulse", "rolloff"});
         d.bandwidthHz = num(c, *f, P, "bandwidth_hz", 0, 0, 50e6);
         if (f->get("pulse")) {
-            const std::string p = lower(str(c, *f, P, "pulse", "none"));
+            const std::string p = str::lower(str(c, *f, P, "pulse", "none"));
             d.pulseSet = true;
             if (p == "none" || p == "rect" || p == "rectangular") d.pulse = Pulse::None;
             else if (p == "rrc") d.pulse = Pulse::Rrc;
@@ -383,7 +382,7 @@ ParseResult parseDefinition(const std::string& text) {
             t = str(c, *l, P, "type", "NRZ");
             d.nrziToggleOn = inum(c, *l, P, "toggle_on", 0, 0, 1);
         } else c.err(P, "an object { \"type\": ... }");
-        t = lower(t);
+        t = str::lower(t);
         if (t == "nrz" || t.empty()) d.line = Line::NRZ;
         else if (t == "nrzi" || t == "nrz-s") d.line = Line::NRZI;
         else if (t == "differential" || t == "nrz-m") { d.line = Line::NRZI; d.nrziToggleOn = 1; }
@@ -450,7 +449,7 @@ ParseResult parseDefinition(const std::string& text) {
     if (const aj::Value* s = obj(c, root, "", "scrambler")) {
         const std::string P = "scrambler";
         c.keys(*s, P, {"type", "taps", "poly", "seed", "length"});
-        const std::string t = lower(str(c, *s, P, "type", "none"));
+        const std::string t = str::lower(str(c, *s, P, "type", "none"));
         if (t == "none") d.scrambler = Scrambler::None;
         else if (t == "additive") d.scrambler = Scrambler::Additive;
         else if (t == "multiplicative" || t == "self-synchronising" || t == "self-synchronizing") d.scrambler = Scrambler::Multiplicative;
@@ -478,7 +477,7 @@ ParseResult parseDefinition(const std::string& text) {
         else {
             const std::string P = "frame.length";
             c.keys(*l, P, {"mode", "bytes", "offset_bits", "width_bits", "multiplier", "adjust", "min_bytes", "max_bytes", "flag", "flag_bits", "bit_stuffing"});
-            const std::string m = lower(str(c, *l, P, "mode", "fixed"));
+            const std::string m = str::lower(str(c, *l, P, "mode", "fixed"));
             if (m == "fixed") { d.lenMode = LenMode::Fixed; d.fixedBytes = inum(c, *l, P, "bytes", 8, 1, 4096, true); }
             else if (m == "length_field") {
                 d.lenMode = LenMode::LengthField;
@@ -502,7 +501,7 @@ ParseResult parseDefinition(const std::string& text) {
     if (const aj::Value* f = obj(c, root, "", "fec")) {
         const std::string P = "fec";
         c.keys(*f, P, {"type", "n", "k", "code", "polys", "tail", "symbol_bits", "poly", "fcr", "prim"});
-        const std::string t = lower(str(c, *f, P, "type", "none"));
+        const std::string t = str::lower(str(c, *f, P, "type", "none"));
         if (t == "none") d.fec = Fec::None;
         else if (t == "repetition") { d.fec = Fec::Repetition; d.repN = inum(c, *f, P, "n", 3, 2, 15); }
         else if (t == "hamming") {
@@ -551,7 +550,7 @@ ParseResult parseDefinition(const std::string& text) {
         const std::string P = "crc";
         c.keys(*cr, P, {"preset", "width", "poly", "init", "xorout", "reflect_in", "reflect_out", "from_byte", "to_byte", "position", "byte_order"});
         const std::string pre = str(c, *cr, P, "preset", "");
-        const std::string pu = lower(pre);
+        const std::string pu = str::lower(pre);
         d.crcKind = CrcKind::Crc;
         if (pu == "none") d.crcKind = CrcKind::None;
         else if (pu == "sum8") d.crcKind = CrcKind::Sum8;
@@ -573,10 +572,10 @@ ParseResult parseDefinition(const std::string& text) {
         d.crcFrom = inum(c, *cr, P, "from_byte", 0, 0, 4096);
         if (cr->get("to_byte")) { d.crcTo = inum(c, *cr, P, "to_byte", 0, -4096, 4096); d.crcToSet = true; }
         if (const aj::Value* pv = cr->get("position")) {
-            if (pv->type == aj::Value::Str && lower(pv->s) == "end") d.crcPosition = -1;
+            if (pv->type == aj::Value::Str && str::lower(pv->s) == "end") d.crcPosition = -1;
             else d.crcPosition = inum(c, *cr, P, "position", -1, 0, 4096);
         }
-        const std::string bo = lower(str(c, *cr, P, "byte_order", "big"));
+        const std::string bo = str::lower(str(c, *cr, P, "byte_order", "big"));
         if (bo == "big") d.crcLittle = false;
         else if (bo == "little") d.crcLittle = true;
         else c.err(P + ".byte_order", "big or little");
@@ -594,7 +593,7 @@ ParseResult parseDefinition(const std::string& text) {
             for (char ch : f.name) if (!(std::isalnum((unsigned char)ch) || ch == '_')) okName = false;
             if (!okName) c.err(P + ".name", "required: letters, digits and _ (not starting with _)");
             f.offsetBits = inum(c, e, P, "offset_bits", 0, 0, 32768, true);
-            const std::string t = lower(str(c, e, P, "type", "uint"));
+            const std::string t = str::lower(str(c, e, P, "type", "uint"));
             static const struct { const char* s; FieldType t; } types[] = {{"uint", FieldType::Uint}, {"int", FieldType::Int}, {"bool", FieldType::Bool}, {"enum", FieldType::Enum},
                 {"bitflags", FieldType::Bitflags}, {"ascii", FieldType::Ascii}, {"bcd", FieldType::Bcd}, {"float32", FieldType::Float32}, {"lat", FieldType::Lat}, {"lon", FieldType::Lon}, {"hex", FieldType::Hex}};
             bool found = false;
@@ -605,7 +604,7 @@ ParseResult parseDefinition(const std::string& text) {
             if (longType && f.widthBits % 8) c.err(P + ".width_bits", "ascii and hex fields are whole bytes (a multiple of 8)");
             if (f.type == FieldType::Float32 && f.widthBits != 32) c.err(P + ".width_bits", "float32 is 32 bits");
             if (f.type == FieldType::Bcd && f.widthBits % 4) c.err(P + ".width_bits", "BCD is 4 bits per digit");
-            const std::string en = lower(str(c, e, P, "endian", "big"));
+            const std::string en = str::lower(str(c, e, P, "endian", "big"));
             if (en == "little") f.little = true;
             else if (en != "big") c.err(P + ".endian", "big or little");
             if (f.little && (f.widthBits % 8 || f.offsetBits % 8)) c.err(P + ".endian", "little-endian fields must be whole bytes on a byte boundary");

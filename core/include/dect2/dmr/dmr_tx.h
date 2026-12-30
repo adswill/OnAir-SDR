@@ -55,8 +55,6 @@ struct DmrTxConfig {
 DmrGenConfig dmrTxGenConfig(const DmrTxConfig& t);
 // A ModeSynth that plays exactly one transmission in the chosen slot, then the carrier goes off. nullptr for a rate outside 1..20 Msps.
 std::unique_ptr<ModeSynth> makeDmrTxSynth(const DmrTxConfig& t);
-// One line for the panel, the log and the documentation (call type, IDs, slot, colour code).
-std::string dmrTxSummary(const DmrTxConfig& t);
 
 // The delay of the DMR generator from its first output sample to symbol 0 of its first burst (pulse shaping), for the slot sync.
 double dmrTxGenDelaySec();

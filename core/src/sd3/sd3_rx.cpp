@@ -1,5 +1,7 @@
 // See sd3_rx.h. Link parameters from SatDump (GPL-3.0, Copyright Aang23 and contributors); code written for OnAir.
 #include "dect2/common/incognito.h"
+#include "dect2/common/timecompat.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/sd3/sd3_rx.h"
 #include "dect2/sd3/sd3_goessd.h"
 #include "dect2/sd3/sd3_proto.h"
@@ -27,8 +29,6 @@ namespace {
 using namespace sd3;
 
 constexpr double kPubSec = 0.1;
-double nowSec() { using namespace std::chrono; return duration<double>(steady_clock::now().time_since_epoch()).count(); }
-inline int8_t sat8(float v) { return (int8_t)std::clamp((int)std::lround(v), -127, 127); }
 
 // One background thread for the disk writes, so the demodulator never waits.
 class Writer {
@@ -349,7 +349,7 @@ struct Sd3Receiver::Impl {
                 luckyB.onFrame = [this](const uint8_t* by) { tel.blocksOk++; markGood(); tel.lastText = lucky7Kind(by + 2); logFrame(by + 2, 35, true); };
             } else dem.onFsk = nullptr;
         }
-        statStart = nowSec();
+        statStart = steadyNowSec();
     }
 
     void s2Field(const uint8_t* bb, size_t n) {
@@ -399,7 +399,7 @@ struct Sd3Receiver::Impl {
 
     void logFrame(const uint8_t* f, size_t n, bool ok) {
         Sd3Frame fr;
-        fr.timeSec = nowSec() - tStart;
+        fr.timeSec = steadyNowSec() - tStart;
         frameIds(f, n, fr.scid, fr.vcid);
         fr.bytes = (int)n;
         fr.rsOk = ok;
@@ -409,7 +409,7 @@ struct Sd3Receiver::Impl {
         while (tel.frames.size() > 64) tel.frames.pop_front();
     }
 
-    void markGood() { lastGood = nowSec(); tel.frameLock = true; }
+    void markGood() { lastGood = steadyNowSec(); tel.frameLock = true; }
 
     void onFrame(const uint8_t* f) {
         // GVAR: the 64 bit search is only the fallback for a signal in which the long synchronisation code is not found
@@ -585,7 +585,7 @@ struct Sd3Receiver::Impl {
 
     void handleSym(float I, float Q) {
         const float sc = 60.f;
-        const int8_t si = sat8(I * sc), sq = sat8(Q * sc);
+        const int8_t si = dsp::softBit8(I * sc), sq = dsp::softBit8(Q * sc);
         const int mod = link.mod;
         if (spino) { spinoDef[0].push(si > 0); spinoDef[1].push(si <= 0); return; }
         if (gvar) { gSoft.push(I); int b = si > 0; const int d = (b ^ nrzPrev) ^ 1; nrzPrev = b; def[0].push(d); return; }
@@ -725,7 +725,7 @@ struct Sd3Receiver::Impl {
         DvbsTelemetry d;
         const bool dNew = s2 && dvb && dvb->telemetry(d, dvbSeq);
         std::lock_guard<std::mutex> work(s2Mu);
-        const double now = nowSec();
+        const double now = steadyNowSec();
         tel.seq++;
         tel.inputRate = rate;
         tel.timeSec = (double)nIn / std::max(1.0, rate);
@@ -785,7 +785,7 @@ void Sd3Receiver::setLogCallback(std::function<void(const std::string&)> cb) { p
 
 void Sd3Receiver::configure(double r) {
     p_->rate = r;
-    p_->tStart = nowSec();
+    p_->tStart = steadyNowSec();
     p_->dvb.reset();   // no frame of the old one may reach the pictures any more
     p_->initImages();
     p_->setup();

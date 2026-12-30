@@ -6,6 +6,7 @@
 // chapter 5 (MAC commands and their payload sizes, 1.1 additions), LoRaWAN Backend Interfaces 1.0 (TS002) 6.1 (DevAddr types: the leading ones
 // of the address choose how many bits the NwkID has), RP002-1.0.x Regional Parameters (channel plans, data rates).
 #include "dect2/lorawan/lorawan_plan.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -24,8 +25,7 @@ std::string fmt(const char* f, ...) {
     va_end(ap);
     return b;
 }
-uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-uint64_t le64(const uint8_t* p) { return (uint64_t)le32(p) | (uint64_t)le32(p + 4) << 32; }
+uint64_t le64(const uint8_t* p) { return (uint64_t)endian::loadLe32(p) | (uint64_t)endian::loadLe32(p + 4) << 32; }
 }
 
 // ---------------------------------------------------------------- plans
@@ -229,7 +229,7 @@ std::string macDetail(uint8_t cid, bool up, const uint8_t* d, int n) {
     if (cid == 0x03 && up && n == 1) return fmt("%s%s%s", d[0] & 4 ? "power ok " : "power rejected ", d[0] & 2 ? "rate ok " : "rate rejected ", d[0] & 1 ? "mask ok" : "mask rejected");
     if (cid == 0x07 && !up && n == 5) return fmt("channel %d, %.4f MHz, DR%d - DR%d", d[0], (d[1] | d[2] << 8 | d[3] << 16) * 100.0 / 1e6, d[4] & 15, d[4] >> 4);
     if (cid == 0x08 && !up && n == 1) return fmt("RX1 delay %d s", (d[0] & 15) == 0 ? 1 : d[0] & 15);
-    if (cid == 0x0D && !up && n == 5) return fmt("GPS time %u s", le32(d));
+    if (cid == 0x0D && !up && n == 5) return fmt("GPS time %u s", endian::loadLe32(d));
     if (cid == 0x04 && !up && n == 1) return fmt("max duty cycle 1/%d", 1 << (d[0] & 15));
     return "";
 }
@@ -279,7 +279,7 @@ Frame parse(const uint8_t* p, size_t n) {
     }
     // data frame
     if (n < 12) return fail("data frame too short");
-    f.devAddr = le32(p + 1);
+    f.devAddr = endian::loadLe32(p + 1);
     const uint8_t fc = p[5];
     f.adr = fc & 0x80;
     f.ack = fc & 0x20;

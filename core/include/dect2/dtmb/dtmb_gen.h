@@ -48,8 +48,6 @@ public:
     void generate(cf32* out, size_t n);
     const SignalConfig& config() const { return cfg_; }
     FrameTx& tx() { return tx_; }
-    // Output sample index at which symbol 0 of the first frame sits (the delay of the pulse shaping filter), for tests
-    double firstSymbolSample() const { return 0.0; }
 
 private:
     void ensure(int64_t upTo);

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <utility>
 
 // The file names OnAir accepts: libfaad_hdc is what the patch's CMake target is called (nrsc5's own build names it so); libfaad2-hdc is the
 // distribution style name.
@@ -32,12 +33,40 @@ struct Api {
     FaadErrMsgFn errMsg = nullptr;
     FaadVersionFn version = nullptr;
     std::string versionText;
+    bool swapped = false;       // it gives the right channel first: see rightFirst()
 };
 
 // What a frame info that came back from the library has to look like. A layout that differs from the one in hdr_hdc_abi.h puts other fields
 // where OnAir reads them and shows up here as impossible numbers.
 bool plausible(const FaadFrameInfo& i) {
     return i.error < 64 && i.channels <= 64 && i.samplerate <= 192000 && i.samples <= (1u << 20);
+}
+
+// HDC sends the right channel first. nrsc5's patch gave the channels out as they come until 2026-12-18, and left first since then; the library
+// does not say which it is. So it decodes a packet with a 345 Hz tone in the first channel sent, the right one, and silence in the other
+// (three times over: the filters fill). True when the tone comes out on the left.
+bool rightFirst(const Api& a) {
+    static const unsigned char tone[86] = {
+        0x49, 0x12, 0x00, 0x00, 0x03, 0x16, 0x90, 0xC0, 0x7B, 0x10, 0x20, 0x42, 0x05, 0x11, 0x01, 0x84, 0x65, 0xF9, 0x10, 0x90, 0xB8, 0x09,
+        0x0D, 0xEF, 0xCA, 0xC2, 0x7F, 0x26, 0xF8, 0x01, 0x2D, 0xF0, 0xE4, 0x25, 0x02, 0xE0, 0x00, 0x32, 0x87, 0xE0, 0xB8, 0x88, 0x0C, 0x23,
+        0x08, 0x4A, 0x05, 0xC0, 0x00, 0x65, 0x1B, 0x90, 0x82, 0xEA, 0x00, 0x00, 0x00, 0x30, 0xC0, 0x3C, 0x80, 0x37, 0x84, 0x08, 0x52, 0xD2,
+        0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xD2, 0xE0};
+    FaadHandle h = nullptr;
+    a.init(&h);
+    if (!h) return false;
+    double power[2] = {0, 0};
+    for (int i = 0; i < 3; i++) {
+        unsigned char packet[sizeof tone];
+        memcpy(packet, tone, sizeof tone);
+        FaadFrameInfo info;
+        memset(&info, 0, sizeof info);
+        const void* out = a.decode(h, &info, packet, sizeof packet);
+        if (!out || !plausible(info) || info.error != 0 || info.channels != 2 || info.samples > 2 * 8192) break;
+        const int16_t* s = static_cast<const int16_t*>(out);
+        for (unsigned long k = 0; k < info.samples; k++) power[k & 1] += (double)s[k] * s[k];
+    }
+    a.close(h);
+    return power[0] > 1000 * power[1];
 }
 
 bool parseVersion(const char* s, int& major, int& minor) {
@@ -80,6 +109,7 @@ const Api* scan() {
     r->decode(h, &info, junk, 1);
     r->close(h);
     if (!plausible(info)) { r->problem = "the frame info of this FAAD2 does not have the layout OnAir SDR expects (a different FAAD2 version?)"; return r; }
+    r->swapped = rightFirst(*r);
     r->ok = true;
     return r;
 }
@@ -152,6 +182,7 @@ int HdcDecoder::decode(const uint8_t* pkt, size_t n, std::vector<int16_t>& pcm) 
     const int16_t* s = static_cast<const int16_t*>(out);    // the library's default output: 16-bit interleaved
     if (ch == 2) memcpy(pcm.data(), s, frames * 2 * sizeof(int16_t));
     else for (size_t i = 0; i < frames; i++) pcm[2 * i] = pcm[2 * i + 1] = s[i];
+    if (ch == 2 && p_->a->swapped) for (size_t i = 0; i < frames; i++) std::swap(pcm[2 * i], pcm[2 * i + 1]);
     return (int)frames;
 }
 

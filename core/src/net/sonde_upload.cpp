@@ -20,6 +20,7 @@
 #include <mutex>
 #include <thread>
 #include "dect2/common/version.h"
+#include "dect2/common/str.h"
 
 
 namespace dect2 {
@@ -35,7 +36,6 @@ const std::vector<SondeUploadPreset>& sondeUploadPresets() {
 
 namespace sondeup {
 namespace {
-std::string upperStr(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 bool allDigits(const std::string& s) { if (s.empty()) return false; for (char c : s) if (c < '0' || c > '9') return false; return true; }
 std::string pad9(std::string s) { if (s.size() > 9) s.resize(9); while (s.size() < 9) s += ' '; return s; }
 std::string lastN(const std::string& s, size_t n) { return s.size() > n ? s.substr(s.size() - n) : s; }
@@ -60,7 +60,7 @@ std::string hundredths(double deg, int degWidth) {
 }
 
 std::string loginLine(const std::string& call, const std::string& pass) {
-    return "user " + upperStr(call) + " pass " + (pass.empty() ? std::string("-1") : pass) + " vers OnAir-SDR " ONAIR_VERSION "\r\n";
+    return "user " + str::upper(call) + " pass " + (pass.empty() ? std::string("-1") : pass) + " vers OnAir-SDR " ONAIR_VERSION "\r\n";
 }
 std::string latText(double lat) { return hundredths(lat, 2) + (lat < 0 ? "S" : "N"); }
 std::string lonText(double lon) { return hundredths(lon, 3) + (lon < 0 ? "W" : "E"); }
@@ -69,7 +69,7 @@ std::string beaconLine(const std::string& call, double lat, double lon, const st
     if (!(std::fabs(lat) <= 90) || !(std::fabs(lon) <= 180)) return {};
     std::string alt;
     if (std::isfinite(altM) && altM > -3000 && altM < 99999) { char b[24]; snprintf(b, sizeof b, "/A=%06d ", (int)std::lround(altM / 0.3048)); alt = b; }   // APRS101: altitude in feet, 6 digits
-    return upperStr(call) + ">APRS,TCPIP*:!" + latText(lat) + "/" + lonText(lon) + "`" + alt + comment + "\r\n";
+    return str::upper(call) + ">APRS,TCPIP*:!" + latText(lat) + "/" + lonText(lon) + "`" + alt + comment + "\r\n";
 }
 
 std::string objectName(const SondeInfo& s) {
@@ -80,7 +80,7 @@ std::string objectName(const SondeInfo& s) {
     switch (s.kind) {
     case SondeRs41: case SondeRs92:
         for (char c : ser) if (!std::isalnum((unsigned char)c)) return {};
-        return pad9(upperStr(ser));
+        return pad9(str::upper(ser));
     case SondeDfm:
         if (!allDigits(ser) || ser.size() > 18) return {};
         return pad9("D" + std::to_string(std::strtoull(ser.c_str(), nullptr, 10)));
@@ -118,7 +118,7 @@ std::string objectLine(const std::string& call, const SondeInfo& s, double wallU
     const double t = s.hasTime && s.unixTime > 0 ? s.unixTime : wallUtc;
     struct tm g; gmTime((time_t)std::floor(t), &g);
     char b[64];
-    std::string o = upperStr(call) + ">APRS,TCPIP*:;" + name + "*";
+    std::string o = str::upper(call) + ">APRS,TCPIP*:;" + name + "*";
     snprintf(b, sizeof b, "%02d%02d%02dh", g.tm_hour, g.tm_min, g.tm_sec); o += b;
     o += latText(s.lat) + "/" + lonText(s.lon) + "O";
     if (s.hasVel) {

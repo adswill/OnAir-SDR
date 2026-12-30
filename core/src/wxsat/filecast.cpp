@@ -642,13 +642,6 @@ void FilecastLayer::pushTs(const uint8_t* packets, size_t n, double secs) {
 
 void FilecastLayer::pushFile(FazztFile f) { p_->enqueue(std::move(f)); }
 
-void FilecastLayer::pushFazzt(const uint8_t* f, size_t n, double now) {
-    Impl& m = *p_;
-    std::lock_guard<std::mutex> lk(m.rxMu);
-    m.now = now;
-    m.frame(f, n);
-}
-
 void FilecastLayer::flush() {
     Impl& m = *p_;
     std::unique_lock<std::mutex> lk(m.mu);

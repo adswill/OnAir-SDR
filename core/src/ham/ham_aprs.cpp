@@ -3,6 +3,7 @@
 
 // Ham APRS / AX.25 packet: frame and information field builders, the AFSK and G3RUH audio, the message session and the beacon (ham_aprs.h).
 #include "dect2/limits.h"
+#include "dect2/common/str.h"
 #include "dect2/ham/ham_aprs.h"
 #include <algorithm>
 #include <cctype>
@@ -13,18 +14,11 @@ namespace dect2::ham {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-std::string up(std::string s) { for (auto& c : s) c = (char)toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && isspace((unsigned char)s[a])) a++;
-    while (b > a && isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 std::string fmtAddr(const ax25::Address& a) { return a.ssid ? a.call + "-" + std::to_string(a.ssid) : a.call; }
 }  // namespace
 
 bool ax25ParseAddress(const std::string& sIn, ax25::Address& a) {
-    const std::string s = up(trim(sIn));
+    const std::string s = str::upper(str::trimSpace(sIn));
     const size_t d = s.find('-');
     const std::string c = s.substr(0, d);
     if (c.empty() || c.size() > 6) return false;
@@ -48,7 +42,7 @@ bool ax25ParsePath(const std::string& s, std::vector<ax25::Address>& path, std::
     err.clear();
     std::string cur;
     auto flush = [&]() -> bool {
-        const std::string t = trim(cur);
+        const std::string t = str::trimSpace(cur);
         cur.clear();
         if (t.empty()) return true;
         ax25::Address a;
@@ -106,7 +100,7 @@ std::string clean(const std::string& t, size_t maxLen, bool msg) {
     return o;
 }
 std::string addressee(const std::string& to) {
-    std::string a = up(trim(to));
+    std::string a = str::upper(str::trimSpace(to));
     if (a.size() > 9) a.resize(9);
     a.resize(9, ' ');
     return a;
@@ -137,7 +131,6 @@ std::string aprsMessage(const std::string& to, const std::string& text, const st
     return s;
 }
 std::string aprsAck(const std::string& to, const std::string& no) { return ":" + addressee(to) + ":ack" + clean(no, 5, true); }
-std::string aprsRej(const std::string& to, const std::string& no) { return ":" + addressee(to) + ":rej" + clean(no, 5, true); }
 std::string aprsBulletin(char id, const std::string& text) {
     id = (char)toupper((unsigned char)id);
     if (!isalnum((unsigned char)id)) id = '0';
@@ -145,7 +138,7 @@ std::string aprsBulletin(char id, const std::string& text) {
 }
 
 bool gridCentre(const std::string& gIn, double& lat, double& lon) {
-    const std::string g = up(trim(gIn));
+    const std::string g = str::upper(str::trimSpace(gIn));
     if (!hamGridValid(g)) return false;
     lon = (g[0] - 'A') * 20.0 - 180 + (g[2] - '0') * 2.0;
     lat = (g[1] - 'A') * 10.0 - 90 + (g[3] - '0') * 1.0;
@@ -286,7 +279,7 @@ std::string AprsMessenger::send(const std::string& toIn, const std::string& text
     ax25::Address a;
     if (!ax25ParseAddress(toIn, a)) { err = "\"" + toIn + "\" is not a valid callsign"; return ""; }
     const std::string body = clean(text, 67, true);
-    if (trim(body).empty()) { err = "empty message"; return ""; }
+    if (str::trimSpace(body).empty()) { err = "empty message"; return ""; }
     if (body.size() < text.size()) err = "the message was shortened or had | ~ { removed";
     else err.clear();
     AprsMsgOut m;
@@ -318,19 +311,19 @@ std::vector<std::string> AprsMessenger::due(double now) {
 std::vector<std::string> AprsMessenger::onReceive(const std::string& fromIn, const std::string& info, double now) {
     std::vector<std::string> r;
     if (info.size() < 11 || info[0] != ':' || info[10] != ':') return r;
-    const std::string to = up(trim(info.substr(1, 9)));
-    if (to != up(trim(myCall))) return r;
-    const std::string from = up(trim(fromIn));
+    const std::string to = str::upper(str::trimSpace(info.substr(1, 9)));
+    if (to != str::upper(str::trimSpace(myCall))) return r;
+    const std::string from = str::upper(str::trimSpace(fromIn));
     std::string body = info.substr(11);
     auto numberAfter = [](const std::string& s) {   // up to a '}' (the reply-ack form "{MM}AA") or the end
         std::string n = s.substr(0, s.find('}'));
-        return trim(n);
+        return str::trimSpace(n);
     };
     if (body.size() > 3 && (body.compare(0, 3, "ack") == 0 || body.compare(0, 3, "rej") == 0)) {
         const bool ack = body[0] == 'a';
         const std::string no = numberAfter(body.substr(3));
         for (auto& m : out_)
-            if (m.no == no && up(m.to) == from) { if (ack) m.acked = true; else m.rejected = true; }
+            if (m.no == no && str::upper(m.to) == from) { if (ack) m.acked = true; else m.rejected = true; }
         return r;
     }
     std::string no;

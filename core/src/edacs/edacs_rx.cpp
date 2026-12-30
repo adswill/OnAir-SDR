@@ -3,6 +3,7 @@
 // On top: the message layer (edacs_msg.h) with the call and talkgroup tables, a power scan of the voice channels of a frequency table (one FFT
 // of the capture), and the following of one analog voice channel through a second FM front end.
 #include "dect2/edacs/edacs_rx.h"
+#include "dect2/common/bits.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/codec/codec_registry.h"
 #include "dect2/edacs/provoice.h"
@@ -53,7 +54,6 @@ constexpr double kCallHoldSec = 4.0;       // an announced call with no repeat a
 constexpr double kActivityHoldSec = 1.5;   // a carrier-only call ends this long after the carrier went
 constexpr int kPvRing = 16384, kPvMask = kPvRing - 1;   // ProVoice block buffer: 768 bits at 8 samples
 constexpr double kChanHalfHz = 6250.0;     // half the width of a channel in the power scan
-int pop(uint64_t x) { return __builtin_popcountll(x); }
 }
 
 struct EdacsReceiver::Impl {
@@ -489,7 +489,7 @@ struct EdacsReceiver::Impl {
         if (log) { char b[80]; snprintf(b, sizeof b, "EDACS frame %07X %07X", bestA, bestB); log(b); }
     }
 
-    static int alternationMismatch(uint64_t a16) { return 15 - pop((a16 ^ (a16 >> 1)) & 0x7FFF); }
+    static int alternationMismatch(uint64_t a16) { return 15 - bits::popcount64((a16 ^ (a16 >> 1)) & 0x7FFF); }
 
     void sample(double s) {
         ring[n & kMask] = (float)s;

@@ -57,6 +57,9 @@ inline std::string toHex(const uint8_t* p, size_t n, bool upperCase = true, char
     return s;
 }
 
+// The same for a whole byte vector.
+inline std::string toHex(const std::vector<uint8_t>& v, bool upperCase = true, char sep = 0) { return toHex(v.data(), v.size(), upperCase, sep); }
+
 // JSON string content (RFC 8259 section 7): escapes " \ and control characters (\n \r \t short forms, others \u00xx); no surrounding quotes.
 inline std::string jsonEscape(const std::string& s) {
     std::string o;

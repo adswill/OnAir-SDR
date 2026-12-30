@@ -13,7 +13,6 @@ namespace dect2 {
 namespace wb {
 
 enum ExportFormat { ExWav = 0, ExCf32, ExSigmf };
-const char* exportExt(int fmt);
 
 // [t0, t1) of the source; with f1 > f0 only that band, moved to baseband and decimated (the file's rate is then lower); without: the samples as they are.
 // A real source without a band gives a mono WAV (or a real-valued cf32 / SigMF); everything else two-channel float WAV / cf32 / SigMF.

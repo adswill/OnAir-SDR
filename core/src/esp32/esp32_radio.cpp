@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/esp32/esp32_radio.h"
+#include "dect2/common/str.h"
 #include "dect2/nrf24/nrf24_proto.h"
 #include <algorithm>
 #include <atomic>
@@ -50,11 +51,6 @@ const char* Radio::txWarning() {
 
 namespace {
 int64_t nowUtc() { return (int64_t)std::time(nullptr); }
-std::string hexOf(const uint8_t* p, size_t n) {
-    std::string s; char b[4];
-    for (size_t i = 0; i < n; i++) { std::snprintf(b, sizeof b, "%02X", p[i]); s += b; }
-    return s;
-}
 // the local name of a BLE advertisement (AD type 8 or 9), if there is one
 std::string bleName(const uint8_t* d, size_t n) {
     for (size_t i = 0; i + 1 < n;) {
@@ -226,7 +222,7 @@ struct Radio::Impl {
         if (n < 4 + 1 + 1 + 1 + 6 + 1) return;
         const size_t len = p[13];
         if (n < 14 + len) return;
-        BleAdv a; a.rssi = (int8_t)p[4]; a.channel = p[5]; a.pduType = p[6]; a.addr = macStr(p + 7); a.dataHex = hexOf(p + 14, len); a.name = bleName(p + 14, len);
+        BleAdv a; a.rssi = (int8_t)p[4]; a.channel = p[5]; a.pduType = p[6]; a.addr = macStr(p + 7); a.dataHex = str::toHex(p + 14, len); a.name = bleName(p + 14, len);
         a.lastSeen = nowUtc(); a.count = 1;
         for (auto& b : s.ble) if (b.addr == a.addr) { a.count = b.count + 1; if (a.name.empty()) a.name = b.name; b = a; return; }
         s.ble.insert(s.ble.begin(), a); if (s.ble.size() > 300) s.ble.pop_back();
@@ -236,7 +232,7 @@ struct Radio::Impl {
         if (n < 7) return;
         const size_t len = p[6];
         if (n < 7 + len) return;
-        Ieee154Frame f; f.utc = nowUtc(); f.rssi = (int8_t)p[4]; f.channel = p[5]; f.hex = hexOf(p + 7, len);
+        Ieee154Frame f; f.utc = nowUtc(); f.rssi = (int8_t)p[4]; f.channel = p[5]; f.hex = str::toHex(p + 7, len);
         s.ieee.insert(s.ieee.begin(), f); if (s.ieee.size() > 300) s.ieee.pop_back();
     }
 

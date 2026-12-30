@@ -121,13 +121,10 @@ public:
         leaks(key, (double)utc, f, out);
     }
 
-    AdsbManoeuvreWatch& manoeuvres() { return man_; }
     ThermalMap& thermals() { return therm_; }
     HfdlPropagation& hfdl() { return hfdl_; }
     AisDucting& ducting() { return duct_; }
     marine::NavtexInForce& navtexInForce() { return navtex_; }
-    MeshCensus& meshCensus() { return mesh_; }
-    LorawanHealth& lorawanHealth() { return lw_; }
     WaterLeakCheck& leakFor(const std::string& key) { auto it = leak_.find(key); if (it == leak_.end()) { it = leak_.emplace(key, WaterLeakCheck()).first; it->second.tzOffsetSec = tz_; } return it->second; }
     const std::map<std::string, WaterLeakCheck>& leaks() const { return leak_; }
     bool home(double& lat, double& lon) const { lat = hLat_; lon = hLon_; return home_; }

@@ -248,8 +248,6 @@ void generalFilterEdges(int d, double w, double& lo, double& hi) {
     else { lo = -w / 2; hi = w / 2; }
 }
 
-double generalDefaultDeemphUs(int d) { return d == GenWfm ? 50 : 0; }
-
 struct GeneralReceiver::Impl {
     std::mutex mu;
     Cfg cfgSet, cfg;
@@ -301,53 +299,6 @@ struct GeneralReceiver::Impl {
     bool carInit = false;
     float dcX = 0, dcY = 0, deY = 0;
     RealFir audLp;
-    // Synchronous AM: a PLL on the carrier (wide for the first half second, then 25 Hz; it holds its frequency while the carrier fades
-    // below a quarter of its level, so selective fading does not throw it off), the carrier taken out as the mean of the in-phase part,
-    // the gain from the carrier's level over a second (not the fast one: a fading carrier does not pump the sound). One sideband: the
-    // positive (upper) or negative (lower) frequencies of the derotated signal through a Hilbert filter, which leaves an interferer on the
-    // other side out.
-    static constexpr int kHilN = 127;
-    double samPh = 0, samFr = 0, samCar = 0, samCarLong = 0, samT = 0;
-    cf32 samCarC{0, 0};
-    bool samInit = false;
-    float hil[kHilN] = {};
-    cf32 samHist[2 * kHilN] = {};
-    int samHp = 0;
-    void samReset() {
-        samPh = samFr = samCar = samCarLong = samT = 0; samCarC = cf32(0, 0); samInit = false; samHp = 0;
-        for (auto& v : samHist) v = cf32(0, 0);
-        if (hil[0] == 0.f && hil[1] == 0.f) for (int k = 0; k < kHilN; k++) {
-            const int n = k - kHilN / 2;
-            const double w = 0.42 - 0.5 * std::cos(2 * kPi * k / (kHilN - 1)) + 0.08 * std::cos(4 * kPi * k / (kHilN - 1));
-            hil[k] = n % 2 ? (float)(2.0 / (kPi * n) * w) : 0.f;
-        }
-    }
-    float samDemod(cf32 z) {
-        const cf32 r = z * cf32((float)std::cos(-samPh), (float)std::sin(-samPh));
-        const double m = std::abs(z);
-        if (!samInit) { samCar = m; samCarLong = m; samCarC = cf32((float)m, 0); samInit = true; }
-        samCar += carK * (r.real() - samCar);
-        samCarC += (float)carK * (r - samCarC);
-        samCarLong += (1 - std::exp(-1.0 / demodRate)) * (m - samCarLong);
-        samT += 1 / demodRate;
-        const double bn = samT < 0.5 ? 120.0 : 25.0, wn = 2 * bn / (0.707 + 1 / (4 * 0.707)), wT = wn / demodRate;
-        const double e = std::atan2((double)r.imag(), (double)r.real());
-        if (std::abs(samCarC) >= 0.25 * samCarLong || samT < 0.5) { samFr += wT * wT * e; samPh += samFr + 2 * 0.707 * wT * e; }
-        else samPh += samFr;
-        samFr = std::clamp(samFr, -2 * kPi * 500 / demodRate, 2 * kPi * 500 / demodRate);
-        if (samPh > kPi) samPh -= 2 * kPi; else if (samPh < -kPi) samPh += 2 * kPi;
-        double s = r.real();
-        if (cfg.amDet >= 2) {   // audio of one sideband: Re(r) -+ H{Im r}, Re(r) delayed to the middle of the filter
-            samHp = (samHp + kHilN - 1) % kHilN;
-            samHist[samHp] = samHist[samHp + kHilN] = r;
-            const cf32* h = &samHist[samHp];
-            double hi = 0;
-            for (int k = 0; k < kHilN; k++) hi += hil[k] * h[k].imag();
-            s = cfg.amDet == 2 ? h[kHilN / 2].real() - hi : h[kHilN / 2].real() + hi;
-        }
-        const double c = samCarLong + 1e-9;
-        return (float)(cfg.agc ? (s - samCar) / c * kOutLevel : (s - samCar) * gLin);
-    }
     // noise blanker on the decimated channel (before the channel filter, where an impulse is still short): a sample whose power is more
     // than nbDb above the running mean (0.1 s, impulses left out of it) is replaced, with its neighbours, by the last good one
     double nbMean = -1;
@@ -647,7 +598,7 @@ struct GeneralReceiver::Impl {
         std::fill(hist.begin(), hist.end(), cf32(0, 0)); hpos = 0;
         acc.assign(kNoiseN, 0.0); accN = 0; fbuf.clear(); noisePsd = -1; noisePsdIn = -1;
         amp.reset();   // its carrier lock, notches, noise estimate and queued audio belong to the old channel (#988)
-        prev = cf32(0, 0); pllPh = 0; pllW = 0; pllWeak = false; car = 0; env = 0; carInit = false; bfoPh = 0; samReset(); nbMean = -1; nbHold = 0; nbG1 = nbG2 = nbFill = cf32(0, 0);
+        prev = cf32(0, 0); pllPh = 0; pllW = 0; pllWeak = false; car = 0; env = 0; carInit = false; bfoPh = 0; nbMean = -1; nbHold = 0; nbG1 = nbG2 = nbFill = cf32(0, 0);
         dcX = dcY = deY = 0; audLp.reset(); dry.reset(); wideLp.reset(); wideLpDry.reset(); wAud.clear(); wDry.clear();
         blkPow = 0; blkN = 0; lvl = -1; open = false; hang = 0; ramp = 0;
         toneRd.setMissLimit(3); toneRd.clear(); toneBuf.clear(); toneDec = 0; toneNoCarrier = 0; cutRate = 0;
@@ -1094,7 +1045,7 @@ void GeneralReceiver::feed(const cf32* x, size_t n) {
         m.gLin = std::pow(10.0, c.gainDb / 20.0);
         m.deAl = c.deemphUs > 0 ? (float)(1 - std::exp(-1.0 / (kGeneralAudioRate * c.deemphUs * 1e-6))) : 1.f;
         if (rebuild) m.build();
-        else if (refilter) { m.design(); m.prev = cf32(0, 0); m.carInit = false; m.env = 0; m.deY = 0; m.samReset(); }
+        else if (refilter) { m.design(); m.prev = cf32(0, 0); m.carInit = false; m.env = 0; m.deY = 0; }
         if (!rebuild && demodCh) m.amp.reset();
         m.ampConfig();
         if (retuned && !rebuild) m.dmrClear();
@@ -1225,7 +1176,6 @@ void GeneralReceiver::setNoiseBlanker(bool on, float thresholdDb) {
 }
 void GeneralReceiver::setVolume(float v) { p_->volume = std::clamp(v, 0.f, 1.f); }
 void GeneralReceiver::setNoiseRemover(bool on, float strength) { p_->nrSpk.setStrength(strength); p_->nrDry.setStrength(strength); p_->nrSpk.setEnabled(on); p_->nrDry.setEnabled(on); }
-float GeneralReceiver::noiseRemoverVad() const { return p_->nrSpk.enabled() ? p_->nrSpk.vad() : 0.f; }
 void GeneralReceiver::setAudioFilters(double hpHz, double lpHz, double notchHz) { p_->afHp = (float)hpHz; p_->afLp = (float)lpHz; p_->afNotch = (float)notchHz; }
 void GeneralReceiver::setMuted(bool m) { p_->muted = m; }
 bool GeneralReceiver::muted() const { return p_->muted.load(); }

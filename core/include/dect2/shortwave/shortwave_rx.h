@@ -74,8 +74,6 @@ public:
     void setDetected(swr::Dec d, float confidence);
 
     void setSilent(bool s);                          // tests: the general receiver never opens the sound device
-    // tests: the router as it is now (a copy)
-    swr::Router routerCopy() const;
 
 private:
     struct Impl;

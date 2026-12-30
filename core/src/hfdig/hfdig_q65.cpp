@@ -188,8 +188,6 @@ int q65Decode(const float* E, int* msg13, int maxIter, float* llhOut) {
     return 0;
 }
 
-double q65Baud(double period) { return 12000.0 / nspsOf(period); }
-
 std::vector<int> q65Tones(const std::string& msg) {
     uint8_t b[77];
     if (!ftx::pack77(msg, b)) return {};

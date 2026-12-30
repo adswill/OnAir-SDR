@@ -1018,7 +1018,6 @@ bool FygeoReceiver::loadResults(const std::string& blob, int link) {
 void FygeoReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->logCb = std::move(cb); }
 void FygeoReceiver::setFileCallback(std::function<void(const std::vector<uint8_t>&, int, int)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->fileCb = std::move(cb); }
 void FygeoReceiver::setCaduCallback(std::function<void(const uint8_t*)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->caduCb = std::move(cb); }
-void FygeoReceiver::setSvissrFrameCallback(std::function<void(const uint8_t*)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->frameCb = std::move(cb); }
 void FygeoReceiver::importFrames(std::vector<uint8_t> data) { std::lock_guard<std::mutex> lk(p_->mu); p_->inbox.push_back(std::move(data)); }
 void FygeoReceiver::flush() { if (p_->s2) p_->s2->flush(); }
 void FygeoReceiver::setBlocking(bool on) { p_->blocking = on; if (p_->s2) p_->s2->setBlocking(on); }

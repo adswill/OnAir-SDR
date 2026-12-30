@@ -16,6 +16,7 @@
 #include <mutex>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 
@@ -30,8 +31,6 @@ constexpr int kBitSlow = 80, kBitFast = 40;   // samples per bit at 100 and 200 
 constexpr int kPktSamples = 7680;             // 0.96 s
 constexpr int kCsSamples = 960;               // 0.12 s
 constexpr int kSearch = 30;                   // timing search, +- ms
-
-double nowUtc() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 void fft(std::vector<cd>& a) {
     const size_t n = a.size();
@@ -156,7 +155,7 @@ struct PactorReceiver::Impl {
         na = 0; secPow = 0; secN = 0;
         locked = false; candCnt = 0; on = false; offCnt = 0; histN = 0;
         nIn = 0; nextReport = 0;
-        t0 = nowUtc();
+        t0 = systemNowSec();
         lastFrameSec = -1e9;
         badSoft.clear(); haveLast = false; csSinceLast = true; noCsRun = 0;
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }

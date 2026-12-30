@@ -3,6 +3,7 @@
 
 // plane-alert-db import: see plane_alert.h.
 #include "dect2/watchlist/plane_alert.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -33,7 +34,6 @@ std::string colName(std::string s) {
     while (!o.empty() && o.back() == ' ') o.pop_back();
     return o;
 }
-std::string trim(const std::string& s) { size_t a = 0, b = s.size(); while (a < b && std::isspace((unsigned char)s[a])) a++; while (b > a && std::isspace((unsigned char)s[b - 1])) b--; return s.substr(a, b - a); }
 }  // namespace
 
 std::string PlaneAlertEntry::tagText() const {
@@ -49,7 +49,7 @@ bool parsePlaneAlert(const std::string& csv, std::vector<PlaneAlertEntry>& out, 
     const auto hdr = csvRow(l);
     std::map<std::string, size_t> col;
     for (size_t i = 0; i < hdr.size(); i++) col[colName(hdr[i])] = i;
-    auto at = [&](const std::vector<std::string>& r, const char* name) { auto it = col.find(name); return it == col.end() || it->second >= r.size() ? std::string() : trim(r[it->second]); };
+    auto at = [&](const std::vector<std::string>& r, const char* name) { auto it = col.find(name); return it == col.end() || it->second >= r.size() ? std::string() : str::trimSpace(r[it->second]); };
     if (!col.count("icao")) { err = "no ICAO column: not a plane-alert-db file"; return false; }
     std::vector<PlaneAlertEntry> v;
     while (std::getline(ss, l)) {

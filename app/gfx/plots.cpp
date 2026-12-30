@@ -466,7 +466,6 @@ void channelWidthPopup(App& a) {
 static const slook::LookSet& curLook(const App& a) { return slook::lookSet(a.specLook); }
 static bool lookOn(const App& a) { return !curLook(a).classic; }
 static ImVec4 v4(const slook::Rgba& c, float alphaMul = 1.f) { return ImVec4(c.r, c.g, c.b, c.a * alphaMul); }
-const slook::LookSet* specLookActive(const App& a) { return lookOn(a) ? &curLook(a) : nullptr; }
 
 // the plot look of the spectrum (with its axis strip) or of the waterfall (the grid carried over the picture); both get the same font,
 // size, label mode and reference, so their ticks and grid lines are the same
@@ -958,10 +957,16 @@ static bool dbRangeKeys(App& a) {
 }
 } // namespace
 
-// The vertical Zoom / Max / Min sliders beside the combined spectrum and waterfall.
+// The vertical Zoom / Max / Min sliders beside the combined spectrum and waterfall. Their column is as wide as the widest name, and the
+// sliders fill it: the rest of the width is the plots'.
+static float dbSliderColumn() {
+    float w = 28.f * gUi;
+    for (const char* t : {"Zoom", "Max", "Min"}) w = std::max(w, ImGui::CalcTextSize(tr(t)).x + 2 * gUi);
+    return std::ceil(std::min(w, 52.f * gUi));
+}
 static void dbRangeSliders(App& a, ImVec2 colMin, float colW, float h) {
     if (colW < 28 * gUi || h < 120 * gUi) return;
-    const float sw = std::min(26.f * gUi, colW - 4 * gUi);
+    const float sw = colW - 2 * gUi;   // a hairline between the sliders and the plots
     // a thick grab (12 px at 1x) is easy to see and hit; the hover and drag states step up in brightness
     ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 12.f * gUi);
     ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImGui::GetStyleColorVec4(ImGuiCol_Text));
@@ -974,9 +979,9 @@ static void dbRangeSliders(App& a, ImVec2 colMin, float colW, float h) {
     const ImVec2 keep = ImGui::GetCursorScreenPos();
     auto centerX = [&](const char* t) {
         const float tw = ImGui::CalcTextSize(t).x;
-        return colMin.x + std::max(2 * gUi, (colW - tw) * 0.5f);
+        return colMin.x + std::max(gUi, (colW - tw) * 0.5f + 0.5f * gUi);
     };
-    auto sliderX = [&] { return colMin.x + (colW - sw) * 0.5f; };
+    auto sliderX = [&] { return colMin.x + colW - sw; };
     float y = colMin.y;
     bool save = false;
 
@@ -1051,17 +1056,6 @@ void freqZoomSlider(App& a) {
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
 }
 
-bool specDbRangeKeys(App& a) {
-    float lo = a.yMin, hi = a.yMax;
-    if (!dbKeyStep(lo, hi)) return false;
-    a.yMin = lo;
-    a.yMax = hi;
-    a.wf.autoTrack = a.specAutoDb = false;
-    a.wf.minDb = lo;
-    a.wf.maxDb = hi;
-    return true;
-}
-
 // Ctrl+PageUp / Ctrl+PageDown: the view steps up or down in frequency by its own width
 static void freqPageKeys() {
     if (!(gXHi > gXLo)) return;
@@ -1102,12 +1096,6 @@ void specFreqViewUpdate(const App& a) {
     lastFs = fs;
 }
 
-void specFreqViewShift(double deltaMHz) {
-    if (!std::isfinite(deltaMHz) || !(gXHi > gXLo)) return;
-    gXLo += deltaMHz;
-    gXHi += deltaMHz;
-}
-
 void specFreqViewRequestSpan(double spanMhz) {
     if (!(spanMhz > 0) || !std::isfinite(spanMhz)) return;
     gPendSpanMhz = spanMhz;
@@ -1118,30 +1106,6 @@ void specFreqViewGet(double& loMhz, double& hiMhz) {
     loMhz = gXLo;
     hiMhz = gXHi;
 }
-
-void specFreqViewWheel(App& a, float mouseNorm, float wheel, double& loMhz, double& hiMhz) {
-    const double fs = (a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate) / 1e6;
-    const double rc = radioCenterMhz(a);
-    const double bLo = rc - fs / 2, bHi = rc + fs / 2;
-    loMhz = gXLo;
-    hiMhz = gXHi;
-    if (!(hiMhz > loMhz)) { loMhz = bLo; hiMhz = bHi; }
-    mouseNorm = std::max(0.f, std::min(1.f, mouseNorm));
-    const double span = hiMhz - loMhz;
-    const double center = loMhz + mouseNorm * span;
-    const double factor = wheel > 0 ? 0.88 : 1.0 / 0.88;
-    double nspan = std::min(fs, std::max(fs / 512.0, span * factor));
-    loMhz = center - mouseNorm * nspan;
-    hiMhz = loMhz + nspan;
-    if (loMhz < bLo) { loMhz = bLo; hiMhz = loMhz + nspan; }
-    if (hiMhz > bHi) { hiMhz = bHi; loMhz = hiMhz - nspan; }
-    gXLo = loMhz;
-    gXHi = hiMhz;
-    syncSpecZoomFromFreqView(a);
-}
-
-float specPlotBwBtnW() { return gBwBtnW; }
-float specPlotWideBtnW() { return gWideBtnW; }
 
 float specCornerPopup(App& a, const char* label, const char* popId, ImVec2 plotMin, ImVec2 plotSize, float rightUsed, float reserveLeft, float dropY, bool on, const char* tip, void (*body)(App&)) {
     return cornerPopup(a, label, popId, plotMin, plotSize, rightUsed, reserveLeft, dropY, on, tip, body);
@@ -2453,6 +2417,7 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
         bool full = false;
         static std::vector<int> dirty;
         plt::WfView& v = a.wf.view;
+        v.steadyNoise = true;   // the noise keeps its colour when the window is resized or zoomed
         v.mode = (a.wfSoft && look && curLook(a).wfSmooth ? plt::WfView::Smooth : 0) | (a.wfLowPass ? plt::WfView::LowPass : 0);
         const int pxCols = std::max(1, std::min(texW - 1, (int)std::lround(psz.x * std::max(1.f, fbs.x))));
         bool changed;
@@ -2516,7 +2481,7 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
     panoramaStrip(a);   // #658: only when the panorama is on
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float sliderCol = std::min(52.f * gUi, std::max(0.f, avail.x - 60.f));   // Zoom / Max / Min beside the plots
+    const float sliderCol = std::min(dbSliderColumn(), std::max(0.f, avail.x - 60.f));   // Zoom / Max / Min beside the plots
     const float w = std::max(60.f, avail.x - sliderCol), h = avail.y;
     const float stripH = bandPlanStripHeight();
     const float hs = plotsplit::spectrumHeight(h, frac, stripH);   // gfx/plot_split.h: the waterfall stays inside a short panel
@@ -2568,6 +2533,17 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
         dragRetune(a);   // a drag on the waterfall that runs past the band retunes too (its overflow is gone once the next plot begins)
     };
     if (wfFirst) { wfPart(); specPart(); } else { specPart(); wfPart(); }
+    if (a.engine.running() && a.engine.tvChipActive()) {   // the stick decodes the channel itself and sends no samples: say why the plots are empty
+        const char* t = tr("No spectrum in this mode: the RTL-SDR decodes DVB-T itself and sends the finished TV stream.\nTo see the spectrum, switch off \"DVB-T by the stick itself\" in the radio settings.");
+        const float wrap = std::max(80.f, std::min(w - 24 * gUi, 520 * gUi));
+        const ImVec2 ts = ImGui::CalcTextSize(t, nullptr, false, wrap);
+        const ImVec2 at(p.x + (w - ts.x) * 0.5f, p.y + stripH + std::max(8 * gUi, (hs - stripH - ts.y) * 0.5f));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
+        dl->AddRectFilled(ImVec2(at.x - 10 * gUi, at.y - 8 * gUi), ImVec2(at.x + ts.x + 10 * gUi, at.y + ts.y + 8 * gUi), ImGui::GetColorU32(ImGuiCol_PopupBg));
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::GetColorU32(ImGuiCol_Text), t, nullptr, wrap);
+        dl->PopClipRect();
+    }
     if (isGeneralFamily(a.family)) generalVfoMenu(a);   // a right click on the VFO band: the demodulators and the filter presets
     {   // the part of the band in view: the auto ranges follow its noise floor (a zoom onto a crowded part keeps its own floor dark)
         const double fsM = sampleRateMhz(a), lo = radioCenterMhz(a) - fsM / 2;
@@ -2610,19 +2586,6 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
         const double d = glfwGetTime() - tPlot0;
         acc += d; mx = std::max(mx, d); n++;
         if (glfwGetTime() - t0 > 2.0) { fprintf(stderr, "plots: %.3f ms avg / %.2f ms max per frame (%d frames, %.0fx%.0f px)\n", 1e3 * acc / n, 1e3 * mx, n, (double)w, (double)h); acc = mx = 0; n = 0; t0 = glfwGetTime(); }
-    }
-}
-
-void histogramPlot(App& a, ImVec2 size) {
-    if (plt::BeginPlot("##hist", size, plt::Flags_NoLegend | plt::Flags_NoTitle)) {
-        plt::SetupAxes("|sample| (fraction of full scale)", "count");
-        plt::SetupAxisScale(plt::Y1, plt::Scale_Log10);
-        plt::SetupAxisLimits(plt::X1, 0, 1, plt::Cond_Once);
-        float h[64], x[64];
-        for (int i = 0; i < 64; i++) { h[i] = (float)std::max<uint32_t>(1, a.spec.stats.hist[i]); x[i] = (i + 0.5f) / 64; }
-        plt::Spec bs; bs.FillColor = pal::accent(0.8f);
-        plt::PlotBars("adc", x, h, 64, 1.0 / 64, bs);
-        plt::EndPlot();
     }
 }
 

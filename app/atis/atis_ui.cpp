@@ -6,6 +6,7 @@
 // call signs and ATIS numbers. The voice of the channel plays as narrow FM (Listen); the ATIS comes right after the voice.
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "dect2/atis/atis_proto.h"
 #include "dect2/atis/atis_rx.h"
@@ -69,7 +70,7 @@ void saveNames() {
 void banner(App& a) {
     load();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s", tr("Tune an inland VHF channel (156.3 - 162.0 MHz). The ATIS follows each transmission."));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Tune an inland VHF channel (156.3 - 162.0 MHz). The ATIS follows each transmission.")); ImGui::PopTextWrapPos(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("ATIS (ETSI EN 300 698-1 annex B) is sent by the radio of a ship on the European inland waterways when the operator lets go of the push-to-talk key: 1200 baud, 1300 / 2100 Hz tones in the DSC code. It is not AIS. The number is 9 + the country digits + the call sign (or 9 + the MMSI on radios programmed that way). The voice plays as narrow FM; the check symbol and the second copy of every symbol repair most errors."));
     flowNext(8 * gUi);
     listenControls(a, S.listen, "atisListen", "atis", tr("Play the channel as narrow FM; decoding is the same either way"));
@@ -214,9 +215,7 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Tones"), !on ? 0 : a.rx.atis.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("ATIS"), !on ? 0 : a.rx.atis.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

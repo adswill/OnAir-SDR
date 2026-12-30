@@ -715,10 +715,6 @@ void beginSend(App& s) {
     mapLog("send enabled origin=%s station=%s", originOf(s).c_str(), s.mapStationId.c_str());
 }
 
-void forgetHeard() {
-    for (auto& kv : gRun) { kv.second.heard.clear(); kv.second.primed = false; }
-}
-
 void stopSend(App& s) {
     s.mapSend = false;
     savePrefs(s);
@@ -775,7 +771,7 @@ void namePopup(App& a) {
         ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(300 * gUi, vp->WorkSize.x), 0), ImVec2(vp->WorkSize.x, vp->WorkSize.y));   // never larger than the screen
     }
-    if (!ImGui::BeginPopupModal("##mapnamewin", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##mapnamewin", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     nameEditor(s);
     ImGui::Dummy(ImVec2(0, 4 * gUi));
     if (ImGui::Button(tr("Close"))) ImGui::CloseCurrentPopup();
@@ -896,7 +892,7 @@ void hamConsentPopup(App& a) {
     App& s = rootApp(a);
     if (gAskHamConsent) { ImGui::OpenPopup("##maphamconsent"); gAskHamConsent = false; }
     ImGui::SetNextWindowSizeConstraints(ImVec2(420 * gUi, 0), ImVec2(520 * gUi, 400 * gUi));
-    if (!ImGui::BeginPopupModal("##maphamconsent", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##maphamconsent", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::PushTextWrapPos(480 * gUi);
     ImGui::TextUnformatted(tr("When this is on, the amateur radio contacts you decode (FT8, FT4, WSPR) and the QSOs you log are sent to map.on-air.dev for the public map: the callsigns of both stations, the mode, the band and frequency, the time, and where each station is as the centre of its locator square (4 characters, about 110 x 55 km, unless you choose 6). Your own station is drawn at your locator square, never at an exact location. Logbook notes, signal reports, your QRZ or other account details and your receiver location are not sent. Callsigns are public information, but this is your choice: it needs \"Send data to map server\" to be on as well, repeats are sent once, and you can turn it off at any time in the Server menu."));
     ImGui::PopTextWrapPos();
@@ -914,7 +910,7 @@ void consentPopup(App& a) {
     App& s = rootApp(a);
     if (gAskConsent) { ImGui::OpenPopup("##mapconsent"); gAskConsent = false; }
     ImGui::SetNextWindowSizeConstraints(ImVec2(420 * gUi, 0), ImVec2(520 * gUi, 400 * gUi));
-    if (!ImGui::BeginPopupModal("##mapconsent", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##mapconsent", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::PushTextWrapPos(480 * gUi);
     ImGui::TextUnformatted(tr("When this is on, positions decoded from the signals you receive are sent to map.on-air.dev so they can appear on the public map. Catalogue satellite orbits, your receiver location, drone operator locations, privacy-flagged FLARM aircraft, and the built-in test signal are not sent. Your name is not sent unless you choose to type one under Server > Your name on the map; if you do, it is public, shown on the icons you were the last to hear, and searchable. You can turn this off at any time from Server."));
     ImGui::Dummy(ImVec2(0, 4 * gUi));

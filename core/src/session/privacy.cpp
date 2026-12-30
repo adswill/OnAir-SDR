@@ -115,7 +115,6 @@ std::string Privacy::shortTag(uint16_t mode, const std::string& id, const char* 
     return std::string(label && *label ? label : "id") + " " + h;
 }
 
-void Privacy::setClass(uint16_t mode, IdClass c) { std::lock_guard<std::mutex> lk(mu_); cls_[mode] = c; }
 IdClass Privacy::classOf(uint16_t mode) const {
     std::lock_guard<std::mutex> lk(mu_);
     auto it = cls_.find(mode);

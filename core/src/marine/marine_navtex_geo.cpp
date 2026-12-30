@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/marine/marine_navtex_geo.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -11,12 +12,6 @@
 namespace dect2 {
 namespace marine {
 namespace {
-
-std::string upper(const std::string& s) {
-    std::string o = s;
-    for (auto& c : o) c = (char)std::toupper((unsigned char)c);
-    return o;
-}
 
 // "°" and the minute marks come in as UTF-8: turn them into plain separators so the patterns stay simple
 std::string plain(const std::string& s) {
@@ -68,7 +63,7 @@ void scan(const std::string& t, const std::regex& re, int dLat, int mLat, int hL
 } // namespace
 
 std::vector<GeoRef> navtexPositions(const std::string& text) {
-    const std::string t = plain(upper(text));
+    const std::string t = plain(str::upper(text));
     // decimal degrees: 56.5N 3.25E
     static const std::regex dec(R"((?:^|[^\d.])(\d{1,2}[.,]\d+)\s?-?\s?([NS])[\s,/]*(\d{1,3}[.,]\d+)\s?-?\s?([EW]))");
     // degrees and minutes with the letter behind: 56-30N 003-15E, 5630.5N 00315.2E, 56 30 N 003 15 E
@@ -181,7 +176,7 @@ const std::vector<AreaRef>& navtexAreaTable() {
 }
 
 std::vector<AreaRef> navtexAreas(const std::string& text) {
-    const std::string t = upper(text);
+    const std::string t = str::upper(text);
     std::vector<AreaRef> out;
     const auto& tab = navtexAreaTable();
     for (size_t i = 0; i < tab.size(); i++) {

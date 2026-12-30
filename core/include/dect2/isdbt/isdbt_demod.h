@@ -46,10 +46,15 @@ public:
     const std::vector<cf32>& pilotCells() const;
     // the last symbol after the common phase and timing correction (K carriers)
     const std::vector<cf32>& corrected() const;
-    const std::vector<float>& channelDb() const;
-    uint64_t symbolsDone() const;
     // centre of the delay window of the channel estimate, in samples relative to the start of the FFT window (see GridInterpolator)
     void setDelayCentre(double tau0);
+    // For the placement of the FFT window: every 16 symbols the channel at every third carrier of the widest run of synchronous segments (empty
+    // otherwise, and always without such segments); slopeDelay(): how many samples the tracked phase ramp has turned the carriers forward.
+    const std::vector<cf32>& windowGrid() const;
+    double slopeDelay() const;
+    bool takeJump();   // true once after samples were lost: the window has to be placed again
+    // the earliest and the latest path (delays in that grid): the channel estimate then passes exactly these
+    void setPaths(double lo, double hi);
 
 private:
     struct Impl;

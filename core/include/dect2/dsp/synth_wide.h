@@ -95,7 +95,6 @@ public:
     bool configure(const SynthCfg& c);
     const SynthCfg& cfg() const { return c_; }
     double outRate() const { return (double)m_ * c_.fs / c_.n; }
-    double centerOffsetHz() const { return 0.5 * (c_.slices - 1) * c_.stepBins * c_.fs / c_.n; }   // of the wide stream, from slice 0's centre
     double spanHz() const { return ((c_.slices - 1) * c_.stepBins + usableBins_) * c_.fs / c_.n; }
     // radio `slice` delivers a block (any size); processes whatever is complete
     void push(int slice, const cf32* x, size_t n);

@@ -89,7 +89,7 @@ void editDialog() {
     HamOps& o = hamOps();
     if (editOpen) { ImGui::OpenPopup("##hamqso"); editOpen = false; }
     ImGui::SetNextWindowSize(ImVec2(560 * gUi, 0), ImGuiCond_Appearing);
-    if (!ImGui::BeginPopupModal("##hamqso", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal("##hamqso", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextUnformatted(E.id ? tr("Edit QSO") : tr("Log a QSO"));
     ImGui::Separator();
     const float w = 120 * gUi;

@@ -3,6 +3,7 @@
 
 // The map guard: see map_guard.h.
 #include "dect2/net/map_guard.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -18,7 +19,6 @@ int gActive = 0;
 double gLastEnd = -1e18;
 std::map<std::string, double> gSent;   // normalised identity -> last time it was transmitted
 
-double wall() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 std::string baseOf(const std::string& n) { const size_t d = n.find('-'); return d == std::string::npos ? n : n.substr(0, d); }
 void expire(double now) {
     for (auto it = gSent.begin(); it != gSent.end();) it = now - it->second > kIdMemorySec ? gSent.erase(it) : std::next(it);
@@ -92,10 +92,10 @@ bool idBlocked(const std::string& id, double now) {
 
 void reset() { std::lock_guard<std::mutex> l(gMu); gActive = 0; gLastEnd = -1e18; gSent.clear(); }
 
-void txBegin() { txBegin(wall()); }
-void txEnd() { txEnd(wall()); }
-void noteSent(const std::string& id) { noteSent(id, wall()); }
-bool holdingNow() { return holding(wall()); }
-bool idBlockedNow(const std::string& id) { return idBlocked(id, wall()); }
+void txBegin() { txBegin(systemNowSec()); }
+void txEnd() { txEnd(systemNowSec()); }
+void noteSent(const std::string& id) { noteSent(id, systemNowSec()); }
+bool holdingNow() { return holding(systemNowSec()); }
+bool idBlockedNow(const std::string& id) { return idBlocked(id, systemNowSec()); }
 
 }  // namespace dect2::mapguard

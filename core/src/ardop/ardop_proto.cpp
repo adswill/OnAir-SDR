@@ -255,7 +255,6 @@ std::vector<uint8_t> makePingAck(int snrDb, int quality) {
     b = (uint8_t)(b + (std::max(0, (quality - 30) / 10) & 7));
     return {b, b, b};
 }
-std::vector<uint8_t> makeControl(int, uint8_t) { return {}; }
 
 bool makeDataBlock(int code, const std::vector<uint8_t>& payload, std::vector<uint8_t>& block) {
     FrameDef d;

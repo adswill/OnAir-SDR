@@ -26,7 +26,6 @@ constexpr double kSampleRate = 512e6 / 63.0;      // IFFT sampling frequency of 
 // 7 and 8 MHz channels (ABNT NBR 15601, ISDB-T International: the Maldives, parts of Africa) carry the same signal with every time
 // quantity scaled by the channel width / 6: carriers, pilots, TMCC, interleaving and coding are the same, carrier spacing and rate scale.
 inline double sampleRateFor(int bwMhz) { return kSampleRate * (bwMhz == 7 || bwMhz == 8 ? bwMhz : 6) / 6.0; }
-inline int channelWidthOfRate(double fs) { return (int)std::lround(fs / kSampleRate * 6.0); }
 constexpr float kPilotAmp = 4.f / 3.f;
 
 // One hierarchical layer: how many of the 13 segments it uses and how they are coded. segments == 0: the layer is not used.

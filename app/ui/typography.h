@@ -35,6 +35,7 @@ void applyStyle(ImGuiStyle& st);
 // Section headers in SemiBold, tabs in Medium (the selected one SemiBold); the same calls as ImGui's in the classic look
 bool collapsingHeader(const char* label, ImGuiTreeNodeFlags flags = 0);
 void separatorText(const char* label);
+float tabPadY();   // above and below a tab's name in a bar of kit::beginTabs
 bool beginTabItem(const char* label, bool* open = nullptr, ImGuiTabItemFlags flags = 0);
 
 // push/pop a font of the set (no-ops in the classic look)

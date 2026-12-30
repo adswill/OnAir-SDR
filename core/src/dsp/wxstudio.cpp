@@ -4,6 +4,7 @@
 // Weather picture studio helpers: see wxstudio.h. Clean-room from the TIFF 6.0 and GeoTIFF 1.0 specifications.
 #include "dect2/dsp/wxstudio.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -169,8 +170,7 @@ bool mosaicMaps(const std::vector<MapImage>& parts, int maxDim, MapImage& out) {
 }
 
 namespace {
-void p16(std::vector<uint8_t>& b, uint32_t v) { b.push_back((uint8_t)v); b.push_back((uint8_t)(v >> 8)); }
-void p32(std::vector<uint8_t>& b, uint32_t v) { p16(b, v & 0xFFFF); p16(b, v >> 16); }
+void p32(std::vector<uint8_t>& b, uint32_t v) { endian::putLe16(b, v & 0xFFFF); endian::putLe16(b, v >> 16); }
 void pd(std::vector<uint8_t>& b, double d) { uint64_t u; std::memcpy(&u, &d, 8); p32(b, (uint32_t)u); p32(b, (uint32_t)(u >> 32)); }
 }  // namespace
 
@@ -186,9 +186,9 @@ std::vector<uint8_t> geoTiff(const MapImage& m) {
     const uint32_t dataOff = off;
     const uint32_t dataLen = (uint32_t)m.w * (uint32_t)m.h * 4;
     out.reserve(dataOff + dataLen);
-    out.push_back('I'); out.push_back('I'); p16(out, 42); p32(out, ifdOff);
-    p16(out, nTags);
-    auto tag = [&](uint16_t id, uint16_t type, uint32_t count, uint32_t value) { p16(out, id); p16(out, type); p32(out, count); p32(out, value); };
+    out.push_back('I'); out.push_back('I'); endian::putLe16(out, 42); p32(out, ifdOff);
+    endian::putLe16(out, nTags);
+    auto tag = [&](uint16_t id, uint16_t type, uint32_t count, uint32_t value) { endian::putLe16(out, id); endian::putLe16(out, type); p32(out, count); p32(out, value); };
     const uint16_t SHORT = 3, LONG = 4, DOUBLE = 12;
     tag(256, LONG, 1, (uint32_t)m.w);
     tag(257, LONG, 1, (uint32_t)m.h);
@@ -205,14 +205,14 @@ std::vector<uint8_t> geoTiff(const MapImage& m) {
     tag(33922, DOUBLE, 6, tieOff);
     tag(34735, SHORT, 16, keysOff);
     p32(out, 0);                                  // no further IFD
-    for (int i = 0; i < 4; i++) p16(out, 8);
+    for (int i = 0; i < 4; i++) endian::putLe16(out, 8);
     pd(out, m.degPerPx); pd(out, m.degPerPx); pd(out, 0);
     pd(out, 0); pd(out, 0); pd(out, 0); pd(out, m.west); pd(out, m.north); pd(out, 0);
     const uint16_t keys[16] = {1, 1, 0, 3,        // version 1.1.0, three keys
                                1024, 0, 1, 2,     // GTModelTypeGeoKey = ModelTypeGeographic
                                1025, 0, 1, 1,     // GTRasterTypeGeoKey = RasterPixelIsArea
                                2048, 0, 1, 4326}; // GeographicTypeGeoKey = WGS 84
-    for (uint16_t k : keys) p16(out, k);
+    for (uint16_t k : keys) endian::putLe16(out, k);
     out.insert(out.end(), m.rgba.begin(), m.rgba.begin() + dataLen);
     return out;
 }

@@ -9,6 +9,8 @@
 #include <cstring>
 #include <deque>
 #include "dect2/common/diag.h"
+#include "dect2/common/endian.h"
+#include "dect2/common/bits.h"
 #include "dect2/mobitex/mobitex_fec.h"
 
 namespace dect2 {
@@ -17,7 +19,6 @@ namespace cubesat {
 namespace {
 
 inline int par(uint32_t v) { v ^= v >> 16; v ^= v >> 8; v ^= v >> 4; v ^= v >> 2; v ^= v >> 1; return (int)(v & 1u); }
-inline int popc64(uint64_t v) { return __builtin_popcountll(v); }
 
 // the two outputs of the code for a 7 bit register (newest bit lowest): bit 0 the first symbol, bit 1 the second
 inline int convOut(int kind, unsigned reg) {
@@ -41,7 +42,6 @@ std::vector<uint8_t> packBits(const std::vector<uint8_t>& b, size_t nbits) {
     for (size_t i = 0; i < nbits && i < b.size(); i++) if (b[i]) v[i >> 3] = (uint8_t)(v[i >> 3] | (0x80 >> (i & 7)));
     return v;
 }
-void putU32(std::vector<uint8_t>& v, uint32_t a) { for (int k = 3; k >= 0; k--) v.push_back((uint8_t)(a >> (8 * k))); }
 
 // ---- GF(2^8), 0x187
 struct Gf {
@@ -246,7 +246,7 @@ std::vector<uint8_t> u482cEncode(const std::vector<uint8_t>& packet, int flags) 
         body = packBits(sym, frameLen * 8);
     }
     std::vector<uint8_t> v;
-    putU32(v, kSyncU482c);
+    endian::putBe32(v, kSyncU482c);
     const uint32_t g = golayEncode((uint32_t)(frameLen & 0xFF) | (uint32_t)(flags & 0x700));
     v.push_back((uint8_t)(g >> 16)); v.push_back((uint8_t)(g >> 8)); v.push_back((uint8_t)g);
     v.insert(v.end(), body.begin(), body.end());
@@ -313,7 +313,7 @@ std::vector<uint8_t> ccsdsConcatEncode(const std::vector<uint8_t>& frame, const 
     // Viterbi path has settled when the ASM comes. Without it the ASM followed uncoded symbols, and for every code but CCSDS (whose
     // all-zero output is the 0101 preamble) about 5 % of the ASMs came out of the Viterbi with more than 4 bit errors (cubesat_more)
     std::vector<uint8_t> by(8, 0x55);
-    putU32(by, kAsmCcsds);
+    endian::putBe32(by, kAsmCcsds);
     const std::vector<uint8_t> blk = concatBlock(frame, p);
     by.insert(by.end(), blk.begin(), blk.end());
     by.insert(by.end(), 4, 0x55);           // a little tail so the decoder's traceback reaches the end of the block
@@ -403,7 +403,7 @@ std::vector<uint8_t> nghamEncode(const std::vector<uint8_t>& payload, int flags,
     int sz = 0;
     while ((int)len > kNghPl[sz]) sz++;
     std::vector<uint8_t> v;
-    putU32(v, kSyncNgham);
+    endian::putBe32(v, kSyncNgham);
     v.push_back((uint8_t)(kNghTag[sz] >> 16)); v.push_back((uint8_t)(kNghTag[sz] >> 8)); v.push_back((uint8_t)kNghTag[sz]);
     std::vector<uint8_t> cw;
     cw.push_back((uint8_t)(((kNghPl[sz] - (int)len) & 0x1F) | ((flags << 5) & 0xE0)));
@@ -612,7 +612,7 @@ struct SyncScan {
         pos++;
         sh = (sh << 1) | (s > 0 ? 1u : 0u);
         if (pos >= (uint64_t)len && pos >= skipUntil) {
-            const int e = popc64((sh ^ sync) & mask);
+            const int e = bits::popcount64((sh ^ sync) & mask);
             if (e <= maxErr || len - e <= maxErr) {
                 if (pend.size() >= 4096) pend.pop_front();
                 pend.push_back({pos, e > maxErr, need, early == nullptr});

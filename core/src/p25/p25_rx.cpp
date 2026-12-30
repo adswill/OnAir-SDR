@@ -2,18 +2,16 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // P25 Phase 1 receiver (see p25_rx.h).
+#include "../voice/call_audio.h"
+#include "../voice/channel_front.h"
 #include "dect2/p25/p25_rx.h"
 #include "dect2/p25/p25_cc.h"
-#include "dect2/dsp/up6.h"
-#include "dect2/dsp/cic3.h"
 #include "dect2/results/results_io.h"
 #include "dect2/p25/p25_tel.h"
 #include "dect2/p25/p25_proto.h"
 #include "dect2/p25/p25_lsm.h"
 #include "dect2/p25/p25_imbe.h"
 #include "dect2/voicekeys/voice_decrypt.h"
-#include "dect2/audio/audioout.h"
-#include "dect2/voice/voice_monitor.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -33,29 +31,15 @@ namespace dect2 {
 namespace {
 using dect2::math::kPi;
 constexpr double kFs = 48000;            // demodulator rate: 10 samples per symbol
+using voice::nearestLevel;
+using voice::pearson;
+using voice::lsFit;
 constexpr int kSps = 10;
 constexpr int kTaps = 161, kDelay = 80;   // the symbol filter: low pass to 3 kHz, just above the C4FM band edge (2880 Hz)
 constexpr int kYMask = 32767;
 constexpr double kUnit = 600.0;          // Hz per level
 constexpr size_t kMaxEvents = 200;
 
-float pearson(const float* v, const int* s, int n) {
-    double mv = 0, ms = 0;
-    for (int i = 0; i < n; i++) { mv += v[i]; ms += s[i]; }
-    mv /= n; ms /= n;
-    double c = 0, a = 0, b = 0;
-    for (int i = 0; i < n; i++) { const double x = v[i] - mv, y = s[i] - ms; c += x * y; a += x * x; b += y * y; }
-    return a > 0 && b > 0 ? (float)(c / std::sqrt(a * b)) : 0.f;
-}
-void lsFit(const float* v, const int* s, int n, double& g, double& d) {   // v = g * s + d
-    double ms = 0, mv = 0;
-    for (int i = 0; i < n; i++) { ms += s[i]; mv += v[i]; }
-    ms /= n; mv /= n;
-    double c = 0, a = 0;
-    for (int i = 0; i < n; i++) { c += (s[i] - ms) * (v[i] - mv); a += (s[i] - ms) * (s[i] - ms); }
-    g = a > 0 ? c / a : 0; d = mv - g * ms;
-}
-int nearestLevel(double v) { return v >= 2 ? 3 : v >= 0 ? 1 : v >= -2 ? -1 : -3; }
 int hardDibit(float x) { return p25::symToDibit(nearestLevel(x)); }
 uint64_t bitsVal(const uint8_t* b, int n) { uint64_t v = 0; for (int i = 0; i < n; i++) v = (v << 1) | b[i]; return v; }
 // the 64 code words of a hexbit code (the first sent bit in the top bit), for the soft decision below
@@ -75,20 +59,15 @@ int mlHex(const float* sb, int n, const HexTab& t) {
 }
 } // namespace
 
-struct P25Receiver::Impl {
+struct P25Receiver::Impl : voice::CallAudio {
+    Impl() : voice::CallAudio("p25") {}
     std::mutex mu;
     double rateSet = 0, offsetSet = 0;
     bool adaptSet = true, adaptOn = true;     // adaptive re-centring on by default (guarded: see adaptChan)
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
-    std::function<void(const float*, size_t)> tapSet, tap;
     std::function<void(const uint8_t*, bool)> vtapSet, vtap;
     std::atomic<bool> tapReq{false};
-    std::atomic<float> volume{1.f};
-    std::atomic<bool> muted{false}, silent{false};
-    voice::Monitor* monSet = nullptr;   // setVoiceMonitor; else voice::monitor("p25") while not silent
-    voice::CallInfo playing;            // the call whose voice is in aud8
-    voice::Monitor* activeMonitor() { return monSet ? monSet : silent.load() ? nullptr : &voice::monitor("p25"); }
     P25Telemetry pub, tel;
 
     double rate = 0, offset = 0;
@@ -97,17 +76,8 @@ struct P25Receiver::Impl {
     double sigSec() const { return rate > 0 ? (double)nIn / rate : 0; }
 
     // ------------------------------------------------------------ front end: mix, CIC, windowed-sinc to 48 kHz, FM discriminator
-    int D = 1;
-    double fd = 0, inv = 1;
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
-    Cic3 cic;   // the decimator (dsp/cic3.h: exact for as long as it runs)
-    int decCount = 0;
-    std::vector<cf32> dbuf;
-    int64_t dN = 0;
-    double rp = 0, rstep = 0;
-    int M = 0, nPh = 64;
-    std::vector<float> fir;
+    voice::ChannelFront front;
+    std::vector<float> fir;          // the channel filter
     cf32 prevZ{0, 0};
 
     MeanAfc afc;
@@ -115,7 +85,7 @@ struct P25Receiver::Impl {
     void moveLo(double hz) {
         if (std::fabs(afcHz + hz) > MeanAfc::kMaxTotalHz) return;
         afcHz += hz;
-        loStep = std::polar(1.0, -2 * kPi * (offset + afcHz) / rate);
+        front.tune(offset + afcHz);
     }
     // Adaptive re-centring: once a frame decodes, the measured residual carrier error is moved into the oscillator, ahead of the channel filter.
     // The channel filter itself stays the fixed +-6 kHz design (same bandwidth). Residuals inside the 300 Hz margin are left alone.
@@ -129,37 +99,12 @@ struct P25Receiver::Impl {
 
     void initFront() {
         afc.reset(); afc.enableFine(true, 3600.0); afcHz = 0;
-        D = std::max(1, (int)std::floor(rate / 100000.0));
-        fd = rate > 0 ? rate / D : 0;
-        inv = 1.0 / ((double)D * D * D);
-        lo = 1; loCount = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
-        cic.reset();
-        decCount = 0;
-        dbuf.assign(8192, cf32(0, 0)); dN = 0;
-        rstep = fd / kFs;
-        M = std::max(8, (int)std::ceil(8.0 * fd / 6000.0 / 2));   // a sharper channel filter than NXDN's: C4FM reaches +-5 kHz
-        fir.assign((size_t)nPh * 2 * M, 0.f);
+        front.start(rate, offset, 8.0, 6000.0);   // a sharper channel filter than NXDN's: C4FM reaches +-5 kHz
         // the channel filter: +-6 kHz holds the C4FM signal (99 % within +-4 kHz) with a 2-3 kHz tuning error; the wider +-8.5 kHz used before let in
         // noise that the discriminator turns into symbol errors (about 1.5 dB at the threshold)
-        const double fc = 6000.0 / std::max(1.0, fd);
-        for (int ph = 0; ph < nPh; ph++) {
-            const double frac = (double)ph / nPh;
-            double sum = 0;
-            for (int k = 0; k < 2 * M; k++) {
-                const double t = (double)(k - M + 1) - frac;
-                const double x = 2 * fc * t;
-                const double s = std::fabs(x) < 1e-9 ? 1.0 : std::sin(kPi * x) / (kPi * x);
-                const double w = 0.42 + 0.5 * std::cos(kPi * t / M) + 0.08 * std::cos(2 * kPi * t / M);
-                const double v = std::fabs(t) < M ? 2 * fc * s * w : 0;
-                fir[(size_t)ph * 2 * M + k] = (float)v;
-                sum += v;
-            }
-            for (int k = 0; k < 2 * M; k++) fir[(size_t)ph * 2 * M + k] /= (float)sum;
-        }
-        rp = M + 2;
+        front.design(fir, 6000.0 / std::max(1.0, front.midRate()));
         prevZ = cf32(0, 0);
-        lsm = std::make_unique<P25LsmDemod>(fd > 0 ? fd : kFs, true);
+        lsm = std::make_unique<P25LsmDemod>(front.midRate() > 0 ? front.midRate() : kFs, true);
         lsmIn.clear();
     }
 
@@ -210,32 +155,15 @@ struct P25Receiver::Impl {
     }
 
     void input(std::complex<double> x) {
-        const std::complex<double> v = x * lo;
-        lo *= loStep;
-        if (++loCount >= 4096) { loCount = 0; lo /= std::abs(lo); }
-        cic.integrate(v);
-        if (++decCount >= D) {
-            decCount = 0;
-            const std::complex<double> c = cic.comb();
-            if (useLsm) { lsmIn.push_back(cf32((float)(c.real() * inv), (float)(c.imag() * inv))); return; }
-            dbuf[(size_t)(dN & 8191)] = cf32((float)(c.real() * inv), (float)(c.imag() * inv));
-            dN++;
-            while (dN > (int64_t)std::floor(rp) + M) {
-                const int64_t base = (int64_t)std::floor(rp);
-                const int ph = std::min(nPh - 1, (int)std::lround((rp - (double)base) * nPh));
-                const float* h = &fir[(size_t)ph * 2 * M];
-                cf32 acc(0, 0);
-                const int64_t i0 = base - M + 1;
-                for (int k = 0; k < 2 * M; k++) acc += dbuf[(size_t)((i0 + k) & 8191)] * h[k];
-                rp += rstep;
-                const cf32 d = acc * std::conj(prevZ);
-                prevZ = acc;
-                const float fq = (float)(std::atan2(d.imag(), d.real()) * kFs / (2 * kPi));
-                if (const double a = afc.push(fq, kFs)) moveLo(a);
-                push(fq);
-                step();
-            }
-        }
+        cf32 z;
+        if (!front.decimate(x, z)) return;
+        if (useLsm) { lsmIn.push_back(z); return; }
+        front.resample(z, [&](int64_t first, int phase) {
+            const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
+            if (const double a = afc.push(fq, kFs)) moveLo(a);
+            push(fq);
+            step();
+        });
     }
 
     // ------------------------------------------------------------ symbol filter and frame sync search
@@ -363,9 +291,6 @@ struct P25Receiver::Impl {
     bool triedKey = false;              // we have already looked up a key for this encryption state (so we do not re-match every frame)
     int lcOtherShown = -1;              // the last link control LCO other than group or unit that was shown for this call (its payload as hex)
     std::string decStatus;              // "decrypted with key <name>" / "encrypted: add your key" / "key mismatch"
-    std::vector<float> aud8, pcmOut;
-    Up6 up;   // 8 -> 48 kHz (dsp/up6.h)
-    std::unique_ptr<AudioOut> audioOut;
     struct Grant { int tg, src, ch; bool group; double last; };
     std::vector<Grant> grants;
 
@@ -886,24 +811,6 @@ struct P25Receiver::Impl {
         tel.voiceDecoded++;
         tel.now.voice = true;
         if (aud8.size() >= 1600) flushAudio();
-    }
-
-    void flushAudio() {
-        if (aud8.empty()) return;
-        if (tap) tap(aud8.data(), aud8.size());
-        voice::Monitor* mon = activeMonitor();
-        if (mon) mon->audio(playing, aud8.data(), aud8.size(), 1, 8000);   // the call's recording (when on)
-        if (!silent.load() && mon) {
-            pcmOut.clear();
-            for (float s : aud8) {
-                up.push(s, [&](float v) { pcmOut.push_back(v); pcmOut.push_back(v); });
-            }
-            voice::ensureOutput(audioOut, *mon);   // on the mode's output device
-            audioOut->setVolume(volume.load() * mon->volume()); audioOut->setMuted(muted.load());
-            if (audioOut->bufferedFrames() > 48000 * 3 / 2) audioOut->flush();
-            audioOut->write(pcmOut.data(), (int)(pcmOut.size() / 2));
-        }
-        aud8.clear();
     }
 
     // The call log, talkgroups, control messages and the site with its neighbours stay through resets: Clear and a loaded file reach the feed thread's copy through these requests (mu), and the

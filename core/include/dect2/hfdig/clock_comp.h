@@ -37,7 +37,6 @@ public:
     void searchFound(double shift) { total_ -= shift; wideTried_ = true; quiet_ = 0; }
     bool wantWide() const { return wantWide_; }
     double total() const { return total_; }                  // what has been applied so far, added to the computer clock (0 = the clock is right)
-    bool wideTried() const { return wideTried_; }
     static constexpr double kApplyDt = 0.5, kBigDt = 1.0;
     static constexpr int kMinDecodes = 2, kSteadySlots = 2, kQuietSlots = 4;
 private:

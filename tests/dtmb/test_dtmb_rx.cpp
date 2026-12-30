@@ -153,6 +153,25 @@ static void show(const Res& r) {
 
 int main(int argc, char** argv) {
     if (argc > 1) { only = argv[1]; verbose = true; }
+    // Another channel: until the receiver has new samples it has nothing to report, and then nothing of the channel before (see test_dvbt_rx.cpp)
+    CASE("restart") {
+        Signal sig(make(Header::Pn945, Mapping::Qam4, Rate::R04, false, 10e6, 30), testPacketSource(1));
+        DtmbReceiver rx;
+        rx.configure(10e6);
+        std::vector<cf32> x(1 << 16);
+        for (int i = 0; i < 150; i++) { sig.generate(x.data(), x.size()); rx.feed(x.data(), x.size()); }
+        DtmbTelemetry t;
+        CHECK(rx.telemetry(t, 0) && t.siOk && t.header >= 0, "no lock before the reset");
+        const uint64_t seq = t.seq;
+        rx.reset();
+        CHECK(!rx.telemetry(t, 0), "a report of the channel before after the reset (header %d)", t.header);
+        std::fill(x.begin(), x.end(), cf32(0, 0));
+        for (int i = 0; i < 60; i++) {
+            rx.feed(x.data(), x.size());
+            if (rx.telemetry(t, 0)) CHECK(t.seq > seq && t.header < 0 && !t.siOk && !t.tsLock, "report %d after the reset", i);
+        }
+        CHECK(t.seq > seq, "no report after the reset");
+    }
     // ---- every header mode, a few profiles, both interleavers
     CASE("PN945 64QAM 0.6 mode 1") {
         Opt o; o.sc = make(Header::Pn945, Mapping::Qam64, Rate::R06, false, 10e6, 35); o.seconds = 1.5;

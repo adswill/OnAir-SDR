@@ -7,6 +7,7 @@
 #include "../ui/typography.h"
 #include "dect2/common/time_fmt.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "ui/voice_why_ui.h"
 #include "dect2/voice/voice_why_modes.h"
 #include "ui/kit/mode_frame.h"
@@ -22,7 +23,6 @@
 #include "dect2/nxdn/nxdn_rx.h"
 #include "dect2/nxdn/nxdn_tel.h"
 #include <algorithm>
-#include <cstdarg>
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -51,13 +51,6 @@ std::string dstOf(const dect2::NxdnCall& c) {
 // the unit id, with the name from the radio ID list when one is loaded
 std::string unitOf(int id) { return radioidui::withName(dect2::RadioIdKind::Nxdn, dect2::nxdnId(id), id > 0 ? (uint32_t)id : 0); }
 const char* kindOf(const dect2::NxdnCall& c) { return c.kind == 1 ? "status" : c.kind == 2 ? "data" : "voice"; }
-
-void kvRow(const App& a, const char* k, const char* fmt, ...) {
-    ImGui::TextDisabled("%s", tr(k)); kvColumn(130 * gUi);
-    char b[512];
-    va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, tr(fmt), ap); va_end(ap);
-    ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(tr(b)); ImGui::PopTextWrapPos(); ImGui::PopFont();
-}
 
 void voiceLine() {
     ImGui::AlignTextToFramePadding();
@@ -235,17 +228,12 @@ void receiver(App& a) {
 }
 
 void status(App& a) {
-    const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const bool on = live(a);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Sync", !on ? 0 : a.rx.nxdn.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp("On air", !on ? 0 : a.rx.nxdn.state == 2 ? 1 : 0); flowNext(10 * gUi);
-    ImGui::TextDisabled("|"); flowNext(10 * gUi);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled(tr("State")); ImGui::SameLine(0, 5 * gUi);
-    ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? (run ? "starting" : "stopped") : dect2::nxdnSummary(a.rx.nxdn).c_str()); ImGui::PopFont();
+    statusBarState(a, on, [&] { return dect2::nxdnSummary(a.rx.nxdn); });
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::TextDisabled("RAN"); ImGui::SameLine(0, 5 * gUi);   // the RAN the channel is locked to (voice/access_learn.h): "any" until one is learned
     ImGui::PushFont(a.mono, 0); ImGui::TextUnformatted(!on ? "-" : a.rx.nxdn.ranLocked < 0 ? "any" : std::to_string(a.rx.nxdn.ranLocked).c_str()); ImGui::PopFont();

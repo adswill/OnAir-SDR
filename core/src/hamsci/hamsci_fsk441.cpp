@@ -51,6 +51,8 @@ void ditEnergies(const float* x, size_t n, double fs, double df, double t0, std:
     }
 }
 
+constexpr double kContrast = 6.5;   // dB, the strongest tone over the mean of the other three: noise alone gives 5.1
+
 double metric(const std::vector<Tones4>& d) {
     double m = 0;
     for (const Tones4& t : d) m += std::max(std::max(t.e[0], t.e[1]), std::max(t.e[2], t.e[3]));
@@ -113,21 +115,27 @@ bool fsk441DecodeBlock(const float* x, size_t n, double fs, Fsk441Burst& out, do
             if (m > bestM) { bestM = m; bestDf = df; bestT = t0; }
         }
     // the timing found is relative to a0: bring it to the start of the block
-    double tStart = std::fmod(bestT - (double)a0, dit);
-    if (tStart < 0) tStart += dit;
+    double tStart = std::fmod(bestT + (double)a0, dit);
     ditEnergies(x, n, fs, bestDf, tStart, d);
-    // leading and trailing dits that carry almost no energy (the quiet part around a short burst) are cut off
-    {
-        double peak = 0;
+    // the quiet part around a ping is cut off: the stretch kept is the one that holds the most energy above a level halfway between the two
+    if (d.size() >= 24) {
         std::vector<double> tot(d.size());
-        for (size_t i = 0; i < d.size(); i++) { tot[i] = d[i].e[0] + d[i].e[1] + d[i].e[2] + d[i].e[3]; peak = std::max(peak, tot[i]); }
+        for (size_t i = 0; i < d.size(); i++) tot[i] = d[i].e[0] + d[i].e[1] + d[i].e[2] + d[i].e[3];
         std::vector<double> srt(tot);
         std::sort(srt.begin(), srt.end());
-        const double med = srt[srt.size() / 2];
-        if (peak > 20 * med) {   // a clear burst against the rest of the block
-            size_t a = 0, b = d.size();
-            while (a < b && tot[a] < 0.3 * peak) a++;
-            while (b > a && tot[b - 1] < 0.3 * peak) b--;
+        const double loud = srt[srt.size() * 4 / 5];
+        double first = 0, last = 0;
+        for (size_t i = 0; i < 6; i++) { first += tot[i] / 6; last += tot[tot.size() - 1 - i] / 6; }
+        const double quiet = std::min(first, last);
+        if (loud > 2 * quiet) {
+            const double level = 0.5 * (loud + quiet);
+            double sum = 0, best = 0;
+            size_t from = 0, a = 0, b = d.size();
+            for (size_t i = 0; i < d.size(); i++) {
+                if (sum <= 0) { sum = 0; from = i; }
+                sum += std::min(tot[i], 2 * loud) - level;
+                if (sum > best) { best = sum; a = from; b = i + 1; }
+            }
             d.assign(d.begin() + (long)a, d.begin() + (long)b);
         }
     }
@@ -148,7 +156,7 @@ bool fsk441DecodeBlock(const float* x, size_t n, double fs, Fsk441Burst& out, do
     const double n4mean = (n4[0] + n4[1] + n4[2]) / 3.0;
     const double contrast = 10 * std::log10(std::max(1e-12, sumMax / std::max(1e-12, sumRest)));
     if (std::getenv("HS_DEBUG")) std::fprintf(stderr, "fsk441: nd %d n4 %d %d %d contrast %.1f df %.0f\n", nd, n4[0], n4[1], n4[2], contrast, bestDf);
-    if (n4mean < 2.0 || n4min > 0.4 * n4mean || contrast < 4.5) return false;   // no phase without a fourth tone: not FSK441 (noise, a carrier, another mode)
+    if (n4mean < 2.0 || n4min > 0.4 * n4mean || contrast < kContrast) return false;   // no phase without a fourth tone: not FSK441 (noise, a carrier, another mode)
     int js = 0;
     for (int j = 0; j < 3; j++) if (n4[j] == n4min) { js = j; break; }
     // the phase of the triples is the one whose triple STARTS at i with no tone 3: n4[i % 3] counts tone 3 at positions i == k mod 3
@@ -173,8 +181,6 @@ bool fsk441DecodeBlock(const float* x, size_t n, double fs, Fsk441Burst& out, do
 }
 
 // ------------------------------------------------------------------------------------------------------------------ streaming
-namespace { constexpr size_t kFrame = 256; }
-
 Fsk441Decoder::Fsk441Decoder(double fs) : fs_(fs) { reset(); }
 void Fsk441Decoder::reset() { buf_.clear(); base_ = total_ = 0; noise_.clear(); run_ = Run(); level_ = -120; nBursts_ = 0; out_.clear(); }
 std::vector<Fsk441Burst> Fsk441Decoder::take() { std::vector<Fsk441Burst> r; r.swap(out_); return r; }

@@ -33,7 +33,6 @@ std::vector<std::string> csvLine(const std::string& t, size_t& pos) {   // one r
     f.push_back(cur);
     return f;
 }
-std::string lower(std::string s) { return dect2::str::lower(std::move(s)); }
 } // namespace
 
 int navParseCsv(const std::string& text, std::vector<NavStation>& out, std::string& err) {
@@ -42,7 +41,7 @@ int navParseCsv(const std::string& text, std::vector<NavStation>& out, std::stri
     const auto head = csvLine(text, pos);
     int cId = -1, cName = -1, cType = -1, cFreq = -1, cFreqKhz = -1, cLat = -1, cLon = -1, cVar = -1, cSlaved = -1, cCountry = -1;
     for (int i = 0; i < (int)head.size(); i++) {
-        const std::string h = lower(head[(size_t)i]);
+        const std::string h = str::lower(head[(size_t)i]);
         if (h == "ident" || h == "identifier" || h == "id_code" || h == "callsign") cId = i;
         else if (h == "name") cName = i;
         else if (h == "type") cType = i;

@@ -79,7 +79,7 @@ CL2, SELECT, READ (Type 2) and GET_VERSION. **The carrier stays continuous** bet
 tag stays powered; the waveform is pre-built and looped.
 
 Transmit is tightly gated. It only runs through OnAir's existing TX path: the operator must **Arm**, confirm the licence /
-notice, and the radio must be tuned inside the **13.553–13.567 MHz ISM band** (`nfcTxFrequencyAllowed()`). A **low amplitude
+notice, and the radio must be tuned inside the **13.553–13.567 MHz ISM band**. A **low amplitude
 cap** is applied in the generator as a courtesy power limit, and the panel's output trim can only lower it further. In the test
 suite the session uses the dry-run null sink, so **nothing is ever keyed by a test**.
 

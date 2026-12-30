@@ -49,8 +49,6 @@ bool hellLoadUserFont(const std::string& path, std::string& err) {
     return true;
 }
 
-std::string hellUserFontPath() { std::lock_guard<std::mutex> lk(gMu); return gPath; }
-
 bool hellUserGlyph(int cp, unsigned short out[14]) {
     std::lock_guard<std::mutex> lk(gMu);
     if (!gLoaded || cp < 0x80 || stbtt_FindGlyphIndex(&gInfo, cp) == 0) return false;

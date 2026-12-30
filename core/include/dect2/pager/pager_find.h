@@ -34,7 +34,6 @@ public:
     std::vector<PagerCandidate> rows() const;      // decoded ones first (most pages), then by SNR; any thread
     double seconds() const;                        // signal time scanned
     bool done() const;                             // maxSec reached: feed() does nothing more
-    void setLimit(double maxSec);
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

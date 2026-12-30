@@ -6,6 +6,7 @@
 #include "dect2/nrf24/nrf24_proto.h"
 #include "dect2/nrf24/nrf24_tel.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -26,10 +27,6 @@ const RateDef kRates[3] = {{250, 250e3, 160e3, 450e3, 0.5}, {1000, 1e6, 160e3, 9
 constexpr double kPreRollSec = 70e-6;   // before the detection point: the detector is up to about a time constant late
 constexpr double kMaxBurstSec = 5e-3;
 constexpr double kDetCutoffHz = 450e3;   // the burst detector looks at the signal through the narrowest of the filters
-
-int64_t wallNow() {
-    return (int64_t)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 // atan2 to about 1e-4 rad: the discriminator runs 25 million times a second
 inline float fastAtan2(float y, float x) {
@@ -268,7 +265,7 @@ struct Nrf24Receiver::Impl {
         (f.crcBits == 16 ? n16 : n8)++;
         nr[rateIdx]++;
         lastFrameSec = nowSec();
-        const int64_t utc = wallNow();
+        const int64_t utc = unixNow();
         if (!frames.empty() && frames.front().address == addr && frames.front().payloadHex == nrf24::hex(f.payload) && frames.front().pid == f.pid && frames.front().noAck == f.noAck && nowSec() - frames.front().timeSec < 2.0) {
             frames.front().repeats++;
             frames.front().timeSec = nowSec();
@@ -347,7 +344,7 @@ struct Nrf24Receiver::Impl {
             if (!epGot && dur >= 20e-6) {
                 bad++;
                 Nrf24Burst b;
-                b.utc = wallNow(); b.timeSec = nowSec(); b.durationUs = dur * 1e6; b.snrDb = snr;
+                b.utc = unixNow(); b.timeSec = nowSec(); b.durationUs = dur * 1e6; b.snrDb = snr;
                 bursts.push_front(b);
                 if (bursts.size() > kNrf24BurstsMax) bursts.pop_back();
             }

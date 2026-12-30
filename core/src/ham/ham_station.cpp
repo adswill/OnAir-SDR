@@ -3,6 +3,7 @@
 
 // The Ham station helpers (4.0): see ham_station.h.
 #include "dect2/ham/ham_station.h"
+#include "dect2/common/str.h"
 #include "dect2/bandplan/bandplan.h"
 #include "dect2/ham/ham.h"
 #include "dect2/ham/ham_ops.h"
@@ -16,14 +17,6 @@
 namespace dect2::ham {
 
 namespace {
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 }  // namespace
 
 // ---- the mode catalog ----
@@ -79,7 +72,7 @@ const std::vector<HamModeInfo>& hamModeCatalog() {
     return c;
 }
 const HamModeInfo* hamModeInfo(const std::string& id) {
-    const std::string l = lower(id);
+    const std::string l = str::lower(id);
     for (const auto& m : hamModeCatalog()) if (l == m.id) return &m;
     return nullptr;
 }
@@ -108,7 +101,7 @@ std::string defaultRst(const HamModeInfo& m) {
 
 // ---- usual dial frequencies ----
 double usualDialMhz(const std::string& band, const std::string& modeId, int region) {
-    const std::string id = lower(modeId);
+    const std::string id = str::lower(modeId);
     const HamModeInfo* m = hamModeInfo(id);
     if (m && m->run == HamRun::Slot && id != "msk144") return dialFor(band, m->slotMode);
     struct D { const char* mode; const char* band; double r1, r2; };   // r2 0: the same as r1; region 3 uses r1 unless r2 is the only one
@@ -132,7 +125,7 @@ double usualDialMhz(const std::string& band, const std::string& modeId, int regi
 }
 
 // ---- the frequency memory ----
-namespace { std::string fmKey(const std::string& b, const std::string& m) { return lower(b) + "|" + lower(m); } }
+namespace { std::string fmKey(const std::string& b, const std::string& m) { return str::lower(b) + "|" + str::lower(m); } }
 void FreqMemory::remember(const std::string& band, const std::string& modeId, double hz) {
     if (band.empty() || modeId.empty() || !(hz > 0) || !std::isfinite(hz)) return;
     m_[fmKey(band, modeId)] = hz;
@@ -163,7 +156,7 @@ void FreqMemory::fromText(const std::string& s) {
         char* end = nullptr;
         const double hz = std::strtod(item.c_str() + eq + 1, &end);
         if (!(hz > 0) || !std::isfinite(hz)) continue;
-        m_[lower(item.substr(0, eq))] = hz;
+        m_[str::lower(item.substr(0, eq))] = hz;
     }
 }
 
@@ -228,21 +221,10 @@ const BandSegment* segmentAt(int region, double hz) {
     for (const auto& s : bandSegments(region)) if (hz >= s.loHz && hz < s.hiHz) return &s;
     return nullptr;
 }
-const char* segUseName(SegUse u) {
-    switch (u) {
-    case SegUse::Cw: return "CW";
-    case SegUse::Narrow: return "narrow-band";
-    case SegUse::All: return "all modes";
-    case SegUse::Beacon: return "beacons";
-    case SegUse::Satellite: return "satellite";
-    case SegUse::Fm: return "FM";
-    }
-    return "";
-}
 std::string segmentWarning(int region, double hz, const std::string& modeClass) {
     const BandSegment* s = segmentAt(region, hz);
     if (!s) return "";
-    const std::string c = upper(modeClass);
+    const std::string c = str::upper(modeClass);
     char f[32]; snprintf(f, sizeof f, "%.4f MHz", hz / 1e6);
     const int r = region == 2 || region == 3 ? region : 1;
     char rg[48]; snprintf(rg, sizeof rg, " (simplified IARU Region %d plan)", r);
@@ -280,12 +262,12 @@ std::string sMeterText(double dbm, double hz) {
 
 // ---- region ----
 int regionForCountry(const std::string& country) {
-    const std::string u = upper(trim(country)), l = lower(trim(country));
+    const std::string u = str::upper(str::trimSpace(country)), l = str::lower(str::trimSpace(country));
     if (u.empty()) return 0;
     for (const auto& p : bandplan::builtinPlans()) {
         if (p.ituRegion < 1 || p.ituRegion > 3) continue;
         if (p.id == l) return p.ituRegion;
-        for (const auto& c : p.countries) if (upper(c) == u) return p.ituRegion;
+        for (const auto& c : p.countries) if (str::upper(c) == u) return p.ituRegion;
     }
     return 0;
 }
@@ -296,11 +278,11 @@ std::vector<std::string> setupHints(const StationSetup& s) {
     if (!hamCallValid(s.call)) h.push_back("Enter your callsign: it goes into every message and every log entry.");
     if (!hamGridValid(s.grid)) h.push_back("Enter your locator (4 or 6 characters), or take it from your position.");
     if (!s.licence) h.push_back("Licence not confirmed: OnAir SDR still transmits when you arm it; you are responsible.");
-    if (trim(s.country).empty()) h.push_back("Choose your country, so the band plan warnings fit where you are.");
+    if (str::trimSpace(s.country).empty()) h.push_back("Choose your country, so the band plan warnings fit where you are.");
     if (s.region < 1 || s.region > 3) h.push_back("Choose your IARU region (it sets the band plan hints).");
     if (!s.rig) h.push_back("No rig chosen: VOX keying (the radio keys itself from the audio).");
     if (!s.audioOut) h.push_back("No audio output chosen: the system default is used.");
-    if (trim(s.power).empty()) h.push_back("Your power is not set (optional: logged as TX_PWR).");
+    if (str::trimSpace(s.power).empty()) h.push_back("Your power is not set (optional: logged as TX_PWR).");
     if (s.antennas.empty()) h.push_back("No antenna listed (optional: it goes into the log and PSK Reporter).");
     return h;
 }
@@ -343,7 +325,7 @@ bool HopSchedule::parse(const std::string& text, HopSchedule& out, std::string& 
         n++;
         const size_t hash = line.find('#');
         if (hash != std::string::npos) line = line.substr(0, hash);
-        line = trim(line);
+        line = str::trimSpace(line);
         if (line.empty()) continue;
         std::stringstream ls(line);
         std::string range, band, mode;
@@ -356,10 +338,10 @@ bool HopSchedule::parse(const std::string& text, HopSchedule& out, std::string& 
         }
         if (e.startMin == 1440) e.startMin = 0;
         if (e.endMin == 1440) e.endMin = 0;
-        band = lower(band);
+        band = str::lower(band);
         const bool bandOk = band == "auto" || (band.size() >= 2 && std::isdigit((unsigned char)band[0]) && band.back() == 'm');
         if (!bandOk) { err = "line " + std::to_string(n) + ": the band should read like 20m, 70cm or auto"; return false; }
-        e.band = band; e.modeId = lower(mode);
+        e.band = band; e.modeId = str::lower(mode);
         out.entries.push_back(e);
     }
     err.clear();

@@ -58,7 +58,6 @@ public:
     void push(const cf32* x, size_t n);
     int clients() const;
     int port() const;   // the data port actually bound (useful when 0 was asked for)
-    uint64_t samplesSent() const;
     uint64_t blocksDropped() const;
 private:
     struct Impl;

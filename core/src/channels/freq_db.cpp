@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/channels/freq_db.h"
+#include "dect2/common/str.h"
 #include "dect2/packs/datasets.h"
 #include "dect2/engine/mode_tuning.h"
 #include <algorithm>
@@ -24,7 +25,6 @@ std::string trim(const std::string& s) {
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
     return s.substr(a, b - a);
 }
-std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 bool parseMhz(const std::string& s, uint64_t& hz) {
     if (s.empty()) return false;
@@ -33,18 +33,6 @@ bool parseMhz(const std::string& s, uint64_t& hz) {
     if (end == s.c_str() || *end || !(v > 0) || v > 1e6) return false;
     hz = (uint64_t)std::llround(v * 1e6);
     return hz > 0;
-}
-
-std::vector<std::string> split(const std::string& s, char d) {
-    std::vector<std::string> o;
-    size_t a = 0;
-    for (;;) {
-        const size_t b = s.find(d, a);
-        if (b == std::string::npos) { o.push_back(s.substr(a)); break; }
-        o.push_back(s.substr(a, b - a));
-        a = b + 1;
-    }
-    return o;
 }
 
 const char* const kOrigModes[] = {"dvb", "atsc", "dab", "atsc3", "isdbt", "fm"};
@@ -74,7 +62,7 @@ std::vector<FreqEntry> parseFreqTsv(const std::string& text, FreqParseReport& re
             else bad("unknown directive @" + k);
             continue;
         }
-        const std::vector<std::string> f = split(line, '|');
+        const std::vector<std::string> f = str::split(line, '|');
         if (f.size() < 2 || f.size() > 7) { bad("expected 2 to 7 fields"); continue; }
         FreqEntry e;
         if (!parseMhz(trim(f[0]), e.hz)) { bad("bad frequency '" + trim(f[0]) + "'"); continue; }
@@ -162,10 +150,10 @@ bool freqMatches(const FreqEntry& e, const FreqQuery& q, const std::set<std::str
     if (q.userOnly && !e.user) return false;
     if (q.favouritesOnly && (!fav || !fav->count(freqKey(e)))) return false;
     if (q.text.empty()) return true;
-    const std::string hay = lower(e.name + " " + e.notes + " " + e.mode + " " + freqModeName(e.mode) + " " + e.region + " " + e.category);
+    const std::string hay = str::lower(e.name + " " + e.notes + " " + e.mode + " " + freqModeName(e.mode) + " " + e.region + " " + e.category);
     const std::string mhz = hzText(e.hz);
     size_t pos = 0;
-    const std::string t = lower(q.text);
+    const std::string t = str::lower(q.text);
     while (pos < t.size()) {
         while (pos < t.size() && t[pos] == ' ') pos++;
         size_t end = pos;
@@ -251,7 +239,6 @@ std::vector<std::string> splitDelim(const std::string& line, char d) {
     for (auto& x : f) { size_t a = x.find_first_not_of(" \t"), b = x.find_last_not_of(" \t\r"); x = a == std::string::npos ? "" : x.substr(a, b - a + 1); }
     return f;
 }
-std::string lowerOf(std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 char delimOf(const std::string& line) {
     char best = ';'; size_t n = 0;
     for (char d : {';', '\t', '|', ','}) { const size_t c = (size_t)std::count(line.begin(), line.end(), d); if (c > n) { n = c; best = d; } }
@@ -271,7 +258,7 @@ std::string firstDataLine(const std::string& text) {
 bool looksLikeFreqSchedule(const std::string& text) {
     const std::string l = firstDataLine(text);
     if (l.empty() || l[0] == '[' || l[0] == '{') return false;
-    const std::string lo = lowerOf(l);
+    const std::string lo = str::lower(l);
     const char d = delimOf(l);
     if (d != ';' && d != '\t' && d != '|') return false;
     if (lo.find("khz") != std::string::npos && (lo.find("station") != std::string::npos || lo.find("time") != std::string::npos)) return true;
@@ -291,7 +278,7 @@ FreqParseReport freqImportSchedule(const std::string& text, std::vector<FreqEntr
     std::set<std::string> have;
     for (const FreqEntry& e : into) have.insert(freqKey(e) + "|" + e.name + "|" + e.notes);
     auto roleOf = [](const std::string& h) -> std::string {
-        std::string x = lowerOf(h);
+        std::string x = str::lower(h);
         const size_t colon = x.rfind(':');   // the real EiBi header carries the column width: "kHz:75;Time(UTC):93;..."
         if (colon != std::string::npos && colon + 1 < x.size() && x.find_first_not_of("0123456789", colon + 1) == std::string::npos) x.resize(colon);
         auto has = [&](const char* k) { return x.find(k) != std::string::npos; };
@@ -314,7 +301,7 @@ FreqParseReport freqImportSchedule(const std::string& text, std::vector<FreqEntr
             first = false;
             d = delimOf(line);
             const auto f = splitDelim(line, d);
-            if (std::atof(f[0].c_str()) <= 0 && lowerOf(line).find("khz") != std::string::npos) {   // a header line
+            if (std::atof(f[0].c_str()) <= 0 && str::lower(line).find("khz") != std::string::npos) {   // a header line
                 haveHead = true; head = f;
                 for (const auto& h : f) role.push_back(roleOf(h));
                 continue;

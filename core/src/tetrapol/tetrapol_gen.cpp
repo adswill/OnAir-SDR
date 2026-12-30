@@ -124,11 +124,14 @@ std::vector<uint8_t> controlSuperframe(int scr, int band) {
 std::vector<uint8_t> cycleBits(int scene, int scr, int band) {
     if (scene == 0) return controlSuperframe(scr, band);
     Builder b{scr, band, {}};
-    const int key = scene == 1 ? kTetrapolTestKeyClear : scene == 2 ? kTetrapolTestKeyCiph : -1;
+    const int key = scene == 1 || scene == 4 ? kTetrapolTestKeyClear : scene == 2 ? kTetrapolTestKeyCiph : -1;
     for (int i = 0; i < 3; i++) b.block(tp::buildCallStart(key));
     b.raw(tpAddress(), 1);
     b.raw(vch(3), 1);   // D_START_SPEECH
-    for (int i = 0; i < kTetrapolTestVoiceFrames; i++) b.voice((uint32_t)i);
+    for (int i = 0; i < kTetrapolTestVoiceFrames; i++) {
+        if (scene == 4 && i && i % 30 == 0) b.raw(stuffing());   // signalling inside the call
+        b.voice((uint32_t)i);
+    }
     for (int i = 0; i < 2; i++) b.block(tp::buildCallEnd());
     b.raw(vch(0), 1);   // D_CHANNEL_FREE
     while (b.x.size() < (size_t)tp::kFrameBits * 200) b.raw(stuffing());
@@ -161,7 +164,7 @@ class TetrapolSynth : public ModeSynth {
 public:
     TetrapolSynth(const SynthConfig& cfg, double rate) : rate_(rate), noise_(9) {
         const int scr = cfg.modeOpt[0] > 0 ? std::min(127, cfg.modeOpt[0]) : kTetrapolTestScramble;
-        const int scene = std::clamp(cfg.modeOpt[1], 0, 3);
+        const int scene = std::clamp(cfg.modeOpt[1], 0, 4);
         const int band = cfg.modeOpt[3] == 1 ? tp::kVhf : tp::kUhf;
         std::vector<uint8_t> e = cycleBits(scene, scr, band);
         tp::diffEncode(e.data(), (int)e.size(), e.back() & 1);   // the stream loops: the last bit of the cycle leads into the first

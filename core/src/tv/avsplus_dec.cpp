@@ -13,6 +13,8 @@
 #include <map>
 #include <set>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/frame.h>
@@ -38,8 +40,6 @@ LibHandle openLib(const std::string& p) { return dlopen(p.c_str(), RTLD_NOW | RT
 void* symOf(LibHandle h, const char* n) { return dlsym(h, n); }
 void closeLib(LibHandle h) { dlclose(h); }
 #endif
-
-std::string lowerS(std::string s) { for (auto& c : s) c = (char)tolower((unsigned char)c); return s; }
 
 struct Lib {
     LibHandle codec = nullptr, util = nullptr;
@@ -81,8 +81,6 @@ LibState& S(const std::string& key = std::string()) {
     return *slot;
 }
 
-double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
 std::string wantedName(const LibState& s) {
     if (!s.fixedName.empty()) return s.fixedName;
     if (!s.decoderName.empty()) return s.decoderName;
@@ -123,7 +121,7 @@ std::vector<std::string> candidates(const std::string& dir, const char* stem) {
         else if (n.compare(0, b.size(), b) == 0) at = b.size();
         if (at == std::string::npos || at >= n.size() || (n[at] != '.' && n[at] != '-')) continue;
 #if defined(_WIN32)
-        if (lowerS(n).rfind(".dll") != n.size() - 4) continue;
+        if (str::lower(n).rfind(".dll") != n.size() - 4) continue;
 #else
         if (n.find(".dylib") == std::string::npos && n.find(".so") == std::string::npos) continue;
 #endif
@@ -203,7 +201,7 @@ bool avsPlusAbiOk(unsigned v) { const unsigned major = v >> 16; return major >= 
 AvsPlusLibInfo avsPlusLibrary(bool rescan) {
     LibState& s = S();
     std::lock_guard<std::mutex> lk(s.mu);
-    if (!s.searched || rescan) { doSearch(s); s.searched = true; s.lastPoll = nowSec(); }
+    if (!s.searched || rescan) { doSearch(s); s.searched = true; s.lastPoll = steadyNowSec(); }
     return s.info;
 }
 
@@ -211,7 +209,7 @@ bool avsPlusPoll(double minIntervalSec) {
     LibState& s = S();
     std::lock_guard<std::mutex> lk(s.mu);
     if (s.searched && s.info.hasDecoder) return true;
-    const double t = nowSec();
+    const double t = steadyNowSec();
     if (!s.searched || t - s.lastPoll >= minIntervalSec) { doSearch(s); s.searched = true; s.lastPoll = t; }
     return s.info.hasDecoder;
 }
@@ -430,8 +428,8 @@ bool AvsPlusDecoder::receive(AvsPicture& out) {
 bool addonDecoderAvailable(const std::string& name) {
     LibState& s = S(name);
     std::lock_guard<std::mutex> lk(s.mu);
-    if (!s.searched) { doSearch(s); s.searched = true; s.lastPoll = nowSec(); }
-    else if (!s.info.hasDecoder && nowSec() - s.lastPoll >= 3.0) { doSearch(s); s.lastPoll = nowSec(); }
+    if (!s.searched) { doSearch(s); s.searched = true; s.lastPoll = steadyNowSec(); }
+    else if (!s.info.hasDecoder && steadyNowSec() - s.lastPoll >= 3.0) { doSearch(s); s.lastPoll = steadyNowSec(); }
     return s.info.hasDecoder;
 }
 

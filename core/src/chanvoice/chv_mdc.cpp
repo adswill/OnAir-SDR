@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/chanvoice/chv_mdc.h"
+#include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,7 +27,6 @@ uint64_t syncPattern() {
     return p;
 }
 constexpr uint64_t kMask40 = (1ull << 40) - 1;
-int pop(uint64_t v) { int n = 0; while (v) { v &= v - 1; n++; } return n; }
 
 // the 14 byte block as 112 on-air bits: 7 data bytes, 7 parity bytes, interleaved
 void blockBits(const uint8_t d7[7], uint8_t out[112]) {
@@ -160,7 +160,7 @@ void MdcDecoder::feed(const float* x, size_t n) {
             P.reg = (P.reg << 1) | (uint64_t)xbit;
             const double t = now / rate_;
             if (P.state == 0) {
-                if (pop((P.reg ^ pat) & kMask40) <= 3) { P.state = 1; P.got = 0; }
+                if (bits::popcount64((P.reg ^ pat) & kMask40) <= 3) { P.state = 1; P.got = 0; }
             } else {
                 P.blk[P.got++] = (uint8_t)xbit;
                 if (P.got == 112) {

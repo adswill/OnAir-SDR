@@ -4,6 +4,7 @@
 // nRF24L01 screens: the Enhanced ShockBurst frames heard (address, control field, payload as hex and text), the addresses (devices) and the bursts
 // that gave no frame. Receive only. A 2.4 GHz SDR is needed: HackRF (One, Pro), PlutoSDR (extended range), bladeRF, LimeSDR, USRP B200/B210/B205mini.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "i18n/i18n.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/nrf24/nrf24_rx.h"
@@ -26,7 +27,7 @@ void banner(App& a) {
     ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1), "%s", tr("Needs a 2.4 GHz SDR"));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Radios that reach 2.4 GHz and work here: HackRF One / Pro, PlutoSDR (with the extended frequency range), bladeRF, LimeSDR, USRP B200 / B210 / B205mini. Not possible: RTL-SDR (up to 1.7 GHz), Airspy R2 / Mini, SDRplay RSP1A / RSPduo / RSPdx and sound cards."));
     flowNext(8 * gUi);
-    ImGui::TextDisabled("%s", tr("Tune to a channel: 2400 + N MHz (N = 0..125). 250 kbit/s, 1 and 2 Mbit/s are tried together."));
+    { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Tune to a channel: 2400 + N MHz (N = 0..125). 250 kbit/s, 1 and 2 Mbit/s are tried together.")); ImGui::PopTextWrapPos(); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Enhanced ShockBurst frames of nRF24L01(+) chips (wireless mice and keyboards, sensors, toys, RC links). The address is not on the air as such: it is found by trying 3 to 5 byte addresses and accepting a frame whose CRC is valid. A frame with a CRC-8 (less certain than a CRC-16 one) is shown once it is seen three times. Frames of other 2.4 GHz systems (Bluetooth LE, Wi-Fi, Zigbee) are not ESB and give no frame."));
     flowNext(10 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##nrf", tr("Clear"));
@@ -142,10 +143,8 @@ void receiver(App& a) {
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp(tr("Burst"), !on ? 0 : a.rx.nrf24.state >= 1 ? 1 : 0); flowNext(10 * gUi);
     lamp(tr("Frame"), !on ? 0 : a.rx.nrf24.dataValid ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);

@@ -20,9 +20,6 @@ namespace dect2 {
 constexpr double kNfcIsmLoHz = 13.553e6;
 constexpr double kNfcIsmHiHz = 13.567e6;
 
-// True when hz is inside the 13.56 MHz ISM band (the band gate the TX panel should enforce for this mode).
-bool nfcTxFrequencyAllowed(double hz);
-
 // The active-reader generator. rateHz must cover the 847.5 kHz subcarrier of any answer (at least ~2.4 Msps); err is set and nullptr
 // returned when the rate is too low. The waveform is a continuous carrier with a repeating reader command script.
 std::unique_ptr<TxGenerator> makeNfcReaderTxGenerator(const TxRequest& r, double rateHz, std::string& err);

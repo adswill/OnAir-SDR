@@ -26,7 +26,6 @@ void syncLevels(uint32_t w, int* lv) {
 } // namespace
 
 uint32_t syncWord(int net) { return 0x45u << 16 | 0xD2u << 8 | kHash[net & 15]; }
-int networkOfHash(uint8_t h) { for (int i = 0; i < 16; i++) if (kHash[i] == h) return i; return -1; }
 
 void SyncFinder::feed(const float* d, size_t n) {
     // the 16 patterns less their mean, and their energy: the same expressions as worked out per position before (bit for bit)

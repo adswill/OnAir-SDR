@@ -18,6 +18,7 @@
 #include "../transcribe/transcribe_app.h"
 #include "../clips/clips_ui.h"
 #include "dect2/source/converter.h"
+#include "dect2/source/portapack.h"
 #include "dect2/engine/updater.h"
 #include "dect2/hfdig/hfdig_freedv.h"
 #include "fixit.h"
@@ -32,6 +33,7 @@
 #include <filesystem>
 #include <cctype>
 #include <thread>
+#include <future>
 #include "dect2/common/version.h"
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -748,6 +750,29 @@ void recordButton(App& a) {
     ImGui::PopID();
 }
 
+// Under the PortaPack hint: the button that switches it to HackRF mode. A worker sends the command and waits for the radio to come back.
+static void portapackSwitchUi() {
+    using dect2::portapack::Result;
+    struct Done { Result r; std::string err; };
+    static std::future<Done> job;
+    static Done last{Result::Ok, ""};
+    if (job.valid()) {
+        if (job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ImGui::TextDisabled("%s", tr("Switching to HackRF mode...")); return; }
+        last = job.get();
+        if (last.r == Result::Ok) { for (App* o : receiversAll()) refreshDevices(*o); return; }
+    }
+    if (ImGui::SmallButton(tr("Switch to HackRF mode"))) {
+        last = {Result::Ok, ""};
+        job = std::async(std::launch::async, [] { Done d{Result::Ok, ""}; d.r = dect2::portapack::toHackrf(d.err); return d; });
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The PortaPack's screen says HackRF mode. To get its own menu back, press its reset button."));
+    if (last.r == Result::Ok) return;
+    ImGui::PushTextWrapPos(0.0f);
+    if (last.r == Result::NoAccess) ImGui::TextDisabled(tr("OnAir SDR may not use the PortaPack's USB port (%s). Close other programs that use it, or tap HackRF on its own screen."), last.err.c_str());
+    else ImGui::TextDisabled("%s", tr("The PortaPack did not switch. Tap HackRF on its own screen, then press the refresh button next to the radio list."));
+    ImGui::PopTextWrapPos();
+}
+
 void radioMessagesUi(App& a, bool vertical) {
     pollStartError(a);
     const auto msgs = radioMessages(a);
@@ -773,6 +798,7 @@ void radioMessagesUi(App& a, bool vertical) {
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
         fixitUi(a, fixit::lookup(m.text), "fix");
+        if (m.kind == 3 && m.text == dect2::portapack::hint()) portapackSwitchUi();
         ImGui::PopID();
     }
     if (a.devices.size() <= 2) {   // nothing listed: say so and say what helps

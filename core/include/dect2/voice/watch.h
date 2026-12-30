@@ -103,7 +103,6 @@ public:
         return fresh;
     }
     std::vector<WatchEvent> events() const { std::lock_guard<std::mutex> lk(mu_); return std::vector<WatchEvent>(events_.begin(), events_.end()); }   // oldest first
-    void clearEvents() { std::lock_guard<std::mutex> lk(mu_); events_.clear(); seen_.clear(); }
 
     // the history of an entry as the monitors keep it (calls going on and ended), newest first, with durations and recordings
     std::vector<std::pair<std::string, CallEntry>> history(uint32_t entryId, size_t max = 200) const {

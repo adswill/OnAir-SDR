@@ -438,7 +438,6 @@ void AeroSuDecoder::reset() {
 }
 
 namespace {
-std::string hexOf(const std::vector<uint8_t>& v) { return dect2::str::toHex(v.data(), v.size()); }
 std::string stripDots(const std::string& r) {
     size_t i = 0;
     while (i < r.size() && r[i] == '.') i++;
@@ -518,7 +517,7 @@ void AeroSuDecoder::feed(const AeroSu& su, double t, std::vector<AeroAcars>& aca
         m.aesId = doneInfo.aes;
         m.gesId = doneInfo.ges;
         m.labelText = "Non-ACARS user data";
-        m.text = hexOf(doneInfo.data);
+        m.text = str::toHex(doneInfo.data);
         m.crcOk = true;                     // the SU CRCs held; there is no block check to test
         acars.push_back(m);
         return;

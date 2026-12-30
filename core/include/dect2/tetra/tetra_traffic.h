@@ -41,8 +41,4 @@ const uint8_t* tchSBitOrder();
 // The decoder for TetraVoiceSink::setFrameDecoder(); it never looks at encryption (that gate is in processTrafficBurst, before any burst bit is read).
 TrafficFrameDecoder makeTrafficFrameDecoder();
 
-// Bursts decoded / dropped by the CRC since start (all decoders together), for the status text
-uint64_t tchSBurstsOk();
-uint64_t tchSBurstsCrcFailed();
-
 } // namespace dect2::tetra

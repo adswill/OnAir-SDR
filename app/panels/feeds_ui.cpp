@@ -108,9 +108,6 @@ std::string fmtS(const char* fmt, const std::string& st, unsigned long long a, u
 std::string lastSendText(int64_t t) {
     char b[32], o[80]; snprintf(b, sizeof b, "%s", dect2::timefmt::clock(t).c_str()); snprintf(o, sizeof o, tr("last send %s"), b); return o;
 }
-std::string fmtU(const char* fmt, unsigned long long a, unsigned long long b = 0, unsigned long long c = 0, unsigned long long d = 0) {
-    char buf[256]; snprintf(buf, sizeof buf, fmt, a, b, c, d); return buf;
-}
 
 // Aggregator targets for one kind of data (ADS-B or AIS): each row off until its own box is ticked
 void targetRows(dect2::FeedConfig& c, bool ais, bool& changed) {

@@ -65,7 +65,7 @@ size_t filterBlock(const float* b, size_t size, const float* h, int nT, size_t s
 
 void AtvFmDemod::configure(double fs) {
     fs_ = fs;
-    decim_ = std::max(1, (int)std::lround(fs / 10e6));
+    decim_ = std::max(1, (int)std::floor(fs / 9.5e6));
     fv_ = fs / decim_;
     // the video band (a colour subcarrier at 4.43 MHz with its sidebands) passes, what is above 5.4 MHz (the audio subcarriers at 6 MHz and more,
     // and what would fold into the band at 10 Msps) is down by 45 dB

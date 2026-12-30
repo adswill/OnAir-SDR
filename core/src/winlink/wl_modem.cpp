@@ -36,10 +36,6 @@ private:
 };
 } // namespace
 
-double ax25BurstSec(const std::vector<ax25::Frame>& frames, int baud, double gapSec) {
-    return packetSynthBurstSec(genFrames(frames, baud), gapSec);
-}
-
 std::vector<cf32> renderAx25Burst(const std::vector<ax25::Frame>& frames, int baud, double rate, double snrDb, double cfoHz, double gapSec) {
     if (frames.empty()) return {};
     const std::vector<PacketGenFrame> g = genFrames(frames, baud);

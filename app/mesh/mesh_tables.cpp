@@ -66,7 +66,7 @@ void nodeTable(const App& a, bool compact) {
                    n->hasEnv ? resexp::num(n->humidity, 0) : "", n->hasEnv ? resexp::num(n->pressureHpa, 1) : "", meshTime(meshEpoch(t, n->envSec, now)), n->lastHeard >= 0 ? resexp::num(t.timeSec - n->lastHeard, 0) : "", std::to_string(n->packets)}, ep);
         }
         resexp::saveButton(x, "mesh-nodes", note, "svmn");
-        ImGui::SameLine();
+        sameLineIf(ImGui::CalcTextSize(tr("Report...")).x + 2 * ImGui::GetStyle().FramePadding.x);
         if (ImGui::SmallButton(tr("Report..."))) {   // a short text summary: copied to the clipboard and saved as .txt
             char mhz[32];
             snprintf(mhz, sizeof mhz, "  %.3f MHz", a.freqMhz);

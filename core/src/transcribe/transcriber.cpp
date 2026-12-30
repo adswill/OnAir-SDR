@@ -1,4 +1,5 @@
 #include "dect2/common/thread_name.h"
+#include "dect2/common/str.h"
 #include "dect2/transcribe/transcriber.h"
 #include <algorithm>
 #include <cctype>
@@ -12,13 +13,6 @@
 namespace dect2 {
 
 namespace {
-
-std::string trim(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace((unsigned char)s[a])) a++;
-    while (b > a && std::isspace((unsigned char)s[b - 1])) b--;
-    return s.substr(a, b - a);
-}
 
 std::string lettersOnly(const std::string& s) {
     std::string o;
@@ -46,7 +40,7 @@ std::string stripSoundTags(const std::string& s) {
         if (c == 0xE2 && i + 2 < s.size() && (unsigned char)s[i + 1] == 0x99 && ((unsigned char)s[i + 2] == 0xAA || (unsigned char)s[i + 2] == 0xAB)) { i += 2; continue; }   // music notes
         o += (char)c;
     }
-    return trim(o);
+    return str::trimSpace(o);
 }
 
 const std::set<std::string>& junkPhrases() {
@@ -88,7 +82,7 @@ size_t markRepeats(const std::vector<std::string>& w, std::vector<bool>& drop) {
 }  // namespace
 
 std::string filterHallucination(std::string& text, const SpeechResult& r, double durSec, const FilterConfig& c) {
-    std::string t = stripSoundTags(trim(text));
+    std::string t = stripSoundTags(str::trimSpace(text));
     if (t.empty()) return text.empty() ? "empty" : "junk";
     const std::string norm = lettersOnly(t);
     if (norm.empty()) return "junk";
@@ -147,8 +141,6 @@ void Transcriber::setBackend(std::shared_ptr<SpeechBackend> b) {
     if (!backend_) q_.clear();
 }
 
-bool Transcriber::hasBackend() const { std::lock_guard<std::mutex> lk(mu_); return backend_ != nullptr; }
-
 void Transcriber::setOnEntry(std::function<void(const TranscriptEntry&)> cb) { std::lock_guard<std::mutex> lk(cbMu_); onEntry_ = std::move(cb); }
 void Transcriber::setResolver(std::function<std::string(const CallsignHit&)> cb) { std::lock_guard<std::mutex> lk(cbMu_); resolver_ = std::move(cb); }
 
@@ -177,8 +169,6 @@ void Transcriber::shutdown() {
     if (be) be->abort();   // whisper keeps running its decoder otherwise, and the program's statics (ggml's mutex) are gone while it does: a crash at exit
     stopWorkers();
 }
-
-void Transcriber::clearStats() { std::lock_guard<std::mutex> lk(mu_); st_ = TranscriberStats{}; }
 
 bool Transcriber::active() const {
     std::lock_guard<std::mutex> lk(mu_);

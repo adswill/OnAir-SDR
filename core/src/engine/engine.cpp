@@ -189,12 +189,6 @@ void Engine::cpuAccounts() {
     cpuSec_ = cpu::account(p + "second");
 }
 
-double Engine::cpuPercent() const {
-    double s = 0;
-    for (int id : {cpuFront_.load(), cpuSpec_.load(), cpuDec_.load(), cpuSec_.load()}) s += cpu::percent(id);
-    return s;
-}
-
 std::vector<cpu::Usage> Engine::cpuUsage() const {
     std::vector<cpu::Usage> v;
     for (int id : {cpuFront_.load(), cpuSpec_.load(), cpuDec_.load(), cpuSec_.load()}) {
@@ -202,7 +196,7 @@ std::vector<cpu::Usage> Engine::cpuUsage() const {
     }
     return v;
 }
-Engine::~Engine() { stop(); flushResults(); }
+Engine::~Engine() { stop(); if (leftSrc_.joinable()) leftSrc_.join(); flushResults(); }
 
 void Engine::stop() {
     std::lock_guard<std::recursive_mutex> ctl(engineControlMutex());   // never in the middle of a retune on the tuning thread
@@ -234,7 +228,12 @@ void Engine::stop() {
     if (specTh_.joinable()) specTh_.join();
     live_ = false;
     if (src_) {
-        src_->stop(); src_.reset();
+        // a test signal that is still being built ends by itself: the next mode does not wait for it (~Engine does)
+        if (src_->stopLater()) leftSrc_ = namedThread("onair-srcend", [s = std::shared_ptr<IqSource>(std::move(src_)), before = std::make_shared<std::thread>(std::move(leftSrc_))]() mutable {
+            s->stop(); s.reset();
+            if (before->joinable()) before->join();
+        });
+        else { src_->stop(); src_.reset(); }
         char b[160];
         double dur = nSamp_ / std::max(1.0, rate_.load());
         snprintf(b, sizeof b, "source stopped (CPU load: spectrum %.0f%%, receiver %.0f%% of real time)", 100 * tSpec_ / std::max(1e-9, dur), 100 * tRx_ / std::max(1e-9, dur));
@@ -269,6 +268,11 @@ bool Engine::startRecording(const std::string& path, FileFormat fmt, std::string
     { std::lock_guard<std::mutex> lk(tuneMu_); kind = lastDev_.kind; }
     if (!running_ || !src_) { DIAG_DEBUG(402703, "A raw IQ recording was requested while no radio is running, so it is refused."); err = "start the radio first"; return false; }
     if (kind == DeviceInfo::File) { DIAG_DEBUG(990557, "A raw IQ recording was requested while a file is playing, so it is refused."); err = "recording a file playback is not needed: the file is already there"; return false; }
+    if (tvChip_) {
+        DIAG_DEBUG(531846, "A raw IQ recording was requested while the RTL-SDR decodes DVB-T itself, so it is refused.");
+        err = "the RTL-SDR decodes DVB-T itself and sends no samples to record: switch off \"DVB-T by the stick itself\" in the radio settings first";
+        return false;
+    }
     TuneSettings t;
     { std::lock_guard<std::mutex> lk(tuneMu_); t = lastTune_; }
     rec_.setSigmf(recSigmf_, kind == DeviceInfo::Synthetic ? 0.0 : radioTune(t).centerHz, recordingModeId(stdMode_.load()));
@@ -785,8 +789,9 @@ void Engine::bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tL
     if (bwDet_.frames() < 12) return;
     const BandwidthEstimate e = bwDet_.estimate();
     if (e.valid) {
-        bwVote_ = e.bwMhz == bwVote_ ? bwVote_ : e.bwMhz;
-        if (e.bwMhz == bwVote_ && bwDet_.frames() >= 20) {
+        if (bwDet_.frames() == 12 || bwVote_ == 0) bwVote_ = e.bwMhz;   // the first answer; the average has to say the same some frames later
+        else if (e.bwMhz != bwVote_) { bwVote_ = e.bwMhz; bwDet_.reset(); return; }
+        if (bwDet_.frames() >= 20) {
             bwDetected_ = e.bwMhz;
             if (e.bwMhz != bwMhz_) { char b[160]; snprintf(b, sizeof b, "signal is %.2f MHz wide: %.4g MHz channel", e.occupiedMhz, e.bwMhz); log(b); changeBandwidth(e.bwMhz); }
             bwDet_.reset(); bwMark_ = now;

@@ -4,6 +4,7 @@
 // RDS / RBDS data layer, see fm_rds.h.
 #include "dect2/fm/fm_rds.h"
 #include "dect2/common/text_charset.h"
+#include "dect2/common/timecompat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -89,8 +90,6 @@ void putUtf8(std::string& s, uint32_t cp) {
     else if (cp < 0x800) { s += (char)(0xC0 | (cp >> 6)); s += (char)(0x80 | (cp & 0x3F)); }
     else { s += (char)(0xE0 | (cp >> 12)); s += (char)(0x80 | ((cp >> 6) & 0x3F)); s += (char)(0x80 | (cp & 0x3F)); }
 }
-
-double nowSecs() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 } // namespace
 
@@ -271,7 +270,7 @@ void RdsDecoder::block(uint32_t w, uint8_t err, int pos, uint32_t raw) {
     blk_[pos] = (uint16_t)(w >> 10);
     err_[pos] = err;
     if (err == 1) rawHash_ = ((rawHash_ * 0x9E3779B1u) ^ (raw + (uint32_t)pos * 0x4000001u)) | 1u;   // what was received, before the correction
-    if (pos == 3) decodeGroup(blk_, err_, nowSecs(), rawHash_);
+    if (pos == 3) decodeGroup(blk_, err_, systemNowSec(), rawHash_);
 }
 
 bool RdsDecoder::seenBefore(const uint16_t* b, const uint8_t* err, uint32_t raw) {

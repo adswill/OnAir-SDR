@@ -12,6 +12,7 @@
 #include "dect2/common/crc.h"
 #include "dect2/common/bits.h"
 #include "dect2/common/str.h"
+#include "dect2/common/timecompat.h"
 
 namespace dect2 {
 namespace {
@@ -32,7 +33,6 @@ Bits fromStr(const char* s) {
     for (; *s; s++) b.push_back(*s == '1');
     return b;
 }
-int popc(uint32_t v) { return dect2::bits::popcount(v); }
 int bitDiff(const Bits& a, size_t off, const Bits& pat) {
     int n = 0;
     for (size_t i = 0; i < pat.size(); i++) n += ((off + i < a.size() ? a[off + i] : 0) != pat[i]);
@@ -97,7 +97,7 @@ const Bch& bch3545() { static const Bch b(3545, 31, 2); return b; }   // data (A
 int block32(uint32_t& cw, int parityBit, const Bch& b) {
     int e = b.repair(cw, 31);
     if (e < 0) return -1;
-    if (((popc(cw) + parityBit) & 1) == 0) return e;
+    if (((bits::popcount32(cw) + parityBit) & 1) == 0) return e;
     return e >= 2 ? -1 : e + 1;
 }
 
@@ -159,15 +159,12 @@ const Bits& kFillB() { static const Bits b = fromStr("01010100010001011100001011
 void putBlock32(Bits& out, uint32_t data21, const Bch& b) {
     uint32_t cw = b.encode(data21);
     wr(out, cw, 31);
-    out.push_back(popc(cw) & 1);
+    out.push_back(bits::popcount32(cw) & 1);
 }
 
 // ---- time ----
 const double kEra[3] = { 1173325821.0, 1399818235.0, 1739556857.0 };
 const double kEraStart2 = 1425405600.0, kEraStart3 = 1768414080.0;   // 2015-03-03 18:00 and 2026-01-14 18:08 UTC
-double nowUnix() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
 
 // ---- checksums ----
 uint16_t crc16ccitt(const std::vector<uint8_t>& v) { return crc::crc16CcittFalse(v.data(), v.size()); }   // crc-ccitt-false
@@ -954,7 +951,7 @@ bool chaseBlock(Bits& d, const std::vector<float>& rel, const std::vector<int>& 
         for (int j = 0; j < 5; j++) if ((t >> j) & 1) w ^= 1u << (31 - ord[j]);
         uint32_t cw = w >> 1;
         if (block32(cw, (int)(w & 1), bch) < 0) continue;
-        const uint32_t full = (cw << 1) | (uint32_t)(popc(cw) & 1);
+        const uint32_t full = (cw << 1) | (uint32_t)(bits::popcount32(cw) & 1);
         const uint32_t diff = full ^ orig;
         bool ok = true;
         float W = 0;
@@ -1182,7 +1179,7 @@ std::vector<IridiumPagerMessage> IridiumMsgAssembler::feed(const IridiumFrame& f
 
 // ================= public: time and symbol helpers =================
 double iridiumTimeFromLbfc(uint32_t lbfc, double ref) {
-    if (ref <= 0) ref = nowUnix();
+    if (ref <= 0) ref = systemNowSec();
     double best = 0, bd = 1e30;
     for (int i = 2; i >= 0; i--) {
         double t = kEra[i] + lbfc * 0.09;

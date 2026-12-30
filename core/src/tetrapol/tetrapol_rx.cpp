@@ -78,6 +78,8 @@ struct TetrapolReceiver::Impl {
     std::function<void(const std::string&)> log;
     std::function<void(const int16_t*, size_t, int)> pcmOut;
     std::unique_ptr<codec::SpeechCodec> codec;
+    std::vector<int16_t> lastPcm;   // the last speech frame played in this call
+    int gapFrames = 0;              // 20 ms frames of this call without sound since then
     bool codecFromUser = false;
     bool listen = true;
     std::string recFolder;
@@ -326,6 +328,8 @@ struct TetrapolReceiver::Impl {
         for (auto& c : tel.calls) if (c.wavPath == path) c.wavPath.clear();
     }
     void endCall() {
+        lastPcm.clear();
+        gapFrames = 0;
         if (!tel.calls.empty() && tel.calls.front().active) {
             TetrapolCall& c = tel.calls.front();
             c.active = false;
@@ -383,11 +387,29 @@ struct TetrapolReceiver::Impl {
         tp::packPluginFrame(v, damaged, fb);
         tel.voicePassed++;
         const std::vector<int16_t> pcm = codec->decode(std::vector<uint8_t>(fb, fb + sizeof fb));
-        if (pcm.empty()) { statusText = "clear call: the codec returned no audio"; return; }
+        if (pcm.empty()) { gapFrames++; statusText = "clear call: the codec returned no audio"; return; }
         tel.voiceDecoded++;
         c.decoded++;
         statusText = "clear call: decoding";
         const int rate = codec->sampleRate();
+        fillGap(rate);
+        lastPcm = pcm;
+        emit(pcm, rate);
+    }
+
+    // Signalling sent inside a call takes the place of speech frames. Without their 20 ms the sound ran ahead of the call and the output's
+    // buffer ran dry, a pause of 0.8 s each time (#1048): the last frame fades out in the first one, the rest is silence.
+    void fillGap(int rate) {
+        const int n = lastPcm.empty() ? 0 : std::min(gapFrames, 25);
+        gapFrames = 0;
+        for (int i = 0; i < n; i++) {
+            std::vector<int16_t> f(lastPcm.size(), 0);
+            if (i == 0) for (size_t k = 0; k < f.size(); k++) f[k] = (int16_t)(lastPcm[k] * (float)(f.size() - k) / (float)f.size());
+            emit(f, rate);
+        }
+    }
+
+    void emit(const std::vector<int16_t>& pcm, int rate) {
         if (pcmOut) pcmOut(pcm.data(), pcm.size(), rate);
         if (!recFolder.empty()) {
             if (!wav.isOpen()) {
@@ -395,7 +417,7 @@ struct TetrapolReceiver::Impl {
                 snprintf(nm, sizeof nm, "/tetrapol_call_%s_%d.wav", wallStamp().c_str(), callCount);
                 std::error_code xe;
                 wavExisted = std::filesystem::exists(recFolder + nm, xe);
-                if (wav.open(recFolder + nm, rate)) { c.wavPath = wav.path(); tel.wavPath = wav.path(); }
+                if (wav.open(recFolder + nm, rate)) { tel.calls.front().wavPath = wav.path(); tel.wavPath = wav.path(); }
             }
             wav.write(pcm.data(), pcm.size());
         }
@@ -449,6 +471,7 @@ struct TetrapolReceiver::Impl {
                 return;
             }
             tel.dataFrames++;
+            if (gate.active()) gapFrames++;
             const Chan ch = route(&f);
             std::vector<uint8_t> bytes;
             if (assembler(ch).push(f.data, true, bytes)) onBlock(bytes, ch);

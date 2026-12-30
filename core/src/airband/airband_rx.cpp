@@ -230,7 +230,6 @@ struct AirbandReceiver::Impl {
     std::atomic<bool> muted{false}, silent{false};
     std::function<void(int, const float*, size_t)> chanTapSet, chanTap;
     std::shared_ptr<AirbandClipWriter> clips;   // under mu (set), read on the audio thread through a copy
-    std::function<void(const float*, size_t)> mixTapSet, mixTap;
     // receiver thread
     AirbandTelemetry tel;
     double curRate = 0, center = kDefaultDialHz, fi = 0, fc = 0;
@@ -790,7 +789,6 @@ struct AirbandReceiver::Impl {
         for (auto& v : mix) v = std::tanh(v);   // soft limit
         nOut8 = upto;
         nr.process(mix.data(), n);   // no-op while off
-        if (mixTap) mixTap(mix.data(), n);
         if (silent.load()) return;
         pcm.clear();
         up.process(mix.data(), n, pcm);
@@ -873,7 +871,7 @@ void AirbandReceiver::reset() {
 
 void AirbandReceiver::feed(const cf32* x, size_t n) {
     Impl& m = *p_;
-    if (m.tapsReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.chanTap = m.chanTapSet; m.mixTap = m.mixTapSet; }
+    if (m.tapsReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.chanTap = m.chanTapSet; }
     if (m.resetReq.exchange(false)) { m.chanReq = false; m.resetState(); }
     m.takeRequests();
     {
@@ -977,7 +975,6 @@ void AirbandReceiver::setNoiseRemover(bool on, float strength) { p_->nr.setStren
 void AirbandReceiver::setSilent(bool s) { p_->silent = s; }
 void AirbandReceiver::setClipWriter(std::shared_ptr<AirbandClipWriter> w) { std::lock_guard<std::mutex> lk(p_->mu); p_->clips = std::move(w); }
 void AirbandReceiver::setChannelTap(std::function<void(int, const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->chanTapSet = std::move(cb); p_->tapsReq = true; }
-void AirbandReceiver::setMixTap(std::function<void(const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->mixTapSet = std::move(cb); p_->tapsReq = true; }
 
 double airbandUsableSpanHz(double rate) {
     // a channel is in band when |pos| + 12.5 kHz + 7.8 kHz < 0.45 rate; the radio's centre sits tuneOffsetHz above the dial, which is rounded to 25 kHz

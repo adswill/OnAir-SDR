@@ -9,6 +9,7 @@
 // The segment frequencies give the tone grid (the largest spacing on which they all sit, by the vector strength of f / spacing), the span and the
 // number of grid positions used; the segment lengths give the symbol rate.
 #include "dect2/ros/ros_detect.h"
+#include "dect2/dsp/scalar_math.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -31,12 +32,6 @@ const SubModeInfo kSub[] = {
     {"roseme", "ROS EME (VHF)", 0, 50, false, "sigidwiki ROS (50 Hz, 144 MHz EME, 1500 Hz AFC range)"},
     {"ros500", "ROS HF 500 Hz", 0, 500, false, "sigidwiki ROS (narrow 500 Hz version)"},
 };
-
-double median(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-    return v[v.size() / 2];
-}
 
 // three cascaded moving averages of length L (a sinc^3: the neighbours that fold onto the band are 80 dB down), then every L-th sample
 std::vector<cf32> boxDecimate(std::vector<cf32> y, size_t L) {
@@ -155,7 +150,7 @@ Detection detect(const cf32* x, size_t n, double fs, const DetectOptions& o) {
         clean++;
     }
     d.cleanShare = (double)clean / frames;
-    d.purity = median(purities);
+    d.purity = dsp::upperMedian(purities);
     if (clean < 10) { d.why = "no single clear tone in the frames"; return d; }
     d.valid = true;
     // ---- segments: frames on one tone; up to kGap noisy frames inside a segment do not split it

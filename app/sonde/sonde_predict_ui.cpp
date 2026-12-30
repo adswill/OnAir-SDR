@@ -459,19 +459,6 @@ void sondePredict40Tick(const std::vector<dect2::SondeInfo>& sondes) {
     }
 }
 
-// The climb / fall rate of a sonde averaged over the "landing average" window (least squares over the full-rate fixes), for the online
-// prediction request. false when the sonde has no tracker yet or fewer than three fixes.
-// (Kept for callers that show the averaged rate.)
-bool sondeSmoothedVSpeed(const dect2::SondeInfo& s, double& v) {
-    auto& m = E();
-    auto it = m.find(s.serial);
-    if (it == m.end()) return false;
-    const dect2::sondepred::Rates r = it->second.tr.smoothedRates(std::min(60.0, std::max(0.0, plat::prefs().getD("sondeAvgS", 10.0))));
-    if (!r.ok) return false;
-    v = r.vz;
-    return true;
-}
-
 namespace {
 ImU32 palCol(ImVec4 c, float a) { c.w = a; return ImGui::ColorConvertFloat4ToU32(c); }
 }

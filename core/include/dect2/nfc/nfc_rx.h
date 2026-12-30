@@ -60,8 +60,6 @@ public:
     float carrierDb() const { return carrierDb_; }
 
 private:
-    void processReaderEnvelope(const float* env, size_t n, double t0);
-    void processTagSubcarrier(const std::complex<float>* sub, size_t n, double t0);
 
     double fs_ = 0;
     std::function<void(const RawFrame&)> onFrame_;

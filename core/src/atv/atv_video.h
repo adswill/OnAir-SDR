@@ -43,6 +43,8 @@ public:
     void setMirrored(bool on);                       // the channel was found turned round (sound below the vision carrier): L' rather than L
     bool positive() const;                           // the line sync was found with positive modulation (A, C, E, L): the input is negated inside
     void setSlicerWidth(double us);                  // 1.0 normally, 2.4 for a weak signal; restarts the line search
+    bool preEmphasised() const;      // FM video: the burst is several times its size, the transmitter used pre-emphasis that was not undone
+    void setEmphasisUndone(bool on);  // FM video: it is undone already, so a large burst is just a large burst
     void setFmVideo(bool on);                        // FM video (FPV): follow the baseline wander of an AC coupled transmitter
     void setNoiseScale(double s);                    // C/N in 5 MHz = carrier power * s / noise power measured in the video-rate baseband: s = filter noise gain * input rate / 5 MHz
     void process(const float* v, const float* i, const float* q, size_t n);

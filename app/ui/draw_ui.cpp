@@ -31,6 +31,7 @@
 #include "input_map.h"
 #include "../ext/extension.h"
 #include "../memory/mode_bookmark.h"
+#include "../tv/hbbtv_ui.h"
 
 bool gIdentifyDev = false;   // --identify
 void sondePredict40FeedFollow();   // app/sonde/sonde_predict_ui.cpp
@@ -88,9 +89,12 @@ static void tickReceiver(App& a) {
 }
 
 // analog TV (standard 9) and FPV (102): their pictures in the video-only view (#326)
-bool atvFullPicture(App& a, ImVec2 disp); bool atvHasPicture();
+bool atvFullPicture(App& a, ImVec2 disp); bool atvHasPicture(); void atvStage(App& a, ImVec2 box); float atvAspect(const App& a);
+void fpvStage(App& a, ImVec2 box); float fpvAspect(const App& a);
 bool fpvFullPicture(App& a, ImVec2 disp); bool fpvHasPicture();
 bool analogFullPicture(App& a, ImVec2 disp) { return a.rx.standard == 9 ? atvFullPicture(a, disp) : a.rx.standard == 102 ? fpvFullPicture(a, disp) : false; }
+bool analogStage(App& a, ImVec2 box) { if (a.rx.standard == 9) atvStage(a, box); else if (a.rx.standard == 102) fpvStage(a, box); else return false; return true; }
+float analogAspect(const App& a) { return a.rx.standard == 9 ? atvAspect(a) : fpvAspect(a); }
 bool analogHasPicture(const App& a) { return a.rx.standard == 9 ? atvHasPicture() : a.rx.standard == 102 ? fpvHasPicture() : false; }
 
 // F toggles the video-only view; Escape leaves it
@@ -113,7 +117,7 @@ static void videoOnlyWindow(App& a, ImVec2 disp) {
     ImGui::SetNextWindowSize(disp);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));
     ImGui::Begin("##vonly", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    if (a.video.has()) a.video.draw(disp); else if (analogFullPicture(a, disp)) {} else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("no picture - press Esc")); ImGui::PopTextWrapPos(); }
+    if (a.video.has()) { a.video.draw(disp); hbbtv::pictureShown(a, disp); } else if (analogFullPicture(a, disp)) {} else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("no picture - press Esc")); ImGui::PopTextWrapPos(); }
     if (ImGui::IsWindowHovered() && ImGui::IsMouseDoubleClicked(0)) { a.videoOnly = false; if (glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
     ImGui::End();
     ImGui::PopStyleColor();
@@ -257,6 +261,7 @@ void drawUI(App& a, ImVec2 disp, bool draw) {
     }
     tickReceiver(a);
     if (!draw) return;   // a receiver whose tab is not shown: ticked above, not drawn
+    hbbtv::receiverFrame(a);   // the channel's app closes when the channel changes
     dockFrameBegin(a);   // View > Docking: the placement hook (ui2_dock.cpp)
     videoOnlyKeys(a);
     if (a.videoOnly) { videoOnlyWindow(a, disp); return; }

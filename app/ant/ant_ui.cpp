@@ -7,6 +7,7 @@
 #include "../ui/incognito_ui.h"
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "ui/ui_common.h"
 #include "dect2/ant/ant_proto.h"
 #include "dect2/ant/ant_rx.h"
 #include "dect2/ant/ant_tcx.h"
@@ -137,9 +138,11 @@ void sensorView(App& a) {
         if (d->distanceM >= 0) { ImGui::SameLine(0, 16 * gUi); ImGui::Text("%.0f m", d->distanceM); }
     }
     ImGui::PopFont();
+    ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled(tr("%s %u, transmission type %u%s, %s, %.1f dBFS, %llu frames%s"), d->typeName.c_str(), d->deviceNumber, d->transType,
                         d->marker == dect2::ant::kAntPlusMarker ? "" : " (another ANT network)", ago(t.timeSec, d->lastSec).c_str(), d->rssi,
                         (unsigned long long)d->frames, d->pairing ? ", pairing requested" : "");
+    ImGui::PopTextWrapPos();
     const float H = ImGui::GetContentRegionAvail().y;
     valuePlot(a, *d, std::max(120 * gUi, H * 0.45f));
     ImGui::Checkbox(tr("Auto range##antar"), &S.autoRange);
@@ -275,10 +278,8 @@ void receiver(App& a) {
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::AntTelemetry& t = a.rx.ant;
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     lamp("Frames", !on ? 0 : t.state ? 1 : 0); flowNext(10 * gUi);
     ImGui::TextDisabled("|"); flowNext(10 * gUi);
     ImGui::AlignTextToFramePadding();

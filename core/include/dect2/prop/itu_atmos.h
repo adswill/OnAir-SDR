@@ -26,8 +26,6 @@ double gammaOxygenDbKm(double fGHz, double pDryHpa, double eHpa, double tK);   /
 double gammaWaterDbKm(double fGHz, double pDryHpa, double eHpa, double tK);
 // total, from the total pressure (hPa), temperature (K) and water vapour density (g/m3)
 double gammaGasDbKm(double fGHz, double pTotHpa = 1013.25, double tK = 288.15, double rhoGm3 = 7.5);
-// section 2.1: a horizontal (terrestrial) path at one height, A = gamma * d
-double terrestrialGasDb(double fGHz, double dKm, double pTotHpa = 1013.25, double tK = 288.15, double rhoGm3 = 7.5);
 // section 2.2.1: earth station at hStation km, apparent elevation >= 0 degrees, to the top of the atmosphere (100 km), through the P.835
 // reference atmosphere with the surface water vapour density rho0; ray bending from the refractivity of each layer
 double slantGasDb(double fGHz, double hStationKm, double elevDeg, double rho0 = 7.5);

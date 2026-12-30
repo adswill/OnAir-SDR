@@ -1,6 +1,7 @@
 // DVB-S/S2 screens: lock lamps and readouts, constellation and quality plots, the receiver tab, symbol rate and standard controls,
 // and the options of the test signal.
 #include "app.h"
+#include "ui/ui_common.h"
 #include "d40/d40_ui.h"
 #include "ease/ease_ui.h"
 #include "dect2/satmisc/feed_hunter.h"
@@ -194,10 +195,8 @@ void statusRows(App& a, const DvbsTelemetry& t, bool on, bool run, bool standalo
 
 void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
-    lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
+    statusIqLamp(a);
     statusRows(a, a.rx.dvbs, on, run, true);
 }
 

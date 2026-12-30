@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/scan/log_view.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -11,15 +12,6 @@
 namespace dect2::scan::logview {
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-std::string trim(const std::string& s) {
-    const size_t a = s.find_first_not_of(" \t");
-    if (a == std::string::npos) return "";
-    return s.substr(a, s.find_last_not_of(" \t") - a + 1);
-}
 bool has(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
 
 }  // namespace
@@ -31,11 +23,11 @@ std::string freqText(double freqHz) {
 }
 
 bool matches(const LogRow& r, const Query& q) {
-    if (!q.mode.empty() && lower(trim(q.mode)) != lower(r.mode)) return false;
-    const std::string t = lower(trim(q.text));
+    if (!q.mode.empty() && str::lower(str::trimChars(q.mode, " \t")) != str::lower(r.mode)) return false;
+    const std::string t = str::lower(str::trimChars(q.text, " \t"));
     if (t.empty()) return true;
-    if (has(lower(freqText(r.freqHz)), t) || has(lower(r.mode), t)) return true;
-    for (const std::string& tag : r.tags) if (has(lower(tag), t)) return true;
+    if (has(str::lower(freqText(r.freqHz)), t) || has(str::lower(r.mode), t)) return true;
+    for (const std::string& tag : r.tags) if (has(str::lower(tag), t)) return true;
     return false;
 }
 

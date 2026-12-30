@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/marine/marine_incident.h"
+#include "dect2/common/str.h"
 #include "dect2/ais/ais_alerts.h"
 #include "dect2/ais/ais_mid.h"
 #include "dect2/marine/marine_navtex_geo.h"
@@ -18,11 +19,6 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr size_t kAisCap = 30000;
 
-std::string upperOf(const std::string& s) {
-    std::string o = s;
-    for (auto& c : o) c = (char)std::toupper((unsigned char)c);
-    return o;
-}
 bool hasWord(const std::string& hay, const std::string& needle) {   // both upper case; the needle stands as a word
     if (needle.size() < 3) return false;
     for (size_t p = hay.find(needle); p != std::string::npos; p = hay.find(needle, p + 1)) {
@@ -44,7 +40,7 @@ const char* deviceSource(int k) { return k == AIS_MMSI_SART ? "AIS-SART" : k == 
 bool isDevice(uint32_t mmsi) { return isDeviceKind(aisMmsiInfo(mmsi).kind); }
 // "TEST" in the text of the device, or a navigation status other than 14 ("AIS-SART active"): a test transmission (IEC 61097-14: a test sends status 15)
 bool deviceIsTest(const std::string& name, const std::string& dest, int navStatus) {
-    const std::string u = upperOf(name + " " + dest);
+    const std::string u = str::upper(name + " " + dest);
     if (hasWord(u, "TEST")) return true;
     if (hasWord(u, "ACTIVE")) return false;
     return navStatus >= 0 && navStatus != 14;
@@ -210,7 +206,7 @@ void IncidentBoard::joinNavtex(Incident& i, const NavRec& n, double now) {
     if (i.navtex.size() >= 6) return;
     std::string why;
     if (!i.mmsi.empty() && n.upper.find(i.mmsi) != std::string::npos) why = "names the MMSI " + i.mmsi;
-    else if (i.name.size() >= 4 && hasWord(n.upper, upperOf(i.name))) why = "names the vessel " + i.name;
+    else if (i.name.size() >= 4 && hasWord(n.upper, str::upper(i.name))) why = "names the vessel " + i.name;
     if (why.empty() && i.hasPos) {
         for (size_t k = 0; k < n.lat.size(); k++) {
             const double d = aisDistanceNm(i.lat, i.lon, n.lat[k], n.lon[k]);
@@ -421,7 +417,7 @@ void IncidentBoard::onNavtex(const NavtexMessage& m, double now) {
     std::lock_guard<std::mutex> lk(mu_);
     if (!cfg_.enabled || m.text.empty()) return;
     NavRec n;
-    n.m = m; n.utc = now; n.upper = upperOf(m.text);
+    n.m = m; n.utc = now; n.upper = str::upper(m.text);
     if (n.m.text.size() > 4000) n.m.text.resize(4000);
     for (const auto& g : navtexPositions(m.text)) { n.lat.push_back(g.lat); n.lon.push_back(g.lon); n.posText.push_back(g.text); }
     const auto& tab = navtexAreaTable();

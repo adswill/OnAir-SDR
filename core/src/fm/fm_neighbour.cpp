@@ -57,14 +57,20 @@ void FmNeighbourCancel::reset() {
 }
 
 void FmNeighbourCancel::detect(const cf32* x, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        scan_[fill_++] = x[i];
-        if (fill_ < kScanN) continue;
+    for (size_t i = 0; i < n;) {
+        const size_t take = std::min(n - i, (size_t)kScanN - (size_t)fill_);
+        std::copy(x + i, x + i + take, scan_.begin() + (ptrdiff_t)fill_);
+        i += take; fill_ += (decltype(fill_))take;
+        if ((size_t)fill_ < (size_t)kScanN) return;
         fill_ = 0;
+        static const std::vector<float> win = [] {   // once: a cosine per input sample was a tenth of the FM receiver
+            std::vector<float> w((size_t)kScanN);
+            for (int k = 0; k < kScanN; k++) w[(size_t)k] = 0.5f - 0.5f * (float)std::cos(2 * kPi * k / kScanN);
+            return w;
+        }();
         for (int k = 0; k < kScanN; k++) {
-            const float w = 0.5f - 0.5f * (float)std::cos(2 * kPi * k / kScanN);
             const cf32 v = scan_[(size_t)k];
-            sp_[(size_t)k] = std::isfinite(v.real() + v.imag()) ? v * w : cf32(0, 0);
+            sp_[(size_t)k] = std::isfinite(v.real() + v.imag()) ? v * win[(size_t)k] : cf32(0, 0);
         }
         fft_->forward(sp_.data());
         for (int k = 0; k < kScanN; k++) pw_[(size_t)((k + kScanN / 2) % kScanN)] += std::norm(sp_[(size_t)k]);

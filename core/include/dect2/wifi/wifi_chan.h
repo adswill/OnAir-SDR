@@ -26,8 +26,6 @@ bool isDfs(int ch5, int domain = DomAll);             // 5 GHz radar-sharing cha
 const char* unii(int band, int ch);                   // "UNII-1" ... "UNII-4" (5 GHz), "UNII-5" ... "UNII-8" (6 GHz), "" none
 double operatingClassWidth(int opClass);              // MHz of a global operating class used by the Reduced Neighbor Report (131 - 136 are 6 GHz), 0 unknown
 int operatingClassBand(int opClass);                  // 1 for the 5 GHz classes (115 - 130), 2 for 131 - 137, 0 for 2.4 GHz (81 - 84), -1 unknown
-// The 20 MHz primary channel's centre -> the BSS channel's centre, from the segment-0 centre channel (CCFS0) and the width
-double bssCentreMhz(int band, int ccfs0, int primary);
 // The centre channel number (CCFS0) of the 40 / 80 / 160 / 320 MHz channel that contains the 20 MHz primary: 5 GHz blocks start at 36, 44, 52, 60, 100 ...
 // (80 MHz centres 42, 58, 106, 122, 138, 155, 171; 160 MHz centres 50, 114, 163), 6 GHz blocks start at channel 1 and are aligned to their width
 // (802.11-2020 Annex E.1, 802.11ax-2021 Annex E.4). 20 MHz: the primary itself; 0 when the primary has no such block

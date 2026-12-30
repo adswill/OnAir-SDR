@@ -3,6 +3,7 @@
 
 // The pure rules of the remote-control API: see dect2/net/api_policy.h.
 #include "dect2/net/api_policy.h"
+#include "dect2/common/str.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -30,10 +31,8 @@ bool tokenEqual(const std::string& a, const std::string& b) {
     return diff == 0;
 }
 
-static std::string lowerStr(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
-
 std::string extractToken(const std::string& auth, const std::string& query) {
-    if (auth.size() > 7 && lowerStr(auth.substr(0, 7)) == "bearer ") {
+    if (auth.size() > 7 && str::lower(auth.substr(0, 7)) == "bearer ") {
         size_t a = 7, b = auth.size();
         while (a < b && auth[a] == ' ') a++;
         while (b > a && (auth[b - 1] == ' ' || auth[b - 1] == '\r' || auth[b - 1] == '\t')) b--;
@@ -124,7 +123,7 @@ bool pathRefused(const std::string& path) {
     while (i <= path.size()) {
         size_t e = path.find('/', i);
         if (e == std::string::npos) e = path.size();
-        const std::string seg = lowerStr(path.substr(i, e - i));
+        const std::string seg = str::lower(path.substr(i, e - i));
         for (const char* c : contains) if (seg.find(c) != std::string::npos) return true;
         size_t a = 0;   // parts split at - _ .
         while (a <= seg.size()) {

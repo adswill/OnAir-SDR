@@ -180,8 +180,6 @@ namespace {
 
 constexpr double kBlockSec = 0.2;
 
-int64_t wallNow() { return dect2::unixNow(); }
-
 struct Cand { double off; double maxCfo; bool snapped; double raw; };
 
 } // namespace
@@ -222,7 +220,7 @@ struct CellReceiver::Impl {
     }
 
     void event(const std::string& s, double sec) {
-        CellEvent e; e.wallTime = wallNow(); e.sec = sec; e.text = s;
+        CellEvent e; e.wallTime = unixNow(); e.sec = sec; e.text = s;
         tel.events.insert(tel.events.begin(), e);
         if (tel.events.size() > kCellLogMax) tel.events.resize(kCellLogMax);
         if (log) log("cell: " + s);
@@ -389,7 +387,7 @@ struct CellReceiver::Impl {
         if (!t) {
             tel.cells.push_back(CellTower());
             t = &tel.cells.back();
-            t->freqHz = nominal; t->earfcn = ear; t->pci = r.found.pci; t->firstWall = wallNow();
+            t->freqHz = nominal; t->earfcn = ear; t->pci = r.found.pci; t->firstWall = unixNow();
             if (ear >= 0) { const LteBandChoice bc = lteBandFor(nominal, 0); t->band = bc.band; t->bandConfirmed = false; t->bandsAlso = bc.also; }
         }
         t->tdd = r.found.tdd; t->extCp = r.found.extCp;
@@ -399,7 +397,7 @@ struct CellReceiver::Impl {
             t->rsrpDb = r.meas.rsrpDb; t->rsrqDb = r.meas.rsrqDb; t->sinrDb = r.meas.sinrDb; t->pssDb = r.found.pssDb;
             t->cfoHz = actual - (center > 0 ? nominal : cd.off);
             t->clockPpm = r.found.clockPpm;
-            t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+            t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
             if (!wasMbms) {
                 char mb[200];
                 snprintf(mb, sizeof mb, "5G Broadcast: cell %d at %.1f MHz, %.1f MHz wide, SFN %d, SNR %.0f dB", t->pci, nominal / 1e6, cellBwMhz(*t), t->sfn, t->sinrDb);
@@ -412,7 +410,7 @@ struct CellReceiver::Impl {
         t->rsrpDb = r.meas.rsrpDb; t->rsrqDb = r.meas.rsrqDb; t->sinrDb = r.meas.sinrDb; t->pssDb = r.found.pssDb;
         t->cfoHz = actual - (center > 0 ? nominal : cd.off);
         t->clockPpm = r.found.clockPpm;
-        t->lastWall = wallNow(); t->lastSec = sec; t->seen++;
+        t->lastWall = unixNow(); t->lastSec = sec; t->seen++;
         char b[256];
         if (isNew) {
             if (!r.mib.ok) {
@@ -472,7 +470,7 @@ struct CellReceiver::Impl {
             for (const auto& w : bc.warn) {
                 cell::PwsMessage pm;
                 if (!pws[(uint32_t)t->pci].add(w, pm)) continue;
-                const int64_t wall = wallNow();
+                const int64_t wall = unixNow();
                 bool merged = false;
                 for (auto& old : tel.warnings) if (old.messageId == pm.messageId && old.serial == pm.serial && old.sib == pm.sib) { old.cells++; merged = true; break; }
                 if (merged) continue;

@@ -50,7 +50,34 @@ inline void rowSet(uint64_t* row, int i) { row[i >> 6] |= 1ull << (i & 63); }
 inline bool bitAt(const uint8_t* buf, int i) { return (buf[i >> 3] >> (i & 7)) & 1u; }
 inline void bitSet(uint8_t* buf, int i) { buf[i >> 3] |= (uint8_t)(1u << (i & 7)); }
 
+// ---------------------------------------------------------------------------------------------------
+// H is quasi-cyclic: 256 blocks of rows, each block the one before it moved by 36 columns.
+constexpr int kRowBlocks = 256;
+constexpr int kColumnsPerBlock = kLdpcLength / kRowBlocks;
+
+template <int BlockRows, int RowWeight>
+std::vector<uint16_t> allCheckRows(const uint16_t (&firstRows)[BlockRows][RowWeight]) {
+    std::vector<uint16_t> all;
+    all.reserve((size_t)kRowBlocks * BlockRows * RowWeight);
+    for (int block = 0; block < kRowBlocks; block++) {
+        for (const auto& firstRow : firstRows) {
+            for (uint16_t column : firstRow) all.push_back((uint16_t)((column + block * kColumnsPerBlock) % kLdpcLength));
+            std::sort(all.end() - RowWeight, all.end());
+        }
+    }
+    return all;
+}
+
 } // namespace
+
+const uint16_t* ldpcCheckRow(LdpcRate rate, int row) {
+    if (rate == LdpcRate::Half) {
+        static const std::vector<uint16_t> half = allCheckRows(kFirstCheckRowsHalf);
+        return &half[(size_t)row * 6];
+    }
+    static const std::vector<uint16_t> threeQuarters = allCheckRows(kFirstCheckRowsThreeQuarters);
+    return &threeQuarters[(size_t)row * 12];
+}
 
 // ---------------------------------------------------------------------------------------------------
 // The shared per-rate data of the encoder (opaque in the header).
@@ -89,8 +116,9 @@ std::shared_ptr<const LdpcCodeData> buildCodeData(LdpcRate rate) {
     std::vector<uint64_t> inv((size_t)rows * w, 0);    // the identity, to become B^-1
     d->rowInfoStart.assign((size_t)rows + 1, 0);
     for (int r = 0; r < rows; r++) {
+        const uint16_t* checkRow = ldpcCheckRow(rate, r);
         for (int c = 0; c < rowLen; c++) {
-            const int v = (rate == LdpcRate::Half) ? kH1[r][c] : kH3q[r][c];
+            const int v = checkRow[c];
             const int rr = role[v];
             if (rr < 0) throw std::runtime_error("CMMB LDPC: a column of H outside the codeword");
             if (rr < d->nsym) rowSet(&b[(size_t)r * w], rr);
@@ -234,8 +262,9 @@ std::shared_ptr<LdpcDecoderState> buildDecoderState(LdpcRate rate) {
     s->checkEdge.assign((size_t)s->rows * s->deg, 0);
     std::vector<uint8_t> varCount((size_t)kLdpcLength, 0);
     for (int r = 0; r < s->rows; r++) {
+        const uint16_t* checkRow = ldpcCheckRow(rate, r);
         for (int i = 0; i < s->deg; i++) {
-            const int v = (rate == LdpcRate::Half) ? kH1[r][i] : kH3q[r][i];
+            const int v = checkRow[i];
             s->checkVars[(size_t)r * s->deg + i] = (uint16_t)v;
             const int slot = varCount[(size_t)v]++;
             if (slot >= 3) throw std::runtime_error("CMMB LDPC: a column of H heavier than three");

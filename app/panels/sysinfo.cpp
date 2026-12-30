@@ -71,13 +71,6 @@ std::string trim(std::string s) {
 }
 
 #if defined(__APPLE__)
-std::string sysctlText(const char* name) {
-    size_t n = 0;
-    if (sysctlbyname(name, nullptr, &n, nullptr, 0) != 0 || n == 0) return "";
-    std::string s(n, '\0');
-    if (sysctlbyname(name, s.data(), &n, nullptr, 0) != 0) return "";
-    return trim(std::string(s.c_str()));
-}
 long long sysctlNum(const char* name) {
     long long v = 0;
     size_t n = sizeof v;

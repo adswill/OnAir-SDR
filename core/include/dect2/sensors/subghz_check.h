@@ -45,15 +45,4 @@ std::vector<uint8_t> uart8o1(const Row& in, unsigned from = 0);       // start 1
 // Patterns of up to 27 bits for zero, one and an optional (empty) sync, which is skipped
 Row symbolDecode(const Row& in, const Row& zero, const Row& one, const Row& sync, unsigned from = 0);
 
-inline double celsiusToFahrenheit(double c) { return c * 1.8 + 32.0; }
-inline double fahrenheitToCelsius(double f) { return (f - 32.0) / 1.8; }
-inline double kmhToMph(double v) { return v / 1.609344; }
-inline double msToMph(double v) { return v * 3.6 / 1.609344; }
-inline double mmToInch(double v) { return v / 25.4; }
-inline double inchToMm(double v) { return v * 25.4; }
-inline double kpaToPsi(double v) { return v / 6.894757293; }
-inline double psiToKpa(double v) { return v * 6.894757293; }
-inline double hpaToInhg(double v) { return v / 33.8638866667; }
-inline double inhgToHpa(double v) { return v * 33.8638866667; }
-
 }  // namespace dect2::subghz

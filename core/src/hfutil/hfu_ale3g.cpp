@@ -1,5 +1,6 @@
 // 3G-ALE BW0 receiver, PDU reader and test generator; see hfu_ale3g.h. Clean-room from the text of MIL-STD-188-141B Appendix C.
 #include "dect2/hfutil/hfu_ale3g.h"
+#include "dect2/common/bits.h"
 #include "dect2/hfutil/hfu_ale3gbw.h"
 #include "dect2/hfutil/hfu_serial.h"
 #include <algorithm>
@@ -36,8 +37,7 @@ constexpr uint8_t kPn[256] = {
     7,1,1,2,3,6,7,7,6,6,1,2,2,4,1,7,7,5,5,4,7,7,5,0,7,3,7,5,7,7,5,0,6,6,6,1,3,4,4,4,0,3,3,2,1,4,5,4,5,3,1,1,1,2,5,1,7,1,5,7,2,0,0,6};
 
 cf psk8(int n) { const double a = (n & 7) * kPi / 4; return cf((float)std::cos(a), (float)std::sin(a)); }
-inline int par(uint32_t v) { return __builtin_parity(v); }
-int walshChip(int n, int j) { return par((uint32_t)(n & j)) ? 4 : 0; }   // table C-VIII: row n, chip j (0 or 4)
+int walshChip(int n, int j) { return bits::parity32((uint32_t)(n & j)) ? 4 : 0; }   // table C-VIII: row n, chip j (0 or 4)
 
 // C.5.1.2 with the BW0 parameters of table C-VII: for each fetch position, the stuffed (coded) bit index
 const std::vector<int>& bw0Order() {
@@ -169,8 +169,8 @@ std::vector<uint8_t> bw0Encode(uint32_t bits26) {
     std::vector<uint8_t> coded;
     for (int i = 0; i < 26; i++) {
         r = (r >> 1) | ((uint32_t)p[i] << 6);
-        coded.push_back((uint8_t)par(r & 0b1011011u));
-        coded.push_back((uint8_t)par(r & 0b1111001u));
+        coded.push_back((uint8_t)bits::parity32(r & 0b1011011u));
+        coded.push_back((uint8_t)bits::parity32(r & 0b1111001u));
     }
     std::vector<uint8_t> out(52);
     const auto& o = bw0Order();

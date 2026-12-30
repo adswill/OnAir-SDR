@@ -152,7 +152,6 @@ public:
     void setAudioSolo(int id);
     // Focus a single decoded-voice carrier (entry id) across every wideband bank.
     void setVoiceAudioFocus(int mode, int entryId); // 0: mute digital; -1: normal audio
-    bool vfoStatusOf(int id, VfoStatus& s) const;
 
     // test hook: how many identifications were started so far
     int identCount() const;

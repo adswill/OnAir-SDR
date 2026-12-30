@@ -104,7 +104,6 @@ const char* securityName(int s, bool ent) {
 }
 
 namespace {
-void put16(std::vector<uint8_t>& v, unsigned x) { dect2::endian::putLe16(v, x); }
 void putMac(std::vector<uint8_t>& v, const uint8_t* a) { v.insert(v.end(), a, a + 6); }
 void suite(std::vector<uint8_t>& v, const uint8_t oui[3], uint8_t t) { v.insert(v.end(), oui, oui + 3); v.push_back(t); }
 const uint8_t kRsnOui[3] = {0x00, 0x0F, 0xAC}, kMsOui[3] = {0x00, 0x50, 0xF2};
@@ -114,15 +113,15 @@ std::vector<uint8_t> makeBeacon(const ApSpec& s, bool probe, const uint8_t* clie
     static const uint8_t bc[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     std::vector<uint8_t> f;
     f.push_back(probe ? 0x50 : 0x80); f.push_back(0);
-    put16(f, 0);
+    endian::putLe16(f, 0);
     putMac(f, probe && client ? client : bc);
     putMac(f, s.bssid); putMac(f, s.bssid);
-    put16(f, (unsigned)(s.seq & 0xFFF) << 4);
+    endian::putLe16(f, (unsigned)(s.seq & 0xFFF) << 4);
     for (int k = 0; k < 8; k++) f.push_back((uint8_t)(s.tsf >> (8 * k)));
-    put16(f, (unsigned)s.interval);
+    endian::putLe16(f, (unsigned)s.interval);
     unsigned cap = 0x0001 | 0x0020 | 0x0400;   // ESS, short preamble, short slot
     if (s.security != Open && s.security != Owe) cap |= 0x0010;   // privacy
-    put16(f, cap);
+    endian::putLe16(f, cap);
     f.push_back(0);
     if (s.hidden && !probe) f.push_back(0);
     else { f.push_back((uint8_t)s.ssid.size()); f.insert(f.end(), s.ssid.begin(), s.ssid.end()); }
@@ -140,20 +139,20 @@ std::vector<uint8_t> makeBeacon(const ApSpec& s, bool probe, const uint8_t* clie
     }
     auto rsn = [&](std::vector<uint8_t> akms, uint8_t pairwise, bool mfp) {
         std::vector<uint8_t> e;
-        put16(e, 1);
+        endian::putLe16(e, 1);
         suite(e, kRsnOui, pairwise == 2 ? 2 : 4);
-        put16(e, 1); suite(e, kRsnOui, pairwise);
-        put16(e, (unsigned)akms.size());
+        endian::putLe16(e, 1); suite(e, kRsnOui, pairwise);
+        endian::putLe16(e, (unsigned)akms.size());
         for (uint8_t a : akms) suite(e, kRsnOui, a);
-        put16(e, mfp ? 0x0080 | (akms.size() == 1 ? 0x0040 : 0) : 0);   // MFPC, and MFPR when SAE only
+        endian::putLe16(e, mfp ? 0x0080 | (akms.size() == 1 ? 0x0040 : 0) : 0);   // MFPC, and MFPR when SAE only
         f.push_back(48); f.push_back((uint8_t)e.size()); f.insert(f.end(), e.begin(), e.end());
     };
     auto wpa = [&] {
         std::vector<uint8_t> e;
         suite(e, kMsOui, 1);
-        put16(e, 1); suite(e, kMsOui, 2);
-        put16(e, 1); suite(e, kMsOui, 2);
-        put16(e, 1); suite(e, kMsOui, s.enterprise ? 1 : 2);
+        endian::putLe16(e, 1); suite(e, kMsOui, 2);
+        endian::putLe16(e, 1); suite(e, kMsOui, 2);
+        endian::putLe16(e, 1); suite(e, kMsOui, s.enterprise ? 1 : 2);
         f.push_back(221); f.push_back((uint8_t)e.size()); f.insert(f.end(), e.begin(), e.end());
     };
     const uint8_t base = s.enterprise ? 1 : 2;
@@ -173,9 +172,9 @@ std::vector<uint8_t> makeBeacon(const ApSpec& s, bool probe, const uint8_t* clie
 
 std::vector<uint8_t> makeDataFrame(const uint8_t bssid[6], const uint8_t sta[6], size_t payload) {
     std::vector<uint8_t> f = {0x08, 0x42};   // data, from DS, protected
-    put16(f, 44);
+    endian::putLe16(f, 44);
     putMac(f, sta); putMac(f, bssid); putMac(f, bssid);
-    put16(f, 0x120);
+    endian::putLe16(f, 0x120);
     uint32_t x = 0x12345678;
     for (size_t i = 0; i < payload; i++) { x = x * 1664525u + 1013904223u; f.push_back((uint8_t)(x >> 24)); }
     appendFcs(f);

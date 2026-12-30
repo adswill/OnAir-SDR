@@ -16,7 +16,7 @@ A small set of components on top of Dear ImGui (ImGui stays). One theme file, on
 | `sliderValue`, `combo` | value on the track; combo from an array |
 | `panelHeader(title, &open, rightText)` | tool-window header: fold arrow, title, right text, 1 px rule |
 | `sectionHeader`, `collapsingSection` | small heading with a rule; collapsible block |
-| `beginFlow` / `flowItem(w)` / `flowRight(w)` / `endFlow` | wrapping row |
+| `beginFlow` / `flowItem(w)` / `endFlow` | wrapping row |
 | `beginTable` / `endTable` | thin row separators, `rowH` rows |
 | `statusBarBegin` / `statusBarEnd` | bottom bar, 1 px rule on top |
 | `tooltip(text, keyHint)` | hover text with a `[key]` hint |

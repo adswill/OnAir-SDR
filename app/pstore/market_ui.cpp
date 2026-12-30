@@ -282,7 +282,6 @@ void uploadWindow() {
 }
 } // namespace
 
-void pluginMarketOpenUpload() { U.showUpload = true; }
 void pluginMarketShutdown() { U.cancel = true; join(); }
 
 bool pluginMarketPanel(App& a, dp::Manager& mgr, const std::function<void(const std::string&)>& stopIfActive) {

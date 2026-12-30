@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstring>
 #include "dect2/common/diag.h"
+#include "dect2/common/str.h"
 
 namespace dect2::iptv {
 
@@ -26,8 +27,6 @@ bool httpsAvailable() {
 #endif
 }
 const char* httpsMissingText() { return "This build of OnAir SDR has no TLS support, so https:// streams cannot be opened. http:// and udp:// streams work. See docs/IPTV.md."; }
-
-static std::string lc(std::string s) { for (auto& c : s) c = (char)std::tolower((unsigned char)c); return s; }
 
 namespace {
 
@@ -209,7 +208,7 @@ std::unique_ptr<HttpBody> httpOpen(const std::string& urlIn, const HttpOptions& 
             size_t e = head.find("\r\n", p + 2);
             std::string line = head.substr(p + 2, e == std::string::npos ? std::string::npos : e - p - 2);
             const size_t col = line.find(':');
-            if (col != std::string::npos) r.headers[lc(line.substr(0, col))] = trim(line.substr(col + 1));
+            if (col != std::string::npos) r.headers[str::lower(line.substr(0, col))] = trim(line.substr(col + 1));
             p = e;
         }
         r.contentType = r.headers.count("content-type") ? r.headers["content-type"] : "";
@@ -224,7 +223,7 @@ std::unique_ptr<HttpBody> httpOpen(const std::string& urlIn, const HttpOptions& 
         b->pre = std::move(body);
         b->readMs = o.readTimeoutMs;
         b->cancel = o.cancel;
-        b->chunked = r.headers.count("transfer-encoding") && lc(r.headers["transfer-encoding"]).find("chunked") != std::string::npos;
+        b->chunked = r.headers.count("transfer-encoding") && str::lower(r.headers["transfer-encoding"]).find("chunked") != std::string::npos;
         b->remaining = b->chunked ? -1 : r.contentLength;
         return b;
     }

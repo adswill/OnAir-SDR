@@ -1,6 +1,7 @@
 // Satellite beacon receiver parts (see satbeacon_dsp.h).
 #include "dect2/satbeacon/satbeacon_dsp.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -11,8 +12,6 @@ namespace sb {
 
 namespace {
 constexpr double kTwoPi = 6.283185307179586;
-
-double dbOf(double p) { return 10.0 * std::log10(std::max(p, 1e-30)); }
 
 // windowed-sinc low-pass, cutoff as a fraction of the sample rate
 std::vector<float> lowpass(int taps, double cutoff) {
@@ -94,7 +93,7 @@ void LineFinder::analyse() {
     // the spectrum is an average of nAvg_ frames: the median of that sum of exponentials is about (n - 1/3) / n of its mean
     const double noiseMean = med / ((nAvg_ - 1.0 / 3.0) / nAvg_);   // mean |X|^2 of the noise
     const double sigma2 = noiseMean / sumW2_;                  // noise power per sample
-    noiseDbHz_ = dbOf(sigma2 / rate_);
+    noiseDbHz_ = dsp::powerDb(sigma2 / rate_);
     const double bin = rate_ / N;
     auto hzOf = [&](double k) { return (k < N / 2 ? k : k - N) * bin; };
     // max-hold plot, over the noise, from -rate/2 to +rate/2 (fftshifted)
@@ -106,7 +105,7 @@ void LineFinder::analyse() {
             const int idx = (((i * per + j) + N / 2) % N);   // shifted: position 0 = -rate/2 -> bin N/2
             mx = std::max(mx, A[idx]);
         }
-        plot_[i] = (float)(dbOf(mx) - dbOf(noiseMean));
+        plot_[i] = (float)(dsp::powerDb(mx) - dsp::powerDb(noiseMean));
     }
     // narrow lines
     struct C { int k; float a; };
@@ -139,8 +138,8 @@ void LineFinder::analyse() {
         parabola(A[(c.k - 1 + N) % N], A[c.k], A[(c.k + 1) % N], off, pk);
         Line l;
         l.hz = hzOf(c.k + off);
-        l.peakDb = dbOf(pk / (sumW_ * sumW_));
-        l.snrBinDb = dbOf(pk / noiseMean);
+        l.peakDb = dsp::powerDb(pk / (sumW_ * sumW_));
+        l.snrBinDb = dsp::powerDb(pk / noiseMean);
         lines_.push_back(l);
         if ((int)lines_.size() >= kSbLineMax) break;
     }
@@ -548,7 +547,7 @@ void Beacon::pmBlock() {
     for (int i = 0; i < kSbSpecPts; i++) {
         float mx = 0;
         for (int j = 0; j < per; j++) mx = std::max(mx, A[(size_t)std::min(kPmFft / 2 - 1, i * per + j)]);
-        pmPlot_[(size_t)i] = (float)(dbOf(mx) - dbOf(pmNoise_));
+        pmPlot_[(size_t)i] = (float)(dsp::powerDb(mx) - dsp::powerDb(pmNoise_));
     }
     // the subcarrier: searched while none is set, and again when no clock locked for a while
     if (!(nTones_ == 0 || (!clkLock_ && timeS_ - toneSetT_ > 25.0))) return;
@@ -592,7 +591,7 @@ void Beacon::pmBlock() {
     const int nt = two ? 2 : 1;
     if (nt != nTones_ || std::fabs(subHz - subHz_) > 150 || std::fabs(spacing - spacingHz_) > 150) {
         nTones_ = nt; subHz_ = subHz; spacingHz_ = spacing;
-        subDb_ = (float)(dbOf(cand[0].a) - dbOf(pmNoise_));
+        subDb_ = (float)(dsp::powerDb(cand[0].a) - dsp::powerDb(pmNoise_));
         toneSetT_ = timeS_;
         startSub();
     }

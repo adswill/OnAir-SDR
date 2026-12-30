@@ -99,7 +99,6 @@ private:
 
     static bool fail(std::string* e, const char* m) { if (e) *e = m; return false; }
     bool closeFail(std::string* e, const char* m) { if (f_) fclose(f_); f_ = nullptr; return fail(e, m); }
-    static uint32_t be32(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe32(p); }
     static uint32_t be16(const uint8_t* p) { return (uint32_t)dect2::endian::loadBe16(p); }
 
     bool page(uint32_t no, std::vector<uint8_t>& buf) {
@@ -119,14 +118,14 @@ private:
         if (at + local + (overflow ? 4 : 0) > pg.size()) return false;
         out.assign(pg.begin() + at, pg.begin() + at + local);
         if (overflow) {
-            uint32_t next = be32(&pg[at + local]);
+            uint32_t next = endian::loadBe32(&pg[at + local]);
             std::vector<uint8_t> ov;
             int hops = 0;
             while (out.size() < total) {
                 if (next == 0 || ++hops > 1000000 || !page(next, ov)) return false;
                 const size_t take = (size_t)std::min<uint64_t>(total - out.size(), U - 4);
                 out.insert(out.end(), ov.begin() + 4, ov.begin() + 4 + take);
-                next = be32(ov.data());
+                next = endian::loadBe32(ov.data());
             }
         }
         return true;
