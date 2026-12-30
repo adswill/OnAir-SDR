@@ -178,3 +178,5 @@ Notes:
   <https://github.com/AlexandreRouma/SDRPlusPlus/blob/master/android/app/build.gradle>
 - SDR++ PlutoSDR source:
   <https://github.com/AlexandreRouma/SDRPlusPlus/blob/master/source_modules/plutosdr_source/src/main.cpp>
+- PlutoSDR USB-IIO driver: Mayhem Mobile, <https://github.com/RocketGod-git/mayhem-mobile> (GPL-3.0);
+  bench-tested copy in SDR Pro, <https://github.com/chang2005/SDRPro> (GPL-3.0).

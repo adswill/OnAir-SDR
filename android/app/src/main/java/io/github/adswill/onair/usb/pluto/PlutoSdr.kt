@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
-// PlutoSDR USB-IIO receiver adapted from SDR Pro's bench-tested implementation.
+// PlutoSDR USB-IIO receiver adapted from SDR Pro's bench-tested implementation
+// (https://github.com/chang2005/SDRPro, GPL-3.0). SDR Pro's PlutoSdr.kt is an
+// extract of Mayhem Mobile's PlutoSdr.kt (https://github.com/RocketGod-git/mayhem-mobile,
+// GPL-3.0, commit f456455 / v0.9.105) by RocketGod (RocketGod-git); this file is the
+// receive-only port to OnAir's USB and JNI pipeline by Chang Yuhao.
 
 package io.github.adswill.onair.usb.pluto
 
