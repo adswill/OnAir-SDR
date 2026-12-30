@@ -837,6 +837,11 @@ if(DECT2_HAS_CX_LIMITED)
 elseif(DECT2_HAS_COMPLEX_BASIC)
   target_compile_options(dect2core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fcomplex-arithmetic=basic>)
 endif()
+# GCC (Linux, Windows) keeps errno and the trap flags of every square root, comparison and division unless told not to, and so leaves many loops
+# scalar; clang on the Mac never keeps either. Nothing here reads them, and no result changes.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(dect2core PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-fno-math-errno> $<$<COMPILE_LANGUAGE:C,CXX>:-fno-trapping-math>)
+endif()
 if(DECT2_PORTABLE)
   target_compile_definitions(dect2core PUBLIC DECT2_PORTABLE)
 endif()
