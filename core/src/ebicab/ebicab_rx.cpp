@@ -7,9 +7,12 @@
 #include "dect2/ebicab/ebicab_tel.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <complex>
+#include <cstring>
 #include <deque>
 #include <mutex>
 #include <vector>
@@ -33,6 +36,74 @@ std::string bitsHex(const std::vector<uint8_t>& b, size_t maxBits) {
     return s;
 }
 
+// ---------------------------------------------------------------- the front end: mixer and decimating low-pass, real and imaginary parts apart
+
+constexpr int kChunk = 1024;   // input samples per round, the length of the oscillator's table
+
+// Four floats in every copy: GCC takes eight through memory on a processor whose registers hold four. U is the same type in memory, at any address.
+typedef float V4 __attribute__((vector_size(16)));
+typedef float U4 __attribute__((vector_size(16), aligned(4), may_alias));
+#define EBI_LOAD(p) (*(const U4*)(p))
+
+// y = x * table * c; x holds pairs
+DECT2_SIMD_BODY void ebiMixBody(const float* x, const float* tr, const float* ti, float cr, float ci, float* yr, float* yi, int n) {
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const float* q = x + 2 * i;
+        const V4 a = {q[0], q[2], q[4], q[6]}, b = {q[1], q[3], q[5], q[7]};
+        const V4 c = EBI_LOAD(tr + i), d = EBI_LOAD(ti + i);
+        const V4 wr = c * cr - d * ci, wi = c * ci + d * cr;
+        *(U4*)(yr + i) = a * wr - b * wi; *(U4*)(yi + i) = a * wi + b * wr;
+    }
+    for (; i < n; i++) {
+        const float a = x[2 * i], b = x[2 * i + 1], wr = tr[i] * cr - ti[i] * ci, wi = tr[i] * ci + ti[i] * cr;
+        yr[i] = a * wr - b * wi; yi[i] = a * wi + b * wr;
+    }
+}
+DECT2_AVX2_DISPATCH(void, ebiMix, (const float* x, const float* tr, const float* ti, float cr, float ci, float* yr, float* yi, int n), (x, tr, ti, cr, ci, yr, yi, n))
+
+// n outputs, one per D inputs, of a filter whose length is a multiple of 4; also their powers. Returns the sum of the powers.
+DECT2_SIMD_BODY float ebiFirBody(const float* re, const float* im, int D, const float* h, int taps, float* yr, float* yi, float* pw, int n) {
+    float sum = 0;
+    for (int i = 0; i < n; i++, re += D, im += D) {
+        V4 r0 = {}, r1 = {}, i0 = {}, i1 = {};
+        int k = 0;
+        for (; k + 8 <= taps; k += 8) {
+            const V4 a = EBI_LOAD(h + k), b = EBI_LOAD(h + k + 4);
+            r0 += a * EBI_LOAD(re + k); r1 += b * EBI_LOAD(re + k + 4);
+            i0 += a * EBI_LOAD(im + k); i1 += b * EBI_LOAD(im + k + 4);
+        }
+        if (k < taps) { const V4 a = EBI_LOAD(h + k); r0 += a * EBI_LOAD(re + k); i0 += a * EBI_LOAD(im + k); }
+        r0 += r1; i0 += i1;
+        const float a = (r0[0] + r0[1]) + (r0[2] + r0[3]), b = (i0[0] + i0[1]) + (i0[2] + i0[3]);
+        yr[i] = a; yi[i] = b; pw[i] = a * a + b * b; sum += pw[i];
+    }
+    return sum;
+}
+DECT2_AVX2_DISPATCH(float, ebiFir, (const float* re, const float* im, int D, const float* h, int taps, float* yr, float* yi, float* pw, int n), (re, im, D, h, taps, yr, yi, pw, n))
+
+// The angle of (x, y), within 1e-6 rad (Abramowitz and Stegun 4.4.49)
+inline float angleOf(float y, float x) {
+    const float ax = std::fabs(x), ay = std::fabs(y), hi = std::max(ax, ay);
+    if (!(hi > 0)) return 0;
+    const float t = std::min(ax, ay) / hi, u = t * t;
+    float a = t * (1.f + u * (-0.3333314528f + u * (0.1999355085f + u * (-0.1420889944f + u * (0.1065626393f + u * (-0.0752896400f + u * (0.0429096138f + u * (-0.0161657367f + u * 0.0028662257f))))))));
+    if (ay > ax) a = (float)(math::kPi / 2) - a;
+    if (x < 0) a = (float)math::kPi - a;
+    return y < 0 ? -a : a;
+}
+
+// 10 log10(x) of a normal positive number, within 1e-5 dB
+inline float dbOf(float x) {
+    uint32_t b; std::memcpy(&b, &x, 4);
+    const uint32_t k = b - 0x3F3504F3u;                // from sqrt(1/2): the mantissa then lies in [sqrt(1/2), sqrt(2))
+    const int e = (int32_t)k >> 23;
+    b -= (uint32_t)e << 23;
+    float m; std::memcpy(&m, &b, 4);
+    const float s = (m - 1.f) / (m + 1.f), u = s * s;
+    return 3.01029996f * (float)e + 8.68588964f * s * (1.f + u * (1.f / 3 + u * (1.f / 5 + u * (1.f / 7))));
+}
+
 } // namespace
 
 struct EbicabReceiver::Impl {
@@ -43,17 +114,20 @@ struct EbicabReceiver::Impl {
     // front end
     int D = 1;
     double r2 = 0, sps = 6;
-    cf32 rot{1, 0}, rotStep{1, 0};
-    std::vector<float> taps;
-    std::vector<cf32> hist;
-    size_t hpos = 0;
+    std::complex<double> rot{1, 0}, rotBlock{1, 0};   // the oscillator at the start of the table, and its turn over one table
+    std::vector<float> tr, ti;    // the oscillator's table
+    int tpos = 0;
+    std::vector<float> taps;      // in front filled up with zeros to a multiple of 4
+    std::vector<float> re, im;    // taps - 1 mixed samples of the past, then those of the round
+    std::vector<float> yr, yi, pw;
     int dcount = 0;
-    cf32 prev{1, 0};
+    float prevR = 1, prevI = 0;
     uint64_t nIn = 0, nOut = 0, nextReport = 0;
     // slicer
     std::vector<float> box;
     size_t bpos = 0;
-    double bsum = 0;
+    double bsum = 0, boxInv = 1;
+    float dec = 0, phStep = 0, radHz = 0;
     float hi = (float)kDevHz, lo = -(float)kDevHz, ph = -0.5f;
     bool lev = false, prevLev = false;
     // burst
@@ -88,23 +162,28 @@ struct EbicabReceiver::Impl {
         r2 = fs / D;
         sps = r2 / ebicab::kBitRate;
         const int N = (int)(3.5 * fs / 700e3) | 1;
-        taps.assign((size_t)N, 0.f);
+        const size_t pad = (size_t)((4 - N % 4) % 4), Np = (size_t)N + pad;
+        taps.assign(Np, 0.f);
         const double fc = kLowpassHz / fs;
         double sum = 0;
         for (int i = 0; i < N; i++) {
             const double x = i - (N - 1) / 2.0;
             const double s = x == 0 ? 2 * fc : std::sin(2 * math::kPi * fc * x) / (math::kPi * x);
             const double w = 0.54 - 0.46 * std::cos(2 * math::kPi * i / (N - 1));
-            taps[(size_t)i] = (float)(s * w); sum += s * w;
+            taps[pad + (size_t)i] = (float)(s * w); sum += s * w;
         }
         for (auto& t : taps) t = (float)(t / sum);
-        hist.assign((size_t)N * 2, cf32(0, 0)); hpos = 0; dcount = 0;
+        re.assign(Np - 1 + kChunk, 0.f); im.assign(Np - 1 + kChunk, 0.f); dcount = 0;
+        yr.assign((size_t)(kChunk / D + 1), 0.f); yi = yr; pw = yr;
         const double w = -2 * math::kPi * offsetHz / fs;
-        rotStep = cf32((float)std::cos(w), (float)std::sin(w)); rot = cf32(1, 0);
+        tr.resize(kChunk); ti.resize(kChunk);
+        for (int i = 0; i < kChunk; i++) { tr[(size_t)i] = (float)std::cos(w * i); ti[(size_t)i] = (float)std::sin(w * i); }
+        rot = 1; rotBlock = std::polar(1.0, w * kChunk); tpos = 0;
         box.assign((size_t)std::max(1.0, std::round(sps * 0.5)), 0.f); bpos = 0; bsum = 0;
+        boxInv = 1.0 / (double)box.size(); dec = (float)(1.0 / (sps * 40.0)); phStep = (float)(1.0 / sps); radHz = (float)(r2 / (2 * math::kPi));
         hi = (float)kDevHz; lo = -(float)kDevHz; ph = -0.5f; lev = prevLev = false;
         pe = nf = 0; nfInit = false; inBurst = false; below = 0;
-        nIn = nOut = 0; nextReport = 0; prev = cf32(1, 0);
+        nIn = nOut = 0; nextReport = 0; prevR = 1; prevI = 0;
         stream.reset();
         say("Balise: listening for the Eurobalise up-link (FSK around 4.234 MHz, 564.48 kbit/s); EBICab formats are not decoded");
     }
@@ -166,38 +245,53 @@ struct EbicabReceiver::Impl {
         if (stream.bit(b)) onTelegram();
     }
 
-    void sample(const cf32 y) {
-        // discriminator
-        const float d = (float)(std::arg(y * std::conj(prev)) * r2 / (2 * math::kPi));
-        prev = y;
-        const float p = std::norm(y);
-        powAcc += p; powN++;
-        // burst detector
-        pe += (p - pe) * 0.05f;
-        if (!nfInit) { nf = pe; if (nOut > 2000) nfInit = true; }
-        else if (pe < nf) nf += (pe - nf) * 0.01f;
-        else nf += (pe - nf) * 1e-5f;
-        const float on = 8.f * nf + 1e-12f, off = 4.f * nf + 1e-12f;
-        if (!inBurst) {
-            if (nfInit && pe > on) {
-                inBurst = true; below = 0; burstStartOut = nOut; burstId++; telegramsInBurst = 0; burstBits.clear();
-                midSum = 0; midN = 0; stream.reset();
-                hi = (float)kDevHz; lo = -(float)kDevHz; ph = -0.5f; lev = prevLev = false;
-                std::fill(box.begin(), box.end(), 0.f); bsum = 0;
-                burstSnr = (float)(10 * std::log10(std::max(1e-3f, pe / std::max(nf, 1e-20f) - 1)));
-                nBursts++; lastBurstSec = nowSec();
-            }
-            return;
+    float snrNow() const { return dbOf(std::max(1e-3f, pe / std::max(nf, 1e-20f) - 1)); }
+
+    void startBurst() {
+        inBurst = true; below = 0; burstStartOut = nOut; burstId++; telegramsInBurst = 0; burstBits.clear();
+        midSum = 0; midN = 0; stream.reset();
+        hi = (float)kDevHz; lo = -(float)kDevHz; ph = -0.5f; lev = prevLev = false;
+        std::fill(box.begin(), box.end(), 0.f); bsum = 0;
+        burstSnr = snrNow();
+        nBursts++; lastBurstSec = nowSec();
+    }
+
+    // Outputs from i on while there is no burst: only their power counts. Returns the first one that belongs to a burst.
+    int idle(int i, int cnt) {
+        for (; i < cnt && !nfInit; i++) {
+            nOut++;
+            pe += (pw[(size_t)i] - pe) * 0.05f;
+            nf = pe;
+            if (nOut > 2000) nfInit = true;
         }
+        const float* p = pw.data();
+        float e = pe, f = nf;
+        const int i0 = i;
+        bool on = false;
+        while (i < cnt && !on) {
+            e += (p[i++] - e) * 0.05f;
+            f += (e - f) * (e < f ? 0.01f : 1e-5f);
+            on = e > 8.f * f + 1e-12f;
+        }
+        pe = e; nf = f; nOut += (uint64_t)(i - i0);
+        if (on) startBurst();
+        return i;
+    }
+
+    // One output inside a burst, r0 and i0 the one before it
+    void sample(float r, float im1, float r0, float i0, float p) {
+        nOut++;
+        const float d = angleOf(im1 * r0 - r * i0, r * r0 + im1 * i0) * radHz;   // discriminator
+        pe += (p - pe) * 0.05f;
+        nf += (pe - nf) * (pe < nf ? 0.01f : 1e-5f);
+        const float off = 4.f * nf + 1e-12f;
         if (pe < off) { if (++below >= (int)(30e-6 * r2)) { endBurst(); return; } } else below = 0;
-        lastBurstSec = nowSec();
-        burstSnr = 0.98f * burstSnr + 0.02f * (float)(10 * std::log10(std::max(1e-3f, pe / std::max(nf, 1e-20f) - 1)));
+        burstSnr = 0.98f * burstSnr + 0.02f * snrNow();
         snrEma = burstSnr;
         // slicer
         bsum += d - box[bpos]; box[bpos] = d;
         if (++bpos == box.size()) bpos = 0;
-        const float v = (float)(bsum / (double)box.size());
-        const float dec = (float)(1.0 / (sps * 40.0));
+        const float v = (float)(bsum * boxInv);
         if (v > hi) hi = v; else hi += (v - hi) * dec;
         if (v < lo) lo = v; else lo += (v - lo) * dec;
         hi = std::min(hi, 3.f * (float)kDevHz); lo = std::max(lo, -3.f * (float)kDevHz);
@@ -206,27 +300,34 @@ struct EbicabReceiver::Impl {
         lev = v > mid;
         if (lev != prevLev) ph *= 0.75f;
         prevLev = lev;
-        ph += (float)(1.0 / sps);
+        ph += phStep;
         if (ph >= 0.5f) { ph -= 1.f; onBit(lev ? 1 : 0); }
     }
 
     void process(const cf32* x, size_t n) {
-        const size_t N = taps.size();
-        for (size_t i = 0; i < n; i++) {
-            const cf32 m = x[i] * rot;
-            rot *= rotStep;
-            hist[hpos] = m; hist[hpos + N] = m;
-            if (++hpos >= N) hpos = 0;
-            if (++dcount < D) continue;
-            dcount = 0;
-            const cf32* w = &hist[hpos];   // the last N samples, oldest first
-            float ar = 0, ai = 0;
-            for (size_t k = 0; k < N; k++) { ar += taps[k] * w[k].real(); ai += taps[k] * w[k].imag(); }
-            nOut++;
-            sample(cf32(ar, ai));
-        }
-        rot /= std::abs(rot);   // keep the oscillator at unit length
+        const DenormalsOff guard;   // the averages decay towards zero on silence
+        const size_t past = taps.size() - 1;
         nIn += n;
+        while (n > 0) {
+            const int m = (int)std::min<size_t>(n, (size_t)(kChunk - tpos));
+            ebiMix((const float*)x, tr.data() + tpos, ti.data() + tpos, (float)rot.real(), (float)rot.imag(), re.data() + past, im.data() + past, m);
+            x += m; n -= (size_t)m;
+            if ((tpos += m) == kChunk) { tpos = 0; rot *= rotBlock; rot /= std::abs(rot); }
+            const int first = D - 1 - dcount, cnt = (dcount + m) / D;
+            dcount = (dcount + m) % D;
+            if (cnt) {
+                powAcc += ebiFir(re.data() + first, im.data() + first, D, taps.data(), (int)taps.size(), yr.data(), yi.data(), pw.data(), cnt); powN += (uint64_t)cnt;
+                for (int i = 0; i < cnt;) {
+                    if (!inBurst) { i = idle(i, cnt); continue; }
+                    const size_t k = (size_t)i++;
+                    sample(yr[k], yi[k], k ? yr[k - 1] : prevR, k ? yi[k - 1] : prevI, pw[k]);
+                }
+                prevR = yr[(size_t)cnt - 1]; prevI = yi[(size_t)cnt - 1];
+                if (inBurst) lastBurstSec = nowSec();
+            }
+            std::memmove(re.data(), re.data() + m, past * sizeof(float));
+            std::memmove(im.data(), im.data() + m, past * sizeof(float));
+        }
     }
 
     void publish() {

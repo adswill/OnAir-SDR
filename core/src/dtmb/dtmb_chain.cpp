@@ -321,6 +321,9 @@ void FecChain::workerLoop() {
             for (size_t i = 0; i < take; i++) { batch.push_back(std::move(queue_.front())); queue_.pop_front(); }
             gen = generation_;
             running_ += (int)take;
+            // the second decode of a failed word (LdpcCode::Decoder) only while there is time: with half the queue full it would cost words that
+            // do decode their place
+            dec.setSecondTry(lossless_.load() || queue_.size() < kQueueLimit / 2);
         }
         spaceCv_.notify_all();
         const double t0 = nowSec();

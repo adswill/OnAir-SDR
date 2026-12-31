@@ -20,6 +20,7 @@
 #include <cstring>
 #include <memory>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace dect2::cmmb {
@@ -125,7 +126,9 @@ void Fft::inverse(const cf32* in, cf32* out) { fftRun(in, out, true, 1.f / (floa
 struct SyncState {
     std::vector<cf32> wave;      // the 2048 sample sync waveform
     std::vector<cf32> ref;       // its first 256 samples
-    std::vector<double> rho;      // the coherence of the delay-and-multiply over the buffer
+    std::vector<double> rho;      // the coherence of the delay-and-multiply over the buffer; all zero between two searches
+    std::vector<float> sumRe, sumIm, energy;   // of every block of the buffer (kernel::kSumBlock samples)
+    std::vector<std::pair<size_t, size_t>> parts;   // the parts of rho, from .. to, that were worked out
     double waveNorm2 = 0.0;
     size_t skip = 0;             // samples to drop when the search met a beacon whose slot began before the buffer, else 0
     Fft fft;
@@ -157,24 +160,60 @@ struct SyncState {
 // the beacon. The coherence of the two windows is: the sum over the energy of both of them, so that
 // the two copies of the sync - the same waveform - give nearly one at the beacon and the noise stays
 // where it belongs.
-void delayMultiply(const cf32* x, size_t count, std::vector<double>& rho) {
-    rho.assign(count, 0.0);
+//
+// It is worked out only where it can reach kRhoFloor, and stays zero elsewhere. That is decided for a block of positions at once, from sums over
+// blocks of samples: while the window slides through a block the sum changes at most by the products that leave and the ones that come in, and
+// those are at most the root of the energies of the blocks they are made of (Cauchy-Schwarz); the energies of the two windows are at least those
+// of the blocks that stay in them. A limit and not an estimate, so no beacon is missed whatever else is in the samples: next to an impulse the
+// limit is wide and the block is worked out. Noise stays at a third of the floor.
+void delayMultiply(SyncState& st, const cf32* x, size_t count) {
+    constexpr size_t B = (size_t)kernel::kSumBlock, W = (size_t)kSyncLen / B;   // blocks in a window
+    static_assert((size_t)kSyncLen % B == 0);
+    for (const auto& [from, to] : st.parts) std::fill(st.rho.begin() + (std::ptrdiff_t)from, st.rho.begin() + (std::ptrdiff_t)to, 0.0);
+    st.parts.clear();
+    st.rho.resize(count, 0.0);
     if (count < (size_t)(2 * kSyncLen)) return;
-    cf32 acc(0, 0);
-    double e1 = 0, e2 = 0;
-    for (int i = 0; i < kSyncLen; i++) {
-        acc += mul(x[(size_t)(kSyncLen + i)], std::conj(x[(size_t)i]));
-        e1 += std::norm(x[(size_t)(kSyncLen + i)]);
-        e2 += std::norm(x[(size_t)i]);
-    }
-    for (size_t u = (size_t)kSyncLen; u + kSyncLen <= count; u++) {
-        const double den = std::sqrt(e1 * e2);
-        rho[u] = den > 0.0 ? std::abs(acc) / den : 0.0;
-        if (u + kSyncLen >= count) break;
-        // the window slides by one sample: the sample that leaves, the one that comes in
-        acc += mul(x[u + kSyncLen], std::conj(x[u])) - mul(x[u], std::conj(x[u - kSyncLen]));
-        e1 += std::norm(x[u + kSyncLen]) - std::norm(x[u]);
-        e2 += std::norm(x[u]) - std::norm(x[u - kSyncLen]);
+    const size_t blocks = count / B, products = (count - (size_t)kSyncLen) / B;
+    st.sumRe.resize(products); st.sumIm.resize(products); st.energy.resize(blocks);
+    const float *re = st.sumRe.data(), *im = st.sumIm.data(), *e = st.energy.data();
+    kernel::lagSums(flat(x), (size_t)kSyncLen, products, st.sumRe.data(), st.sumIm.data());
+    kernel::energySums(flat(x), blocks, st.energy.data());
+
+    double sr = 0, si = 0, e1 = 0, e2 = 0;   // over the windows that begin with block b: the products, the energy of the later and of the earlier one
+    const size_t places = count - (size_t)(2 * kSyncLen) + 1;   // of the first window; the second begins kSyncLen later
+    for (size_t b = 0; b * B < places; b++) {
+        if (b % W == 0) {   // from the start again now and then: a value beyond the range of a float does not stay in the sums
+            sr = si = e1 = e2 = 0;
+            for (size_t k = b; k < b + W; k++) { sr += re[k]; si += im[k]; e1 += e[k + W]; e2 += e[k]; }
+        } else {
+            sr += (double)re[b + W - 1] - (double)re[b - 1]; si += (double)im[b + W - 1] - (double)im[b - 1];
+            e1 += (double)e[b + 2 * W - 1] - (double)e[b + W - 1]; e2 += (double)e[b + W - 1] - (double)e[b - 1];
+        }
+        if (b + 2 * W < blocks) {
+            const double out = e[b], mid = e[b + W], in = e[b + 2 * W];
+            const double most = std::sqrt(sr * sr + si * si) + std::sqrt(out * mid) + std::sqrt(mid * in);
+            const double least = std::sqrt(std::max(0.0, e1 - mid) * std::max(0.0, e2 - out));
+            // (the thousandth is far more than the rounding; a value that is not finite counts as reaching the floor)
+            if (most == 0 || most * 1.001 < kRhoFloor * least) continue;
+        }
+        double ar = 0, ai = 0, a1 = 0, a2 = 0;
+        for (size_t k = b; k < b + W; k++) { ar += re[k]; ai += im[k]; a1 += e[k + W]; a2 += e[k]; }
+        const size_t end = std::min(places, (b + 1) * B);
+        for (size_t i = b * B; i < end; i++) {
+            const double den = std::sqrt(a1 * a2);
+            const double r = den > 0.0 ? std::sqrt(ar * ar + ai * ai) / den : 0.0;
+            st.rho[i + kSyncLen] = r >= kRhoFloor ? r : 0.0;
+            if (i + 1 == end) break;
+            // the windows slide by one sample: the sample that leaves, the one that comes in
+            const cf32 *a = x + i, *m = a + kSyncLen, *z = m + kSyncLen;
+            const cf32 d = mul(*z, std::conj(*m)) - mul(*m, std::conj(*a));
+            ar += d.real(); ai += d.imag();
+            const double em = std::norm(*m);
+            a1 += (double)std::norm(*z) - em;
+            a2 += em - (double)std::norm(*a);
+        }
+        const size_t from = b * B + kSyncLen, to = end + kSyncLen;
+        if (!st.parts.empty() && st.parts.back().second == from) st.parts.back().second = to; else st.parts.emplace_back(from, to);
     }
 }
 
@@ -194,9 +233,9 @@ bool searchBeacon(SyncState& st, const cf32* x, size_t count, int& slotStart, do
     // The slot that comes first is the one to take: the search stops at the first top that stands out
     // of the noise, not at the strongest one of the buffer (a strong beacon several slots later would
     // win otherwise, and the slots would be skipped).
-    delayMultiply(x, count, st.rho);
+    delayMultiply(st, x, count);
     long u = -1;
-    for (size_t t = (size_t)kSyncLen; t < st.rho.size(); t++) {
+    for (const auto& [from, to] : st.parts) for (size_t t = from; t < to && u < 0; t++) {
         if (st.rho[t] < kRhoFloor) continue;
         // the top of the triangle: the strongest point of its whole width, on both sides
         double best = st.rho[t];

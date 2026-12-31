@@ -5,6 +5,7 @@
 #include "dect2/gnss/gnss_acq.h"
 #include "dect2/common/diag.h"
 #include "dect2/dsp/dsp_compat.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -27,7 +28,6 @@ double gammaThreshold(int m, double p) {
     return 0.5 * (lo + hi);
 }
 
-// Add the power of one 2 ms pair to the sum, moved by `shift` samples (circular): the code drift against the samples since the start of the segment
 // Add the power of one code period alone (no coherent pairs: a data symbol may change between the periods), moved by `shift` samples
 void addPower(float* P, const float* aRe, const float* aIm, int N, int shift) {
     shift = ((shift % N) + N) % N;
@@ -39,19 +39,32 @@ void addPower(float* P, const float* aRe, const float* aIm, int N, int shift) {
     run(0, shift, N - shift);
     run(shift, N, -shift);
 }
-// the largest of P (the first one, when several are equal) and the sum
-void peakAndSum(const float* P, int N, float& bv, int& bn, double& sum) {
-    float hi[8] = {};
-    double s[8] = {};
-    int n = 0;
-    for (; n + 8 <= N; n += 8) for (int l = 0; l < 8; l++) { const float v = P[n + l]; hi[l] = v > hi[l] ? v : hi[l]; s[l] += v; }
-    for (; n < N; n++) { hi[0] = std::max(hi[0], P[n]); s[0] += P[n]; }
-    bv = *std::max_element(hi, hi + 8); bn = 0;
-    if (bv > 0) while (bn < N - 1 && P[bn] != bv) bn++;
-    sum = 0;
-    for (double v : s) sum += v;
+// add the sum of several stretches with the same shift, moved by it (circular)
+void addMoved(float* P, const float* a, int N, int shift) {
+    shift = ((shift % N) + N) % N;
+    for (int n = 0; n < shift; n++) P[n] += a[n + N - shift];
+    for (int n = shift; n < N; n++) P[n] += a[n - shift];
 }
 
+// the largest of P (the first one, when several are equal) and the sum
+DECT2_SIMD_BODY void peakAndSumBody(const float* P, int N, float& bv, int& bn, double& sum) {
+    Vec8f hi = {};
+    sum = 0;
+    for (int n = 0; n < N;) {
+        Vec8f s = {}, v;
+        for (const int e = std::min(N, n + 512); n < e; n += 8) { DECT2_VEC_LOAD(v, P + n); hi = v > hi ? v : hi; s += v; }   // N is a multiple of eight
+        float l[8];
+        DECT2_VEC_STORE(l, s);
+        for (float x : l) sum += x;
+    }
+    float l[8];
+    DECT2_VEC_STORE(l, hi);
+    bv = *std::max_element(l, l + 8); bn = 0;
+    if (bv > 0) while (bn < N - 1 && P[bn] != bv) bn++;
+}
+DECT2_AVX2_DISPATCH(void, peakAndSum, (const float* P, int N, float& bv, int& bn, double& sum), (P, N, bv, bn, sum))
+
+// Add the power of one 2 ms pair to the sum, moved by `shift` samples (circular): the code drift against the samples since the start of the segment
 void addShifted(float* P, const float* aRe, const float* aIm, const float* bRe, const float* bIm, int N, int shift) {
     shift = ((shift % N) + N) % N;
     // P[n] += |a[n - shift] + b[n - shift]|^2
@@ -78,6 +91,8 @@ void GnssAcq::init(const GnssAcqConfig& cfg) {
     codeRe_.assign(cfg.prns.size(), {});
     codeIm_.assign(cfg.prns.size(), {});
     codeValid_.assign(cfg.prns.size(), 0);
+    corr_.init(cfg.fftLog2);
+    transforms_ = 0;
     reset();
 }
 
@@ -117,7 +132,6 @@ void GnssAcq::reset() {
     rounds_ = 0;
     lastCorr_.clear();
     lastPrn_ = 0; lastPeakIdx_ = -1; lastRatio_ = 0; lastDoppler_ = 0;
-    havePrev_ = false;
     idleGap_ = 0; searched_ = 0;
 }
 
@@ -133,7 +147,8 @@ void GnssAcq::captureSegment(const GnssBand& band) {
     const int blocks = blocks_;
     segStart_ = band.end() - (int64_t)blocks * N_;
     nextCapture_ = band.end();
-    data_.resize((size_t)nOff_ * blocks);
+    const int per = cfg_.coherentPairs ? 2 : 1, specs = blocks / per;
+    data_.resize((size_t)nOff_ * specs);
     const float w0 = -2.f * (float)M_PI / (float)cfg_.fsOut;
     std::vector<float> re(N_), im(N_);
     for (int d = 0; d < nOff_; d++) {
@@ -156,8 +171,10 @@ void GnssAcq::captureSegment(const GnssBand& band) {
                 if ((n & 1023) == 1023) { const float m = 1.f / std::sqrt(cr * cr + ci * ci); cr *= m; ci *= m; }
             }
             fftSplit(re.data(), im.data(), cfg_.fftLog2, false);
-            Spec& sp = data_[(size_t)d * blocks + k];
-            sp.re = re; sp.im = im;
+            // two periods that are added in phase are one spectrum: the transform of a sum is the sum of the transforms, whatever the code
+            Spec& sp = data_[(size_t)d * specs + k / per];
+            if (k % per == 0) { sp.re = re; sp.im = im; }
+            else for (int n = 0; n < N_; n++) { sp.re[n] += re[n]; sp.im[n] += im[n]; }
         }
     }
     state_ = 1;
@@ -182,8 +199,7 @@ bool GnssAcq::codeFft(size_t pi) {
 
 int GnssAcq::work(const GnssBand& band, int units, const std::function<bool(int)>& skip, std::vector<GnssAcqHit>& hits) {
     int used = 0;
-    if (tmpRe_.size() != (size_t)N_) { tmpRe_.assign(N_, 0.f); tmpIm_.assign(N_, 0.f); prevRe_.assign(N_, 0.f); prevIm_.assign(N_, 0.f); }
-    if (curP_.size() != (size_t)N_) { curP_.assign(N_, 0.f); prevP_.assign(N_, 0.f); bestP_.assign(N_, 0.f); }
+    if (curP_.size() != (size_t)N_) { curP_.assign(N_, 0.f); moved_.assign(N_, 0.f); prevP_.assign(N_, 0.f); bestP_.assign(N_, 0.f); }
     while (used < units) {
         if (state_ == 0) {
             // a segment of fresh samples: not overlapping the last one
@@ -223,23 +239,21 @@ int GnssAcq::work(const GnssBand& band, int units, const std::function<bool(int)
         std::memset(P, 0, (size_t)N_ * sizeof(float));
         const float* cr = codeRe_[pi].data();
         const float* ci = codeIm_[pi].data();
-        const int sh = ((q % N_) + N_) % N_;
-        for (int k = 0; k < blocks; k++) {
-            const Spec& sp = data_[(size_t)d * blocks + k];
-            // Y[f] = X[f + q] * conj(C[f])
-            float *tr = tmpRe_.data(), *ti = tmpIm_.data();
-            auto run = [&](int g0, int g1, int d) {
-                const float *xr = sp.re.data() + d, *xi = sp.im.data() + d;
-                for (int g = g0; g < g1; g++) { tr[g] = xr[g] * cr[g] + xi[g] * ci[g]; ti[g] = xi[g] * cr[g] - xr[g] * ci[g]; }
-            };
-            run(0, N_ - sh, sh);
-            run(N_ - sh, N_, sh - N_);
-            fftSplit(tmpRe_.data(), tmpIm_.data(), cfg_.fftLog2, true);
-            used++;
-            if (!cfg_.coherentPairs) { addPower(P, tmpRe_.data(), tmpIm_.data(), N_, (int)std::lround(k * drift)); continue; }
-            if ((k & 1) == 0) { std::memcpy(prevRe_.data(), tmpRe_.data(), N_ * sizeof(float)); std::memcpy(prevIm_.data(), tmpIm_.data(), N_ * sizeof(float)); }
-            else addShifted(P, prevRe_.data(), prevIm_.data(), tmpRe_.data(), tmpIm_.data(), N_, (int)std::lround((k - 0.5) * drift));
+        const int per = cfg_.coherentPairs ? 2 : 1, specs = blocks / per;
+        // the code start of each stretch (its middle, for two periods); stretches with the same one are summed before they are moved
+        auto shiftOf = [&](int i) { return (int)std::lround((per == 2 ? 2 * i + 0.5 : (double)i) * drift); };
+        for (int i = 0; i < specs;) {
+            const int shift = shiftOf(i);
+            const bool still = shift % N_ == 0;
+            if (!still) std::fill(moved_.begin(), moved_.end(), 0.f);
+            for (; i < specs && shiftOf(i) == shift; i++) {
+                const Spec& sp = data_[(size_t)d * specs + i];
+                corr_.addPower(sp.re.data(), sp.im.data(), cr, ci, q, still ? P : moved_.data());
+                transforms_++;
+            }
+            if (!still) addMoved(P, moved_.data(), N_, shift);
         }
+        used += blocks;
         float bv = 0; int bn = 0;
         double sum = 0;
         peakAndSum(P, N_, bv, bn, sum);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// NFC / RFID physical layer at 13.56 MHz: recover byte frames from complex baseband (carrier mixed to 0 Hz).
+// NFC / RFID physical layer at 13.56 MHz: recover byte frames from complex baseband (carrier at 0 Hz or at setCarrierOffset()).
 // Receive only; nothing is transmitted here.
 //
 // What it decodes, as far as the public specs allow:
@@ -52,6 +52,7 @@ public:
     explicit Demod(double fs);
     void setFs(double fs);
     double fs() const { return fs_; }
+    void setCarrierOffset(double hz);   // where the carrier sits in the samples given to feed() (0 = at 0 Hz)
     void reset();
     void feed(const std::complex<float>* x, size_t n);
     void setFrameCallback(std::function<void(const RawFrame&)> cb) { onFrame_ = std::move(cb); }

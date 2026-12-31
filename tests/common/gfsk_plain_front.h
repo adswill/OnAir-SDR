@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Front end of the wide GFSK receivers (DECT, ANT): mixer, low-pass FIR (computed only where an output sample needs it), linear interpolation.
+// The sample-by-sample front end that the DECT and ANT receivers once ran on everything: mixer, low-pass FIR (computed only where an output sample
+// needs it), linear interpolation. Its time is the yardstick for what those receivers cost now (core/src/dsp/gfsk_block_front.h).
 #pragma once
+#include "cpu_time.h"
+#include "dect2/common/ring.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/dsp/gen_util.h"
 #include <algorithm>
@@ -77,5 +80,17 @@ struct GfskFront {
         }
     }
 };
+
+// The CPU time it takes for the samples x
+inline double gfskFrontSecs(const std::vector<cf32>& x, double rate, double offset, double outRate, double lengthPerMsps) {
+    GfskFront f; f.start(rate, offset, outRate, lengthPerMsps);
+    float sum = 0;
+    const double t0 = threadCpuSecs();
+    for (const cf32& v : x) { f.input(v.real(), v.imag(), [&sum](std::complex<float> y) { sum += y.real(); }); f.nIn++; }
+    const double t = threadCpuSecs() - t0;
+    static volatile float sink;
+    sink = sink + sum;
+    return t;
+}
 
 } // namespace dect2

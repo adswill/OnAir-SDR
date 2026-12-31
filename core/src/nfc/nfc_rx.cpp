@@ -11,9 +11,13 @@
 // the subcarrier envelope is Manchester-decoded (first half vs second half energy) into bits.
 #include "dect2/nfc/nfc_rx.h"
 #include "dect2/nfc/nfc_proto.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace dect2::nfc {
 
@@ -89,41 +93,206 @@ constexpr float kPauseFrac = 0.4f;      // envelope below this fraction of the f
                                         // a tag's weaker load modulation never dips this far, so the two are told apart)
 }
 
+// ---------------------------------------------------------------- the per-sample kernels
+// Four floats at a time in both copies: a sample's two complex filter values fill one vector, and GCC keeps four floats in a register
+// everywhere. Memory is read and written through FourU, at any address.
+namespace {
+typedef float Four __attribute__((vector_size(16)));
+typedef float FourU __attribute__((vector_size(16), aligned(4), may_alias));
+#define NFC_LOAD(p) (*(const FourU*)(p))
+#define NFC_STORE(p, v) (*(FourU*)(p) = (v))
+#if defined(__clang__) || __GNUC__ >= 12
+#define NFC_SHUFFLE(a, b, i, j, k, l) __builtin_shufflevector(a, b, i, j, k, l)
+#else
+typedef int FourI __attribute__((vector_size(16)));
+#define NFC_SHUFFLE(a, b, i, j, k, l) __builtin_shuffle(a, b, FourI{i, j, k, l})
+#endif
+
+DECT2_SIMD_BODY Four sqrt4(Four v) {
+#if defined(__SSE2__)
+    return (Four)_mm_sqrt_ps((__m128)v);
+#elif defined(__aarch64__)
+    return (Four)vsqrtq_f32((float32x4_t)v);
+#else
+    for (int k = 0; k < 4; k++) v[k] = std::sqrt(v[k]);
+    return v;
+#endif
+}
+
+// mag[i] = |x[i]|, x as re, im pairs
+DECT2_SIMD_BODY void magnitudesBody(const float* x, float* mag, size_t n) {
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const Four a = NFC_LOAD(x + 2 * i), b = NFC_LOAD(x + 2 * i + 4);
+        const Four re = NFC_SHUFFLE(a, b, 0, 2, 4, 6), im = NFC_SHUFFLE(a, b, 1, 3, 5, 7);
+        NFC_STORE(mag + i, sqrt4(re * re + im * im));
+    }
+    for (; i < n; i++) mag[i] = std::sqrt(x[2 * i] * x[2 * i] + x[2 * i + 1] * x[2 * i + 1]);
+}
+DECT2_AVX2_DISPATCH(void, magnitudes, (const float* x, float* mag, size_t n), (x, mag, n))
+
+// Both subcarrier detectors at once: x times the table (rot = cos, sin of A, cos, sin of V; rotJ = the same times j), then three one-pole
+// low-passes held in lp (12 floats: re, im of A and of V for each pole). y gets the last pole, four floats per sample.
+DECT2_SIMD_BODY void subcarriersBody(const float* x, const float* rot, const float* rotJ, const float* alpha, float* lp, float* y, size_t n) {
+    const Four a = NFC_LOAD(alpha), b = 1.f - a;
+    Four l0 = NFC_LOAD(lp), l1 = NFC_LOAD(lp + 4), l2 = NFC_LOAD(lp + 8);
+    for (size_t i = 0; i < n; i++) {
+        l0 = l0 * b + (NFC_LOAD(rot + 4 * i) * x[2 * i] + NFC_LOAD(rotJ + 4 * i) * x[2 * i + 1]) * a;
+        l1 = l1 * b + l0 * a;
+        l2 = l2 * b + l1 * a;
+        NFC_STORE(y + 4 * i, l2);
+    }
+    NFC_STORE(lp, l0); NFC_STORE(lp + 4, l1); NFC_STORE(lp + 8, l2);
+}
+DECT2_AVX2_DISPATCH(void, subcarriers, (const float* x, const float* rot, const float* rotJ, const float* alpha, float* lp, float* y, size_t n), (x, rot, rotJ, alpha, lp, y, n))
+
+// the two magnitudes of each y of subcarriers()
+DECT2_SIMD_BODY void subMagnitudesBody(const float* y, float* sa, float* sv, size_t n) {
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        const Four p = NFC_LOAD(y + 4 * i), q = NFC_LOAD(y + 4 * i + 4), r = NFC_LOAD(y + 4 * i + 8), s = NFC_LOAD(y + 4 * i + 12);
+        const Four p2 = p * p, q2 = q * q, r2 = r * r, s2 = s * s;
+        const Four u = NFC_SHUFFLE(p2, q2, 0, 2, 4, 6) + NFC_SHUFFLE(p2, q2, 1, 3, 5, 7);   // A, V, A, V of two samples
+        const Four w = NFC_SHUFFLE(r2, s2, 0, 2, 4, 6) + NFC_SHUFFLE(r2, s2, 1, 3, 5, 7);
+        NFC_STORE(sa + i, sqrt4(NFC_SHUFFLE(u, w, 0, 2, 4, 6)));
+        NFC_STORE(sv + i, sqrt4(NFC_SHUFFLE(u, w, 1, 3, 5, 7)));
+    }
+    for (; i < n; i++) {
+        const float* v = y + 4 * i;
+        sa[i] = std::sqrt(v[0] * v[0] + v[1] * v[1]); sv[i] = std::sqrt(v[2] * v[2] + v[3] * v[3]);
+    }
+}
+DECT2_AVX2_DISPATCH(void, subMagnitudes, (const float* y, float* sa, float* sv, size_t n), (y, sa, sv, n))
+
+typedef double Two __attribute__((vector_size(16)));
+
+// The three running levels. Each is a one-pole follower with one speed up and another down: the step is the smaller (the field: the larger)
+// of the two candidate steps, which is the right one by the sign of the difference. No branch, as noise would make it a coin toss. The
+// field is held negated so that the three share the operation.
+DECT2_SIMD_BODY void followLevelsBody(const float* mag, const float* sa, const float* sv, double* st, float* level, float* na, float* nv, size_t n) {
+    const Two fUp = {0.05, 0.05}, fDown = {0.0005, 0.0005};       // field level: attack fast on high, decay slow
+    const Two nDown = {0.01, 0.01}, nUp = {0.0002, 0.0002};       // the detectors' own noise: follows a fall at once and a rise slowly, so an answer (a few ms at most) does not lift it
+    Two f = {-st[0], 0}, q = {st[1], st[2]};
+    for (size_t i = 0; i < n; i++) {
+        const Two df = Two{-(double)mag[i], 0} - f, dq = Two{(double)sa[i], (double)sv[i]} - q;
+        const Two f1 = df * fUp, f2 = df * fDown, q1 = dq * nDown, q2 = dq * nUp;
+        f += f1 < f2 ? f1 : f2;
+        q += q1 < q2 ? q1 : q2;
+        level[i] = (float)-f[0]; na[i] = (float)q[0]; nv[i] = (float)q[1];
+    }
+    st[0] = -f[0]; st[1] = q[0]; st[2] = q[1];
+}
+DECT2_AVX2_DISPATCH(void, followLevels, (const float* mag, const float* sa, const float* sv, double* st, float* level, float* na, float* nv, size_t n), (mag, sa, sv, st, level, na, nv, n))
+
+// active[i] = 1 where the field pauses (reader) or a subcarrier stands clear of the field and of the detector's noise (tag); returns their number
+DECT2_SIMD_BODY size_t findActivityBody(const float* mag, const float* sa, const float* sv, const float* level, const float* na, const float* nv, int* active, size_t n) {
+    size_t i = 0;
+    int count = 0;
+    typedef int Int4 __attribute__((vector_size(16)));
+    typedef int Int4U __attribute__((vector_size(16), aligned(4), may_alias));
+    Int4 sum = {};
+    for (; i + 4 <= n; i += 4) {
+        const Four l = NFC_LOAD(level + i), gate = l * 0.05f, a = NFC_LOAD(sa + i), v = NFC_LOAD(sv + i);
+        const Int4 pause = (Int4)(l > 1e-6f) & (Int4)(NFC_LOAD(mag + i) < l * kPauseFrac);
+        const Int4 subA = (Int4)(a > gate) & (Int4)(a > NFC_LOAD(na + i) * 4.f), subV = (Int4)(v > gate) & (Int4)(v > NFC_LOAD(nv + i) * 4.f);
+        const Int4 on = (pause | subA | subV) & 1;
+        *(Int4U*)(active + i) = on;
+        sum += on;
+    }
+    for (int k = 0; k < 4; k++) count += sum[k];
+    for (; i < n; i++) {
+        const float gate = level[i] * 0.05f;
+        active[i] = (level[i] > 1e-6f && mag[i] < level[i] * kPauseFrac) || (sa[i] > gate && sa[i] > na[i] * 4.f) || (sv[i] > gate && sv[i] > nv[i] * 4.f);
+        count += active[i];
+    }
+    return (size_t)count;
+}
+DECT2_AVX2_DISPATCH(size_t, findActivity, (const float* mag, const float* sa, const float* sv, const float* level, const float* na, const float* nv, int* active, size_t n), (mag, sa, sv, level, na, nv, active, n))
+
+// the largest of the n values at p and `from`; with sign = -1 the largest of -v
+float largest(const float* p, size_t n, float from, float sign = 1.f) {
+    Four m = {from, from, from, from};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) { const Four x = NFC_LOAD(p + i) * sign; m = x > m ? x : m; }
+    float out = from;
+    for (int k = 0; k < 4; k++) out = std::max(out, (float)m[k]);
+    for (; i < n; i++) out = std::max(out, p[i] * sign);
+    return out;
+}
+float largest(const std::vector<float>& v, float from, float sign = 1.f) { return largest(v.data(), v.size(), from, sign); }
+}  // namespace
+
 struct Demod::State {
-    double fs = 0;
-    // carrier / field envelope smoothing
-    double fieldLevel = 0;              // slow running maximum of |x| (the un-paused field)
-    double noiseA = 0, noiseV = 0;      // running level of the two subcarrier detectors while nothing is happening: the quantisation / thermal noise they show
+    static constexpr size_t kTab = 256;   // samples of the mixer table, and the longest stretch worked on at a time
+    double fs = 0, offset = 0;
+    // Running levels: [0] the field, a slow maximum of |x| (the un-paused field); [1], [2] the A and V subcarrier detectors while nothing
+    // is happening, which is the quantisation / thermal noise they show.
+    double levels[3] = {};
     // subcarrier mixers (Type A/B at 847.5 kHz, 15693 at 423.75 kHz), each with a 3-pole low-pass after the down-mix so the carrier
     // leakage at the (negative) subcarrier image is well below the detection threshold while the data band passes.
-    double phA = 0, phV = 0;
-    std::complex<float> lpA[3]{}, lpV[3]{};
-    double alphaA = 0.2, alphaV = 0.1;
+    // The table always starts at phase 0: when it wraps, the poles are turned back by the phase it covered instead, as only their
+    // magnitude is used.
+    float rot[4 * kTab], rotJ[4 * kTab];
+    double stepA = 0, stepV = 0;        // radians per sample
+    size_t pos = 0;                     // place in the table
+    float lp[12] = {};
+    float alpha[4] = {0.2f, 0.2f, 0.1f, 0.1f};
+    float peakSub = 0, peakField = 0;   // the largest since the last reset, linear
     // burst capture
-    std::vector<float> env;             // field envelope, |x| smoothed
+    std::vector<float> env;             // field envelope, |x|
     std::vector<float> subA;            // 847.5 kHz subcarrier magnitude
     std::vector<float> subV;            // 423.75 kHz subcarrier magnitude
     bool inBurst = false;
     size_t idleRun = 0;
     double sampleTime = 0;              // absolute time of env[0..]
     uint64_t sampleIdx = 0;
+
+    void restartTable() {               // table place back to 0, the poles turned so that their phase against the table is unchanged
+        const std::complex<float> back[2] = {std::complex<float>(std::polar(1.0, -stepA * (double)pos)), std::complex<float>(std::polar(1.0, -stepV * (double)pos))};
+        for (int k = 0; k < 6; k++) {
+            const std::complex<float> v = std::complex<float>(lp[2 * k], lp[2 * k + 1]) * back[k & 1];
+            lp[2 * k] = v.real(); lp[2 * k + 1] = v.imag();
+        }
+        pos = 0;
+    }
+    void makeTable() {
+        restartTable();
+        const double w = fs > 0 ? -2.0 * 3.14159265358979 / fs : 0;
+        stepA = w * (kSubA + offset); stepV = w * (kSubV + offset);
+        for (size_t i = 0; i < kTab; i++) {
+            const double a = stepA * (double)i, v = stepV * (double)i;
+            float* r = rot + 4 * i; float* j = rotJ + 4 * i;
+            r[0] = (float)std::cos(a); r[1] = (float)std::sin(a); r[2] = (float)std::cos(v); r[3] = (float)std::sin(v);
+            j[0] = -r[1]; j[1] = r[0]; j[2] = -r[3]; j[3] = r[2];
+        }
+    }
 };
 
 Demod::Demod(double fs) : st_(std::make_shared<State>()) { setFs(fs); }
 
 void Demod::setFs(double fs) {
-    st_->fs = fs;
+    State& s = *st_;
+    s.fs = fs;
     // Type A/B path passes the ~106 kbit/s data (cutoff ~160 kHz); ISO 15693 path passes the ~26 kbit/s data (cutoff ~55 kHz). Both
     // reject their subcarrier-frequency carrier leakage by about -45 dB across three poles.
-    st_->alphaA = fs > 0 ? 1.0 - std::exp(-2.0 * 3.14159265358979 * 160e3 / fs) : 0.2;
-    st_->alphaV = fs > 0 ? 1.0 - std::exp(-2.0 * 3.14159265358979 * 55e3 / fs) : 0.1;
+    s.alpha[0] = s.alpha[1] = fs > 0 ? (float)(1.0 - std::exp(-2.0 * 3.14159265358979 * 160e3 / fs)) : 0.2f;
+    s.alpha[2] = s.alpha[3] = fs > 0 ? (float)(1.0 - std::exp(-2.0 * 3.14159265358979 * 55e3 / fs)) : 0.1f;
+    s.makeTable();
     reset();
+}
+
+void Demod::setCarrierOffset(double hz) {
+    State& s = *st_;
+    if (hz == s.offset) return;
+    s.offset = hz;
+    s.makeTable();
 }
 
 void Demod::reset() {
     State& s = *st_;
-    s.fieldLevel = 0; s.noiseA = s.noiseV = 0; s.phA = s.phV = 0;
-    for (int i = 0; i < 3; i++) { s.lpA[i] = {0,0}; s.lpV[i] = {0,0}; }
+    std::fill(std::begin(s.levels), std::end(s.levels), 0.0);
+    s.peakSub = s.peakField = 0;
+    std::fill(std::begin(s.lp), std::end(s.lp), 0.f);
     s.env.clear(); s.subA.clear(); s.subV.clear();
     s.inBurst = false; s.idleRun = 0; s.sampleTime = 0; s.sampleIdx = 0;
     peakSubDb_ = -200; carrierDb_ = -200;
@@ -147,7 +316,7 @@ static bool tagFramePlausible(const std::vector<uint8_t>& b, bool parityOk, size
 static std::vector<uint8_t> manchesterBits(const std::vector<float>& e, double spEtu, float* contrast = nullptr) {
     double cSum = 0; int cN = 0;
     if (contrast) *contrast = 0;
-    float peak = 0; for (float v : e) peak = std::max(peak, v);
+    const float peak = largest(e, 0.f);
     if (peak <= 0 || spEtu < 2) return {};
     const float th = peak * 0.3f;
     size_t start = 0; while (start < e.size() && e[start] < th) start++;
@@ -181,10 +350,7 @@ static void decodeBurst(const std::function<void(const RawFrame&)>& onFrame, dou
     if (spEtu < 4) return;
     if (fieldLevel < kMinField) return;   // no carrier: the 'pauses' and 'subcarriers' of a bare noise floor are not frames
 
-    float subAPk = 0, subVPk = 0, envMin = fieldLevel;
-    for (float v : subA) subAPk = std::max(subAPk, v);
-    for (float v : subV) subVPk = std::max(subVPk, v);
-    for (float v : env) envMin = std::min(envMin, v);
+    const float subAPk = largest(subA, 0.f), subVPk = largest(subV, 0.f), envMin = -largest(env, -fieldLevel, -1.f);
     // A reader (PCD) frame drives the field to ~0 during its pauses; a tag (PICC) answer keeps the field on and adds a subcarrier.
     const bool hasPause = fieldLevel > 0 && envMin < fieldLevel * kPauseFrac;
 
@@ -226,11 +392,16 @@ static void decodeBurst(const std::function<void(const RawFrame&)>& onFrame, dou
     // --- reader burst: find the pauses ---
     const float th = fieldLevel * kPauseFrac;
     std::vector<size_t> pauseCentre;
-    bool below = false; size_t startIdx = 0;
+    std::vector<size_t> edge(env.size() + 1);   // where the envelope crosses th, down and up in turn; written without a branch, as noise crosses it at random
+    size_t edges = 0;
+    bool below = false;
     for (size_t i = 0; i < env.size(); i++) {
-        if (env[i] < th && !below) { below = true; startIdx = i; }
-        else if (env[i] >= th && below) { below = false; pauseCentre.push_back((startIdx + i) / 2); }
+        const bool now = env[i] < th;
+        edge[edges] = i;
+        edges += (size_t)(now != below);
+        below = now;
     }
+    for (size_t k = 0; k + 1 < edges; k += 2) pauseCentre.push_back((edge[k] + edge[k + 1]) / 2);
     if (pauseCentre.empty()) return;
 
     // ISO 15693 1-of-4: pauses are ~spEtu wide spaced ~8*spEtu (75.5 us). Heuristic: the gap between the first two pauses.
@@ -303,50 +474,71 @@ static void decodeBurst(const std::function<void(const RawFrame&)>& onFrame, dou
 void Demod::feed(const std::complex<float>* x, size_t n) {
     State& s = *st_;
     if (s.fs <= 0 || !onFrame_) { return; }
-    const double stepA = -2.0 * 3.14159265358979 * kSubA / s.fs;
-    const double stepV = -2.0 * 3.14159265358979 * kSubV / s.fs;
-    for (size_t i = 0; i < n; i++) {
-        const std::complex<float> xi = x[i];
-        const float mag = std::abs(xi);
-        // slow field level (attack fast on high, decay slow)
-        if (mag > s.fieldLevel) s.fieldLevel += (mag - (float)s.fieldLevel) * 0.05f;
-        else s.fieldLevel += (mag - (float)s.fieldLevel) * 0.0005f;
-        // subcarrier down-mix + one-pole LP
-        const std::complex<float> rotA((float)std::cos(s.phA), (float)std::sin(s.phA));
-        const std::complex<float> rotV((float)std::cos(s.phV), (float)std::sin(s.phV));
-        s.phA += stepA; if (s.phA < -3.14159265) s.phA += 6.2831853;
-        s.phV += stepV; if (s.phV < -3.14159265) s.phV += 6.2831853;
-        std::complex<float> ya = xi * rotA; for (int k = 0; k < 3; k++) { s.lpA[k] += (ya - s.lpA[k]) * (float)s.alphaA; ya = s.lpA[k]; }
-        std::complex<float> yv = xi * rotV; for (int k = 0; k < 3; k++) { s.lpV[k] += (yv - s.lpV[k]) * (float)s.alphaV; yv = s.lpV[k]; }
-        const float sa = std::abs(s.lpA[2]), sv = std::abs(s.lpV[2]);
-        if (sa > 0 && 20.f*std::log10(sa) > peakSubDb_) peakSubDb_ = 20.f*std::log10(sa);
-        if ((float)s.fieldLevel > 0 && 20.f*std::log10((float)s.fieldLevel) > carrierDb_) carrierDb_ = 20.f*std::log10((float)s.fieldLevel);
+    DenormalsOff flush;
+    const size_t idleMax = (size_t)(kIdleEtu * s.fs * kEtu), burstMax = (size_t)(s.fs * 0.02);   // safety cap ~20 ms
+    float mag[State::kTab], sa[State::kTab], sv[State::kTab], y[4 * State::kTab], level[State::kTab], na[State::kTab], nv[State::kTab];
+    int active[State::kTab];
+    auto publishPeaks = [&] {
+        if (s.peakSub > 0) peakSubDb_ = std::max(peakSubDb_, 20.f * std::log10(s.peakSub));
+        if (s.peakField > 0) carrierDb_ = std::max(carrierDb_, 20.f * std::log10(s.peakField));
+    };
+    while (n > 0) {
+        const size_t m = std::min(n, State::kTab - s.pos);
+        const float* xf = reinterpret_cast<const float*>(x);
+        magnitudes(xf, mag, m);
+        subcarriers(xf, s.rot + 4 * s.pos, s.rotJ + 4 * s.pos, s.alpha, s.lp, y, m);
+        subMagnitudes(y, sa, sv, m);
+        s.pos += m;
+        if (s.pos == State::kTab) s.restartTable();
 
-        // activity: a pause (reader) or subcarrier (tag)
-        const bool pause = s.fieldLevel > 1e-6 && mag < (float)s.fieldLevel * kPauseFrac;
-        if (s.fieldLevel > 1e-6) {   // the detectors' own noise: follows a fall at once and a rise slowly, so an answer (a few ms at most) does not lift it
-            if (s.noiseA == 0) { s.noiseA = sa; s.noiseV = sv; }
-            s.noiseA += (sa - s.noiseA) * (sa < s.noiseA ? 0.01 : 0.0002);
-            s.noiseV += (sv - s.noiseV) * (sv < s.noiseV ? 0.01 : 0.0002);
-        }
-        const bool subc = sa > std::max((float)s.fieldLevel * 0.05f, (float)s.noiseA * 4.f) || sv > std::max((float)s.fieldLevel * 0.05f, (float)s.noiseV * 4.f);
-        const bool active = pause || subc;
-
-        if (active) { if (!s.inBurst) { s.inBurst = true; s.env.clear(); s.subA.clear(); s.subV.clear(); s.sampleTime = (double)s.sampleIdx / s.fs; } s.idleRun = 0; }
-        if (s.inBurst) {
-            s.env.push_back(mag);
-            s.subA.push_back(sa);
-            s.subV.push_back(sv);
-            if (!active && ++s.idleRun > (size_t)(kIdleEtu * s.fs * kEtu)) {
-                decodeBurst(onFrame_, s.fs, s.env, s.subA, s.subV, s.sampleTime, (float)s.fieldLevel, (float)s.noiseA, (float)s.noiseV);
-                s.inBurst = false; s.idleRun = 0;
-            } else if (s.env.size() > (size_t)(s.fs * 0.02)) {   // safety cap ~20 ms
-                decodeBurst(onFrame_, s.fs, s.env, s.subA, s.subV, s.sampleTime, (float)s.fieldLevel, (float)s.noiseA, (float)s.noiseV);
-                s.inBurst = false; s.idleRun = 0;
+        // The noise levels start, from the first values they see, once there is a field. In a stretch it falls by an eighth at most, so
+        // well above that limit the whole stretch can be followed in one go.
+        double* lv = s.levels;
+        if (lv[0] > 2e-6 && lv[1] > 1e-30) {
+            followLevels(mag, sa, sv, lv, level, na, nv, m);
+        } else {
+            for (size_t i = 0; i < m; i++) {
+                const double noise[2] = {lv[1], lv[2]};
+                followLevels(mag + i, sa + i, sv + i, lv, level + i, na + i, nv + i, 1);
+                if (lv[0] <= 1e-6) { lv[1] = noise[0]; lv[2] = noise[1]; }
+                else if (noise[0] == 0) { lv[1] = sa[i]; lv[2] = sv[i]; }
+                na[i] = (float)lv[1]; nv[i] = (float)lv[2];
             }
         }
-        s.sampleIdx++;
+        s.peakSub = largest(sa, m, s.peakSub); s.peakField = largest(level, m, s.peakField);
+        const size_t activity = findActivity(mag, sa, sv, level, na, nv, active, m);
+
+        if (s.inBurst || activity) {
+            size_t from = 0;   // first sample of this stretch that the burst does not hold yet
+            auto keep = [&](size_t to) {
+                s.env.insert(s.env.end(), mag + from, mag + to);
+                s.subA.insert(s.subA.end(), sa + from, sa + to);
+                s.subV.insert(s.subV.end(), sv + from, sv + to);
+            };
+            size_t idle = s.idleRun, room = s.inBurst ? burstMax - s.env.size() : 0;   // room: samples the burst may still take before the cap
+            bool inBurst = s.inBurst;
+            for (size_t i = 0; i < m; i++) {
+                if (!inBurst) {
+                    if (!active[i]) continue;
+                    inBurst = true; idle = 0; from = i; room = burstMax;
+                    s.env.clear(); s.subA.clear(); s.subV.clear();
+                    s.sampleTime = (double)(s.sampleIdx + i) / s.fs;
+                }
+                idle = active[i] ? 0 : idle + 1;
+                if (idle > idleMax || room == 0) {
+                    keep(i + 1);
+                    publishPeaks();
+                    decodeBurst(onFrame_, s.fs, s.env, s.subA, s.subV, s.sampleTime, level[i], na[i], nv[i]);
+                    inBurst = false; idle = 0;
+                } else room--;
+            }
+            if (inBurst) keep(m);
+            s.idleRun = idle; s.inBurst = inBurst;
+        }
+        s.sampleIdx += m;
+        x += m; n -= m;
     }
+    publishPeaks();
 }
 
 }  // namespace dect2::nfc

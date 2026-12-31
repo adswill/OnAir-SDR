@@ -169,6 +169,35 @@ DECT2_SIMD_BODY float corrPowerBody(const float* x, const float* w, int n) {
 }
 DECT2_AVX2_DISPATCH(inline float, corrPower, (const float* x, const float* w, int n), (x, w, n))
 
+// For `blocks` blocks of 64 complex values: the sum of conj(x[i]) x[i + lag] (lagSums) and the energy (energySums)
+constexpr int kSumBlock = 64;
+DECT2_SIMD_BODY void lagSumsBody(const float* x, size_t lag, size_t blocks, float* re, float* im) {
+    for (size_t b = 0; b < blocks; b++, x += 2 * kSumBlock) {
+        Vec8f same[2] = {}, cross[2] = {};
+        for (int k = 0; k < 2 * kSumBlock; k += 16)
+            for (int h = 0; h < 2; h++) {
+                Vec8f u, v;
+                DECT2_VEC_LOAD(u, x + k + 8 * h); DECT2_VEC_LOAD(v, x + 2 * lag + k + 8 * h);
+                const Vec8f w = {v[1], v[0], v[3], v[2], v[5], v[4], v[7], v[6]};
+                same[h] += u * v; cross[h] += u * w;
+            }
+        const Vec8f s = same[0] + same[1], c = cross[0] + cross[1];
+        re[b] = ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
+        im[b] = ((c[0] - c[1]) + (c[2] - c[3])) + ((c[4] - c[5]) + (c[6] - c[7]));
+    }
+}
+DECT2_AVX2_DISPATCH(inline void, lagSums, (const float* x, size_t lag, size_t blocks, float* re, float* im), (x, lag, blocks, re, im))
+DECT2_SIMD_BODY void energySumsBody(const float* x, size_t blocks, float* e) {
+    for (size_t b = 0; b < blocks; b++, x += 2 * kSumBlock) {
+        Vec8f sum[2] = {};
+        for (int k = 0; k < 2 * kSumBlock; k += 16)
+            for (int h = 0; h < 2; h++) { Vec8f u; DECT2_VEC_LOAD(u, x + k + 8 * h); sum[h] += u * u; }
+        const Vec8f s = sum[0] + sum[1];
+        e[b] = ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
+    }
+}
+DECT2_AVX2_DISPATCH(inline void, energySums, (const float* x, size_t blocks, float* e), (x, blocks, e))
+
 // For each of n carriers: 16 pilots from p[first] on (complex) times the 16 real weights of its pattern (each weight twice in a row in w)
 DECT2_SIMD_BODY void filterBody(const float* p, const uint16_t* first, const uint16_t* pattern, const float* w, int n, float* o) {
     for (int i = 0; i < n; i++) {

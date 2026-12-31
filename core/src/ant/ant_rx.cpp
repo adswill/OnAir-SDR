@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // ANT+ sensor monitor (see ant_rx.h).
-#include "../dsp/gfsk_front.h"
+#include "../dsp/gfsk_block_front.h"
 #include "dect2/ant/ant_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/dsp/gen_util.h"
@@ -27,11 +27,35 @@ namespace {
 using dect2::math::kPi;
 constexpr double kOut = 4e6;              // demodulator rate: 4 samples per bit
 constexpr int kSps = 4;
-constexpr int kMean = 24 * kSps;          // the running mean the bits are sliced against: preamble and marker
+constexpr int kMean = 24 * kSps;          // the power is averaged over the preamble and marker
 constexpr int kFrameBits = ant::kFrameBytes * 8;
 constexpr int kNeed = (kFrameBits + 2) * kSps + 8;   // samples after the marker a candidate waits for
-constexpr int kHist = 24 * kSps + 16;     // samples kept before the oldest pending candidate (the preamble and marker)
+constexpr int kHist = 24 * kSps + 16;     // samples kept before the one looked at (the preamble and marker)
+constexpr double kLeak = 2e-7;            // the floor follows a higher power this slowly (of the difference, per sample at 4 Msps)
+constexpr double kPowerRate = 1.9e6;      // the filter is 6 dB down at +-0.65 MHz and stops at +-0.9 MHz: its power needs no more samples a second
+constexpr int kLook = 64;                 // samples searched for a sync pattern at a time
 constexpr uint32_t kSyncPlus = 0xAAA6C5u; // preamble 0xAA (the marker starts with 1 so the preamble ends with 0) then 0xA6 0xC5
+
+// For n samples: how the 24 bit values ending at each (v[i], and every kSps-th before it) match the sync pattern. dot: the correlation with it about
+// their mean, en: the sum of their distances from the mean. d9, e9: the same for the first 9 of them and an alternating pattern.
+struct SyncMatch { float dot[kLook], en[kLook], d9[kLook], e9[kLook]; };
+DECT2_SIMD_BODY void syncMatchBody(const float* v, int n, SyncMatch* __restrict o) {
+    float m[kLook] = {}, m9[kLook] = {};
+    for (int k = 0; k < 24; k++) {
+        const float* p = v - (23 - k) * kSps;
+        for (int i = 0; i < n; i++) m[i] += p[i];
+        if (k == 8) for (int i = 0; i < n; i++) m9[i] = m[i] / 9;
+    }
+    for (int i = 0; i < n; i++) { m[i] /= 24; o->dot[i] = o->en[i] = o->d9[i] = o->e9[i] = 0; }
+    for (int k = 0; k < 24; k++) {
+        const float* p = v - (23 - k) * kSps;
+        const float sign = (kSyncPlus >> (23 - k) & 1) ? 1.f : -1.f;
+        for (int i = 0; i < n; i++) { const float d = p[i] - m[i]; o->dot[i] += sign * d; o->en[i] += std::fabs(d); }
+        const float alt = (k & 1) ? 1.f : -1.f;
+        if (k < 9) for (int i = 0; i < n; i++) { const float d = p[i] - m9[i]; o->d9[i] += alt * d; o->e9[i] += std::fabs(d); }
+    }
+}
+DECT2_AVX2_DISPATCH(void, syncMatch, (const float* v, int n, SyncMatch* o), (v, n, o))
 
 }
 
@@ -45,17 +69,15 @@ struct AntReceiver::Impl {
     std::atomic<int> wheelMm{2096};
 
     double rate = 0, offset = 0;
-    GfskFront front;
-    std::complex<float> prevY{0, 0};
-    // demodulator at 4 Msps
-    float box[kSps] = {}; int boxPos = 0; float boxSum = 0;
-    std::vector<float> meanBuf; int meanPos = 0; double meanSum = 0;
-    float pwBuf[kMean] = {}; int pwPos = 0; double pwSum = 0, noiseFloor = 1e30;   // power over the sync window, and the quietest it has been (the noise floor)
-    uint32_t reg[kSps] = {};
-    std::vector<float> fb, pb;            // smoothed frequency (Hz) and power, from global index base
-    int64_t base = 0, g = -1, skipUntil = 0, skipUntilPkt = 0;
+    GfskBlockFront front;
+    GfskPowerWatch watch;                 // the power over the sync window, and the quietest it has been (the noise floor)
+    struct Span { int64_t from, to; };
+    std::deque<Span> loud;                // output samples with a signal under them (from <= k < to), still to be searched for a sync pattern
+    std::vector<float> fb, pb;            // smoothed frequency (Hz) and power around those, from global index base
+    int64_t base = 0, skipUntil = 0;
     struct Cand { int64_t at; bool plus; };   // at: the sample index of the last marker bit; plus: the ANT+ marker matched (else a preamble only)
-    std::deque<Cand> cands;
+    Cand cand{0, false};
+    bool pending = false;                 // cand waits for its frame
     // results
     AntTelemetry tel, pub;
     std::unordered_map<uint32_t, size_t> devIdx;
@@ -64,22 +86,12 @@ struct AntReceiver::Impl {
     double nextReport = 0, lastGood = -100;
     double snrAvg = 0;
 
-    double sigSec() const { return rate > 0 ? front.nIn / rate : 0; }
-
-    void initFront() {
-        front.start(rate, offset, kOut, 6.5);
-        prevY = std::complex<float>(0, 0);
-    }
+    double sigSec() const { return rate > 0 ? (double)front.nIn / rate : 0; }
 
     void resetDemod() {
-        for (float& b : box) b = 0;
-        boxPos = 0; boxSum = 0;
-        meanBuf.assign(kMean, 0.f); meanPos = 0; meanSum = 0;
-        for (float& p : pwBuf) p = 0;
-        pwPos = 0; pwSum = 0; noiseFloor = 1e30;
-        for (uint32_t& r : reg) r = 0;
-        fb.clear(); pb.clear(); base = 0; g = -1; skipUntil = 0; skipUntilPkt = 0;
-        cands.clear();
+        front.start(rate, offset, kOut, 6.5, kPowerRate, kNeed + kHist + kSps + 8);
+        watch.start(front, kMean, kLeak);
+        loud.clear(); fb.clear(); pb.clear(); base = 0; skipUntil = 0; pending = false;
     }
 
     bool resClear = false, resLoad = false;
@@ -102,7 +114,6 @@ struct AntReceiver::Impl {
     }
     void resetState() {
         { std::lock_guard<std::mutex> lk(mu); rate = rateSet; offset = offsetSet; }
-        initFront();
         resetDemod();
         power = 0; nPower = 0; nextReport = 0.25 * rate; lastGood = -100;
         tel.inputRate = rate;
@@ -116,73 +127,96 @@ struct AntReceiver::Impl {
         snrAvg = 0;
     }
 
-    // ---------------------------------------------------------------- front end
-
     // ---------------------------------------------------------------- demodulator
 
-    __attribute__((always_inline)) void demod(std::complex<float> y) {   // inlined: a call per sample stored the two floats and loaded them as one 8-byte value (store-forwarding stall)
-        const std::complex<float> z = y * std::conj(prevY);
-        prevY = y;
-        const float fHz = (float)(std::atan2(z.imag(), z.real()) * (kOut / (2 * kPi)));
-        boxSum += fHz - box[boxPos]; box[boxPos] = fHz; boxPos = (boxPos + 1) % kSps;
-        const float s = boxSum / kSps;
-        meanSum += s - meanBuf[(size_t)meanPos]; meanBuf[(size_t)meanPos] = s; meanPos = (meanPos + 1) % kMean;
-        const float pw = std::norm(y);
-        pwSum += pw - pwBuf[pwPos]; pwBuf[pwPos] = pw; pwPos = (pwPos + 1) % kMean;
-        const double pAvg = pwSum / kMean;
-        if (g < kMean) {}   // the window is not full yet: its average says nothing
-        else if (pAvg < noiseFloor) noiseFloor = pAvg;
-        else noiseFloor += (pAvg - noiseFloor) * 2e-7;   // creeps up so that a louder band later is not stuck below
-        fb.push_back(s);
-        pb.push_back(pw);
-        g++;
-        const int ph = (int)(g & (kSps - 1));
-        const uint32_t bit = s > (float)(meanSum / kMean) ? 1u : 0u;
-        reg[ph] = (reg[ph] << 1) | bit;   // bits arrive most significant first
-        // a sync pattern only counts with a signal under it: in the gaps the discriminator output is noise, and 24 random bits match often enough
-        if (g >= skipUntil && g >= kMean && pwSum / kMean > 6.0 * noiseFloor) {
-            const uint32_t last24 = reg[ph] & 0xFFFFFFu;
-            // the ANT+ sync (preamble and marker): correlation of the 24 smoothed bit values with the known pattern. A hard decision per bit is not
-            // enough: the Gaussian filter leaves a few of these bits wrong at some sample phases, and the frame would be missed.
-            float v[24]; float m = 0;
-            for (int k = 0; k < 24; k++) { v[k] = at(g - (int64_t)(23 - k) * kSps); m += v[k]; }
-            m /= 24;
-            float dot = 0, en = 0;
-            for (int k = 0; k < 24; k++) { const float d = v[k] - m; dot += (kSyncPlus >> (23 - k) & 1) ? d : -d; en += std::fabs(d); }
-            if (en > 24 * 20e3f && dot > 0.72f * en) { cands.push_back({g, true}); skipUntil = g + kSps; tel.preambleHits++; }
-            else if (anyNet.load(std::memory_order_relaxed)) {
-                // another network: a clean alternating run of 9 bits at the start of the 24 (the 8 preamble bits and the marker's first bit, which the
-                // preamble is chosen to alternate with; the hit comes when the marker's 16 bits are in). Soft again: correlation with an alternating pattern of either polarity. The CRC decides later.
-                float w9[9]; float m9 = 0;
-                for (int k = 0; k < 9; k++) { w9[k] = v[k]; m9 += w9[k]; }
-                m9 /= 9;
-                float d9 = 0, e9 = 0;
-                for (int k = 0; k < 9; k++) { const float d = w9[k] - m9; d9 += (k & 1) ? d : -d; e9 += std::fabs(d); }
-                if (e9 > 9 * 40e3f && std::fabs(d9) > 0.8f * e9) { cands.push_back({g, false}); skipUntil = g + kSps; }
+    // n input samples, GfskBlockFront::kBlock at most
+    void take(const cf32* x, int n) {
+        watch.take(front.take(x, n, watch.fresh(), power),
+                   [this](double, double hi, double) { return hi < 6.0 * watch.floor; },
+                   [this](int64_t q, double avg) { if (avg > 6.0 * watch.floor) open(q); });
+        search();
+    }
+
+    // Power value q has a signal under it: so have the output samples up to the values on both sides
+    void open(int64_t q) {
+        const double outs = front.decim / front.step;
+        const int64_t from = std::max((int64_t)kMean + 1, (int64_t)std::ceil((double)(q - 1) * outs)), to = (int64_t)std::floor((double)(q + 1) * outs) + 1;
+        if (!loud.empty() && from <= loud.back().to) loud.back().to = std::max(loud.back().to, to);
+        else loud.push_back({from, to});
+    }
+
+    // Looks for sync patterns where there is a signal, and decodes the frame behind each before it goes on
+    void search() {
+        for (;;) {
+            if (pending) {
+                if (!front.ready(cand.at + kNeed)) return;
+                pending = false;
+                demod(cand.at, cand.at + kNeed + 1);
+                decode(cand);
             }
+            if (loud.empty()) return;
+            Span& l = loud.front();
+            l.from = std::max(l.from, skipUntil);
+            const int64_t left = l.to - l.from;
+            if (left <= 0) { loud.pop_front(); continue; }
+            int n = (int)std::min(left, (int64_t)kLook);
+            while (n > 0 && !front.ready(l.from + n - 1)) n--;
+            if (n == 0) return;
+            demod(l.from, l.from + n);
+            l.from += lookForSync(l.from, n);
         }
+    }
+
+    // The smoothed frequency and the power of the samples from kHist before `from` up to `to`, as far as fb and pb do not hold them yet
+    void demod(int64_t from, int64_t to) {
+        const int64_t need = from - kHist;
+        int64_t end = base + (int64_t)fb.size();
+        if (need > end || fb.empty()) { fb.clear(); pb.clear(); base = end = need; }
+        else if (need - base > 4096) {
+            fb.erase(fb.begin(), fb.begin() + (ptrdiff_t)(need - base));
+            pb.erase(pb.begin(), pb.begin() + (ptrdiff_t)(need - base));
+            base = need;
+        }
+        constexpr int kStep = 256;
+        float re[kStep + kSps], im[kStep + kSps], f[kStep + kSps];
+        while (end < to) {
+            const int n = (int)std::min(to - end, (int64_t)kStep);
+            front.samples(end - kSps, n + kSps, re, im);
+            for (int k = 1; k < n + kSps; k++)
+                f[k] = (float)(std::atan2(im[k] * re[k - 1] - re[k] * im[k - 1], re[k] * re[k - 1] + im[k] * im[k - 1]) * (kOut / (2 * kPi)));
+            const size_t at0 = fb.size();
+            fb.resize(at0 + (size_t)n); pb.resize(at0 + (size_t)n);
+            for (int k = 0; k < n; k++) {
+                fb[at0 + (size_t)k] = (f[k + 1] + f[k + 2] + f[k + 3] + f[k + 4]) / kSps;
+                pb[at0 + (size_t)k] = re[k + kSps] * re[k + kSps] + im[k + kSps] * im[k + kSps];
+            }
+            end += n;
+        }
+    }
+
+    // The first sync pattern that ends at one of the n samples from g on becomes the candidate. Returns the number of samples done. The match is soft: the
+    // Gaussian filter leaves a few of the 24 bits wrong at some sample phases when they are sliced one by one, and the frame would be missed.
+    int lookForSync(int64_t g, int n) {
+        SyncMatch s;
+        syncMatch(fb.data() + (g - base), n, &s);
+        const bool any = anyNet.load(std::memory_order_relaxed);
+        for (int i = 0; i < n; i++) {
+            const bool plus = s.en[i] > 24 * 20e3f && s.dot[i] > 0.72f * s.en[i];   // the ANT+ sync (preamble and marker)
+            // another network: a clean alternating run of 9 bits at the start of the 24 (the 8 preamble bits and the marker's first bit, which the
+            // preamble is chosen to alternate with; the hit comes when the marker's 16 bits are in), of either polarity. The CRC decides later.
+            if (!plus && !(any && s.e9[i] > 9 * 40e3f && std::fabs(s.d9[i]) > 0.8f * s.e9[i])) continue;
+            cand = {g + i, plus};
+            pending = true;
+            skipUntil = g + i + kSps;
+            if (plus) tel.preambleHits++;
+            return i + 1;
+        }
+        return n;
     }
 
     static uint32_t key(const ant::Frame& f) { return (uint32_t)f.deviceNumber | (uint32_t)f.type() << 16 | (uint32_t)f.transType << 24; }
 
     float at(int64_t k) const { return fb[(size_t)(k - base)]; }
-
-    void process() {
-        const int64_t end = base + (int64_t)fb.size();
-        while (!cands.empty() && cands.front().at + kNeed < end) {
-            const Cand c = cands.front();
-            cands.pop_front();
-            if (c.at < skipUntilPkt) continue;
-            decode(c);
-        }
-        const int64_t keepFrom = (cands.empty() ? end : cands.front().at) - kHist;
-        if (keepFrom - base > 65536) {
-            const size_t drop = (size_t)(keepFrom - base);
-            fb.erase(fb.begin(), fb.begin() + (ptrdiff_t)drop);
-            pb.erase(pb.begin(), pb.begin() + (ptrdiff_t)drop);
-            base += (int64_t)drop;
-        }
-    }
 
     void decode(const Cand& cd) {
         // the known 24 bits: the preamble and marker as sliced (for a foreign network the marker bits come from the hard decision)
@@ -244,7 +278,6 @@ struct AntReceiver::Impl {
         if (!f.crcOk) { if (cd.plus) tel.blocksBad++; return; }
         if (!cd.plus && !f.antPlus() && f.marker == 0) return;   // a frame of zeros with a passing CRC does not happen; guard anyway
         const int64_t pEnd = markerStart + (int64_t)kFrameBits * kSps;
-        skipUntilPkt = pEnd;
         skipUntil = std::max(skipUntil, pEnd);
         double pw = 0; int np = 0;
         for (int64_t k = std::max(base, markerStart - 8 * kSps); k < pEnd && k < base + (int64_t)pb.size(); k++) { pw += pb[(size_t)(k - base)]; np++; }
@@ -417,16 +450,14 @@ void AntReceiver::feed(const cf32* x, size_t n) {
         if (m.rate > 0) { m.front.nIn += (int64_t)n; if ((double)m.front.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); } }
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.front.input(re, im, [&m](std::complex<float> y) { m.demod(y); });
-        m.front.nIn++;
-        if ((double)m.front.nIn >= m.nextReport) { m.process(); m.nextReport += 0.25 * m.rate; m.report(); }
+    while (n > 0) {
+        const double toReport = std::ceil(m.nextReport - (double)m.front.nIn);
+        const int c = (int)std::clamp(toReport, 1.0, (double)std::min(n, (size_t)GfskBlockFront::kBlock));
+        m.take(x, c);
+        m.nPower += c;
+        x += c; n -= (size_t)c;
+        if ((double)m.front.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
     }
-    m.nPower += (int64_t)n;
-    m.process();
 }
 
 std::string AntReceiver::saveResults() const {

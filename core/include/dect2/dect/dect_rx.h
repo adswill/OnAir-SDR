@@ -5,9 +5,10 @@
 // busy the carrier is (bursts from base stations and handsets, slots in use). Receive only; the calls themselves (B-field) are scrambled
 // and encrypted and are not decoded, and there is no voice.
 //
-// 1.152 Mbit/s GFSK. The carrier is mixed to 0 Hz, low-pass filtered and resampled to 4.608 Msps (4 samples per bit), FM-demodulated and
-// smoothed over a bit. Every sample phase correlates the last 32 bits against the base-station and handset S-field patterns; a hit gives the
-// eye, then the 64-bit A-field is sliced and kept when its CRC passes. Written to the engine's contract (configure, feed, telemetry).
+// 1.152 Mbit/s GFSK. The carrier is mixed to 0 Hz and low-pass filtered; the power over 32 bits shows where a burst begins. Around it the signal is
+// resampled to 4.608 Msps (4 samples per bit), FM-demodulated and smoothed over a bit, and the sample phases are compared with the base-station
+// and handset S-field patterns; the 64-bit A-field behind a match is sliced and kept when its CRC passes. Written to the engine's contract
+// (configure, feed, telemetry).
 #pragma once
 #include "dect_tel.h"
 #include "dect2/engine/mode_tuning.h"

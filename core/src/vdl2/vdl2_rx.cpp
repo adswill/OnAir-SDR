@@ -4,15 +4,16 @@
 #include "dect2/session/mode_adapters.h"
 #include "dect2/vdl2/vdl2_rx.h"
 #include "dect2/dsp/baseband_filter.h"
-#include "dect2/dsp/group_decimator.h"
 #include "dect2/automation/engine.h"
 #include "dect2/results/results_io.h"
 #include "dect2/net/feeds.h"
 #include "dect2/vdl2/vdl2_proto.h"
 #include "dect2/vdl2/vdl2_gsname.h"
 #include "dect2/acars/acars_reasm.h"
+#include "vdl2_dsp.h"
 #include "vdl2_internal.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -30,52 +31,34 @@ using dect2::math::kPi;
 constexpr double kDefaultCenter = 136.85e6;
 constexpr int kRingBits = 16;
 constexpr size_t kRing = (size_t)1 << kRingBits, kMask = kRing - 1;
+constexpr size_t kMirror = 512;           // the first samples stand once more behind the end, so a filter or a search can read on over it
+using vdl2dsp::lowpass;
 
-// windowed-sinc low-pass (Blackman), unity gain at 0 Hz
-std::vector<float> lowpass(int n, double cutoff /* fraction of the sample rate */) {
-    if (!(n & 1)) n++;
-    std::vector<float> h((size_t)n);
-    double sum = 0;
-    const int m = n / 2;
-    for (int i = 0; i < n; i++) {
-        const double k = i - m;
-        const double s = k == 0 ? 2 * cutoff : std::sin(2 * kPi * cutoff * k) / (kPi * k);
-        const double w = 0.42 - 0.5 * std::cos(2 * kPi * i / (n - 1)) + 0.08 * std::cos(4 * kPi * i / (n - 1));
-        h[(size_t)i] = (float)(s * w);
-        sum += s * w;
+// a ring of complex samples as two arrays
+struct Ring {
+    std::vector<float> re, im;
+    void init() { re.assign(kRing + kMirror, 0.f); im.assign(kRing + kMirror, 0.f); }
+    void put(uint64_t at, const float* r, const float* i, size_t n) {
+        while (n > 0) {
+            const size_t p = at & kMask, m = std::min(n, kRing - p);
+            std::copy(r, r + m, re.begin() + (std::ptrdiff_t)p); std::copy(i, i + m, im.begin() + (std::ptrdiff_t)p);
+            if (p < kMirror) {
+                const size_t c = std::min(m, kMirror - p);
+                std::copy(r, r + c, re.begin() + (std::ptrdiff_t)(kRing + p)); std::copy(i, i + c, im.begin() + (std::ptrdiff_t)(kRing + p));
+            }
+            r += m; i += m; at += m; n -= m;
+        }
     }
-    for (auto& v : h) v = (float)(v / sum);
-    return h;
-}
-
-// moving sum of D samples (one stage of the decimator), normalised
-struct Box {
-    std::vector<cf32> buf;
-    cd sum = 0;
-    size_t pos = 0;
-    void init(int d) { buf.assign((size_t)d, cf32(0, 0)); sum = 0; pos = 0; }
-    cf32 push(cf32 x) {
-        sum += cd(x.real(), x.imag()) - cd(buf[pos].real(), buf[pos].imag());
-        buf[pos] = x;
-        if (++pos == buf.size()) pos = 0;
-        const double g = 1.0 / (double)buf.size();
-        return cf32((float)(sum.real() * g), (float)(sum.imag() * g));
-    }
+    cf32 at(uint64_t i) const { return cf32(re[i & kMask], im[i & kMask]); }
 };
 
 struct Chan {
     double freqHz = 0, offHz = 0;
     bool inBand = false;
-    // mixer
-    cd rot = 1, step = 1;
-    int renorm = 0;
-    // decimator: three moving sums of Da, then FIR h1 every Db-th sample
-    Box b1, b2, b3;
-    int ca = 0, cb = 0;
-    std::vector<cf32> h1buf;      // doubled history for the FIR
-    size_t h1pos = 0;
+    vdl2dsp::Mixer mix;           // from the group's middle (or the capture's) to 0 Hz
+    vdl2dsp::Decimator dec;       // to the stage-1 rate
     // stage-1 output ring (fs1) and the burst-search filter output ring
-    std::vector<cf32> x1, x2;
+    Ring x1, x2;
     uint64_t n1 = 0, n2 = 0;      // samples written to each
     // burst search
     float floor = 0;
@@ -126,14 +109,18 @@ struct Vdl2Receiver::Impl {
     bool whole = false;                  // Whole span: every channel in use worldwide that lies in the capture, plus the user's list
     std::function<void(const std::string&)> logCb;
     // DSP set-up
-    int Da = 1, Db = 1;
-    // Shared first stage (setup()): the channels sit within a few hundred kHz of each other, so the capture is mixed to the middle of that group and
-    // low-passed / decimated once (to the rate the per-channel moving sums used to reach), instead of once per channel at the full input rate.
-    GroupDecimator gd;            // on when the channels share one first stage
-    bool grp = false;
-    double gOff = 0, rateCh = 0;  // the group's middle (Hz from the centre) and the rate the channels run at
+    int M = 1;                    // the decimation from the input to fs1
+    // Shared first stage (vdl2_dsp.h, planFront): the channels sit within a few hundred kHz of each other, so each group of neighbours is mixed to its
+    // middle and decimated once from the input rate, and the channels are taken out of that.
+    struct Group { double midHz = 0; int first = 0, count = 0; vdl2dsp::Mixer mix; vdl2dsp::Decimator dec; };
+    int D1 = 1;                   // the first stage's decimation (1: none)
+    std::vector<Group> groups;    // first .. first + count - 1 are places in inBand
+    std::vector<int> inBand;      // the channels that are received, by frequency
+    std::vector<float> inR, inI, gR, gI, cR, cI;   // input, group output, channel output of the block at work
+    vdl2dsp::SearchPlan plan;
+    cd turn[kVdl2PreambleSyms - 1];
     double fs1 = 0, T = 0;        // stage-1 rate, samples per symbol there
-    std::vector<float> h1, h2, h3;
+    std::vector<float> h2, h3;
     int gd2 = 0;
     std::vector<Chan> ch;
     uint64_t nIn = 0;
@@ -166,16 +153,17 @@ struct Vdl2Receiver::Impl {
         rebuild = false;
         ch.clear();
         if (rate < 1) return;
-        Da = std::max(1, (int)std::floor(rate / 320e3));
+        const int Da = std::max(1, (int)std::floor(rate / 320e3));
         const double fsa = rate / Da;
-        Db = std::max(1, (int)std::floor(fsa / 80e3));
-        fs1 = fsa / Db;
-        grp = false; rateCh = rate; gOff = 0;
+        M = Da * std::max(1, (int)std::floor(fsa / 80e3));
+        fs1 = rate / M;
         T = fs1 / kVdl2SymbolRate;
-        const double stop1 = fs1 - 16.6e3, pass1 = 22e3;
-        int n1 = (int)std::ceil(6.6 * fsa / std::max(10e3, stop1 - pass1));
-        if (Db == 1) n1 = 1;
-        h1 = n1 > 1 ? lowpass(n1, (pass1 + stop1) * 0.5 / fsa * 0.8) : std::vector<float>{1.f};
+        for (int q = 0; q < kVdl2PreambleSyms; q++) plan.off[q] = (int)std::lround(q * T);
+        for (int q = 0; q + 1 < kVdl2PreambleSyms; q++) {
+            const double dp = (kVdl2PreamblePhase[q + 1] - kVdl2PreamblePhase[q]) * kPi / 4;
+            turn[q] = cd(std::cos(-dp), std::sin(-dp));
+            plan.cr[q] = (float)turn[q].real(); plan.ci[q] = (float)turn[q].imag();
+        }
         h2 = lowpass((int)std::ceil(6.6 * fs1 / 6e3), 15e3 / fs1);     // burst search: pass ~12 kHz, stop ~18 kHz
         gd2 = (int)h2.size() / 2;
         h3 = bbf::overrideTaps("vdl2", lowpass((int)std::ceil(6.6 * fs1 / 4e3), 7.5e3 / fs1), fs1, 15e3);    // channel filter for decoding: pass ~5.8 kHz, stop ~9.2 kHz (cuts some of the
@@ -192,72 +180,96 @@ struct Vdl2Receiver::Impl {
             k.offHz = fr - c;
             k.inBand = std::fabs(k.offHz) < half;
             k.info.freqHz = fr; k.info.inBand = k.inBand;
-            k.b1.init(Da); k.b2.init(Da); k.b3.init(Da);
-            k.h1buf.assign(2 * h1.size(), cf32(0, 0));
-            k.x1.assign(kRing, cf32(0, 0)); k.x2.assign(kRing, cf32(0, 0));
-            if (!k.inBand) { k.x1.clear(); k.x2.clear(); k.x1.shrink_to_fit(); k.x2.shrink_to_fit(); }
+            if (k.inBand) { k.x1.init(); k.x2.init(); }
             ch.push_back(std::move(k));
         }
-        {
-            double lo = 1e300, hi = -1e300;
-            int nIn = 0;
-            for (auto& k : ch) if (k.inBand) { lo = std::min(lo, k.offHz); hi = std::max(hi, k.offHz); nIn++; }
-            const double pass = nIn ? 0.5 * (hi - lo) + 24e3 : 0;
-            if (Da >= 3 && nIn >= 2 && gd.configure(rate, 0.5 * (lo + hi), pass, Da)) {
-                grp = true; rateCh = fsa; gOff = 0.5 * (lo + hi);
-                Da = 1;
-                for (auto& k : ch) { k.b1.init(1); k.b2.init(1); k.b3.init(1); }
+        inBand.clear(); groups.clear();
+        std::vector<double> off;
+        for (size_t i = 0; i < ch.size(); i++) if (ch[i].inBand) { inBand.push_back((int)i); off.push_back(ch[i].offHz); }
+        if (!off.empty()) {
+            const vdl2dsp::FrontPlan fp = vdl2dsp::planFront(off, rate, M);
+            D1 = fp.D;
+            for (const auto& g : fp.groups) {
+                Group n;
+                n.midHz = g.midHz; n.first = g.first; n.count = g.count;
+                if (D1 > 1) n.dec.configure(vdl2dsp::groupTaps(rate, D1, 0.5 * (off[(size_t)(g.first + g.count) - 1] - off[(size_t)g.first]) + vdl2dsp::kChanHalfHz, g.taps), D1);
+                groups.push_back(std::move(n));
             }
+            for (int i : inBand) ch[(size_t)i].dec.configure(vdl2dsp::channelTaps(rate / D1, fs1), M / D1);
         }
         retuneMixers();
         tel.channels.clear();
         for (auto& k : ch) tel.channels.push_back(k.info);
     }
 
+    // the tuning error is taken out in front, so that the first stage's pass band follows it
     void retuneMixers() {
-        for (auto& k : ch) { const double w = -2 * kPi * (k.offHz - gOff + tuneErr) / (grp ? rateCh : rate); k.step = cd(std::cos(w), std::sin(w)); }
+        for (auto& g : groups) {
+            if (D1 > 1) g.mix.setStep(-2 * kPi * (g.midHz + tuneErr) / rate);
+            for (int c = 0; c < g.count; c++) { Chan& k = ch[(size_t)inBand[(size_t)(g.first + c)]]; k.mix.setStep(-2 * kPi * (k.offHz - g.midHz + (D1 > 1 ? 0 : tuneErr)) * D1 / rate); }
+        }
     }
 
     // ---------------------------------------------------------------- sample path
 
-    void pushInput(Chan& k, cf32 x) {
-        const cd y = cd(x.real(), x.imag()) * k.rot;
-        k.rot *= k.step;
-        if (++k.renorm == 4096) { k.renorm = 0; k.rot /= std::abs(k.rot); }
-        cf32 v((float)y.real(), (float)y.imag());
-        if (Da > 1) {
-            v = k.b3.push(k.b2.push(k.b1.push(v)));
-            if (++k.ca < Da) return;
-            k.ca = 0;
+    void pushBlock(const cf32* x, size_t n) {
+        inR.resize(n); inI.resize(n);
+        for (size_t i = 0; i < n; i++) {
+            const float a = x[i].real(), b = x[i].imag();
+            const bool ok = std::isfinite(a) && std::isfinite(b);
+            inR[i] = ok ? a : 0.f; inI[i] = ok ? b : 0.f;
         }
-        const size_t L = h1.size();
-        k.h1buf[k.h1pos] = v; k.h1buf[k.h1pos + L] = v;
-        k.h1pos = (k.h1pos + 1) % L;
-        if (++k.cb < Db) return;
-        k.cb = 0;
-        cf32 acc(0, 0);
-        const cf32* hb = &k.h1buf[k.h1pos];
-        for (size_t i = 0; i < L; i++) acc += hb[i] * h1[i];
-        k.x1[k.n1 & kMask] = acc;
-        k.n1++;
+        for (auto& g : groups) {
+            const std::vector<float>*sr = &inR, *si = &inI;
+            size_t m = n;
+            if (D1 > 1) {
+                float* r = g.dec.roomR(n); float* i = g.dec.roomI(n);
+                g.mix.run(inR.data(), inI.data(), r, i, n);
+                m = g.dec.run(n, gR, gI);
+                sr = &gR; si = &gI;
+            }
+            for (int c = 0; c < g.count; c++) {
+                Chan& k = ch[(size_t)inBand[(size_t)(g.first + c)]];
+                float* r = k.dec.roomR(m); float* i = k.dec.roomI(m);
+                k.mix.run(sr->data(), si->data(), r, i, m);
+                const size_t got = k.dec.run(m, cR, cI);
+                pushStage1(k, cR.data(), cI.data(), got);
+                for (int it = 0; it < 10000; it++) {          // every burst the new samples complete
+                    const uint64_t at = k.searchAt;
+                    const int st = k.state;
+                    process(k);
+                    if (k.state == st && k.searchAt == at) break;
+                }
+            }
+        }
+    }
+
+    void pushStage1(Chan& k, const float* r, const float* i, size_t n) {
+        const uint64_t L = h2.size(), was = k.n1;
+        k.x1.put(k.n1, r, i, n);
+        k.n1 += n;
+        if (k.n1 < L) return;
         // burst-search filter: x2[i] is centred on x1[i]
-        if (k.n1 >= h2.size()) {
-            const uint64_t i = k.n1 - 1 - (uint64_t)gd2;
-            cf32 a2(0, 0);
-            const uint64_t b0 = k.n1 - h2.size();
-            for (size_t j = 0; j < h2.size(); j++) a2 += k.x1[(b0 + j) & kMask] * h2[j];
-            k.x2[i & kMask] = a2;
-            k.n2 = i + 1;
+        uint64_t b0 = was >= L ? was - L + 1 : 0;       // the first input sample of the next output
+        const uint64_t end = k.n1 - L + 1;
+        float a[256], b[256];
+        while (b0 < end) {
+            const size_t p = b0 & kMask, m = std::min({(size_t)(end - b0), (size_t)256, kRing - p});
+            vdl2dsp::fir2(&k.x1.re[p], &k.x1.im[p], 1, h2.data(), (int)L, a, b, m);
+            k.x2.put(b0 + (uint64_t)gd2, a, b, m);
+            b0 += m;
             // noise floor: block means, falling fast, rising slowly
-            k.blk += std::norm(a2);
-            if (++k.blkN == 512) {
-                const float m = (float)(k.blk / 512);
-                if (k.floor <= 0) k.floor = m;
-                else if (m < k.floor) k.floor = 0.7f * k.floor + 0.3f * m;
+            for (size_t j = 0; j < m; j++) {
+                k.blk += a[j] * a[j] + b[j] * b[j];
+                if (++k.blkN < 512) continue;
+                const float mean = (float)(k.blk / 512);
+                if (k.floor <= 0) k.floor = mean;
+                else if (mean < k.floor) k.floor = 0.7f * k.floor + 0.3f * mean;
                 else k.floor *= 1.003f;
                 k.blk = 0; k.blkN = 0;
             }
         }
+        k.n2 = end + (uint64_t)gd2;
     }
 
     // ---------------------------------------------------------------- burst search on x2
@@ -273,13 +285,25 @@ struct Vdl2Receiver::Impl {
     void search(Chan& k) {
         const int span = (int)std::ceil(15 * T) + 1;
         constexpr float kDetThr = 0.56f, kDetDrop = 0.88f;
+        uint64_t mayAt = 0, mayEnd = 0;                  // the places the test in front of the full one has covered ...
+        uint32_t may = 0;                                // ... and which of them may pass (bit 0: mayAt)
         while (k.state == 0 && k.searchAt + (uint64_t)span < k.n2) {
             const uint64_t t = k.searchAt;
             if ((double)t < 10 * T + (double)h3.size()) { k.searchAt++; continue; }
             if (k.n2 - t > kRing - 4096) { k.searchAt = k.n2 - 1024; k.peakOn = false; continue; }   // fell behind
+            if (!k.peakOn) {                             // no peak is being followed: only a place that can pass the full test matters
+                if (t >= mayEnd) {
+                    may = k.floor > 0 ? vdl2dsp::searchMask32(&k.x2.re[t & kMask], &k.x2.im[t & kMask], plan, 3.0f * k.floor, kDetThr) : 0;
+                    mayAt = t;
+                    mayEnd = t + std::min<uint64_t>(32, k.n2 - (uint64_t)span - t);
+                }
+                const uint32_t left = may >> (t - mayAt);
+                const uint64_t next = left ? std::min(mayEnd, t + (uint64_t)std::countr_zero(left)) : mayEnd;
+                if (next != t) { k.searchAt = next; continue; }
+            }
             cf32 s[kVdl2PreambleSyms];
             double e = 0;
-            for (int q = 0; q < kVdl2PreambleSyms; q++) { s[q] = k.x2[(t + (uint64_t)std::lround(q * T)) & kMask]; e += std::norm(s[q]); }
+            for (int q = 0; q < kVdl2PreambleSyms; q++) { s[q] = k.x2.at(t + (uint64_t)plan.off[q]); e += std::norm(s[q]); }
             e /= kVdl2PreambleSyms;
             float M = 0;
             cd D = 0;
@@ -287,10 +311,7 @@ struct Vdl2Receiver::Impl {
             for (int q = 0; q < 4; q++) { eh += std::norm(s[q]); et += std::norm(s[kVdl2PreambleSyms - 1 - q]); }
             const bool ener = k.floor > 0 && e > 3.0 * k.floor && std::min(eh, et) > 4 * 0.3 * e;
             if (ener) {
-                for (int q = 0; q + 1 < kVdl2PreambleSyms; q++) {
-                    const double dp = (kVdl2PreamblePhase[q + 1] - kVdl2PreamblePhase[q]) * kPi / 4;
-                    D += cd(s[q + 1].real(), s[q + 1].imag()) * std::conj(cd(s[q].real(), s[q].imag())) * cd(std::cos(-dp), std::sin(-dp));
-                }
+                for (int q = 0; q + 1 < kVdl2PreambleSyms; q++) D += cd(s[q + 1].real(), s[q + 1].imag()) * std::conj(cd(s[q].real(), s[q].imag())) * turn[q];
                 M = (float)(std::abs(D) / (e * (kVdl2PreambleSyms - 1)));
             }
             if (ener && M >= kDetThr) {
@@ -315,15 +336,16 @@ struct Vdl2Receiver::Impl {
     // the channel-filtered, carrier-corrected samples from x1 index a over n samples
     void segment(const Chan& k, uint64_t a, size_t n, double cfo, std::vector<cf32>& y) {
         const size_t L = h3.size(), m = L / 2;
-        std::vector<cf32> z(n + L);
+        std::vector<float> zr(n + L), zi(n + L), yr(n), yi(n);
+        for (size_t i = 0; i < n + L; i++) { const cf32 v = k.x1.at(a + i - m); zr[i] = v.real(); zi[i] = v.imag(); }
         const double w = -2 * kPi * cfo / fs1;
-        for (size_t i = 0; i < n + L; i++) {
-            const uint64_t idx = a + i - m;
-            const double ph = w * (double)((int64_t)i - (int64_t)m);
-            z[i] = k.x1[idx & kMask] * cf32((float)std::cos(ph), (float)std::sin(ph));
-        }
-        y.assign(n, cf32(0, 0));
-        for (size_t i = 0; i < n; i++) { cf32 acc(0, 0); for (size_t j = 0; j < L; j++) acc += z[i + j] * h3[j]; y[i] = acc; }
+        vdl2dsp::Mixer turnBack;
+        turnBack.setStep(w);
+        turnBack.setPhase(-w * (double)m);
+        turnBack.run(zr.data(), zi.data(), zr.data(), zi.data(), n + L);
+        vdl2dsp::fir2(zr.data(), zi.data(), 1, h3.data(), (int)L, yr.data(), yi.data(), n);
+        y.resize(n);
+        for (size_t i = 0; i < n; i++) y[i] = cf32(yr[i], yi[i]);
     }
 
     static cf32 interp(const std::vector<cf32>& y, double t) {
@@ -652,25 +674,9 @@ void Vdl2Receiver::feed(const cf32* x, size_t n) {
         if (I.havePending && !busy) { I.tuneErr = I.pendingTune; I.havePending = false; I.retuneMixers(); }
     }
     if (I.rate < 1 || I.ch.empty()) { I.nIn += n; return; }
-    const std::vector<cf32>* gout = nullptr;
-    if (I.grp) gout = &I.gd.process(x, n);
-    for (auto& k : I.ch) {
-        if (!k.inBand) continue;
-        if (I.grp) {
-            for (const cf32& v : *gout) I.pushInput(k, v);
-        } else
-        for (size_t i = 0; i < n; i++) {
-            cf32 v = x[i];
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-            I.pushInput(k, v);
-        }
-        for (int it = 0; it < 10000; it++) {          // every burst the new samples complete
-            const uint64_t at = k.searchAt;
-            const int st = k.state;
-            I.process(k);
-            if (k.state == st && k.searchAt == at) break;
-        }
-    }
+    // pieces of at most 32768 stage-1 samples: half of what the rings hold
+    const size_t piece = (size_t)32768 * (size_t)I.M;
+    for (size_t at = 0; at < n && !I.inBand.empty(); at += piece) I.pushBlock(x + at, std::min(piece, n - at));
     I.nIn += n;
     std::lock_guard<std::mutex> lk(I.mu);
     const double now = (double)I.nIn / I.rate;

@@ -306,6 +306,21 @@ bool decodeWindow(const uint8_t* bits, size_t count, bool lng, Telegram& out) {
 
 // ---------------------------------------------------------------- streaming
 
+namespace {
+// A remainder of up to 128 bits in two words: shifting a std::bitset goes bit by bit in some libraries
+struct Reg {
+    uint64_t lo = 0, hi = 0;
+    Reg() = default;
+    explicit Reg(const Poly& p) : lo((p & Poly(~0ull)).to_ullong()), hi((p >> 64).to_ullong()) {}
+    bool none() const { return (lo | hi) == 0; }
+    void addIf(const Reg& o, uint64_t bit) { const uint64_t m = 0 - bit; lo ^= o.lo & m; hi ^= o.hi & m; }
+    void step(const Reg& g, uint64_t in) {   // times x plus the new bit, modulo g of degree 75
+        hi = hi << 1 | lo >> 63; lo = lo << 1 | in;
+        addIf(g, hi >> (75 - 64) & 1);
+    }
+};
+} // namespace
+
 struct Stream::Impl {
     static constexpr size_t kHist = 8192;     // power of two
     std::vector<uint8_t> hist = std::vector<uint8_t>(kHist, 0);
@@ -314,7 +329,9 @@ struct Stream::Impl {
     struct Fmt {
         bool lng;
         int n, r;
-        Poly rem, xp;
+        Reg rem, xp, g;
+        int same = 0;                                                 // how many of the last bits repeat the ones n before them
+        uint64_t failedAt = 0; int failedR = 0;                       // the bit count at which a window last failed the later checks, and its r
         std::vector<uint8_t> zero = std::vector<uint8_t>(kHist, 0);   // the window ending at bit t passed the parity check
         uint64_t lastFound = 0;
     } fm[2];
@@ -322,8 +339,9 @@ struct Stream::Impl {
         for (int i = 0; i < 2; i++) {
             Fmt& f = fm[i];
             f.lng = i == 0; f.n = f.lng ? kLong : kShort; f.r = f.lng ? 77 : 121;
-            f.xp.reset(); f.xp.set(0);
-            for (int j = 0; j < f.n - 1; j++) mulx(f.xp, polyG(f.lng), 75);
+            f.g = Reg(polyG(f.lng));
+            f.xp.lo = 1;
+            for (int j = 0; j < f.n - 1; j++) f.xp.step(f.g, 0);
         }
     }
     void reset() { burstBits = 0; }
@@ -334,12 +352,12 @@ struct Stream::Impl {
         total++; burstBits++;
         for (int i = 0; i < 2; i++) {
             Fmt& f = fm[i];
-            const Poly& g = polyG(f.lng);
             if (t >= (uint64_t)f.n) {   // the oldest bit of the window leaves
-                if (hist[(t - (uint64_t)f.n) & (kHist - 1)]) f.rem ^= f.xp;
+                const uint8_t old = hist[(t - (uint64_t)f.n) & (kHist - 1)];
+                f.rem.addIf(f.xp, old);
+                f.same = old == (uint8_t)b ? std::min(f.same + 1, 2 * kLong) : 0;
             }
-            mulx(f.rem, g, 75);
-            if (b) f.rem.flip(0);
+            f.rem.step(f.g, (uint64_t)b);
             const bool z = t + 1 >= (uint64_t)f.n && f.rem.none();
             f.zero[t & (kHist - 1)] = z;
             if (z) parityHits++;
@@ -347,12 +365,17 @@ struct Stream::Impl {
             if (t + 1 < (uint64_t)(f.n + r)) continue;
             if (t + 1 - f.lastFound < (uint64_t)f.n) continue;   // one telegram per n bits
             if (!f.zero[(t - (uint64_t)r) & (kHist - 1)]) continue;
+            if (f.same < r) continue;                                // the r last bits have to repeat the first r
+            // A window whose bits go round on from a failed one holds the same word, turned by one bit: the start position moves with it and every
+            // later check reads the same telegram, so it fails too. A repeated short telegram looks like this to the long format, at every bit.
+            if (f.failedAt == t && f.failedR == r && f.same > r) { f.failedAt = t + 1; continue; }
             // window = bits t-n-r+1 .. t
             std::vector<uint8_t> w((size_t)(f.n + r));
             const uint64_t s0 = t + 1 - (uint64_t)(f.n + r);
             for (size_t j = 0; j < w.size(); j++) w[j] = hist[(s0 + j) & (kHist - 1)];
             Telegram tg;
             if (decodeWindow(w.data(), w.size(), f.lng, tg)) { last = tg; f.lastFound = t + 1; found = true; }
+            else { f.failedAt = t + 1; f.failedR = r; }
         }
         return found;
     }

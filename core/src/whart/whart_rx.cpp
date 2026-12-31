@@ -9,6 +9,7 @@
 #include "dect2/whart/whart_tel.h"
 #include "dect2/zigbee/zigbee_proto.h"
 #include "dect2/zigbee/zigbee_rx.h"
+#include "whart_bank.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -26,7 +27,6 @@ struct WhartReceiver::Impl {
         int ch = 0;                 // 11 - 26, 0: the capture is one channel of unknown number
         ChannelFilter filt;
         ZigbeeReceiver zr;
-        std::vector<cf32> buf;
     };
 
     std::mutex mu;
@@ -38,6 +38,8 @@ struct WhartReceiver::Impl {
     double rate = 0;
     int64_t nIn = 0;
     std::vector<std::unique_ptr<Chan>> chans;
+    whart::ChannelBank bank;                    // all channels in one filter where the rate allows, else every channel's own (Chan::filt)
+    std::vector<std::vector<cf32>> chanBuf;     // the new samples of every channel
     WhartTelemetry tel, pub;
     double power = 0; int64_t nPower = 0;
     double nextReport = 0, lastGood = -100;
@@ -76,6 +78,10 @@ struct WhartReceiver::Impl {
                 if (std::fabs(off) + 1e6 <= lim) add(ch, off);
             }
         tel.channelsListened = (int)chans.size();
+        std::vector<double> offs;
+        for (const auto& cp : chans) offs.push_back(cp->filt.offsetHz());
+        bank.configure(rate, kChanRate, offs);
+        chanBuf.assign(chans.size(), {});
     }
 
     void resetState() {
@@ -233,16 +239,19 @@ void WhartReceiver::feed(const cf32* x, size_t n) {
         if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        const float re = x[i].real(), im = x[i].imag();
-        if (std::isfinite(re) && std::isfinite(im)) m.power += (double)re * re + (double)im * im;
+    for (auto& b : m.chanBuf) b.clear();
+    if (m.bank.on()) {
+        for (size_t i = 0; i < n; i += whart::ChannelBank::kBlock) m.power += m.bank.process(x + i, std::min(n - i, whart::ChannelBank::kBlock), m.chanBuf);
+    } else {
+        for (size_t i = 0; i < n; i++) {
+            const float re = x[i].real(), im = x[i].imag();
+            if (std::isfinite(re) && std::isfinite(im)) m.power += (double)re * re + (double)im * im;
+        }
+        for (size_t c = 0; c < m.chans.size(); c++) m.chans[c]->filt.process(x, n, m.chanBuf[c]);
     }
     m.nPower += (int64_t)n;
-    for (auto& c : m.chans) {
-        c->buf.clear();
-        c->filt.process(x, n, c->buf);
-        if (!c->buf.empty()) c->zr.feed(c->buf.data(), c->buf.size());
-    }
+    for (size_t c = 0; c < m.chans.size(); c++)
+        if (!m.chanBuf[c].empty()) m.chans[c]->zr.feed(m.chanBuf[c].data(), m.chanBuf[c].size());
     m.nIn += (int64_t)n;
     while ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
 }

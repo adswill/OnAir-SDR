@@ -7,6 +7,7 @@
 #include "dect2/ism/ism_tel.h"
 #include "dect2/ism/ism_sigfox.h"
 #include "dect2/dsp/fftutil.h"
+#include "ism_dsp.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -286,17 +287,11 @@ struct IsmReceiver::Impl {
     void demod(const std::vector<cf32>& x, double fc, uint64_t s0) {
         const size_t L = x.size(), nt = taps.size();
         if (L < nt + 16) return;
-        std::vector<cf32> m(L);
-        const double w = -2 * M_PI * fc / rate;
-        for (size_t i = 0; i < L; i++) { const double a = w * (double)(s0 + i); m[i] = x[i] * cf32((float)std::cos(a), (float)std::sin(a)); }
         const size_t M = (L - nt) / dec;
         std::vector<cf32> y(M);
-        for (size_t k = 0; k < M; k++) {
-            const cf32* p = &m[k * dec];
-            float re = 0, im = 0;
-            for (size_t t = 0; t < nt; t++) { re += taps[t] * p[t].real(); im += taps[t] * p[t].imag(); }
-            y[k] = cf32(re, im);
-        }
+        ismdsp::ToneFir chan;
+        chan.configure(taps, -2 * M_PI * fc / rate, (size_t)dec);
+        chan.run(x.data(), y.data(), M);
         // Two envelopes: the wide one (|y| over 8 us) says where an FSK carrier is; the narrow one (the channel cut to about +-25 kHz by
         // a 20 us average of the samples, then its magnitude over 8 us) slices OOK, whose carrier is narrow and whose centre is known to a
         // few kHz. The shortest OOK element here is about 100 us; FSK chips are judged by frequency, from the wide channel.
@@ -771,13 +766,11 @@ void IsmReceiver::feed(const cf32* x, size_t n) {
         j.sfxChunk = true; j.x.assign(x, x + n); j.gen = m.gen.load();
         m.enqueue(std::move(j));
     }
-    for (size_t i = 0; i < n; i++) {
-        cf32 v = x[i];
-        if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-        m.ring[m.total & m.ringMask] = v;
-        m.total++;
-        m.levelAcc += std::norm(v); m.levelN++;
-        m.fbuf[m.fpos++] = v;
+    while (n > 0) {   // up to the end of a detection frame or of the ring
+        const size_t at = (size_t)(m.total & m.ringMask), k = std::min({n, (size_t)(m.N - m.fpos), m.ring.size() - at});
+        m.levelAcc += ismdsp::cleanCopy(x, m.ring.data() + at, k); m.levelN += k;
+        std::copy(m.ring.begin() + (ptrdiff_t)at, m.ring.begin() + (ptrdiff_t)(at + k), m.fbuf.begin() + m.fpos);
+        x += k; n -= k; m.total += k; m.fpos += (int)k;
         if (m.fpos == m.N) { m.fpos = 0; m.frame(m.total); }
     }
     const double now = (double)m.total / m.rate;

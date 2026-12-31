@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DECT monitor (see dect_rx.h).
-#include "../dsp/gfsk_front.h"
+#include "../dsp/gfsk_block_front.h"
 #include "dect2/dect/dect_rx.h"
 #include "dect2/dsp/gen_util.h"
 #include <algorithm>
@@ -29,7 +29,10 @@ constexpr int kSyncBits = 32;
 constexpr int kMean = kSyncBits * kSps;
 constexpr int kSearch = 80;                // alignments tried each side of the estimated end of the S-field, in samples
 constexpr int kNeed = (64 + 2) * kSps + 8 + kSearch;   // samples after the sync a candidate waits for (the A-field)
-constexpr int kHist = kSyncBits * kSps + 16 + kSearch;
+constexpr int kHist = kNeed + kSearch + kMean + kSps + 8;   // how far back a candidate reads once it is decoded
+constexpr double kLeak = 2e-7;             // the floor follows a higher power this slowly (of the difference, per sample at 4.608 Msps)
+constexpr double kPowerRate = 2.3e6;      // the filter passes +-0.65 MHz and is down to nothing at +-0.8 MHz: its power needs no more samples a second
+static_assert(kNeed > kSearch + 65 * kSps);   // every alignment has its whole A-field
 }
 
 struct DectReceiver::Impl {
@@ -40,13 +43,9 @@ struct DectReceiver::Impl {
     std::atomic<double> centerHz{0};
 
     double rate = 0, offset = 0;
-    GfskFront front;
-    std::complex<float> prevY{0, 0};
-    float box[kSps] = {}; int boxPos = 0; float boxSum = 0;
-    std::vector<float> meanBuf; int meanPos = 0; double meanSum = 0;
-    float pwBuf[kMean] = {}; int pwPos = 0; double pwSum = 0, noiseFloor = 1e30;
-    std::vector<float> fb, pb;
-    int64_t base = 0, g = -1, skipUntil = 0, skipUntilPkt = 0;
+    GfskBlockFront front;
+    GfskPowerWatch watch;                      // the power over 32 bits
+    int64_t skipUntilPkt = 0;
     struct Cand { int64_t at; bool fromBase; };
     std::deque<Cand> cands;
     DectTelemetry tel, pub;
@@ -58,22 +57,14 @@ struct DectReceiver::Impl {
 
     double sigSec() const { return rate > 0 ? front.nIn / rate : 0; }
 
-    void initFront() {
-        front.start(rate, offset, kOut, 13.0);
-        prevY = std::complex<float>(0, 0);
-    }
     void resetDemod() {
-        for (float& b : box) b = 0;
-        boxPos = 0; boxSum = 0;
-        meanBuf.assign(kMean, 0.f); meanPos = 0; meanSum = 0;
-        for (float& p : pwBuf) p = 0;
-        pwPos = 0; pwSum = 0; noiseFloor = 1e30;
-        fb.clear(); pb.clear(); base = 0; g = -1; skipUntil = 0; skipUntilPkt = 0; burstOn = false;
+        front.start(rate, offset, kOut, 13.0, kPowerRate, kHist);
+        watch.start(front, kMean, kLeak);
+        skipUntilPkt = 0; burstOn = false;
         cands.clear();
     }
     void resetState() {
         { std::lock_guard<std::mutex> lk(mu); rate = rateSet; offset = offsetSet; }
-        initFront();
         resetDemod();
         power = 0; nPower = 0; nextReport = 0.25 * rate; lastGood = -100;
         tel.inputRate = rate;
@@ -89,52 +80,48 @@ struct DectReceiver::Impl {
     bool burstOn = false;
     std::map<uint64_t, double> phase;   // frame phase of each base station's bursts, in seconds
 
-    float at(int64_t k) const { return fb[(size_t)(k - base)]; }
+    // The output sample at which the power crosses a level that power value q is the first to show: half a value's spacing earlier on average.
+    // (Without that, every search window sits a sample late, and weak bursts, noticed last, are lost at its early edge.)
+    int64_t outputOf(int64_t q) const { return (int64_t)std::llround(((double)q - 0.5) * front.decim / front.step); }
 
-    __attribute__((always_inline)) void demod(std::complex<float> y) {   // inlined: a call per sample stored the two floats and loaded them as one 8-byte value (store-forwarding stall)
-        const std::complex<float> z = y * std::conj(prevY);
-        prevY = y;
-        const float fHz = (float)(std::atan2(z.imag(), z.real()) * (kOut / (2 * kPi)));
-        boxSum += fHz - box[boxPos]; box[boxPos] = fHz; boxPos = (boxPos + 1) % kSps;
-        const float s = boxSum / kSps;
-        meanSum += s - meanBuf[(size_t)meanPos]; meanBuf[(size_t)meanPos] = s; meanPos = (meanPos + 1) % kMean;
-        const float pw = std::norm(y);
-        pwSum += pw - pwBuf[pwPos]; pwBuf[pwPos] = pw; pwPos = (pwPos + 1) % kMean;
-        if (pwPos == 0) { double e = 0; for (float v : pwBuf) e += v; pwSum = e; }   // the running sum drifts: after a burst into digital silence it went below
-                                                                                     // zero, the floor with it, and every sample then looked like a burst start
-        const double pAvg = std::max(pwSum / kMean, 1e-12);
-        if (g < kMean) {}
-        else if (pAvg < noiseFloor) noiseFloor = pAvg;
-        else noiseFloor += (pAvg - noiseFloor) * 2e-7;
-        fb.push_back(s);
-        pb.push_back(pw);
-        g++;
-        // a burst: the power over 32 bits rises well above the floor. The S-field ends about 22 bits after that point (it depends on
-        // the signal level), so the decoder tries every alignment within +-20 bits of it, with both sync patterns.
-        if (g >= kMean) {
-            if (!burstOn && pAvg > 6.0 * noiseFloor) { burstOn = true; cands.push_back({g + 22 * kSps, true}); }
-            else if (burstOn && pAvg < 3.0 * noiseFloor) burstOn = false;
+    // One look at the average power over the last 32 bits, at power value q. A burst: it rises well above the floor. The S-field ends about 22 bits
+    // after that point (it depends on the signal level), so the decoder tries every alignment within +-20 bits of it, with both sync patterns.
+    void look(int64_t q, double avg) {
+        if (!burstOn && avg > 6.0 * watch.floor) { burstOn = true; cands.push_back({outputOf(q) + 22 * kSps, true}); }
+        else if (burstOn && avg < 3.0 * watch.floor) burstOn = false;
+    }
+
+    // n input samples, GfskBlockFront::kBlock at most
+    void take(const cf32* x, int n) {
+        watch.take(front.take(x, n, watch.fresh(), power),
+                   [this](double lo, double hi, double top) { return burstOn ? lo > 3.0 * top : hi < 6.0 * watch.floor; },
+                   [this](int64_t q, double avg) { look(q, avg); });
+        while (!cands.empty() && front.ready(cands.front().at + kNeed)) {
+            const Cand c = cands.front();
+            cands.pop_front();
+            if (c.at >= skipUntilPkt) decode(c);
         }
     }
 
-    void process() {
-        const int64_t end = base + (int64_t)fb.size();
-        while (!cands.empty() && cands.front().at + kNeed < end) {
-            const Cand c = cands.front();
-            cands.pop_front();
-            if (c.at < skipUntilPkt) continue;
-            decode(c);
-        }
-        const int64_t keepFrom = (cands.empty() ? end : cands.front().at) - kHist;
-        if (keepFrom - base > 65536) {
-            const size_t drop = (size_t)(keepFrom - base);
-            fb.erase(fb.begin(), fb.begin() + (ptrdiff_t)drop);
-            pb.erase(pb.begin(), pb.begin() + (ptrdiff_t)drop);
-            base += (int64_t)drop;
-        }
+    // The samples and the frequency, averaged over a bit, are worked out around a candidate only: soft[k] belongs to output sample softAt + k.
+    static constexpr int kSoft = kSyncBits * kSps + 2 * kSearch + 65 * kSps;
+    float soft[kSoft] = {}, pwAll[kSoft + kSps] = {};
+    int64_t softAt = 0;
+    float at(int64_t k) const { return soft[(size_t)(k - softAt)]; }
+    float powerAt(int64_t k) const { return pwAll[(size_t)(k - softAt + kSps)]; }
+
+    void demod(int64_t from) {
+        softAt = from;
+        float re[kSoft + kSps], im[kSoft + kSps], f[kSoft + kSps];
+        front.samples(from - kSps, kSoft + kSps, re, im);
+        for (int k = 0; k < kSoft + kSps; k++) pwAll[k] = re[k] * re[k] + im[k] * im[k];
+        for (int k = 1; k < kSoft + kSps; k++)
+            f[k] = (float)(std::atan2(im[k] * re[k - 1] - re[k] * im[k - 1], re[k] * re[k - 1] + im[k] * im[k - 1]) * (kOut / (2 * kPi)));
+        for (int k = 0; k < kSoft; k++) soft[k] = (f[k + 1] + f[k + 2] + f[k + 3] + f[k + 4]) / kSps;
     }
 
     void decode(const Cand& cd) {
+        demod(cd.at - kSearch - (kSyncBits - 1) * kSps);
         if (!decodeDir(cd, true)) decodeDir(cd, false);
     }
 
@@ -142,32 +129,35 @@ struct DectReceiver::Impl {
         Cand cd = cd0; cd.fromBase = fromBase;
         const uint32_t known = cd.fromBase ? dect::kSyncRfp : dect::kSyncPp;
         // sample phases ordered by the eye over the known 32 bits; the first whose A-field CRC passes wins
-        struct Ph { int64_t c; double eye, m1, m0; int errs; };
+        struct Ph { int64_t c; double eye, m1, m0; };
         std::vector<Ph> ph;
-        for (int d = -kSearch; d <= kSearch; d++) {   // the sync correlation is flat near its peak (Gaussian filtering): try the bit offsets around it too
-            const int64_t c = cd.at + d;
-            if (c - (kSyncBits - 1) * kSps < base || c + kNeed - 8 > base + (int64_t)fb.size()) continue;
-            double m1 = 0, m0 = 0; int n1 = 0, n0 = 0;
-            for (int k = 0; k < kSyncBits; k++) {
-                const float v = at(c - (kSyncBits - 1 - k) * kSps);
-                if (known >> (kSyncBits - 1 - k) & 1) { m1 += v; n1++; } else { m0 += v; n0++; }
-            }
-            if (!n1 || !n0) continue;
-            m1 /= n1; m0 /= n0;
-            int errs = 0;
-            for (int k = 0; k < kSyncBits; k++) errs += ((at(c - (kSyncBits - 1 - k) * kSps) > (m1 + m0) / 2) ? 1 : 0) != (int)(known >> (kSyncBits - 1 - k) & 1);
-            ph.push_back({c, m1 - m0, m1, m0, errs});
+        // (the sync correlation is flat near its peak (Gaussian filtering): the bit offsets around it are tried too)
+        constexpr int kAlign = 2 * kSearch + 1;
+        double m1[kAlign] = {}, m0[kAlign] = {}, half[kAlign];
+        int errs[kAlign] = {}, n1 = 0;
+        const auto bitOf = [known](int k) { return (int)(known >> (kSyncBits - 1 - k) & 1); };
+        for (int k = 0; k < kSyncBits; k++) {      // bit k of every alignment
+            const float* v = soft + k * kSps;
+            double* m = bitOf(k) ? m1 : m0;
+            for (int d = 0; d < kAlign; d++) m[d] += v[d];
+            n1 += bitOf(k);
         }
+        for (int d = 0; d < kAlign; d++) { m1[d] /= n1; m0[d] /= kSyncBits - n1; half[d] = (m1[d] + m0[d]) / 2; }
+        for (int k = 0; k < kSyncBits; k++) {
+            const float* v = soft + k * kSps;
+            const int bit = bitOf(k);
+            for (int d = 0; d < kAlign; d++) errs[d] += (v[d] > half[d] ? 1 : 0) != bit;
+        }
+        const int bestErrs = *std::min_element(errs, errs + kAlign);
+        for (int d = 0; d < kAlign; d++)
+            if (errs[d] <= 3) ph.push_back({cd.at - kSearch + d, m1[d] - m0[d], m1[d], m0[d]});   // the S-field at this alignment must be the pattern too (a CRC alone passes by chance 1 in 30000)
         std::sort(ph.begin(), ph.end(), [](const Ph& a, const Ph& b) { return a.eye > b.eye; });
-        if (ph.empty()) return false;
-        int bestErrs = 99; for (const Ph& p : ph) bestErrs = std::min(bestErrs, p.errs);
         for (Ph& p : ph) {
             const double thr = (p.m1 + p.m0) / 2;
             uint64_t raw = 0;
             for (int j = 0; j < 64; j++) raw = raw << 1 | (at(p.c + (int64_t)(j + 1) * kSps) > thr ? 1u : 0u);
             const dect::AField a = dect::parseAField(raw);
             if (!a.crcOk) continue;
-            if (p.errs > 3) continue;   // the S-field at this alignment must be the pattern too (a CRC alone passes by chance 1 in 30000)
             // levels and noise from the 96 known bits (S-field and A-field: their values are now certain)
             double var = 0, h1 = 0, h0 = 0; int c1 = 0, c0 = 0;
             for (int pass = 0; pass < 2; pass++) {
@@ -182,9 +172,9 @@ struct DectReceiver::Impl {
             var /= (kSyncBits + 64);
             p.m1 = h1; p.m0 = h0;
             const int64_t pEnd = p.c + 65 * kSps;
-            skipUntilPkt = pEnd; skipUntil = std::max(skipUntil, pEnd);
+            skipUntilPkt = pEnd;
             double pw = 0; int np = 0;
-            for (int64_t k = std::max(base, p.c - kSyncBits * kSps); k < pEnd && k < base + (int64_t)pb.size(); k++) { pw += pb[(size_t)(k - base)]; np++; }
+            for (int64_t k = p.c - kSyncBits * kSps; k < pEnd; k++) { pw += powerAt(k); np++; }
             const float rssi = (float)(10 * std::log10(pw / std::max(1, np) + 1e-20));
             const double dev = (p.m1 - p.m0) / 2, snr = var > 0 ? 10 * std::log10(dev * dev / var) : 40;
             snrAvg = tel.blocksOk == 0 ? snr : 0.8 * snrAvg + 0.2 * snr;
@@ -287,16 +277,14 @@ void DectReceiver::feed(const cf32* x, size_t n) {
         if (m.rate > 0) { m.front.nIn += (int64_t)n; if ((double)m.front.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); } }
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.front.input(re, im, [&m](std::complex<float> y) { m.demod(y); });
-        m.front.nIn++;
-        if ((double)m.front.nIn >= m.nextReport) { m.process(); m.nextReport += 0.25 * m.rate; m.report(); }
+    while (n > 0) {
+        const double toReport = std::ceil(m.nextReport - (double)m.front.nIn);
+        const int c = (int)std::clamp(toReport, 1.0, (double)std::min(n, (size_t)GfskBlockFront::kBlock));
+        m.take(x, c);
+        m.nPower += c;
+        x += c; n -= (size_t)c;
+        if ((double)m.front.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
     }
-    m.nPower += (int64_t)n;
-    m.process();
 }
 
 bool DectReceiver::telemetry(DectTelemetry& out, uint64_t lastSeq) {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The satellite downlink receiver rests while there is only noise, and a weak signal that begins later is still received. Simulated only.
+#include "dect2/common/stable_random.h"
 #include "dect2/xband/xband_gen.h"
 #include "dect2/xband/xband_rx.h"
 #include "dect2/xband/xband_tel.h"
@@ -18,7 +19,7 @@ struct Noise {
     std::vector<cf32> pool;
     std::mt19937 rng{5};
     Noise(float sigma, float shape) : pool(1 << 21) {
-        std::normal_distribution<float> nd(0.f, sigma);
+        dect2::normal_distribution<float> nd(0.f, sigma);
         cf32 y(0, 0);
         for (auto& v : pool) { y = shape * y + cf32(nd(rng), nd(rng)); v = y; }
     }
@@ -101,13 +102,15 @@ int main() {
         const XbTelemetry a = last(rx);
         n.feed(rx, 15 * g.rate);
         const XbTelemetry c = last(rx);
-        n.feed(rx, 30 * g.rate);
-        const XbTelemetry d = last(rx);
-        const double after = (double)(d.idleSkipped - c.idleSkipped) / (30 * g.rate);
+        // Noise looks like a carrier every few minutes, and such a wake lasts 8 s: long enough here that one or two do not decide
+        n.feed(rx, 90 * g.rate);
+        XbTelemetry d = last(rx);
+        const double after = (double)(d.idleSkipped - c.idleSkipped) / (90 * g.rate);
+        if (d.state != 0) { n.feed(rx, 10 * g.rate); d = last(rx); }
         printf("  fade: %llu frames, %llu samples skipped in 15 s, then %.0f %% rested\n", (unsigned long long)a.blocksOk, (unsigned long long)(c.idleSkipped - a.idleSkipped), 100 * after);
         CHECK(a.blocksOk > 5, "frames before the fade: %llu", (unsigned long long)a.blocksOk);
         CHECK(c.idleSkipped == a.idleSkipped, "rested during a fade");
-        CHECK(after > 0.4 && d.state == 0, "%.0f %% rested after the signal went, state %d", 100 * after, d.state);
+        CHECK(after > 0.6 && d.state == 0, "%.0f %% rested after the signal went, state %d", 100 * after, d.state);
     }
     printf("%s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;

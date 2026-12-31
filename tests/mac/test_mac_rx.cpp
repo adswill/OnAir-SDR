@@ -5,6 +5,7 @@
 // does), lock, the picture (colour bars against the test card), the channel name, the tone of the sound, +-200 kHz offset, 18 dB C/N,
 // 16:9, EuroCrypt scrambling, spectrum inversion, noise only; what a transmission carries: the sound formats, stereo, teletext, the clock,
 // a live picture and live sound. Silent.
+#include "dect2/common/stable_random.h"
 #include "dect2/mac/mac_gen.h"
 #include "dect2/mac/mac_rx.h"
 #include "dect2/mac/mac_tel.h"
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <random>
 #include <vector>
 using namespace dect2;
 #include "../common/test_util.h"
@@ -98,6 +100,25 @@ int main() {
         CHECK(r.frame && r.frame->width == 768 && barsError(*r.frame) < 14, "picture: bars error %.1f", r.frame ? barsError(*r.frame) : -1.0);
         CHECK(r.t.soundErrors == 0 && r.t.packetsCorrected == 0, "sound errors %llu, corrected headers %llu", (unsigned long long)r.t.soundErrors, (unsigned long long)r.t.packetsCorrected);
         CHECK(r.t.chid == 0x1A2B, "channel id %04X", r.t.chid);
+    }
+    // ---- the signal goes away for a second, its noise stays, and it comes back: found again. Six places of the fade: noise passes the line
+    // sync test often enough that holding on to it is a matter of luck.
+    for (int v = 0; v < 2; v++) for (int k = 1; k <= 6; k++) {
+        MacGenConfig c; c.variant = v; c.snrDb = v ? 20 : 16; c.seed = (uint32_t)k;
+        const size_t gone = (size_t)((0.4 + 0.013 * k) * c.rate), back = gone + (size_t)c.rate, end = back + (size_t)(0.6 * c.rate);
+        std::vector<cf32> x(end);
+        MacGenerator g(c); g.generate(x.data(), end);
+        std::mt19937 rng((unsigned)k);
+        dect2::normal_distribution<float> nd(0.f, (float)(MacGenerator::noiseSigma(c) / std::sqrt(2.0)));
+        for (size_t i = gone; i < back; i++) { const float re = nd(rng), im = nd(rng); x[i] = cf32(re, im); }
+        MacReceiver rx; rx.setSilent(true); rx.configure(c.rate);
+        const auto feed = [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; i += 65536) rx.feed(&x[i], std::min<size_t>(65536, to - i));
+            MacTelemetry t; rx.telemetry(t, 0); return (int)t.fswFound;
+        };
+        feed(0, gone);
+        const int lost = feed(gone, back), found = feed(back, end) - lost;
+        CHECK(found >= 8, "%s after a fade, place %d: %d frame syncs", v ? "D-MAC" : "D2-MAC", k, found);
     }
     // ---- carrier offset +-200 kHz, another tone
     for (double cfo : {200e3, -200e3}) {

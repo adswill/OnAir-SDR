@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// NFC / RFID (13.56 MHz) in the engine: mixes the carrier to 0 Hz and runs the demodulator, then turns recovered frames into a
+// NFC / RFID (13.56 MHz) in the engine: runs the demodulator at the carrier's offset, then turns recovered frames into a
 // frame log, a tag table and decoded NDEF. Receive only. See nfc_engine.h / nfc_rx.h / nfc_proto.h.
 #include "dect2/nfc/nfc_engine.h"
 #include "dect2/common/str.h"
@@ -15,7 +15,6 @@
 namespace dect2 {
 
 namespace {
-constexpr double kPi = 3.14159265358979323846;
 constexpr size_t kMaxLog = 200;
 
 }  // namespace
@@ -24,9 +23,7 @@ struct NfcReceiver::Impl {
     mutable std::mutex mu;
     std::atomic<uint32_t> protoMask{0};   // setProtoMask(): 0 every protocol
     double rate = 0;
-    double offsetHz = 0;
     double centerHz = 0;
-    double phase = 0;
     uint64_t seq = 0;
     nfc::Demod demod{0};
     NfcTelemetry snap;
@@ -41,7 +38,6 @@ struct NfcReceiver::Impl {
     void emit(const std::string& s) { if (log) log(s); }
 
     void clearState() {
-        phase = 0;
         snap = NfcTelemetry();
         snap.seq = seq;
         snap.inputRate = rate;
@@ -199,7 +195,7 @@ void NfcReceiver::configure(double inputRateHz) {
     p_->clearState();
 }
 
-void NfcReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> l(p_->mu); p_->offsetHz = hz; }
+void NfcReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> l(p_->mu); p_->demod.setCarrierOffset(hz); }
 
 void NfcReceiver::setCenterHz(double hz) {
     std::lock_guard<std::mutex> l(p_->mu);
@@ -221,17 +217,7 @@ void NfcReceiver::feed(const std::complex<float>* x, size_t n) {
     std::lock_guard<std::mutex> l(p_->mu);
     Impl& s = *p_;
     if (s.rate < nfcTuning().minSampleRate) return;
-    const double step = -2.0 * kPi * s.offsetHz / s.rate;
-    if (s.offsetHz != 0) {
-        std::vector<std::complex<float>> mixed(n);
-        for (size_t i = 0; i < n; i++) {
-            mixed[i] = x[i] * std::complex<float>((float)std::cos(s.phase), (float)std::sin(s.phase));
-            s.phase += step; if (s.phase > kPi) s.phase -= 2 * kPi; if (s.phase < -kPi) s.phase += 2 * kPi;
-        }
-        s.demod.feed(mixed.data(), n);
-    } else {
-        s.demod.feed(x, n);
-    }
+    s.demod.feed(x, n);
     if (s.snap.state == 0 && s.demod.carrierDb() > -120) { s.snap.state = 1; s.snap.levelDb = s.demod.carrierDb(); s.touch(); }
     s.snap.subcarrierDb = s.demod.peakSubcarrierDb();
 }

@@ -3,7 +3,7 @@
 
 // Benchmark of the DTMB LDPC decoder on one thread (issue #758). The words are generated from fixed seeds before the clock starts: BPSK over AWGN
 // at three levels per rate (near the threshold, above it, strong signal), decoded with the iteration cap of the receiver. "load" is the number of
-// cores the decoder alone needs for a 64QAM signal with PN595 (3 words per 578.7 us frame). Where there is a fixed point path (ARM), the float
+// cores the decoder alone needs for a 64QAM signal with PN595 (3 words per 578.7 us frame). Where there is a fixed point path (ARM, AVX2), the float
 // decoder and the fixed point one run on the same words.
 #include "dect2/dtmb/dtmb_ldpc.h"
 #include <chrono>

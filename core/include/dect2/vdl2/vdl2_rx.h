@@ -3,8 +3,9 @@
 
 // VDL Mode 2 receiver: every VDL2 channel of the list that lies inside the sample band, decoded at once.
 //
-// Per channel: mixed to 0 Hz (the radio's tuning error, measured from the bursts, taken out), a three-stage moving sum and a FIR filter
-// bring it to about 83 kHz (8 samples per symbol). A wider filter (+-12 kHz) feeds the burst search: the 16 training symbols are looked
+// Neighbouring channels share a first decimation of the capture (the radio's tuning error, measured from the bursts, taken out there); each
+// channel is then mixed to 0 Hz and filtered to about 83 kHz (8 samples per symbol). A wider filter (+-12 kHz) feeds the burst search: a quick
+// test of 32 places at a time that only ever turns away what the full test would (vdl2_dsp.h), then the 16 training symbols are looked
 // for with a differential correlation, which does not mind a carrier offset of up to +-5 kHz. A found burst is turned by its own carrier
 // offset, filtered to the channel (+-8.6 kHz), its timing refined on the training symbols, and the D8PSK symbols are taken with a phase
 // locked loop (coherent decisions, differential decoding) and a Gardner timing loop. Then: descrambling, the header and its FEC, the

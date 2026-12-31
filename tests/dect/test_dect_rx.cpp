@@ -6,9 +6,12 @@
 #include "dect2/dect/dect_rx.h"
 #include <cmath>
 #include <cstdio>
+#include <algorithm>
 #include <vector>
 using namespace dect2;
+#include "../common/cpu_time.h"
 #include "../common/test_util.h"
+#include "../common/gfsk_plain_front.h"
 
 static DectTelemetry run(const DectGenConfig& c, double sec) {
     DectGenerator g(c);
@@ -77,6 +80,23 @@ int main() {
         DectGenConfig c; c.rate = 5e6; c.snrDb = 0; c.dialOffsetHz = -1e6; c.noiseOnly = true; c.bases = dectTestBases(1);
         const DectTelemetry t = run(c, 2.0);
         CHECK(t.blocksOk == 0 && t.bases.empty(), "noise gave %llu fields", (unsigned long long)t.blocksOk);
+    }
+    {   // the cost of noise: the receiver works the samples out around a burst only, so it needs far less time than the sample-by-sample front end
+        // alone (mixer, filter, interpolation), which it once ran on everything and which is the yardstick here (about 0.4 of it; it was 2.7)
+        DectGenConfig c; c.rate = 5e6; c.dialOffsetHz = -1e6; c.noiseOnly = true;
+        DectGenerator g(c);
+        std::vector<cf32> x(5000000);
+        g.generate(x.data(), x.size());
+        double tRx = 1e9, tFront = 1e9;
+        for (int round = 0; round < 3; round++) {
+            DectReceiver rx; rx.configure(c.rate); rx.setSignalOffset(c.dialOffsetHz);
+            const double t0 = threadCpuSecs();
+            for (size_t i = 0; i < x.size(); i += 50000) rx.feed(x.data() + i, 50000);
+            tRx = std::min(tRx, threadCpuSecs() - t0);
+            tFront = std::min(tFront, gfskFrontSecs(x, c.rate, c.dialOffsetHz, 4.608e6, 13.0));
+        }
+        printf("  noise: %.3f of the time of the plain front end\n", tRx / tFront);
+        CHECK(tRx < tFront, "noise costs %.2f of the plain front end", tRx / tFront);
     }
     printf(fails ? "dect rx: %d FAILED\n" : "dect rx: all passed\n", fails);
     return fails ? 1 : 0;

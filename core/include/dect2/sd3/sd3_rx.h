@@ -32,7 +32,7 @@ public:
     void setSaveDir(const std::string& dir);          // where files and pictures go ("" nowhere)
     void setProduct(int key);                         // GRB: the picture shown, -1 follows the newest
     void setBlocking(bool blocking);                  // DVB-S2 links on recordings: wait for the decoder instead of dropping frames
-    uint64_t demodulated() const;                     // input samples that went through the demodulator since the reset (GK-2A CDAS and GOES SD rest on noise)
+    uint64_t demodulated() const;                     // input samples that went through the demodulator since the reset (GK-2A CDAS, GOES SD, GVAR, CDA, MDL and the S-band links but FSK rest on noise)
     void flush();                                     // tests: everything fed so far is decoded and reported
 
 private:

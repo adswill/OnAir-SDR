@@ -5,10 +5,12 @@
 // error, at 4 and 8 Msps; a damaged frame is counted and not shown; noise alone gives nothing; a foreign network's frames are found.
 #include "dect2/ant/ant_gen.h"
 #include "dect2/ant/ant_rx.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 using namespace dect2;
+#include "../common/gfsk_plain_front.h"
 #include "../common/test_util.h"
 
 static AntTelemetry run(const AntGenConfig& c, double sec, double tuneOffset = 1e6, bool anyNet = true) {
@@ -87,6 +89,23 @@ int main() {
         CHECK(hr && hr->frames >= 10 && hr->marker == 0x5B25, "foreign network: %llu frames", hr ? (unsigned long long)hr->frames : 0ull);
         t = run(c, 4.0, 1e6, false);
         CHECK(t.blocksOk == 0, "foreign network decoded with any-network off: %llu", (unsigned long long)t.blocksOk);
+    }
+    for (int busy = 0; busy < 2; busy++) {   // the cost of noise, and of three sensors: the samples are worked out where there is a signal only, so the
+        // receiver needs less time than the sample-by-sample front end alone (mixer, filter, interpolation), which it once ran on everything
+        AntGenConfig c; c.rate = 4e6; c.snrDb = 20; c.dialOffsetHz = -1e6; c.noiseOnly = !busy; c.sensors = antTestSensors(0);
+        AntGenerator g(c);
+        std::vector<cf32> x(6000000);
+        g.generate(x.data(), x.size());
+        double tRx = 1e9, tFront = 1e9;
+        for (int round = 0; round < 3; round++) {
+            AntReceiver rx; rx.configure(c.rate); rx.setSignalOffset(c.dialOffsetHz);
+            const double t0 = threadCpuSecs();
+            for (size_t i = 0; i < x.size(); i += 50000) rx.feed(x.data() + i, 50000);
+            tRx = std::min(tRx, threadCpuSecs() - t0);
+            tFront = std::min(tFront, gfskFrontSecs(x, c.rate, c.dialOffsetHz, 4e6, 6.5));
+        }
+        printf("  %s: %.3f of the time of the plain front end\n", busy ? "three sensors" : "noise", tRx / tFront);
+        CHECK(tRx < tFront, "%s cost %.2f of the plain front end", busy ? "three sensors" : "noise", tRx / tFront);
     }
     printf(fails ? "ant rx: %d FAILED\n" : "ant rx: all passed\n", fails);
     return fails ? 1 : 0;

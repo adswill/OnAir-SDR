@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// The fixed point DTMB LDPC decoder (ARM) against the float one on the same noisy words, across the waterfall of the three rates (issue #758):
+// The fixed point DTMB LDPC decoder (ARM, x86-64 with AVX2) against the float one on the same noisy words, across the waterfall of the three rates (issue #758):
 // it must not lose more frames. It also decodes the same words with the LLRs scaled far down and far up. Without a fixed point path there is
 // nothing to compare.
 #include "dect2/dtmb/dtmb_ldpc.h"

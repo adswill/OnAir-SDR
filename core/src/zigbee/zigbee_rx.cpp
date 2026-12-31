@@ -10,10 +10,11 @@
 #include "dect2/zigbee/zigbee_pcap.h"
 #include "dect2/voicekeys/voice_keys.h"
 #include "zigbee_bpsk.h"
+#include "oqpsk_search.h"
+#include "../atv/atv_fm_kernels.h"
+#include "dect2/dsp/exact_resampler.h"
 #include "dect2/thread/thread_proto.h"
 #include "dect2/map/mesh_topology_feed.h"
-#include "dect2/dsp/fast_phase.h"
-#include "dect2/dsp/gen_util.h"
 #include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <atomic>
@@ -38,16 +39,17 @@ constexpr double kOut = 8e6;              // demodulator rate: 4 samples per chi
 constexpr int kSps = 4;
 constexpr int kChipSamples = kSps;
 constexpr int kSymSamples = 32 * kSps;    // one symbol
-constexpr int kMean = 128;                // the running mean the chips are sliced against: 32 chips
 constexpr int kMaxSyms = 12 + 2 + 2 + 2 * 127;   // up to 12 preamble symbols after the candidate, SFD, PHR, the longest PSDU
 constexpr int kNeed = kMaxSyms * kSymSamples + 64;
 constexpr int kHist = 4 * kSymSamples + 64;
-constexpr int kErr = 7;                   // chip errors allowed in a preamble symbol (of 32)
+constexpr int kMix = 1024;                // input samples taken at a time
+constexpr int kWord = oqpsk::kWord;       // the search runs in blocks of 64 demodulator samples
 
 // The sign of the frequency during chip n of a symbol (+1: the phase advances by pi/2): c'_n c'_{n-1} (-1)^(n+1) for the chips c' = +-1 (derived from
 // the O-QPSK half-sine definition: even chips on I, odd on Q delayed by one chip)
 struct Tables {
     float d[16][32];
+    float byChip[32][16];    // the same, the 16 symbols of a chip side by side
     uint32_t r0 = 0;
     Tables() {
         for (int s = 0; s < 16; s++) {
@@ -59,6 +61,7 @@ struct Tables {
             }
         }
         for (int n = 0; n < 32; n++) if (d[0][n] > 0) r0 |= 1u << (31 - n);
+        for (int n = 0; n < 32; n++) for (int c = 0; c < 16; c++) byChip[n][c] = d[c][n];
     }
 };
 const Tables& tables() { static const Tables t; return t; }
@@ -76,12 +79,17 @@ struct ZigbeeReceiver::Impl {
 
     double rate = 0, offset = 0;
     int64_t nIn = 0;
-    // front end: mixer, low-pass FIR (computed only where an output sample needs it), linear interpolation to 8 Msps
-    std::complex<double> lo{1, 0}, loStep{1, 0};
-    int loCount = 0;
+    // front end: mixer, low-pass FIR and linear interpolation to 8 Msps in one filter per output phase (the steps repeat after `per` outputs and
+    // `adv` input samples; a rate where they do not takes the nearest of 64 phases)
+    double turn = 0;                      // the mixer's phase at the next input sample, in turns
+    std::vector<float> mixRe, mixIm;      // e^(-j w k), k < kMix; empty: no offset
     int L = 1;
-    std::vector<float> taps, hr, hi;      // hr / hi: the input history written twice, so a window is contiguous
-    int hp = 0;
+    int per = 0, adv = 1;
+    std::vector<std::vector<float>> phaseTaps;
+    std::vector<int> phaseAt;
+    std::vector<float> bank; int bankStride = 8; double pos = 0;
+    std::vector<float> fr, fi, or_, oi_;  // the input the filter still needs, and one phase's outputs
+    std::vector<cf32> outBuf;
     double step = 1;
     double outRate = kOut, cutoff = 1.3e6;   // demodulator rate and front-end cut-off: the O-QPSK values, or the BPSK ones
     bool thread = false;                    // Thread mode: frames are read as Thread / 6LoWPAN
@@ -89,16 +97,15 @@ struct ZigbeeReceiver::Impl {
     bool rawOnly = false;                   // with frameCb: no tables, only the counters (the WirelessHART mode reads the frames itself)
     int phy = 0;                            // 0 2.4 GHz O-QPSK, 1 868 MHz BPSK (20 kbit/s), 2 915 MHz BPSK (40 kbit/s)
     Bpsk154Demod bp;
-    int64_t outK = 0;
-    std::complex<float> yF{0, 0};
-    // demodulator at 8 Msps
-    std::complex<float> yring[kSps] = {};
-    float meanBuf[kMean] = {}; int meanPos = 0; double meanSum = 0;
-    uint32_t reg[kSps] = {};
-    uint64_t hlo[kSps] = {}, hhi[kSps] = {};
+    // demodulator at 8 Msps, in blocks of kWord samples
+    std::vector<float> yr, yi;            // the samples from global index base - kSps on
+    std::vector<float> anchor;            // the running mean amplitude of the chip products before each block, from base on
+    std::vector<int32_t> steps; uint32_t stepSum = 0;
+    float decay[kWord] = {}, keep = 0, zAvg = 0;
+    std::vector<uint64_t> bits, hits;     // decisions and preamble matches, a few blocks of the past in front
     int64_t skipTrig[kSps] = {};
-    std::vector<float> vb, pb;            // phase change over the last chip window, and power, from global index base
-    int64_t base = 0, g = -1;
+    std::vector<float> vb; int64_t vbFrom = 0;   // the chip values a decode works on (fill)
+    int64_t base = 0, g = 0;              // base: a multiple of kWord; g: the samples searched so far
     struct Cand { int64_t at; };
     std::deque<Cand> cands;
     int64_t decodedUntil = 0;
@@ -146,14 +153,12 @@ struct ZigbeeReceiver::Impl {
     }
 
     void initFront() {
-        lo = 1; loCount = 0;
-        loStep = rate > 0 ? std::polar(1.0, -2 * kPi * offset / rate) : std::complex<double>(1, 0);
         choosePhy();
         step = rate / outRate;
         // windowed sinc, cut-off 1.3 MHz: the 2 MHz channel's main lobe passes, the next channel (5 MHz away) and the noise beyond do not
         // (BPSK: 1.1 times the chip rate, the raised-cosine signal's width)
         L = std::max(15, (int)std::ceil(3.3 * rate / (cutoff * 1.23))) | 1;
-        taps.assign((size_t)L, 0.f);
+        std::vector<float> taps((size_t)L, 0.f);   // symmetric
         const double fc = cutoff / rate;
         double sum = 0;
         for (int i = 0; i < L; i++) {
@@ -164,21 +169,46 @@ struct ZigbeeReceiver::Impl {
             sum += s * w;
         }
         for (float& t : taps) t = (float)(t / sum);
-        std::reverse(taps.begin(), taps.end());   // dot with the history oldest first
-        hr.assign((size_t)L * 2, 0.f); hi.assign((size_t)L * 2, 0.f); hp = 0;
-        outK = 0; nIn = 0;
-        yF = std::complex<float>(0, 0);
+        // the filter for an output `frac` of a sample after input f: the sums at f and f + 1 weighted, over the inputs f - L + 1 .. f + 1
+        const auto between = [&](double frac, float* o) {
+            for (int i = 0; i < L; i++) { o[i] += (float)((1 - frac) * taps[(size_t)i]); o[i + 1] += (float)(frac * taps[(size_t)i]); }
+        };
+        per = 0; phaseTaps.clear(); phaseAt.clear(); bank.clear(); pos = 0;
+        for (int q = 1; q <= 16 && !per && L < fmvec::kMaxTaps; q++) {
+            const double a = step * q;
+            if (a > 0.5 && a < fmvec::kMaxDecim + 0.5 && std::fabs(a - std::round(a)) < 1e-9) { per = q; adv = (int)std::round(a); }
+        }
+        if (per) {
+            for (int r = 0; r < per; r++) {
+                phaseAt.push_back(r * adv / per);
+                phaseTaps.emplace_back((size_t)L + 1, 0.f);
+                between((double)(r * adv % per) / per, phaseTaps.back().data());
+            }
+        } else {
+            constexpr int kPhases = 64;
+            bankStride = (L + 1 + 7) & ~7;
+            bank.assign((size_t)(kPhases + 1) * (size_t)bankStride, 0.f);
+            for (int r = 0; r <= kPhases; r++) between((double)r / kPhases, &bank[(size_t)r * (size_t)bankStride]);
+        }
+        fr.assign((size_t)L - 1, 0.f); fi = fr;
+        turn = 0; mixRe.clear(); mixIm.clear();
+        if (offset != 0 && rate > 0)
+            for (int k = 0; k < kMix; k++) {
+                const double a = -2 * kPi * std::remainder(offset / rate * k, 1.0);
+                mixRe.push_back((float)std::cos(a)); mixIm.push_back((float)std::sin(a));
+            }
+        nIn = 0;
     }
 
     void resetDemod() {
-        for (auto& y : yring) y = 0;
-        for (float& b : meanBuf) b = 0;
-        meanPos = 0; meanSum = 0;
-        for (uint32_t& r : reg) r = 0;
-        for (auto& h : hlo) h = 0;
-        for (auto& h : hhi) h = 0;
         for (auto& s : skipTrig) s = 0;
-        vb.clear(); pb.clear(); base = 0; g = -1; decodedUntil = 0;
+        yr.assign((size_t)kSps, 0.f); yi = yr; anchor.clear();
+        steps.assign((size_t)(oqpsk::kMean + kMix), 0); stepSum = 0; zAvg = 0;
+        bits.assign((size_t)(2 + kMix / kWord), 0); hits.assign((size_t)(4 + kMix / kWord), 0);
+        double w = 1.0 / 256;
+        for (int i = kWord - 1; i >= 0; i--) { decay[i] = (float)w; w *= 255.0 / 256; }
+        keep = (float)(w * 256);
+        vb.clear(); vbFrom = 0; base = 0; g = 0; decodedUntil = 0;
         cands.clear();
     }
 
@@ -226,71 +256,105 @@ struct ZigbeeReceiver::Impl {
 
     // ---------------------------------------------------------------- front end
 
-    void input(float re, float im) {
-        // the two complex products written out (the same bits as std::complex<double>, without its NaN-recovery call)
-        const double lr = lo.real(), li = lo.imag(), sr = loStep.real(), si = loStep.imag();
-        const std::complex<double> v((double)re * lr - (double)im * li, (double)re * li + (double)im * lr);
-        lo = std::complex<double>(lr * sr - li * si, lr * si + li * sr);
-        if (++loCount >= 4096) { lo /= std::abs(lo); loCount = 0; }
-        hr[(size_t)hp] = hr[(size_t)(hp + L)] = (float)v.real();
-        hi[(size_t)hp] = hi[(size_t)(hp + L)] = (float)v.imag();
-        hp = hp + 1 == L ? 0 : hp + 1;
-        const int64_t i = nIn;
-        double t = outK * step;
-        int64_t f = ifloor(t);
-        if (i != f && i != f + 1) return;
-        float o[2];
-        genutil::dot2(taps.data(), hr.data() + hp, hi.data() + hp, L, o);
-        const std::complex<float> y(o[0], o[1]);
-        for (;;) {
-            t = outK * step; f = ifloor(t);
-            const float fr = (float)(t - (double)f);
-            if (i == f) {
-                yF = y;
-                if (fr < 1e-6f) { outK++; demod(y); continue; }
-                break;
-            }
-            if (i == f + 1) { outK++; demod(yF * (1 - fr) + y * fr); continue; }
-            break;
+    // up to kMix input samples
+    void input(const cf32* x, size_t n) {
+        const size_t had = fr.size();
+        fr.resize(had + n); fi.resize(had + n);
+        const float* tr = mixRe.empty() ? nullptr : mixRe.data();
+        const float pr = (float)std::cos(2 * kPi * turn), pi = (float)std::sin(2 * kPi * turn);
+        float pw = oqpsk::mix(reinterpret_cast<const float*>(x), tr, mixIm.data(), pr, pi, &fr[had], &fi[had], n);
+        if (!std::isfinite(pw)) {   // samples that are not numbers count as silence
+            cf32 c[kMix];
+            for (size_t i = 0; i < n; i++) c[i] = std::isfinite(std::norm(x[i])) ? x[i] : cf32(0, 0);
+            pw = oqpsk::mix(reinterpret_cast<const float*>(c), tr, mixIm.data(), pr, pi, &fr[had], &fi[had], n);
         }
+        power += pw; nPower += (int64_t)n;
+        if (tr) { turn -= std::remainder(offset / rate * (double)n, 1.0); turn -= std::floor(turn); }
+        const size_t have = fr.size();
+        size_t used = 0;
+        if (per) {
+            const size_t need = (size_t)phaseAt.back() + (size_t)L + 1;
+            if (have < need) return;
+            const size_t m = (have - need) / (size_t)adv + 1, q = (size_t)per, at = yr.size();
+            yr.resize(at + m * q); yi.resize(at + m * q);
+            const bool twice = per == 2 && adv == 1;   // 4 Msps: the output between two inputs is the mean of the two beside it
+            if (twice) {
+                oqpsk::doubleRate(fr.data(), phaseTaps[0].data(), L, &yr[at], m);
+                oqpsk::doubleRate(fi.data(), phaseTaps[0].data(), L, &yi[at], m);
+            } else { or_.resize(m); oi_.resize(m); }
+            for (size_t r = 0; r < q && !twice; r++) {
+                const int nT = phaseAt[r] * per == (int)r * adv ? L : L + 1;   // on an input sample: the second weight is zero
+                fmvec::decimFir(&fr[(size_t)phaseAt[r]], phaseTaps[r].data(), nT, adv, or_.data(), m);
+                fmvec::decimFir(&fi[(size_t)phaseAt[r]], phaseTaps[r].data(), nT, adv, oi_.data(), m);
+                float *a = &yr[at + r], *b = &yi[at + r];
+                for (size_t k = 0; k < m; k++) { a[k * q] = or_[k]; b[k * q] = oi_[k]; }
+            }
+            used = m * (size_t)adv;
+        } else {
+            outBuf.resize((size_t)((double)have / step) + 8);
+            const size_t m = resampleLoop(fr.data(), fi.data(), bank.data(), bankStride, 64, 0, (long)have, pos, step, outBuf.data());
+            for (size_t k = 0; k < m; k++) { yr.push_back(outBuf[k].real()); yi.push_back(outBuf[k].imag()); }
+            used = std::min((size_t)pos, have);
+            pos -= (double)used;
+        }
+        fr.erase(fr.begin(), fr.begin() + (ptrdiff_t)used); fi.erase(fi.begin(), fi.begin() + (ptrdiff_t)used);
+        if (phy) {
+            for (size_t k = kSps; k < yr.size(); k++) bp.push(std::complex<float>(yr[k], yi[k]));
+            yr.resize((size_t)kSps); yi.resize((size_t)kSps);
+        } else search();
     }
 
     // ---------------------------------------------------------------- chip detector
 
-    __attribute__((always_inline)) void demod(std::complex<float> y) {   // inlined: a call per sample stored the two floats and loaded them as one 8-byte value (store-forwarding stall)
-        if (phy) { bp.push(y); return; }
-        g++;
-        const int ph = (int)(g & (kSps - 1));
-        const std::complex<float> z = y * std::conj(yring[ph]);   // y four samples ago: one chip
-        yring[ph] = y;
-        const float v = fastAtan2(z.imag(), z.real());
-        // 4.0: the chip value is the imaginary part of the phase step over its running mean amplitude (peak pi/2 at the nominal step, 0 where the step is a
-        // click, small where the signal faded): a click of the discriminator at low SNR no longer swamps a symbol correlation, a weak chip counts less
-        // (docs/SENSITIVITY-4.0-A3.md)
-        zAvg += (std::sqrt(z.real() * z.real() + z.imag() * z.imag()) - zAvg) * (1.f / 256);   // not std::abs: hypotf's care for overflow cost a tenth of the receiver
-        vb.push_back(std::clamp(1.5707963f * z.imag() / std::max(zAvg, 1e-9f), -2.5f, 2.5f));
-        pb.push_back(std::norm(y));
-        meanSum += v - meanBuf[meanPos]; meanBuf[meanPos] = v; meanPos = (meanPos + 1) % kMean;
-        const uint32_t bit = v > (float)(meanSum / kMean) ? 1u : 0u;
-        reg[ph] = (reg[ph] << 1) | bit;
-        const bool m = bits::popcount32(reg[ph] ^ tables().r0) <= kErr;
-        hhi[ph] = (hhi[ph] << 1) | (hlo[ph] >> 63);
-        hlo[ph] = (hlo[ph] << 1) | (m ? 1u : 0u);
-        if (m && (hlo[ph] >> 32 & 1) && (hhi[ph] & 1) && g >= skipTrig[ph]) {   // three symbols of the preamble in a row
-            cands.push_back({g});
-            skipTrig[ph] = g + 2 * kSymSamples;
-            tel.preambles++;
+    // The chip decisions of the new samples and the preambles among them: three symbols 0 in a row at the same phase, each with at most 7 wrong chips
+    void search() {
+        const int64_t end = base + (int64_t)yr.size() - kSps;
+        while (end - g >= kWord) {
+            const size_t nw = (size_t)std::min<int64_t>((end - g) / kWord, kMix / kWord), at = (size_t)(g - base), aw = anchor.size();
+            anchor.resize(aw + nw);
+            oqpsk::slice(&yr[at + kSps], &yi[at + kSps], nw, steps.data(), stepSum, &bits[2], zAvg, &anchor[aw], decay, keep);
+            oqpsk::match(&bits[2], tables().r0, &hits[4], nw);
+            for (size_t w = 0; w < nw; w++) {
+                static_assert(kSymSamples == 2 * kWord, "a symbol is two blocks");
+                uint64_t t = hits[4 + w] & hits[2 + w] & hits[w];
+                for (; t; t &= t - 1) {
+                    const int64_t k = g + (int64_t)w * kWord + __builtin_ctzll(t);
+                    int64_t& skip = skipTrig[k & (kSps - 1)];
+                    if (k < skip) continue;
+                    cands.push_back({k});
+                    skip = k + 2 * kSymSamples;
+                    tel.preambles++;
+                }
+            }
+            std::copy(&bits[nw], &bits[nw] + 2, &bits[0]);
+            std::copy(&hits[nw], &hits[nw] + 4, &hits[0]);
+            g += (int64_t)nw * kWord;
         }
     }
 
-    float zAvg = 0;
+    // The chip values up to sample `to`, made only where a preamble was found. 4.0: the chip value is the imaginary part of the phase step over its
+    // running mean amplitude (peak pi/2 at the nominal step, 0 where the step is a click, small where the signal faded): a click of the discriminator
+    // at low SNR no longer swamps a symbol correlation, a weak chip counts less (docs/SENSITIVITY-4.0-A3.md)
+    void fill(int64_t to) {
+        for (int64_t b = vbFrom + (int64_t)vb.size(); b <= to && b < g; b += kWord) {
+            const size_t i0 = (size_t)(b - base), o = vb.size();
+            const float *r = &yr[i0 + kSps], *m = &yi[i0 + kSps];
+            float re[kWord], im[kWord], a = anchor[i0 / kWord];
+            for (int i = 0; i < kWord; i++) { re[i] = r[i] * r[i - kSps] + m[i] * m[i - kSps]; im[i] = m[i] * r[i - kSps] - r[i] * m[i - kSps]; }
+            vb.resize(o + kWord);
+            for (int i = 0; i < kWord; i++) {
+                a = a * (255.f / 256) + std::sqrt(re[i] * re[i] + im[i] * im[i]) * (1.f / 256);
+                vb[o + (size_t)i] = std::clamp(1.5707963f * im[i] / std::max(a, 1e-9f), -2.5f, 2.5f);
+            }
+        }
+    }
     float at(int64_t k) const {
-        const int64_t i = k - base;
+        const int64_t i = k - vbFrom;
         return i >= 0 && i < (int64_t)vb.size() ? vb[(size_t)i] : 0.f;
     }
 
     void process() {
-        const int64_t end = base + (int64_t)vb.size();
+        const int64_t end = g;
         while (!cands.empty() && cands.front().at + kNeed < end) {
             const Cand c = cands.front();
             cands.pop_front();
@@ -298,12 +362,13 @@ struct ZigbeeReceiver::Impl {
             decode(c);
         }
         // drop what no candidate needs any more
-        const int64_t keepFrom = (cands.empty() ? end : cands.front().at) - kHist;
+        const int64_t keepFrom = ((cands.empty() ? end : cands.front().at) - kHist) & ~(int64_t)(kWord - 1);
         if (keepFrom - base > 65536) {
-            const size_t drop = (size_t)(keepFrom - base);
-            vb.erase(vb.begin(), vb.begin() + (ptrdiff_t)drop);
-            pb.erase(pb.begin(), pb.begin() + (ptrdiff_t)drop);
-            base += (int64_t)drop;
+            const ptrdiff_t drop = (ptrdiff_t)(keepFrom - base);
+            yr.erase(yr.begin(), yr.begin() + drop);
+            yi.erase(yi.begin(), yi.begin() + drop);
+            anchor.erase(anchor.begin(), anchor.begin() + drop / kWord);
+            base = keepFrom;
         }
     }
 
@@ -314,10 +379,11 @@ struct ZigbeeReceiver::Impl {
         const Tables& T = tables();
         float vv[32];
         for (int n = 1; n < 32; n++) vv[n] = at(B + (int64_t)kChipSamples * (n + 1)) - (float)w0;
+        float all[16];
+        oqpsk::scores(T.byChip, vv, all);
         int bs = 0, bs2 = 0; double bsc = -1e30, bsc2 = -1e30;
         for (int s = 0; s < 16; s++) {
-            double sc = 0;
-            for (int n = 1; n < 32; n++) sc += T.d[s][n] * vv[n];
+            const double sc = all[s];
             if (sc > bsc) { bsc2 = bsc; bs2 = bs; bsc = sc; bs = s; } else if (sc > bsc2) { bsc2 = sc; bs2 = s; }
         }
         best = bsc;
@@ -333,6 +399,8 @@ struct ZigbeeReceiver::Impl {
 
     void decode(const Cand& cd) {
         const Tables& T = tables();
+        vb.clear(); vbFrom = std::max(base, (cd.at - kHist) & ~(int64_t)(kWord - 1));
+        fill(cd.at + kSps);
         // the alignment: the sample shift (within one chip phase) and the carrier offset that make the preamble symbols fit best
         int64_t B0 = cd.at;
         double bestSc = -1e30, w0 = 0;
@@ -360,6 +428,7 @@ struct ZigbeeReceiver::Impl {
         int phrLo = 0;
         for (int m = 0; m < kMaxSyms; m++) {
             // the symbol, tried with the timing a sample early and late: the clock of the sender is not the receiver's
+            fill(B + 1 + 32 * kChipSamples);
             double sc[3], rs[3], sc2[3];
             int sy[3], sy2[3];
             for (int k = 0; k < 3; k++) sy[k] = symbol(B + k - 1, w0, sc[k], &rs[k], &sy2[k], &sc2[k]);
@@ -425,7 +494,7 @@ struct ZigbeeReceiver::Impl {
         }
         // the frame is good
         double pw = 0; int np = 0;
-        for (int64_t k = std::max(base, B0 - 3 * kSymSamples); k < B0; k++) { pw += pb[(size_t)(k - base)]; np++; }
+        for (int64_t k = std::max(base, B0 - 3 * kSymSamples); k < B0; k++) { const size_t i = (size_t)(k - base) + kSps; pw += yr[i] * yr[i] + yi[i] * yi[i]; np++; }
         const float rssi = (float)(10 * std::log10(pw / std::max(1, np) + 1e-20));
         const double resid = residN ? residSum / residN : 1;
         const double snr = resid > 0 ? 10 * std::log10((kPi / 2) * (kPi / 2) / resid) : 40;
@@ -675,15 +744,12 @@ void ZigbeeReceiver::feed(const cf32* x, size_t n) {
         if (m.rate > 0) { m.nIn += (int64_t)n; if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); } }
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(re, im);
-        m.nIn++;
+    for (size_t i = 0; i < n;) {   // in pieces that end where a report is due
+        const size_t k = std::min({n - i, (size_t)kMix, (size_t)std::max(1.0, std::ceil(m.nextReport - (double)m.nIn))});
+        m.input(x + i, k);
+        i += k; m.nIn += (int64_t)k;
         if ((double)m.nIn >= m.nextReport) { m.process(); m.nextReport += 0.25 * m.rate; m.report(); }
     }
-    m.nPower += (int64_t)n;
     m.process();
 }
 

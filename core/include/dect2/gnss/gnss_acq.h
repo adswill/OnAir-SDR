@@ -7,6 +7,7 @@
 // amount (up to 160 kHz on a cheap dongle), and a weak signal needs a longer integration. The sample clock of a radio comes from the same oscillator, so
 // the code drifts against the samples in proportion to the frequency (100 ppm is 0.4 samples per millisecond): the non-coherent sum follows that drift.
 #pragma once
+#include "gnss_corr.h"
 #include "gnss_front.h"
 #include <algorithm>
 #include <functional>
@@ -58,6 +59,7 @@ public:
     int currentPrn() const { return curPrn_; }
     float progress() const { return queue_.empty() ? 0.f : (float)qPos_ / (float)queue_.size(); }
     uint32_t rounds() const { return rounds_; }
+    uint64_t transforms() const { return transforms_; }     // inverse FFTs of the search since init(): the work really done, for the tests
     // The correlation power against code phase of the last satellite that was searched (decimated to 256 points, peak = 1), and its figures
     const std::vector<float>& lastCorr() const { return lastCorr_; }
     int lastPrn() const { return lastPrn_; }
@@ -95,7 +97,8 @@ private:
     int qLo_ = -8, qHi_ = 7, blocks_ = 16;
     int thrBins_ = -1, thrPairs_ = -1;
     struct Spec { std::vector<float> re, im; };
-    std::vector<Spec> data_;                  // 4 offsets x blocks
+    std::vector<Spec> data_;                  // offsets x code periods, or offsets x pairs of them (coherentPairs)
+    GnssCorrelator corr_;
     std::vector<std::vector<float>> codeRe_, codeIm_;   // per index in cfg_.prns
     std::vector<char> codeValid_;
     // the grid is not kept: only the best bin so far (for the plot and the code phase), its two neighbours in frequency and the bin before
@@ -112,13 +115,12 @@ private:
     int curBin_ = 0;                          // next step (0 .. 4 * nq)
     double sumP_ = 0; double cnt_ = 0;
     uint32_t rounds_ = 0;
-    uint32_t roundsAll_ = 0;
+    uint64_t transforms_ = 0;
     std::vector<float> lastCorr_;
     int lastPrn_ = 0, lastPeakIdx_ = -1;
     float lastRatio_ = 0;
     double lastDoppler_ = 0;
-    std::vector<float> tmpRe_, tmpIm_, prevRe_, prevIm_;
-    bool havePrev_ = false;
+    std::vector<float> moved_;                // the power of the stretches that share a code shift, before it is applied
     int64_t idleGap_ = 0;
     int searched_ = 0;
 };

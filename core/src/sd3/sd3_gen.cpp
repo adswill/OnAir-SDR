@@ -14,7 +14,6 @@
 #include <cmath>
 #include <complex>
 #include <cstring>
-#include <deque>
 #include <random>
 #include <vector>
 
@@ -23,8 +22,19 @@ using namespace sd3;
 
 namespace {
 using math::kPi;
-constexpr int kSpan = 8, kTab = 256;
+constexpr int kSpan = 8, kTab = 256, kRow = 2 * kSpan + 1;
 }
+
+// The symbols at the filter, in one piece of memory
+struct Symbols {
+    std::vector<float> v;
+    size_t from = 0;
+    void push_back(float x) { v.push_back(x); }
+    void pop_front() { if (++from == 4096) { v.erase(v.begin(), v.begin() + 4096); from = 0; } }
+    size_t size() const { return v.size() - from; }
+    const float* at(size_t i) const { return v.data() + from + i; }
+    float operator[](size_t i) const { return v[from + i]; }
+};
 
 struct Sd3Generator::Impl {
     Sd3GenConfig c;
@@ -32,7 +42,8 @@ struct Sd3Generator::Impl {
     Sd3Link l;
     double rs = 1, tstep = 0;
     std::vector<float> tab;
-    std::deque<float> I, Q, env;
+    std::vector<float> rows;                 // tab again, a row for each place between two symbols: tapsAt()
+    Symbols I, Q, env;
     int64_t base = 0;
     double t = 0, phase = 0, freq = 0, fmPhase = 0, amp = 1, sigma = 0;
     std::mt19937 rng;
@@ -57,6 +68,8 @@ struct Sd3Generator::Impl {
             if (i % kTab == 0) e += v * v;
         }
         for (auto& v : tab) v /= (float)std::sqrt(e);
+        rows.assign((size_t)((kTab + 1) * kRow), 0.f);
+        for (int k = 0; k <= kTab; k++) for (int j = 0; j < 2 * kSpan; j++) rows[(size_t)(k * kRow + j)] = tab[(size_t)((2 * kSpan - 1 - j) * kTab + k)];
         phase = c.phaseDeg * kPi / 180;
         freq = c.cfoHz;
         // Es/N0: noise per dimension in the sample rate
@@ -312,7 +325,21 @@ struct Sd3Generator::Impl {
             int64_t idx = (int64_t)std::floor(t);
             while (base < idx - kSpan - 2) { I.pop_front(); Q.pop_front(); env.pop_front(); base++; }
             float a = 0, b = 0, en = 0;
-            for (int64_t k = idx - kSpan + 1; k <= idx + kSpan; k++) {
+            if (!fsk && t >= 64) {   // the same sums: from here on t less a symbol number has no rounding, so all taps are at one place between two of the table
+                const double p = (t - (double)idx) * kTab;
+                const int k = (int)p;
+                const float f = (float)(p - k);
+                const size_t at = (size_t)(idx - kSpan + 1 - base);
+                float h[2 * kSpan];
+                tapsAt(k, 0, f, h);
+                const float* x = I.at(at);
+                for (int j = 0; j < 2 * kSpan; j++) a += x[j] * h[j];
+                if (twoRail) {
+                    if (l.mod == kSd3Oqpsk) { if (k >= kTab / 2) tapsAt(k - kTab / 2, 0, f, h); else tapsAt(k + kTab / 2, 1, f, h); }
+                    x = Q.at(at);
+                    for (int j = 0; j < 2 * kSpan; j++) b += x[j] * h[j];
+                }
+            } else for (int64_t k = idx - kSpan + 1; k <= idx + kSpan; k++) {
                 const int64_t at = k - base;
                 if (at < 0 || at >= (int64_t)I.size()) continue;
                 const float h = tabAt(t - (double)k);
@@ -335,6 +362,11 @@ struct Sd3Generator::Impl {
         }
     }
 
+    // the taps of tabAt() for all symbols; a symbol further on the last one is off the table: 0
+    void tapsAt(int k, int further, float f, float* h) const {
+        const float *lo = &rows[(size_t)(k * kRow + further)], *hi = lo + kRow;
+        for (int j = 0; j < 2 * kSpan; j++) h[j] = lo[j] * (1 - f) + hi[j] * f;
+    }
     float tabAt(double x) const {
         const double p = (x + kSpan) * kTab;
         if (p < 0 || p >= (double)tab.size() - 2) return 0;

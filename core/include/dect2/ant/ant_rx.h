@@ -5,9 +5,9 @@
 // (and any ANT network on its own channel), the same frames a watch or bike computer listens to. Receive only: it never transmits,
 // pairs or acknowledges, and shows only what every device broadcasts in the clear.
 //
-// 1 Mbit/s GFSK, about 160 kHz deviation. The channel is mixed to 0 Hz, low-pass filtered and resampled to 4 Msps (4 samples per bit),
-// FM-demodulated and smoothed over a bit. Each sample phase slices bits against a running mean and looks for the preamble and the ANT+
-// network marker (0xAA / 0x55 then 0xA6C5, one bit error allowed); for other ANT networks it looks for the preamble followed by a frame
+// 1 Mbit/s GFSK, about 160 kHz deviation. The channel is mixed to 0 Hz and low-pass filtered, and the power behind the filter is watched. Where it
+// rises over the noise the signal is resampled to 4 Msps (4 samples per bit), FM-demodulated, smoothed over a bit and searched at each sample phase
+// for the preamble and the ANT+ network marker (0xAA / 0x55 then 0xA6C5, a soft match); for other ANT networks for the preamble followed by a frame
 // whose length byte and CRC agree. The hit's 24 known bits give the eye (the decision level is the carrier offset, the spread the SNR),
 // then the 17 bytes are sliced with that level and kept when the CRC-16 passes (ant_proto.h). Sensors are kept by device number and type.
 //

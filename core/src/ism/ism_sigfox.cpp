@@ -15,6 +15,7 @@
 #include "dect2/common/crc.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/sigfox/sigfox_proto.h"
+#include "ism_dsp.h"
 
 namespace dect2 {
 
@@ -80,9 +81,13 @@ struct SigfoxRx::Impl {
     int D1 = 1;
     double fs1 = 0;
     std::vector<float> taps;
-    std::complex<double> osc{1, 0}, rot{1, 0};
     std::vector<cf32> pend;
     size_t pendPos = 0;
+    ismdsp::ToneFir chan;                       // to 0 Hz and 400 kHz
+    std::vector<cf32> cut, seg, part, line;     // work space, kept from call to call
+    std::vector<size_t> edge;
+    ismdsp::ToneTaps tone;
+    std::vector<std::unique_ptr<Fft>> ffts;
     // 400 kHz ring and spectrogram
     std::vector<cf32> ring;
     uint64_t total1 = 0;
@@ -128,8 +133,7 @@ struct SigfoxRx::Impl {
             s += taps[i];
         }
         for (auto& t : taps) t = (float)(t / s);
-        osc = {1, 0};
-        rot = std::polar(1.0, -2 * kPi * off / r);
+        chan.configure(taps, -2 * kPi * off / r, (size_t)D1);
         ring.assign((size_t)(kRingSec * fs1), cf32(0, 0));
         N = 256;
         while (N < 65536 && fs1 / (N * 2) >= 80.0) N *= 2;
@@ -154,32 +158,30 @@ struct SigfoxRx::Impl {
     void feed(const cf32* x, size_t n) {
         if (!on) return;
         const size_t nt = taps.size();
-        size_t i = 0;
-        while (i < n) {
-            const size_t m = std::min<size_t>(4096, n - i);
-            for (size_t k = 0; k < m; k++) {
-                cf32 v = x[i + k];
-                if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-                osc *= rot;
-                pend.push_back(v * cf32((float)osc.real(), (float)osc.imag()));
-            }
-            osc /= std::abs(osc);
-            i += m;
-            while (pendPos + nt <= pend.size()) {
-                float re = 0, im = 0;
-                const cf32* p = &pend[pendPos];
-                for (size_t t = 0; t < nt; t++) { re += taps[t] * p[t].real(); im += taps[t] * p[t].imag(); }
-                pendPos += D1;
-                push1(cf32(re, im));
-            }
-            if (pendPos > 0) { pend.erase(pend.begin(), pend.begin() + (ptrdiff_t)pendPos); pendPos = 0; }
+        while (n > 0) {
+            const size_t m = std::min<size_t>(4096, n), had = pend.size();
+            pend.resize(had + m);
+            ismdsp::cleanCopy(x, pend.data() + had, m);
+            x += m; n -= m;
+            if (pend.size() < pendPos + nt) continue;
+            const size_t k = (pend.size() - pendPos - nt) / (size_t)D1 + 1;
+            cut.resize(k);
+            chan.run(pend.data() + pendPos, cut.data(), k);
+            pendPos += k * (size_t)D1;
+            const size_t gone = std::min(pendPos, pend.size());
+            pend.erase(pend.begin(), pend.begin() + (ptrdiff_t)gone);
+            pendPos -= gone;
+            push(cut.data(), k);
         }
     }
 
-    void push1(cf32 v) {
-        ring[total1 % ring.size()] = v;
-        total1++;
-        if (total1 % hop == 0 && total1 >= (uint64_t)N) frame();
+    void push(const cf32* v, size_t n) {   // to the ring, a spectrum every hop samples
+        while (n > 0) {
+            const size_t at = (size_t)(total1 % ring.size()), m = std::min({n, ring.size() - at, (size_t)hop - (size_t)(total1 % (uint64_t)hop)});
+            std::copy(v, v + m, ring.begin() + (ptrdiff_t)at);
+            v += m; n -= m; total1 += m;
+            if (total1 % (uint64_t)hop == 0 && total1 >= (uint64_t)N) frame();
+        }
     }
 
     double sec(uint64_t s1) const { return (double)s1 / fs1; }
@@ -268,15 +270,27 @@ struct SigfoxRx::Impl {
         uint64_t s0 = tr.start > pad ? tr.start - pad : 0, s1 = std::min(total1, tr.last + pad);
         if (total1 > ring.size() && s0 < total1 - ring.size()) s0 = total1 - ring.size();
         if (s1 <= s0 + 1000) return;
-        std::vector<cf32> seg(s1 - s0);
-        for (uint64_t i = s0; i < s1; i++) seg[i - s0] = ring[i % ring.size()];
-        // the mix to the coarse frequency and its running sum: the same for both bit rates, worked out once
-        std::vector<std::complex<double>> C;
-        mixSum(seg, tr.f, C);
+        const size_t L = (size_t)(s1 - s0), at = (size_t)(s0 % ring.size());
+        const cf32* x = ring.data() + at;
+        if (at + L > ring.size()) {
+            seg.assign(ring.begin() + (ptrdiff_t)at, ring.end());
+            seg.insert(seg.end(), ring.begin(), ring.begin() + (ptrdiff_t)(L - seg.size()));
+            x = seg.data();
+        }
+        // no frame is shorter than minSymbols(): a carrier too short for one at a bit rate is not demodulated at it
+        const auto fits = [&](int baud) { return (size_t)((double)L / (fs1 / (20.0 * baud))) / 20 >= (size_t)minSymbols(); };
+        if (!fits(600)) return;
+        std::vector<std::complex<double>> y6, y;
+        cutTo12k(x, L, tr.f, y6);
         for (int baud : {100, 600}) {
+            if (!fits(baud)) continue;
+            if (baud == 100) {   // 20 samples per symbol at 100 bit/s: six of the 600 bit/s ones
+                y.assign(std::min(y6.size() / 6, (size_t)((double)L / (fs1 / 2000.0))), {0, 0});
+                for (size_t k = 0; k < y.size(); k++) { for (size_t i = 0; i < 6; i++) y[k] += y6[6 * k + i]; y[k] /= 6.0; }
+            } else y.swap(y6);
             SigfoxMessage m;
             double f = 0;
-            if (demod(C, tr.f, baud, m, f)) {
+            if (demod(y, tr.f, baud, m, f)) {
                 m.sec = sec(s0);
                 report(m, f);
                 return;
@@ -284,53 +298,89 @@ struct SigfoxRx::Impl {
         }
     }
 
-    // seg mixed to the coarse frequency f0, as a cumulative sum (C[i]: the sum of the first i samples)
-    void mixSum(const std::vector<cf32>& seg, double f0, std::vector<std::complex<double>>& C) const {
-        const size_t L = seg.size();
-        C.resize(L + 1);
-        std::complex<double> o(1, 0), r = std::polar(1.0, -2 * kPi * f0 / fs1), acc(0, 0);
-        C[0] = 0;
-        for (size_t i = 0; i < L; i++) {
-            o *= r;
-            if ((i & 1023) == 1023) o /= std::abs(o);
-            acc += std::complex<double>(seg[i].real(), seg[i].imag()) * o;
-            C[i + 1] = acc;
+    // the symbols a burst needs to be taken for a frame: the preamble, the shortest frame of the specification, and one for the differential products
+    static int minSymbols() {
+        static const int v = [] {
+            int n = 0, c = 1 << 20;
+            const sigfox::FrameType* t = sigfox::frameTypes(n);
+            for (int i = 0; i < n; i++) c = std::min(c, t[i].container);
+            return kPreambleBits + sigfox::frameBitsAfterPreamble(c) + 1;
+        }();
+        return v;
+    }
+
+    // L samples mixed by the coarse frequency f0 and cut to 12 kHz with a moving average (fractional edges)
+    void cutTo12k(const cf32* x, size_t L, double f0, std::vector<std::complex<double>>& y) {
+        const double step = fs1 / 12000.0, w = -2 * kPi * f0 / fs1;
+        const size_t nOut = (size_t)((double)L / step);
+        edge.resize(nOut + 1); part.resize(nOut);
+        for (size_t k = 0; k <= nOut; k++) edge[k] = std::min(L - 1, (size_t)((double)k * step));
+        const size_t longest = (size_t)step + 2;
+        tone.set(nullptr, longest, w);
+        std::vector<std::complex<double>> turn(longest);
+        for (size_t i = 0; i < longest; i++) turn[i] = std::polar(1.0, w * (double)i);
+        ismdsp::blockSums(x, edge.data(), tone, part.data(), nOut);
+        // the part of the sample at edge k that belongs to the output before it
+        const auto over = [&](size_t k, const std::complex<double>& ph) {
+            const cf32 v = x[edge[k]];
+            return ph * std::complex<double>(v.real(), v.imag()) * ((double)k * step - (double)edge[k]);
+        };
+        y.resize(nOut);
+        std::complex<double> ph(1, 0), a = over(0, ph);
+        for (size_t k = 0; k < nOut; k++) {
+            const std::complex<double> s = ph * std::complex<double>(part[k].real(), part[k].imag());
+            ph *= turn[edge[k + 1] - edge[k]];
+            if ((k & 255) == 255) ph /= std::abs(ph);
+            const std::complex<double> b = over(k + 1, ph);
+            y[k] = (s + b - a) / step;
+            a = b;
         }
     }
 
-    // C: mixSum of the carrier's samples
-    bool demod(const std::vector<std::complex<double>>& C, double f0, int baud, SigfoxMessage& msg, double& fCarrier) {
-        const size_t L = C.size() - 1;
-        const double R1 = 20.0 * baud, step = fs1 / R1;
-        const size_t nOut = (size_t)((double)L / step);
-        if (nOut < 20 * 40) return false;
-        // cut to 20 samples per symbol with a moving average (the cumulative sum, fractional edges)
-        auto at = [&](double t) { const size_t i = std::min(L - 1, (size_t)t); const double fr = t - (double)i; return C[i] + (C[i + 1] - C[i]) * fr; };
-        std::vector<std::complex<double>> y(nOut);
-        for (size_t k = 0; k < nOut; k++) y[k] = (at((double)(k + 1) * step) - at((double)k * step)) / step;
+    Fft& fftOf(int n) {
+        for (auto& f : ffts) if (f->size() == n) return *f;
+        ffts.push_back(std::make_unique<Fft>(n));
+        return *ffts.back();
+    }
+
+    // y: the carrier mixed by f0, 20 samples per symbol
+    bool demod(std::vector<std::complex<double>>& y, double f0, int baud, SigfoxMessage& msg, double& fCarrier) {
+        const double R1 = 20.0 * baud;
+        const size_t nOut = y.size();
         // fine frequency: the square of a BPSK signal is a line at twice the carrier
         int NF = 4096;
         while ((size_t)NF < nOut * 4) NF *= 2;
-        Fft fz(NF);
-        std::vector<cf32> z(NF, cf32(0, 0));
-        for (size_t k = 0; k < nOut; k++) {
-            const std::complex<double> q = y[k] * y[k] * (0.5 - 0.5 * std::cos(2 * kPi * ((double)k + 0.5) / (double)nOut));
-            z[k] = cf32((float)q.real(), (float)q.imag());
-        }
-        fz.forward(z.data());
+        std::vector<cf32>& z = line;
+        z.assign((size_t)NF, cf32(0, 0));
+        // f(k, e^(j (w0 + w k))) for k < nOut, the phasors from a table of 64 and one per block: no chain of products from sample to sample
+        const auto turned = [nOut](double w0, double w, auto&& f) {
+            double tr[64], ti[64];
+            for (int i = 0; i < 64; i++) { tr[i] = std::cos(w * i); ti[i] = std::sin(w * i); }
+            for (size_t k = 0; k < nOut; k += 64) {
+                const double cr = std::cos(w0 + w * (double)k), ci = std::sin(w0 + w * (double)k);
+                const size_t m = std::min<size_t>(64, nOut - k);
+                for (size_t i = 0; i < m; i++) f(k + i, cr * tr[i] - ci * ti[i], cr * ti[i] + ci * tr[i]);
+            }
+        };
+        turned(kPi / (double)nOut, 2 * kPi / (double)nOut, [&](size_t k, double c, double) {   // squared, under a Hann window
+            const double a = y[k].real(), b = y[k].imag(), h = 0.5 - 0.5 * c;
+            z[k] = cf32((float)((a * a - b * b) * h), (float)(2 * a * b * h));
+        });
+        fftOf(NF).forward(z.data());
         const double df = R1 / NF, range = 0.12 * R1 * 2;
         const int kMax = (int)(range / df);
         std::vector<float> mag(2 * kMax + 1);
         int kb = 0;
-        for (int d = -kMax; d <= kMax; d++) {
-            mag[d + kMax] = std::norm(z[(d + NF) % NF]);
-            if (mag[d + kMax] > mag[kb + kMax]) kb = d;
-        }
+        for (int i = 0; i < kMax; i++) mag[i] = std::norm(z[NF - kMax + i]);
+        for (int i = 0; i <= kMax; i++) mag[kMax + i] = std::norm(z[i]);
+        for (int d = -kMax; d <= kMax; d++) if (mag[d + kMax] > mag[kb + kMax]) kb = d;
         double fr = 0;
         {
-            std::vector<float> s = mag;
-            std::nth_element(s.begin(), s.begin() + (ptrdiff_t)s.size() / 2, s.end());
-            if (mag[kb + kMax] > 25.f * s[s.size() / 2] && kb > -kMax && kb < kMax) {
+            // over 25 times the median: more than half of the bins, times 25, are under it
+            const float top = mag[kb + kMax];
+            int under = 0;
+            for (const float v : mag) under += 25.f * v < top;
+            if (under > kMax && kb > -kMax && kb < kMax) {
                 const double a = std::log(mag[kb + kMax - 1] + 1e-30), b = std::log(mag[kb + kMax] + 1e-30), c = std::log(mag[kb + kMax + 1] + 1e-30);
                 const double den = a - 2 * b + c;
                 const double d = den < -1e-9 ? 0.5 * (a - c) / den : 0.0;
@@ -338,26 +388,25 @@ struct SigfoxRx::Impl {
             }
         }
         fCarrier = f0 + fr;
-        for (size_t k = 0; k < nOut; k++) y[k] *= std::polar(1.0, -2 * kPi * fr * (double)k / R1);
+        // turned by the fine frequency, and summed up: sum[k + sps] - sum[k] is a symbol that starts at k
+        std::vector<std::complex<double>> sum2(nOut + 1);
+        double sr = 0, si = 0;
+        turned(0, -2 * kPi * fr / R1, [&](size_t k, double c, double d) {
+            const double a = y[k].real(), b = y[k].imag();
+            sr += a * c - b * d; si += a * d + b * c;
+            sum2[k + 1] = {sr, si};
+        });
         // symbol timing: the alignment where the sums over a symbol are strongest
         const int sps = 20;
         int bp = 0;
         double bm = -1;
         for (int p = 0; p < sps; p++) {
             double m = 0;
-            for (size_t k = (size_t)p; k + sps <= nOut; k += sps) {
-                std::complex<double> s = 0;
-                for (int i = 0; i < sps; i++) s += y[k + i];
-                m += std::norm(s);
-            }
+            for (size_t k = (size_t)p; k + sps <= nOut; k += sps) m += std::norm(sum2[k + sps] - sum2[k]);
             if (m > bm) { bm = m; bp = p; }
         }
         std::vector<std::complex<double>> S;
-        for (size_t k = (size_t)bp; k + sps <= nOut; k += sps) {
-            std::complex<double> s = 0;
-            for (int i = 0; i < sps; i++) s += y[k + i];
-            S.push_back(s / (double)sps);
-        }
+        for (size_t k = (size_t)bp; k + sps <= nOut; k += sps) S.push_back((sum2[k + sps] - sum2[k]) / (double)sps);
         const int ns = (int)S.size();
         if (ns < 40) return false;
         std::vector<double> pw(ns);
@@ -378,12 +427,23 @@ struct SigfoxRx::Impl {
         c2[0] = 0;
         for (int i = 0; i + 1 < ns; i++) c2[i + 1] = c2[i] + d2[i];
         std::vector<uint8_t> b(ns - 1);
-        for (int i = 0; i + 1 < ns; i++) {
+        const auto decide = [&](int from, int to) { for (int i = std::max(0, from); i < std::min(ns - 1, to); i++) {
             const int lo = std::max(0, i - 15), hi = std::min(ns - 1, i + 16);
             const std::complex<double> w = c2[hi] - c2[lo];
             const double turn = 0.5 * std::arg(w);
             b[i] = (dp[i] * std::polar(1.0, -turn)).real() > 0 ? 1 : 0;   // 1: no phase change (or the other way: both tried)
+        } };
+        // the bits where a preamble can be; the rest only when one is there (17 of 19 alternate, in either polarity)
+        const int p0 = n0 - 2, p1 = n0 + 5 + kPreambleBits;
+        decide(p0, p1);
+        bool pre = false;
+        for (int st = std::max(0, p0); st <= n0 + 5 && st + kPreambleBits <= ns - 1; st++) {
+            int ok = 0;
+            for (int j = 0; j < kPreambleBits; j++) ok += b[st + j] == (uint8_t)(j % 2 == 0);
+            pre = pre || ok >= 17 || ok <= kPreambleBits - 17;
         }
+        if (!pre) return false;
+        decide(p1, ns - 1);   // nothing reads the bits before p0
         // the preamble (alternating bits) starts at the power step, give or take a few symbols: as it repeats every two bits, more than one
         // start fits it, and the frame type and the CRC decide
         sigfox::Uplink u;

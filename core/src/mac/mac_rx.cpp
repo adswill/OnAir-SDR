@@ -8,7 +8,9 @@
 #include "dect2/mac/mac_proto.h"
 #include "dect2/audio/audioout.h"
 #include "../atv/atv_dsp.h"
+#include "mac_kernels.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <complex>
@@ -26,7 +28,8 @@ using namespace mac;
 
 namespace {
 using dect2::math::kPi;
-constexpr int kTaps = 16, kPhases = 256;
+using macvec::kTaps;
+using macvec::kPhases;
 constexpr int kAcqLines = 48;
 constexpr double kTimingSlope = 1.2;   // midpoint deviation per bit of timing error (duobinary, measured on the test signal)
 
@@ -49,11 +52,10 @@ struct MacReceiver::Impl {
 
     // ------------------------------------------------------------ front end
     double fs = 0, offset = 0;
-    atvdsp::Nco nco;
-    cf32 prev{1, 0};
-    Iir1 deem;
+    float prevRe = 1, prevIm = 0;
+    macvec::Deemphasis deem;
     bool invert = false;
-    float hzScale = 0;
+    float hzScale = 0, turn = 0;   // volts per radian; the phase step of the carrier offset
     std::vector<float> buf;        // v (volts, clamp level about 0.5) at the input rate
     int64_t base = 0;              // absolute index of buf[0]
     int64_t nIn = 0;
@@ -76,10 +78,17 @@ struct MacReceiver::Impl {
         return acc;
     }
 
+    // o[i] = at(x + i dx) for i < n
+    void atRow(double x, double dx, float* o, int n) const {
+        const double first = std::floor(x), off = first - (double)base;
+        if (off < kTaps || off + 1 + n * dx + kTaps > (double)buf.size()) { for (int i = 0; i < n; i++) o[i] = at(x + i * dx); return; }
+        macvec::interpolate(&buf[(size_t)off], ptab.data(), x - first, dx, o, n);
+    }
+
     void initFront() {
-        nco.reset(); nco.setFreq(-offset, fs > 0 ? fs : 1);
-        prev = cf32(1, 0);
-        deem = deEmphasis(fs > 0 ? fs : 1); deem.reset(0);
+        prevRe = 1; prevIm = 0;
+        turn = fs > 0 ? (float)(2 * kPi * std::remainder(offset / fs, 1.0)) : 0.f;
+        deem.set(deEmphasis(fs > 0 ? fs : 1));
         hzScale = (float)(fs / (2 * kPi) / kDevHzPerV);
         buf.clear(); base = 0;
         ptab.assign((size_t)kPhases * kTaps, 0.f);
@@ -103,6 +112,8 @@ struct MacReceiver::Impl {
     double step = 1;               // input samples per 20.25 MHz clock period
     double stepNom = 1;
     int64_t scanFrom = 0;
+    std::vector<float> fold;                        // the search: half of its lines added up
+    std::array<float, kLineSamples> acc[2][2], score;   // [variant][half]
     int lineNo = -1;               // 1..625, -1 not known
     int fswMismatch = 0, fswMissed = 0;
     float gain = 1;                // data / video gain (1 = 13.5 MHz/V as received)
@@ -110,8 +121,11 @@ struct MacReceiver::Impl {
     double cfoAcc = 0; int cfoN = 0;
     double eyeErr = 0; int eyeN = 0;
     float dataAmpAcc = 0; int dataAmpN = 0;
-    int lswOkWin = 0, lswWin = 0, lswBadRun = 0;
+    int lswOkWin = 0, lswWin = 0, lswBadRun = 0, lswDebt = 0;
     uint64_t frameLines = 0;
+    int8_t a[1300 + 4] = {};       // the line's bits, from 1: the level (-1, 0, 1), the bit, the voltage as received
+    uint8_t bits[1300 + 1] = {};
+    float y[1300 + 2] = {}, mid[1300 + 2] = {};
     int64_t lastFswLine = -100000; int64_t lineCounter = 0;
     double fswErrAcc = 0, fswBitsAcc = 0;
     // line 624 calibration
@@ -167,7 +181,7 @@ struct MacReceiver::Impl {
         mode = Search; variant = kD2; lineNo = -1; fswMismatch = fswMissed = 0;
         stepNom = step = fs / kClockHz; o = 0; scanFrom = 0;
         gain = 1; clampOff = 0; cfoAcc = 0; cfoN = 0; eyeErr = 0; eyeN = 0; dataAmpAcc = 0; dataAmpN = 0;
-        lswOkWin = lswWin = lswBadRun = 0; frameLines = 0; lastFswLine = -100000; lineCounter = 0; fswErrAcc = fswBitsAcc = 0;
+        lswOkWin = lswWin = lswBadRun = lswDebt = 0; frameLines = 0; lastFswLine = -100000; lineCounter = 0; fswErrAcc = fswBitsAcc = 0;
         black = 0; white = 1; calib = false; refVar = 0; refN = 0; invert = false;
         luma.assign((size_t)(kLines + 1) * kLumaN, 0.f); chroma.assign((size_t)(kLines + 1) * kChromaN, 0.5f); haveLine.assign(kLines + 1, 0);
         for (int s = 0; s < 2; s++) { pk[s].assign(kPacketBits, 0); pkFill[s] = 0; pkCount[s] = 0; }
@@ -190,51 +204,34 @@ struct MacReceiver::Impl {
         if (total() - scanFrom < need) return;
         const double a = (double)scanFrom + 16;
         auto raw = [&](double x) { const int64_t i = (int64_t)std::llround(x) - base; return i >= 0 && i < (int64_t)buf.size() ? buf[(size_t)i] : 0.5f; };
-        // threshold: the mean distance from the clamp level
-        double th = 0; int thn = 0;
-        for (int l = 0; l < kAcqLines; l += 3) for (int s = 0; s < kLineSamples; s += 7) { th += std::fabs(raw(a + (l * kLineSamples + s) * step) - 0.5f); thn++; }
-        th /= std::max(1, thn);
-        // the line sync word correlation at every position of the line, the two halves of the window apart (they give the clock error)
+        // the line sync word correlation at every position of the line, the two halves of the window apart (they give the clock error). It works on the
+        // distance from the clamp level; the mean of that distance drops out, because the word has three ones and three zeros
         constexpr int kPad = 8;
-        std::vector<float> q((size_t)kLineSamples + 2 * kPad);
-        std::vector<double> acc[2][2];
-        for (auto& h : acc) for (auto& v : h) v.assign(kLineSamples, 0.0);
         int offs[2][6]; float tm[6];
-        for (int V = 0; V < 2; V++) for (int b = 0; b < 6; b++) offs[V][b] = bitSample(V, b + lswBit1(V));
+        for (int V = 0; V < 2; V++) for (int b = 0; b < 6; b++) offs[V][b] = bitSample(V, b + lswBit1(V)) + kPad;
         for (int b = 0; b < 6; b++) tm[b] = lswBit(true, b) ? 1.f : -1.f;
-        for (int l = 0; l < kAcqLines; l++) {
-            const double lb = a + (double)l * lineLen;
-            for (int s = -kPad; s < kLineSamples + kPad; s++) q[(size_t)(s + kPad)] = std::fabs(raw(lb + s * step) - 0.5f) - (float)th;
-            const float sg = (l & 1) ? -1.f : 1.f;
-            const int half = l < kAcqLines / 2 ? 0 : 1;
-            for (int V = 0; V < 2; V++) {
-                double* ac = acc[V][half].data();
-                const int* of = offs[V];
-                for (int k = 0; k < kLineSamples; k++) {
-                    const float* qq = &q[(size_t)(k + kPad)];
-                    float c = 0;
-                    for (int b = 0; b < 6; b++) c += tm[b] * qq[of[b]];
-                    ac[k] += sg * c;
-                }
+        for (int h = 0; h < 2; h++) {
+            fold.assign((size_t)kLineSamples + 2 * kPad, 0.f);
+            for (int l = h * kAcqLines / 2; l < (h + 1) * kAcqLines / 2; l++) {
+                const double x0 = a + (double)l * lineLen - kPad * step - (double)base + 0.5;   // + 0.5: the nearest sample
+                const float sg = (l & 1) ? -1.f : 1.f;
+                if (x0 >= 0 && x0 + (kLineSamples + 2 * kPad) * step < (double)buf.size()) macvec::foldLine(buf.data(), x0, step, sg, fold.data(), (int)fold.size());
+                else for (size_t s = 0; s < fold.size(); s++) fold[s] += sg * std::fabs(raw(a + (double)l * lineLen + ((double)s - kPad) * step) - 0.5f);
             }
+            for (int V = 0; V < 2; V++) macvec::matchWord(fold.data(), offs[V], tm, acc[V][h].data(), kLineSamples);
         }
         double bestRatio = 0, bestFrac = 0; int bestK = 0, bestV = kD2;
         for (int V = 0; V < 2; V++) {
-            double mx = 0, mean = 0; int km = 0;
-            for (int k = 0; k < kLineSamples; k++) {
-                // a clock error moves the peak between the halves: take the best neighbour of the other half
-                double vb = 0;
-                for (int d = -3; d <= 3; d++) vb = std::max(vb, std::fabs(acc[V][1][(size_t)((k + d + kLineSamples) % kLineSamples)]));
-                const double v = std::fabs(acc[V][0][(size_t)k]) + vb;
-                mean += v; if (v > mx) { mx = v; km = k; }
-            }
-            mean /= kLineSamples;
+            // a clock error moves the peak between the halves: the best neighbour of the other half is taken
+            const double mean = macvec::joinHalves(acc[V][0].data(), acc[V][1].data(), score.data(), kLineSamples) / kLineSamples;
+            const int km = (int)(std::max_element(score.begin(), score.end()) - score.begin());
+            const double mx = score[(size_t)km];
             const double ratio = mx / (mean + 1e-9);
             if (ratio > bestRatio) { bestRatio = ratio; bestK = km; bestV = V; }
         }
         if (bestRatio < 5) { scanFrom += (int64_t)(kAcqLines * lineLen); trim(scanFrom - 64); return; }
         {   // the clock error: where the peak is in each half (with a parabola through the top)
-            auto peak = [&](const std::vector<double>& v, int around) {
+            auto peak = [&](const std::array<float, kLineSamples>& v, int around) {
                 int km = around; double mx = -1;
                 for (int d = -4; d <= 4; d++) { const int k = (around + d + kLineSamples) % kLineSamples; if (std::fabs(v[(size_t)k]) > mx) { mx = std::fabs(v[(size_t)k]); km = k; } }
                 const double y0 = std::fabs(v[(size_t)((km + kLineSamples - 1) % kLineSamples)]), y1 = mx, y2 = std::fabs(v[(size_t)((km + 1) % kLineSamples)]);
@@ -279,7 +276,7 @@ struct MacReceiver::Impl {
         variant = V;
         o = a + lm * lineLen + (bestK + bestFrac) * step;   // line lm of the window (the clock error counted from its middle)
         gain = (float)(amp / kDataAmp);
-        mode = Track; lineNo = -1; fswMismatch = fswMissed = 0; lswBadRun = 0;
+        mode = Track; lineNo = -1; fswMismatch = fswMissed = 0; lswBadRun = lswDebt = 0;
         for (int s = 0; s < 2; s++) { pkFill[s] = 0; pkCount[s] = 0; }
         char b[160];
         snprintf(b, sizeof b, "MAC: %s line sync found (score %.0f), data level %.2f V", variantName(V), bestRatio, amp);
@@ -288,10 +285,12 @@ struct MacReceiver::Impl {
 
     void trim(int64_t keepFrom) {
         const int64_t drop = keepFrom - base - 2 * kTaps;
-        if (drop > (int64_t)(1 << 20)) { buf.erase(buf.begin(), buf.begin() + drop); base += drop; }
+        if (drop > (int64_t)(1 << 17)) { buf.erase(buf.begin(), buf.begin() + drop); base += drop; }
     }
 
     // ------------------------------------------------------------ one line
+    // v[i] = val(s + i ds) for i < n
+    void valRow(double s, double ds, float* v, int n) const { atRow(this->o + s * step, ds * step, v, n); macvec::level(v, n, 0.5f + clampOff, gain); }
     float val(double s) const { return (at(o + s * step) - 0.5f - clampOff) / gain + 0.5f; }
 
     void decodeLine() {
@@ -299,19 +298,19 @@ struct MacReceiver::Impl {
         // clamp (not on line 625)
         // (line 625 has data there: a clamp period that is not flat is not used)
         float cl = 0, cq = 0;
-        for (int s = 213; s <= 223; s++) { const float v = at(o + s * step); cl += v; cq += v * v; }
+        float cv[11];
+        atRow(o + 213 * step, step, cv, 11);
+        for (const float v : cv) { cl += v; cq += v * v; }
         cl /= 11; cq = cq / 11 - cl * cl;
         cl -= 0.5f;
         const bool is625 = lineNo == 625;
         // the burst
         const int nbN = burstBits(V);
         int nb = nbN;
-        std::vector<int8_t> a(1300 + 4, 0);
-        std::vector<uint8_t> bits(1300 + 1, 0);
-        std::vector<float> y(1300 + 2, 0.f);
         auto decide = [&](int i0, int i1) {
+            valRow(bitSample(V, i0), bitSpacing(V), y + i0, i1 - i0 + 1);
             for (int i = i0; i <= i1; i++) {
-                const float v = (val(bitSample(V, i)) - 0.5f) / kDataAmp;
+                const float v = (y[(size_t)i] - 0.5f) / kDataAmp;
                 y[(size_t)i] = v;
                 a[(size_t)i] = (int8_t)(std::fabs(v) > 0.5f ? (v > 0 ? 1 : -1) : 0);
                 bits[(size_t)i] = a[(size_t)i] != 0;
@@ -325,6 +324,8 @@ struct MacReceiver::Impl {
         const bool lswOk = std::min(e1, e2) <= 1;
         lswWin++; lswOkWin += lswOk;
         lswBadRun = lswOk ? 0 : lswBadRun + 1;
+        // noise passes this test of six bits in one line of five, so that a long run of bad lines hardly ever comes in it: the balance tells
+        lswDebt = std::max(0, lswDebt + (lswOk ? -3 : 1));
         // frame sync sequence (96 bits after the line sync word)
         int fe = 0;
         for (int i = 0; i < 96; i++) fe += bits[(size_t)(i + d1)] != fsdBit(i);
@@ -348,11 +349,12 @@ struct MacReceiver::Impl {
         if (lineNo != 625) {
             double e = 0; int ne = 0;
             const float sp = (float)bitSpacing(V);
+            valRow(bitSample(V, 1) + 0.5 * sp, sp, mid + 1, nb - 1);
             for (int i = 1; i < nb; i++) {
                 if (a[(size_t)i] == a[(size_t)i + 1]) continue;
                 const float am = i > 1 ? a[(size_t)i - 1] : 0, ap = i + 2 <= nb ? a[(size_t)i + 2] : 0;
                 const float ref = 9.f / 16 * (a[(size_t)i] + a[(size_t)i + 1]) - 1.f / 16 * (am + ap);
-                const float m = (val(bitSample(V, i) + 0.5 * sp) - 0.5f) / kDataAmp;
+                const float m = (mid[i] - 0.5f) / kDataAmp;
                 e += (m - ref) * (a[(size_t)i + 1] > a[(size_t)i] ? 1 : -1);
                 ne++;
             }
@@ -378,7 +380,7 @@ struct MacReceiver::Impl {
             if (lineNo == 100 || (lineNo < 0 && lineCounter % 625 == 100)) {
                 tel.lineWave.resize(512);
                 for (int k = 0; k < 512; k++) tel.lineWave[(size_t)k] = val(1 + k * (kLineSamples - 1) / 511.0);
-                tel.eye.assign(y.begin() + 1, y.begin() + 1 + nb);
+                tel.eye.assign(y + 1, y + 1 + nb);
             }
         }
         // what the line carries
@@ -395,10 +397,8 @@ struct MacReceiver::Impl {
                 }
         }
         if (lineNo >= kField1First && lineNo <= 622) {
-            float* Y = &luma[(size_t)lineNo * kLumaN];
-            float* C = &chroma[(size_t)lineNo * kChromaN];
-            for (int j = 0; j < kLumaN; j++) Y[j] = val(kLumaFirst + j);
-            for (int n = 0; n < kChromaN; n++) C[n] = val(kChromaFirst + n);
+            valRow(kLumaFirst, 1, &luma[(size_t)lineNo * kLumaN], kLumaN);
+            valRow(kChromaFirst, 1, &chroma[(size_t)lineNo * kChromaN], kChromaN);
             haveLine[(size_t)lineNo] = 1;
         }
         if ((lineNo >= 1 && lineNo <= 22) || (lineNo >= 313 && lineNo <= 334)) teletextLine();
@@ -433,7 +433,7 @@ struct MacReceiver::Impl {
         }
         if (lineCounter - lastFswLine > 4 * kLines && lineNo > 0) { lineNo = -1; say("MAC: frame sync lost"); }
         o += kLineSamples * step;
-        if (lswBadRun > 60) {
+        if (lswBadRun > 60 || lswDebt > 120) {
             say("MAC: line sync lost");
             mode = Search; scanFrom = (int64_t)o; lineNo = -1;
         }
@@ -479,9 +479,15 @@ struct MacReceiver::Impl {
                 xc0[(size_t)x] = (int)c; xcf[(size_t)x] = (float)(c - (int)c);
             }
         }
-        std::vector<float> ea((size_t)W), eb((size_t)W);
-        static const std::vector<float> neutral(kChromaN, 0.5f);
-        auto row = [&](int L) -> const float* { return &chroma[(size_t)L * kChromaN]; };
+        // the colour-difference rows at the picture's width: each serves two or three rows of its field
+        std::vector<float> wideRows((size_t)W * 6), neutral((size_t)W, 0.5f), Yr((size_t)W);
+        int held[6] = {-1, -1, -1, -1, -1, -1};
+        const auto row = [&](int L, int fl) -> const float* {
+            const int k = 3 * fl + L % 3;
+            float* w = &wideRows[(size_t)k * W];
+            if (held[k] != L) { held[k] = L; macvec::stretchRow(&chroma[(size_t)L * kChromaN], xc0.data(), xcf.data(), 0.f, 1.f, w, W); }
+            return w;
+        };
         for (int R = 0; R < H; R++) {
             const int fl = R & 1, r = R >> 1;
             const int first = fl ? kField2First : kField1First;
@@ -491,23 +497,14 @@ struct MacReceiver::Impl {
             const bool okA = r > 0 && L - 1 >= first && haveLine[(size_t)L - 1];
             const bool okB0 = L - 2 >= first && haveLine[(size_t)L - 2], okB1 = L <= 622 && haveLine[(size_t)L];
             const bool aIsU = chromaIsU(L - 1);
-            const float* Ca = okA ? row(L - 1) : neutral.data();
-            const float* Cb0 = okB0 ? row(L - 2) : okB1 ? row(L) : neutral.data();
-            const float* Cb1 = okB1 ? row(L) : Cb0;
-            const float* Yr = &luma[(size_t)L * kLumaN];
+            const float* Ca = okA ? row(L - 1, fl) : neutral.data();
+            const float* Cb0 = okB0 ? row(L - 2, fl) : okB1 ? row(L, fl) : neutral.data();
+            const float* Cb1 = okB1 ? row(L, fl) : Cb0;
             const float su = sc / kUScale, sv = sc / kVScale;
-            for (int x = 0; x < W; x++) {
-                const int c0 = xc0[(size_t)x]; const float cf = xcf[(size_t)x];
-                const float a = Ca[c0] + (Ca[c0 + 1] - Ca[c0]) * cf - 0.5f;
-                const float b0 = Cb0[c0] + (Cb0[c0 + 1] - Cb0[c0]) * cf, b1 = Cb1[c0] + (Cb1[c0 + 1] - Cb1[c0]) * cf;
-                const float b = 0.5f * (b0 + b1) - 0.5f;
-                const float by = (aIsU ? a : b) * su, ry = (aIsU ? b : a) * sv;
-                float Y = 0;
-                if (okY) { const int j0 = xj0[(size_t)x]; Y = (Yr[j0] + (Yr[j0 + 1] - Yr[j0]) * xjf[(size_t)x] - bl) * sc; }
-                const float gy = -(0.299f * ry + 0.114f * by) * (1.f / 0.587f);
-                auto q = [](float v) { v = v < 0 ? 0 : v > 1 ? 1 : v; return (uint8_t)(v * 255.f + 0.5f); };
-                px[4 * x] = q(Y + ry); px[4 * x + 1] = q(Y + gy); px[4 * x + 2] = q(Y + by);
-            }
+            if (okY) macvec::stretchRow(&luma[(size_t)L * kLumaN], xj0.data(), xjf.data(), bl, sc, Yr.data(), W);
+            else std::fill(Yr.begin(), Yr.end(), 0.f);
+            if (aIsU) macvec::colourRow(Yr.data(), Ca, Ca, Cb0, Cb1, su, sv, px, W);
+            else macvec::colourRow(Yr.data(), Cb0, Cb1, Ca, Ca, su, sv, px, W);
         }
         f->seq = ++frameSeq;
         std::lock_guard<std::mutex> lk(mu);
@@ -517,11 +514,15 @@ struct MacReceiver::Impl {
     // ------------------------------------------------------------ teletext: 360 bits in the vision part of the blanking lines, at D2-MAC's bit rate
     void teletextLine() {
         const int V = variant, first = V == kD ? 231 : 117, gap = V == kD ? 2 : 1;   // D-MAC sends energy dispersal bits in between
-        auto bit = [&](int i) { return std::fabs(val(bitSample(V, first + i * gap)) - 0.5f) > 0.5f * kDataAmp; };
+        float v[360];
+        const auto take = [&](int i0, int n) { valRow(bitSample(V, first + i0 * gap), bitSpacing(V) * gap, v + i0, n); };
+        const auto bit = [&](int i) { return std::fabs(v[i] - 0.5f) > 0.5f * kDataAmp; };
+        take(0, 24);
         static const char* const pat = "101010101010101011100100";
         int bad = 0;
         for (int i = 0; i < 24; i++) bad += bit(i) != (pat[i] == '1');
         if (bad > 2) return;
+        take(24, 336);
         uint8_t pes[9 + 1 + 2 + 44] = {0, 0, 1, 0xBD, 0, 0, 0x80, 0, 0};   // as DVB carries it, which is what the teletext decoder takes
         pes[5] = (uint8_t)(sizeof pes - 6);
         pes[9] = 0x10; pes[10] = 0x02; pes[11] = 44; pes[12] = 0x00; pes[13] = 0xE4;
@@ -800,19 +801,14 @@ struct MacReceiver::Impl {
     }
 
     void feed(const cf32* x, size_t n) {
-        const bool mix = offset != 0;
-        buf.reserve(buf.size() + n);
-        for (size_t i = 0; i < n; i++) {
-            cf32 z = x[i];
-            if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) z = cf32(0, 0);
-            power += (double)std::norm(z);
-            if (mix) { const std::complex<double> r = nco.phasor(); z *= cf32((float)r.real(), (float)r.imag()); nco.step(); }
-            const cf32 d = z * std::conj(prev);
-            prev = z;
-            float f = atvdsp::fastAtan2(d.imag(), d.real()) * hzScale;
-            if (invert) f = -f;
-            buf.push_back(deem.run(f) + 0.5f);
-            nIn++;
+        for (size_t i = 0; i < n;) {
+            const int64_t due = std::max<int64_t>(1, (int64_t)std::ceil(nextReport) - nIn);   // samples up to the next report
+            const size_t m = (size_t)std::min<int64_t>((int64_t)(n - i), due), had = buf.size();
+            buf.resize(had + ((m + 7) & ~(size_t)7));   // the discriminator writes whole groups of eight
+            macvec::discriminate(x + i, m, prevRe, prevIm, &buf[had], power);
+            buf.resize(had + m);
+            macvec::phaseToVolts(deem, &buf[had], m, turn, invert ? -hzScale : hzScale);
+            nIn += (int64_t)m; i += m;
             if ((double)nIn >= nextReport) {
                 nextReport += 0.25 * fs;
                 process();
