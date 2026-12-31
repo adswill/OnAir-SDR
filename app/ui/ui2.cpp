@@ -195,6 +195,8 @@ static void receiverBody(App& a, float availH) {
 static void receiveView(App& a, float bodyH, ImVec2 disp) {
     float sideW = std::floor(std::min(272.f * gUi, std::max(220.f * gUi, disp.x * 0.24f)));   // a narrow window: the settings give up width before the spectrum does
     if (a.splitSide > 0) sideW = std::floor(clampPx(a.splitSide * gUi, 170 * gUi, disp.x * 0.5f));
+    static const bool noSide = getenv("ONAIR_FILM_NOSIDE") != nullptr;
+    if (!noSide) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kRail);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));   // the section bars run from edge to edge; their rows are indented
     ImGui::BeginChild("##side", ImVec2(sideW, bodyH));
@@ -206,6 +208,7 @@ static void receiveView(App& a, float bodyH, ImVec2 disp) {
     ImGui::SameLine(0, 0);
     splitter("##splitSide", true, std::max(1.f, std::floor(4 * gUi)), bodyH, a.splitSide, sideW, 170 * gUi, disp.x * 0.5f, 1, a);
     ImGui::SameLine(0, 0);
+    }
     // scrolls only when even the smallest panes do not fit (a 1366 x 768 screen at 150 %)
     ImGui::BeginChild("##content", ImVec2(0, bodyH));
     anim::fadeThisWindow();
