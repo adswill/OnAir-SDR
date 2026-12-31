@@ -378,7 +378,7 @@ static bool set_35(Engine& e, const std::string& n, double v) {
     if (n == "setTimingDecoder") { call(r, &Rx<decltype(r)>::setTimingDecoder, v); return true; }
     return false;
 }
-static const char kOpt_36[] = R"JSON([{"n":"setParallel","k":"bool","l":"Parallel","h":"channels in parallel on the shared pool (default) or one after the other; same results either way (tests)","t":"s"},{"n":"setWholeSpan","k":"bool","l":"Whole Span","h":"Whole span: the station table in the capture plus the list; off: the list replaces the table","t":"s"}])JSON";
+static const char kOpt_36[] = R"JSON([{"n":"setParallel","k":"bool","l":"Parallel","h":"tests: channels in parallel on the shared pool or one after the other (default: by the capture rate); same results either way","t":"s"},{"n":"setWholeSpan","k":"bool","l":"Whole Span","h":"Whole span: the station table in the capture plus the list; off: the list replaces the table","t":"s"}])JSON";
 static bool set_36(Engine& e, const std::string& n, double v) {
     auto& r = e.hfdl();
     if (n == "setParallel") { call(r, &Rx<decltype(r)>::setParallel, v); return true; }
