@@ -149,6 +149,29 @@ static void instruments() {
       pixels(rx, 0, "OLS", [&](int x, int y) { const int ox = W - 1 - x; if (ox < 16 || ox >= W - 16 || y < 1 || y >= 22) return -1; return (xbTestPixel(0, ox, y + dy) >> 6 & 63) << 10; }, 20);
     }
 }
+// A recording that ends just after its last frame: the frame's last bits still wait in the Viterbi decoder, which holds 96 to 159 pairs, and
+// finish() brings them out
+static void endOfRecording(int p, double snr, int frames) {
+    XbandGenConfig g; g.profile = p; g.rate = xbLink(p).sampleRate; g.snrDb = snr; g.seed = 4;
+    const double pair = (xbLink(p).mod == kXbBpsk ? 2 : 1) * g.rate / xbLink(p).symbolRate;
+    const double end = frames * xbLink(p).caduBytes * 8 * pair;   // samples up to the end of the last frame
+    std::vector<cf32> x((size_t)(end + 500 * pair));
+    XbandGenerator gen(g);
+    gen.generate(x.data(), x.size());
+    uint64_t n[3];
+    const double after[3] = {-100, 60, 450};   // pairs after the end of the frame: not in yet, in the decoder, out of it by itself
+    for (int i = 0; i < 3; i++) {
+        XbandReceiver rx(p);
+        rx.configure(g.rate);
+        rx.feed(x.data(), (size_t)(end + after[i] * pair));
+        rx.finish();
+        XbTelemetry t; rx.telemetry(t, 0);
+        n[i] = t.blocksOk;
+    }
+    printf("  end of a recording, %s: %llu, %llu, %llu frames\n", xbLink(p).name, (unsigned long long)n[0], (unsigned long long)n[1], (unsigned long long)n[2]);
+    CHECK(n[0] > 0 && n[1] == n[0] + 1 && n[2] == n[1], "%s: the last frame of a recording is lost", xbLink(p).name);
+}
+
 int main(int argc, char** argv) {
     // Doppler over a pass: the carrier moves by 60 kHz, 15 % of the symbol rate, and the matched filter has to follow it
     expect({kXbSaralL, 3e6, 3.0, 12, -20000, 20000, 10, 1, 120, 0});
@@ -190,6 +213,7 @@ int main(int argc, char** argv) {
     }
     for (auto& k : cs) if (only < 0 || k.profile == only) expect(k);
     if (only < 0 || only == 100) instruments();
+    if (only < 0 || only == 103) { endOfRecording(kXbMetopSg, 12, 40); endOfRecording(kXbJpss2, 12, 20); endOfRecording(kXbSaralL, 12, 20); }
     if (only < 0 || only == 101) {
         for (int amb = 0; amb < 8; amb++) { Case k{kXbSaralL, 3e6, 0.25, 12, 3000, 0, 0, amb, 5, 0}; expect(k); }
         for (double snr : L ? std::vector<double>{14.0, 10.0, 7.0, 5.0, 4.0} : std::vector<double>{10.0, 5.0}) { Case k{kXbSaralL, 3e6, 0.4, snr, 6000, 200, 15, 0, 8, 0}; XbTelemetry t = run(k); printf("    Saral coded link at %.0f dB: %llu frames\n", snr, (unsigned long long)t.blocksOk); if (snr >= 5) CHECK(t.blocksOk >= 8, "coded link %.0f dB", snr); }

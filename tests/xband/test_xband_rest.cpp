@@ -47,7 +47,32 @@ static void lateSignal(int p, double snr, uint64_t minOk) {
     CHECK(t.blocksOk >= minOk, "%s: %llu frames after the noise", xbLink(p).id, (unsigned long long)t.blocksOk);
 }
 
+// The signal goes behind a hill and comes back while the transmitter runs on: the loops wander on the noise between, up to hundreds of kHz a second,
+// and the receiver has to find the signal again.
+static void dropout(int p, double sec, double gap) {
+    XbandGenConfig g; g.profile = p; g.rate = xbLink(p).sampleRate; g.snrDb = 12; g.cfoHz = 21000; g.seed = 3;
+    XbandGenerator gen(g); XbandReceiver rx(p); rx.configure(g.rate);
+    Noise nz(sigmaFor(g), 0);
+    std::vector<cf32> b(1 << 16);
+    uint64_t ok[3];
+    for (int part = 0; part < 3; part++) {
+        for (double done = 0; done < (part == 1 ? gap : sec) * g.rate; done += (double)b.size()) {
+            gen.generate(b.data(), b.size());
+            if (part == 1) nz.feed(rx, (double)b.size()); else rx.feed(b.data(), b.size());
+        }
+        ok[part] = last(rx).blocksOk;
+    }
+    const uint64_t before = ok[0], after = ok[2] - ok[1];
+    printf("  %-12s %llu frames, a gap of %.1f s, %llu frames\n", xbLink(p).id, (unsigned long long)before, gap, (unsigned long long)after);
+    CHECK(before > 20 && after * 10 >= before * 8, "%s: %llu frames, after a gap of %.1f s %llu", xbLink(p).id, (unsigned long long)before, gap, (unsigned long long)after);
+}
+
 int main() {
+    dropout(kXbNpp, 0.5, 1.2);
+    dropout(kXbNpp, 0.5, 3);
+    dropout(kXbJpss2, 0.3, 1.2);
+    dropout(kXbLandsatS, 4, 3);
+    dropout(kXbKanopus, 0.2, 1);
     lateSignal(kXbSaralL, 4, 15);
     lateSignal(kXbOceansat3, 4, 40);
     lateSignal(kXbLandsatS, 4, 20);
