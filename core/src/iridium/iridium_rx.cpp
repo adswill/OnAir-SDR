@@ -4,6 +4,7 @@
 #include "dect2/session/mode_adapters.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/iridium/iridium_rx.h"
+#include "dect2/common/stage_prof.h"
 #include "dect2/dsp/simd.h"
 #include "dect2/results/results_io.h"
 #include "dect2/iridium/iridium_bits.h"
@@ -180,6 +181,7 @@ struct IridiumReceiver::Impl {
     }
 
     void process(const Job& j) {
+        DECT2_STAGE("irid.job");
         const DetectedBurst& b = j.b;
         const uint64_t len = b.end - b.start;
         bool lost = written.load() - b.start > ringSize || len > ringSize / 2;
@@ -646,6 +648,7 @@ inline void ringStore(int16_t* dst, const cf32* src, size_t n) { ringStoreFlat(d
 } // namespace
 
 void IridiumReceiver::feed(const cf32* x, size_t n) {
+    DECT2_STAGE("irid.feed");
     Impl& P = *p_;
     std::lock_guard<std::mutex> fl(P.fmu);
     double rate, off;

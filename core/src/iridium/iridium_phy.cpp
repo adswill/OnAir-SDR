@@ -1,6 +1,7 @@
 // Iridium radio layer: burst detector and per-burst DQPSK demodulator (see iridium_phy.h for the sources of the constants).
 #include "dect2/iridium/iridium_phy.h"
 #include "dect2/dsp/dsp_compat.h"
+#include "dect2/common/stage_prof.h"
 #include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cmath>
@@ -77,6 +78,16 @@ std::vector<float> rrcTaps(double sps, double alpha, int halfSpan) {
 
 // ---------------------------------------------------------------- detector
 
+namespace {
+constexpr double kLookBack = 10e-3;       // how far the search goes back when the watch sees something, seconds
+constexpr float kRowPeak = 20.f;          // the watch: one bin of one row this far over the noise floor ...
+constexpr float kRowMean = 3.2f;          // ... or three bins side by side over the last rows, where a bin counts as kRowTop at most:
+constexpr float kRowTop = 8.f;            //     an impulse is over with its row
+constexpr float kRowStrong = 60.f;        // a burst with such a bin has shown in one of the kStrongRows rows since it began
+constexpr int kStrongRows = 6;
+enum { kSeen = 1 << 20, kSeenStrong = 1 << 21 };
+} // namespace
+
 void BurstDetector::configure(double rate, double thresholdDb) {
     rate_ = rate;
     // about 10 kHz bins: a 16 symbol preamble (640 us) spans several FFT frames even at 2 Msps
@@ -87,11 +98,13 @@ void BurstDetector::configure(double rate, double thresholdDb) {
     win_.resize(fft_);
     for (int i = 0; i < fft_; i++) win_[i] = (float)(0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / fft_));
     re_.assign(fft_, 0); im_.assign(fft_, 0); pow_.assign(fft_, 0); prev_.assign(fft_, 0); sum_.assign(fft_, 0); noise_.assign(fft_, 0);
-    buf_.assign(fft_, cf32(0, 0));
+    seen_.assign(fft_, 0); floorNew_.assign(fft_, 0); floorOld_.assign(fft_, 0);
+    hop_ = std::clamp((int)std::lround(0.45e-3 * rate / fft_), 2, 4);
+    keep_ = (uint64_t)std::ceil(kLookBack * rate / fft_) + 1;
+    hist_.assign((size_t)keep_ * fft_, cf32(0, 0));
     setThreshold(thresholdDb);
     thrCont_ = 2.0f;
     const double bin = rate / fft_;
-    wBins_ = std::max(1, (int)std::lround(30e3 / bin));    // peaks this close belong to the same burst
     cBins_ = std::max(1, (int)std::lround(15e3 / bin));    // the burst's own bins for "still there"
     // longest burst: long preamble + unique word + simplex maximum, plus a little
     maxFrames_ = (int)std::ceil((kPreambleLong + kUwLen + kMaxSymbolsSimplex + 8) / kSymbolRate * rate / fft_);
@@ -105,45 +118,41 @@ void BurstDetector::setThreshold(double thresholdDb) {
     double t2 = 2 * thr_;
     for (int i = 0; i < 20; i++) t2 = thr_ + std::log(1 + t2);
     thr2_ = (float)t2;
+    lazy_ = thresholdDb >= 12;   // below that the search itself reacts to bursts weaker than the watch would see
 }
 
 void BurstDetector::reset() {
-    fill_ = 0; pos_ = 0; frames_ = 0; skip_ = 0; gap_ = false; pair_ = 0;
+    fill_ = 0; pos_ = 0; frames_ = 0;
+    started_ = false; idle_ = false;
+    searched_ = busyUntil_ = floorAt_ = 0;
     act_.clear();
     std::fill(noise_.begin(), noise_.end(), 0.f);
     std::fill(prev_.begin(), prev_.end(), 0.f);
+    std::fill(seen_.begin(), seen_.end(), 0.f);
 }
-
-// duty-cycled detection (2 frames on, 2 off) halves the FFT cost but lost bursts in the bench (458 -> 120 frames): off
-namespace { constexpr bool kDuty = false; }
 
 void BurstDetector::feed(const cf32* x, size_t n, std::vector<DetectedBurst>& out) {
     if (fft_ == 0) return;
     out_ = &out;
     while (n > 0) {
-        if (skip_ > 0) { const size_t s = std::min(n, skip_); skip_ -= s; x += s; n -= s; pos_ += s; continue; }
         const size_t take = std::min(n, (size_t)fft_ - fill_);
-        std::copy(x, x + take, buf_.begin() + fill_);
+        std::copy(x, x + take, hist_.begin() + (size_t)(frames_ % keep_) * fft_ + fill_);
         fill_ += take; x += take; n -= take; pos_ += take;
-        if (fill_ == (size_t)fft_) {
-            frame(); fill_ = 0;
-            if (kDuty && ++pair_ == 2) { pair_ = 0; if (frames_ > 8) { skip_ = 2 * (size_t)fft_; frames_ += 2; gap_ = true; } }   // see skip_
-        }
+        if (fill_ == (size_t)fft_) { frame(); frames_++; fill_ = 0; }
     }
     out_ = nullptr;
 }
 
 void BurstDetector::finish(const Active& a, std::vector<DetectedBurst>& out) {
     DetectedBurst b;
-    const uint64_t gapF = kDuty ? 2 : 0;   // frames skipped by the duty cycle
-    const uint64_t pre = (2 + gapF) * (uint64_t)fft_ + (uint64_t)(2e-4 * rate_);
-    const uint64_t post = (1 + gapF) * (uint64_t)fft_ + (uint64_t)(8e-4 * rate_);
+    const uint64_t pre = 2 * (uint64_t)fft_ + (uint64_t)(2e-4 * rate_);
+    const uint64_t post = (uint64_t)fft_ + (uint64_t)(8e-4 * rate_);
     const uint64_t s = a.startFrame * (uint64_t)fft_;
     b.start = s > pre ? s - pre : 0;
     b.end = (a.lastFrame + 1) * (uint64_t)fft_ + post;
     b.freqHz = a.freqHz;
     b.peakDb = a.peakDb;
-    b.core0 = s > (uint64_t)fft_ ? s - (uint64_t)fft_ : 0;   // detected up to two skipped frames late: half of that back
+    b.core0 = s > (uint64_t)fft_ ? s - (uint64_t)fft_ : 0;   // the first frame may hold the end of the ramp only
     b.core1 = (a.lastFrame + 2) * (uint64_t)fft_;
     out.push_back(b);
 }
@@ -173,25 +182,106 @@ DECT2_SIMD_BODY int powerScanBody(const float* re, const float* im, float* pw, c
 DECT2_AVX2_DISPATCH(int, powerScan, (const float* re, const float* im, float* pw, const float* prev, const float* noise, int n, float thr, float thr2), (re, im, pw, prev, noise, n, thr, thr2))
 
 // the noise floor follows quiet bins quickly and creeps up under a signal
-DECT2_SIMD_BODY void noiseUpdateBody(const float* __restrict pw, float* __restrict nf, int n) {
+DECT2_SIMD_BODY void noiseUpdateBody(const float* __restrict pw, float* __restrict nf, int n, float creep) {
     for (int k = 0; k < n; k++) {
         const float p = pw[k], v = nf[k];
-        const float quiet = v + (p - v) * (1.f / 64.f), loud = v * 1.002f;
+        const float quiet = v + (p - v) * (1.f / 64.f), loud = v * creep;
         const float r = p < 4.f * v ? quiet : loud;
         nf[k] = r < 1e-20f ? 1e-20f : r;
     }
 }
-DECT2_AVX2_DISPATCH(void, noiseUpdate, (const float* pw, float* nf, int n), (pw, nf, n))
+DECT2_AVX2_DISPATCH(void, noiseUpdate, (const float* pw, float* nf, int n, float creep), (pw, nf, n, creep))
+
+// One row of the watch: the running mean of the bins. Returns the number of bins below half the noise floor, with kSeen and kSeenStrong when
+// a bin is above kRowPeak and kRowStrong.
+DECT2_SIMD_BODY int rowScanBody(const float* __restrict pw, const float* __restrict nf, float* __restrict seen, int n) {
+    int peak = 0, strong = 0, low = 0;
+    for (int k = 0; k < n; k++) {
+        const float p = pw[k], v = nf[k], top = kRowTop * v, q = p < top ? p : top;
+        seen[k] += (q - seen[k]) * 0.2f;
+        peak |= (int)(p > kRowPeak * v);
+        strong |= (int)(p > kRowStrong * v);
+        low += (int)(p < 0.5f * v);
+    }
+    return low | (peak ? kSeen : 0) | (strong ? kSeenStrong : 0);
+}
+DECT2_AVX2_DISPATCH(int, rowScan, (const float* pw, const float* nf, float* seen, int n), (pw, nf, seen, n))
+
+// non-zero when three bins side by side are above kRowMean times their noise floor
+DECT2_SIMD_BODY int triplesBody(const float* __restrict seen, const float* __restrict nf, int n) {
+    int any = 0;
+    for (int k = 0; k + 2 < n; k++) any |= (int)(seen[k] + seen[k + 1] + seen[k + 2] > kRowMean * (nf[k] + nf[k + 1] + nf[k + 2]));
+    return any;
+}
+DECT2_AVX2_DISPATCH(int, triples, (const float* seen, const float* nf, int n), (seen, nf, n))
+
+DECT2_SIMD_BODY void powersBody(const float* __restrict re, const float* __restrict im, float* __restrict pw, int n) {
+    for (int k = 0; k < n; k++) pw[k] = re[k] * re[k] + im[k] * im[k];
+}
+DECT2_AVX2_DISPATCH(void, powers, (const float* re, const float* im, float* pw, int n), (re, im, pw, n))
 } // namespace
 
-void BurstDetector::frame() {
-    const int N = fft_;
-    windowSplit(reinterpret_cast<const float*>(buf_.data()), win_.data(), re_.data(), im_.data(), N);
+bool BurstDetector::transform(uint64_t f) {
+    DECT2_STAGE("irid.fft");
+    const cf32* x = &hist_[(size_t)(f % keep_) * fft_];
+    // samples a radio lost come as zeros: they say nothing about the noise
+    if (x[0] == cf32(0, 0) && x[fft_ / 2] == cf32(0, 0) && std::all_of(x, x + fft_, [](const cf32& v) { return v == cf32(0, 0); })) return false;
+    windowSplit(reinterpret_cast<const float*>(x), win_.data(), re_.data(), im_.data(), fft_);
     fftSplit(re_.data(), im_.data(), log2n_, false);
-    const uint64_t f = frames_++;
-    if (gap_) { std::fill(prev_.begin(), prev_.end(), 0.f); gap_ = false; }   // the frame before the gap is not adjacent
+    return true;
+}
+
+int BurstDetector::watch() {
+    int r = rowScan(pow_.data(), noise_.data(), seen_.data(), fft_);
+    // noise alone is below half its mean in 39 % of the bins: the level has dropped when it is far more, and the search learns it sooner
+    if ((r & (kSeen - 1)) > 0.6 * fft_ || triples(seen_.data(), noise_.data(), fft_)) r |= kSeen;
+    r &= kSeen | kSeenStrong;
+    if (r) seen_ = noise_;   // it starts afresh: a weak burst shows again and the search goes on where it stopped
+    return r;
+}
+
+void BurstDetector::frame() {
+    DECT2_STAGE("irid.scan");
+    const uint64_t f = frames_;
+    if (!idle_) {
+        search(f);
+        searched_ = f + 1;
+        if (!lazy_ || !started_ || !act_.empty() || f < 256 || f < busyUntil_) return;
+        idle_ = true;
+        floorNew_ = floorOld_ = noise_;
+        floorAt_ = f;
+        return;
+    }
+    if (f % (uint64_t)hop_ != 0 || !transform(f)) return;
+    powers(re_.data(), im_.data(), pow_.data(), fft_);
+    const int seen = watch();
+    if (!seen) {
+        noiseUpdate(pow_.data(), noise_.data(), fft_, 1.002f * (hop_ > 2 ? 1.002f : 1.f) * (hop_ > 3 ? 1.002f : 1.f) * 1.002f);
+        if (f - floorAt_ >= keep_) { floorOld_.swap(floorNew_); floorNew_ = noise_; floorAt_ = f; }
+        return;
+    }
+    idle_ = false;
+    busyUntil_ = f + 2 * (uint64_t)hop_;
+    noise_ = floorOld_;
+    const uint64_t back = (seen & kSeenStrong) ? std::min<uint64_t>(keep_, (uint64_t)(kStrongRows * hop_)) : keep_;
+    uint64_t g = f + 1 > back ? f + 1 - back : 0;
+    if (g > searched_) std::fill(prev_.begin(), prev_.end(), 0.f);   // the frame before is not adjacent
+    else g = searched_;
+    for (; g <= f; g++) search(g);
+    searched_ = f + 1;
+}
+
+void BurstDetector::search(uint64_t f) {
+    const int N = fft_;
+    if (!transform(f)) {
+        std::fill(prev_.begin(), prev_.end(), 0.f);
+        for (const Active& ac : act_) finish(ac, *out_);
+        act_.clear();
+        return;
+    }
     const bool candidates = powerScan(re_.data(), im_.data(), pow_.data(), prev_.data(), noise_.data(), N, thr_, thr2_) != 0;
-    if (f == 0) {   // start from the median over the band: bursts cover a few bins at most
+    if (!started_) {   // start from the median over the band: bursts cover a few bins at most
+        started_ = true;
         std::vector<float> v(pow_);
         std::nth_element(v.begin(), v.begin() + N / 2, v.end());
         const float m = std::max(v[N / 2], 1e-20f);
@@ -199,6 +289,7 @@ void BurstDetector::frame() {
         prev_ = pow_;
         return;
     }
+    if (lazy_ && f == frames_ && f % (uint64_t)hop_ == 0 && watch()) busyUntil_ = f + 2 * (uint64_t)hop_;
     const double bin = rate_ / N;
     // peaks over the threshold
     std::vector<DetectedBurst>& out = *out_;
@@ -256,7 +347,7 @@ void BurstDetector::frame() {
         else i++;
     }
     // noise floor: follow quiet bins quickly, creep up slowly under a signal (a steady spur becomes noise in a fraction of a second)
-    noiseUpdate(pow_.data(), noise_.data(), N);
+    noiseUpdate(pow_.data(), noise_.data(), N, 1.002f);
     prev_.swap(pow_);
 }
 
@@ -328,6 +419,7 @@ void BurstDemod::configure(double inputRate) {
 // Mix to freqHz and decimate by m1 with a 3-stage CIC written as one FIR (3 m1 - 2 taps, weights of three boxcars): no running
 // sums that grow, plain multiply-adds the compiler vectorises. Output j stands for the window ending at input j m1 + m1 - 1.
 void BurstDemod::prepare(const cf32* x, size_t n, double freqHz) {
+    DECT2_STAGE("irid.prep");
     freqBase_ = freqHz;
     const int M = m1_, L = (int)cic_.size();
     const size_t n1 = n / M;
@@ -362,6 +454,7 @@ void BurstDemod::prepare(const cf32* x, size_t n, double freqHz) {
 }
 
 void BurstDemod::demod(const cf32* x, size_t n, double freqHz, int maxSymbols, DemodResult& out) {
+    DECT2_STAGE("irid.demod");
     out = DemodResult();
     out.freqHz = freqHz;
     if (rate_ <= 0 || n < (size_t)(m1_ * 64)) return;
