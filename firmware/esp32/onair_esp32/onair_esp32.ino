@@ -97,10 +97,11 @@ static uint8_t authCode(wifi_auth_mode_t a) {
         case WIFI_AUTH_WPA2_ENTERPRISE: return 7; default: return 255; }
 }
 static void wifiRx(void* buf, wifi_promiscuous_pkt_type_t type) {
+    if (type != WIFI_PKT_MGMT && type != WIFI_PKT_DATA) return;
     const wifi_promiscuous_pkt_t* pk = (const wifi_promiscuous_pkt_t*)buf;
     const uint8_t* f = pk->payload;
-    const int len = pk->rx_ctrl.sig_len;
-    if (len < 24 + 4) return;   // header and trailing FCS
+    const int len = int(pk->rx_ctrl.sig_len) - 4;   // omit the trailing FCS
+    if (len < 24) return;
     const uint8_t fc = f[0], ftype = (fc >> 2) & 3, sub = fc >> 4;
     uint8_t kind = 255, bssid[6], mac[6], auth = 255, ssidLen = 0; uint16_t reason = 0; char ssid[33] = {0};
     memcpy(mac, f + 10, 6); memcpy(bssid, f + 16, 6);
@@ -109,11 +110,11 @@ static void wifiRx(void* buf, wifi_promiscuous_pkt_type_t type) {
         if (kind == 3 || kind == 4) { if (len >= 26) reason = f[24] | (f[25] << 8); }
         if (kind <= 2) {   // tagged parameters after the fixed part (beacon / probe response 36, probe request 24)
             int o = kind == 1 ? 24 : 36;
-            if (o > len - 4) return;
+            if (o > len) return;
             bool rsn = false, wpa = false, sae = false, psk = false, ent = false;
-            while (o + 2 <= len - 4) {
+            while (o + 2 <= len) {
                 const int id = f[o], l = f[o + 1];
-                if (o + 2 + l > len - 4) break;
+                if (o + 2 + l > len) break;
                 if (id == 0 && l <= 32) { ssidLen = l; memcpy(ssid, f + o + 2, l); }
                 if (id == 48 && l >= 8) {   // RSN: AKM suite type 8 = SAE (WPA3), 1 = 802.1X (enterprise), 2 = PSK
                     rsn = true;
@@ -149,7 +150,9 @@ class AdvCb : public BLEAdvertisedDeviceCallbacks {
     void onResult(BLEAdvertisedDevice d) override {
         uint8_t o[4 + 1 + 1 + 1 + 6 + 1 + 62]; size_t n = 0;
         p32(o, millis()); n = 4; o[n++] = (uint8_t)d.getRSSI(); o[n++] = 37; o[n++] = d.getAddressType() ? 1 : 0;
-        const uint8_t* a = *d.getAddress().getNative(); for (int i = 0; i < 6; i++) o[n++] = a[5 - i];
+        auto address = d.getAddress();
+        const auto* a = reinterpret_cast<const uint8_t*>(address.getNative());
+        for (int i = 0; i < 6; i++) o[n++] = a[5 - i];
         const int pl = d.getPayloadLength() > 62 ? 62 : d.getPayloadLength(); o[n++] = pl; memcpy(o + n, d.getPayload(), pl); n += pl;
         qpush(onair::wire::kRadioBle, o, n);
     }
