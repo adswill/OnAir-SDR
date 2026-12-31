@@ -5,7 +5,6 @@
 #include "dect2/gnss/gnss_acq.h"
 #include "dect2/common/diag.h"
 #include "dect2/dsp/dsp_compat.h"
-#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -45,24 +44,6 @@ void addMoved(float* P, const float* a, int N, int shift) {
     for (int n = 0; n < shift; n++) P[n] += a[n + N - shift];
     for (int n = shift; n < N; n++) P[n] += a[n - shift];
 }
-
-// the largest of P (the first one, when several are equal) and the sum
-DECT2_SIMD_BODY void peakAndSumBody(const float* P, int N, float& bv, int& bn, double& sum) {
-    Vec8f hi = {};
-    sum = 0;
-    for (int n = 0; n < N;) {
-        Vec8f s = {}, v;
-        for (const int e = std::min(N, n + 512); n < e; n += 8) { DECT2_VEC_LOAD(v, P + n); hi = v > hi ? v : hi; s += v; }   // N is a multiple of eight
-        float l[8];
-        DECT2_VEC_STORE(l, s);
-        for (float x : l) sum += x;
-    }
-    float l[8];
-    DECT2_VEC_STORE(l, hi);
-    bv = *std::max_element(l, l + 8); bn = 0;
-    if (bv > 0) while (bn < N - 1 && P[bn] != bv) bn++;
-}
-DECT2_AVX2_DISPATCH(void, peakAndSum, (const float* P, int N, float& bv, int& bn, double& sum), (P, N, bv, bn, sum))
 
 // Add the power of one 2 ms pair to the sum, moved by `shift` samples (circular): the code drift against the samples since the start of the segment
 void addShifted(float* P, const float* aRe, const float* aIm, const float* bRe, const float* bIm, int N, int shift) {
@@ -256,7 +237,7 @@ int GnssAcq::work(const GnssBand& band, int units, const std::function<bool(int)
         used += blocks;
         float bv = 0; int bn = 0;
         double sum = 0;
-        peakAndSum(P, N_, bv, bn, sum);
+        gnssPeakAndSum(P, N_, bv, bn, sum);
         sumP_ += sum;
         cnt_ += N_;
         if (needRight_) { rightVal_ = P[bestN_]; hasRight_ = true; needRight_ = false; }
@@ -323,7 +304,7 @@ bool GnssAcq::confirm(const GnssBand& band, int prn, double fd, int hitBlocks, G
     double sum = 0;
     for (int d = 0; d < 3; d++) {
         float v; int at; double s;
-        peakAndSum(P[d].data(), N_, v, at, s);
+        gnssPeakAndSum(P[d].data(), N_, v, at, s);
         sum += s;
         if (v > best) { best = v; bd = d; bn = at; }
     }

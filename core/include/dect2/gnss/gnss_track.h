@@ -33,6 +33,9 @@ enum { GnssMsgLnav = 0, GnssMsgSbas = 1, GnssMsgInav = 2, GnssMsgBdsD1 = 3, Gnss
 // The code replica for the sample windows of one epoch: out[n] is the mean of the periodic chip sequence over the window of one sample (rc chips
 // wide, rc < 1) centred at phi + n * rc + shiftChips. Unlike a point sample, a fractional shift changes it at any sample rate.
 void gnssFractionalReplica(const float* chips, int L, double phi, double rc, int N, double shiftChips, float* out);
+// Correlate N samples against the replicas: out = {E, P, L} as (re, im). rpB, reB, rlB are the prompt, early and late replicas, N values each
+// (sample n uses rpB[n], reB[n], rlB[n]). The carrier is removed with phase theta0 + n * dtheta (cycles).
+void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float out[6]);
 
 struct GnssSubframeEvent {
     int kind = GnssMsgLnav;       // what this is: an LNAV subframe, an SBAS message or an I/NAV word

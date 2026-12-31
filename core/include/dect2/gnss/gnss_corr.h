@@ -24,4 +24,7 @@ private:
     std::vector<const float*> rowRe_, rowIm_;
 };
 
+// The largest of P (N values, a multiple of eight; the first one when several are equal), where it is, and the sum of all
+void gnssPeakAndSum(const float* P, int N, float& peak, int& at, double& sum);
+
 } // namespace dect2

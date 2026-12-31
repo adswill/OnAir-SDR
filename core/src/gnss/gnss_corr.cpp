@@ -132,6 +132,24 @@ DECT2_SIMD_BODY void gnssCorrPowerBody(const Job& j) {
 }
 DECT2_AVX2_DISPATCH(void, gnssCorrPower, (const Job& j), (j))
 
+// The largest of P (the first one, when several are equal) and the sum
+DECT2_SIMD_BODY void peakAndSumBody(const float* P, int N, float& bv, int& bn, double& sum) {
+    Vec8f hi = {};
+    sum = 0;
+    for (int n = 0; n < N;) {
+        Vec8f s = {}, v;
+        for (const int e = std::min(N, n + 512); n < e; n += 8) { DECT2_VEC_LOAD(v, P + n); hi = v > hi ? v : hi; s += v; }   // N is a multiple of eight
+        float l[8];
+        DECT2_VEC_STORE(l, s);
+        for (float x : l) sum += x;
+    }
+    float l[8];
+    DECT2_VEC_STORE(l, hi);
+    bv = *std::max_element(l, l + 8); bn = 0;
+    if (bv > 0) while (bn < N - 1 && P[bn] != bv) bn++;
+}
+DECT2_AVX2_DISPATCH(void, peakAndSum, (const float* P, int N, float& bv, int& bn, double& sum), (P, N, bv, bn, sum))
+
 std::vector<float> shortTwiddles(int n) {
     std::vector<float> t;
     for (int l = n; l >= 4; l >>= 2)
@@ -164,6 +182,8 @@ void GnssCorrelator::init(int log2n) {
     wrapRe_.assign((size_t)n2_, 0.f); wrapIm_.assign((size_t)n2_, 0.f);
     rowRe_.assign((size_t)n1_, nullptr); rowIm_.assign((size_t)n1_, nullptr);
 }
+
+void gnssPeakAndSum(const float* P, int N, float& bv, int& bn, double& sum) { peakAndSum(P, N, bv, bn, sum); }
 
 void GnssCorrelator::addPower(const float* xRe, const float* xIm, const float* cRe, const float* cIm, int q, float* P) {
     for (int a = 0; a < n1_; a++) {

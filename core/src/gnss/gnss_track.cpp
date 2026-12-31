@@ -14,10 +14,7 @@
 
 namespace dect2 {
 
-namespace {
-// Correlate N samples against the replicas: out = {E, P, L} as (re, im). rpB, reB, rlB are the prompt, early and late replicas, N values each
-// (sample n uses rpB[n], reB[n], rlB[n]). The carrier is removed with phase theta0 + n * dtheta (cycles).
-void correlate(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float out[6]) {
+void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float out[6]) {
     float er[8] = {}, ei[8] = {}, pr[8] = {}, pi[8] = {}, lr[8] = {}, li[8] = {};
     const float* xf = reinterpret_cast<const float*>(x);
     // the carrier in blocks of 64: w[k] = exp(-j 2 pi dtheta k), block phasor z_b
@@ -65,7 +62,6 @@ void correlate(const cf32* x, int N, double theta0, double dtheta, const float* 
     auto sum = [](const float* a) { float s = 0; for (int l = 0; l < 8; l++) s += a[l]; return s; };
     out[0] = sum(er); out[1] = sum(ei); out[2] = sum(pr); out[3] = sum(pi); out[4] = sum(lr); out[5] = sum(li);
 }
-} // namespace
 
 void gnssFractionalReplica(const float* chips, int L, double phi, double rc, int N, double shiftChips, float* out) {
     // c runs over one code period and a chip or two beside it: a step back into the period instead of two divisions per sample
@@ -172,7 +168,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         rp = rep_.data() + D; re = rep_.data() + 2 * D; rl = rep_.data();
     }
     float c[6];
-    correlate(band.at(pos_), N, theta_, fcar_ / fs, rp, re, rl, c);
+    gnssCorrelateEpl(band.at(pos_), N, theta_, fcar_ / fs, rp, re, rl, c);
     const double Ie = c[0], Qe = c[1], Ip = c[2], Qp = c[3], Il = c[4], Ql = c[5];
     const double T = (double)N / fs;
     const double amp = std::sqrt(Ip * Ip + Qp * Qp);
@@ -194,7 +190,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
             }
         }
         float cd[6];
-        correlate(band.at(pos_), N, theta_, fcar_ / fs, repD_.data(), repD_.data(), repD_.data(), cd);
+        gnssCorrelateEpl(band.at(pos_), N, theta_, fcar_ / fs, repD_.data(), repD_.data(), repD_.data(), cd);
         qd = cd[3] * nrm;
         // The 10 ms period lets the Costas loop also hold 50 Hz off (half a cycle per period, taken for sign changes), where the data symbols
         // alternate and no frame decodes. The prompt of the two halves of the period tells them apart: their phases differ by a quarter cycle there
@@ -203,8 +199,8 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         if (locked_ && locked_epochs_ >= 20 && locked_epochs_ < 120) {
             const int h = N / 2;
             float c1[6], c2[6];
-            correlate(band.at(pos_), h, theta_, fcar_ / fs, rp, rp, rp, c1);
-            correlate(band.at(pos_ + h), N - h, theta_ + fcar_ / fs * h, fcar_ / fs, rp + h, rp + h, rp + h, c2);
+            gnssCorrelateEpl(band.at(pos_), h, theta_, fcar_ / fs, rp, rp, rp, c1);
+            gnssCorrelateEpl(band.at(pos_ + h), N - h, theta_ + fcar_ / fs * h, fcar_ / fs, rp + h, rp + h, rp + h, c2);
             b1cCross_ += (double)c1[2] * c2[3] - (double)c1[3] * c2[2];
             b1cDot_ += (double)c1[2] * c2[2] + (double)c1[3] * c2[3];
         }

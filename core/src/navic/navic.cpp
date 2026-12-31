@@ -4,8 +4,10 @@
 // NavIC L5 SPS receiver (see navic.h).
 #include "dect2/navic/navic.h"
 #include "dect2/common/bits.h"
-#include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/dsp_compat.h"
+#include "dect2/gnss/gnss_corr.h"
 #include "dect2/gnss/gnss_msg.h"
+#include "dect2/gnss/gnss_track.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -127,11 +129,10 @@ void navicParse(const uint8_t* b, NavicFields& f) {
 namespace {
 struct Channel {
     int prn = 0;
-    const uint8_t* chips = nullptr;
+    const float* half = nullptr;      // its code in steps of half a chip (Impl::half)
     double codePhase = 0, codeRate = 1.023e6, phase = 0, doppler = 0;
     double pllI = 0, dllI = 0;
     double ie = 0, ip = 0, il = 0, qe = 0, qp = 0, ql = 0;
-    int samples = 0;
     double prevI = 0, prevQ = 0;
     bool havePrev = false, prevSign = false;
     int ms = 0;
@@ -161,105 +162,147 @@ struct NavicReceiver::Impl {
     cf32 prev{0, 0};
     std::function<void(const std::string&)> logCb;
 
-    uint8_t chips[kNavicMaxPrn][1023];
-    std::vector<std::vector<cf32>> codeFft;
-    std::vector<cf32> acqBuf, recent;
-    size_t recentPos = 0;
+    static constexpr int N = 4096, kLog2N = 12;     // samples of one code period
+    static constexpr int kBlocks = 10;              // code periods of one search
+    static constexpr int kOffsets = 4;              // Doppler steps of 250 Hz in one bin of the transform (1 kHz)
+    static constexpr int kDopplers = 81;            // -10 .. +10 kHz
+    // The search does three steps (a satellite at one Doppler) every 4 ms whatever the block size, a round of all satellites in 1.5 s; after five
+    // rounds two steps, a round in 2.3 s.
+    static constexpr int kStepEvery = 16384, kSteps = 3, kStepsLater = 2, kFirstRounds = 5;
+    // Two code periods are added in phase, five such pairs in power. The noise passes this limit about as often as it passes 4.0 with ten single periods.
+    static constexpr float kFound = 5.8f;
+    struct Spectrum { std::vector<float> re, im; };
+    float half[kNavicMaxPrn][2 * 1023 + 4];         // [h + 1]: the code (+-1) in half chip h, h = -1 .. 2047
+    std::vector<Spectrum> codeFft;                  // by PRN
+    std::vector<Spectrum> spec;                     // of the search samples: by Doppler offset, then pair of code periods
+    std::vector<cf32> turn;                         // exp(-j 2 pi 250 d n / fs) by offset d, n = 0 .. N - 1
+    GnssCorrelator corr;
+    std::vector<cf32> acqBuf, recent, chunk;
+    std::vector<float> rep;                         // the late, prompt and early replicas of one stretch
+    size_t recentPos = 0, chunkFill = 0;
     uint64_t sampleCount = 0;
     size_t acqFill = 0;
-    bool acqReady = false;
-    int acqPrn = 1, acqDop = 0;
+    bool acqReady = false, haveSpec = false;
+    int acqPrn = 1, acqDop = 0, rounds = 0;
     std::vector<float> acqSum;
-    float bestPk = 0, bestFloor = 1; int bestPos = 0; double bestDop = 0;
+    float bestPk = 0, bestFloor = 1; double bestDop = 0;
     std::vector<Channel> chans;
-    static constexpr int N = 4096;
 
     Impl() {
+        corr.init(kLog2N);
         codeFft.resize(kNavicMaxPrn);
-        for (int p = 1; p <= kNavicMaxPrn; p++) {
-            navicChips(p, chips[p - 1]);
-            std::vector<cf32> c((size_t)N);
-            for (int i = 0; i < N; i++) { const int k = (int)((double)i * 1023.0 / N); c[(size_t)i] = cf32(chips[p - 1][k] ? -1.f : 1.f, 0.f); }
-            Fft f(N); f.forward(c.data());
-            for (auto& v : c) v = std::conj(v);
-            codeFft[(size_t)p - 1] = std::move(c);
+        for (int p = 0; p < kNavicMaxPrn; p++) {
+            uint8_t chips[1023];
+            navicChips(p + 1, chips);
+            for (int h = -1; h <= 2 * 1023 + 2 - 1; h++) half[p][h + 1] = chips[((h + 2046) / 2) % 1023] ? -1.f : 1.f;
+            Spectrum& c = codeFft[(size_t)p];
+            c.re.resize((size_t)N); c.im.assign((size_t)N, 0.f);
+            for (int i = 0; i < N; i++) c.re[(size_t)i] = chips[(int)((double)i * 1023.0 / N)] ? -1.f : 1.f;
+            fftSplit(c.re.data(), c.im.data(), kLog2N, false);
         }
+        turn.resize((size_t)(kOffsets * N));
+        for (int d = 0; d < kOffsets; d++) for (int i = 0; i < N; i++) {
+            const double a = -2 * M_PI * 250.0 * d * i / kNavicFs;
+            turn[(size_t)(d * N + i)] = cf32((float)std::cos(a), (float)std::sin(a));
+        }
+        spec.resize((size_t)(kOffsets * kBlocks / 2));
+        for (auto& v : spec) { v.re.resize((size_t)N); v.im.resize((size_t)N); }
+        chunk.resize((size_t)N); rep.resize(3 * (size_t)N);
         init();
     }
 
     void init() {
-        recent.assign((size_t)N * 10, cf32(0, 0)); recentPos = 0; sampleCount = 0;
-        acqBuf.assign((size_t)N * 10, cf32(0, 0)); acqFill = 0; acqReady = false; acqPrn = 1; acqDop = 0;
-        acqSum.assign((size_t)N, 0.f); bestPk = 0; bestFloor = 1; bestPos = 0; bestDop = 0;
+        recent.assign((size_t)(N * kBlocks), cf32(0, 0)); recentPos = 0; sampleCount = 0; chunkFill = 0;
+        acqBuf.assign((size_t)(N * kBlocks), cf32(0, 0)); acqFill = 0; acqReady = false; haveSpec = false; acqPrn = 1; acqDop = 0; rounds = 0;
+        acqSum.assign((size_t)N, 0.f); bestPk = 0; bestFloor = 1; bestDop = 0;
         chans.clear(); nIn = 0; nextPub = 0; okN = 0; badN = 0; resampT = 0; prev = cf32(0, 0);
         pub = NavicTelemetry{};
     }
 
     static double dopOfBin(int k) { return -10000 + k * 250.0; }
 
+    // The peak and the mean of the correlation power
+    static float peakOf(const std::vector<float>& p, float* mean, int* at) {
+        float pk; double sum;
+        gnssPeakAndSum(p.data(), N, pk, *at, sum);
+        *mean = (float)(sum / N);
+        return pk;
+    }
+
+    // The spectra of the search samples, once for all satellites: four offsets of the Doppler, the whole kilohertz are a shift of the spectrum
+    void makeSpectra() {
+        alignas(64) float re[N], im[N];
+        for (int d = 0; d < kOffsets; d++) for (int m = 0; m < kBlocks; m++) {
+            const cf32* w = &turn[(size_t)(d * N)];
+            const cf32* x = &acqBuf[(size_t)(m * N)];
+            for (int i = 0; i < N; i++) {
+                const float a = x[i].real(), b = x[i].imag(), c = w[i].real(), s = w[i].imag();
+                re[i] = a * c - b * s; im[i] = a * s + b * c;
+            }
+            fftSplit(re, im, kLog2N, false);
+            Spectrum& o = spec[(size_t)(d * kBlocks / 2 + m / 2)];
+            if (m % 2 == 0) { std::copy(re, re + N, o.re.begin()); std::copy(im, im + N, o.im.begin()); continue; }
+            // the second period of the pair is d quarter turns on
+            const float qc = d == 0 ? 1.f : d == 2 ? -1.f : 0.f, qs = d == 1 ? -1.f : d == 3 ? 1.f : 0.f;
+            for (int i = 0; i < N; i++) { o.re[(size_t)i] += re[i] * qc - im[i] * qs; o.im[(size_t)i] += re[i] * qs + im[i] * qc; }
+        }
+        haveSpec = true;
+    }
+
     // One step of the search: one PRN at one Doppler.
     void acqStep() {
-        if (!acqReady) return;
-        const double dop = dopOfBin(acqDop);
+        if (!acqReady || chans.size() >= 8) return;     // confirm() takes no more than eight
         const int prn = acqPrn;
         const bool tracked = std::any_of(chans.begin(), chans.end(), [&](const Channel& c) { return c.prn == prn; });
         if (!tracked) {
+            if (!haveSpec) makeSpectra();
             std::fill(acqSum.begin(), acqSum.end(), 0.f);
-            Fft f(N);
-            std::vector<cf32> b((size_t)N), r((size_t)N);
-            for (int m = 0; m < 10; m++) {
-                double ph = -2 * M_PI * dop * m * N / kNavicFs;
-                for (int i = 0; i < N; i++, ph -= 2 * M_PI * dop / kNavicFs) b[(size_t)i] = acqBuf[(size_t)(m * N + i)] * cf32((float)std::cos(ph), (float)std::sin(ph));
-                f.forward(b.data());
-                for (int i = 0; i < N; i++) r[(size_t)i] = b[(size_t)i] * codeFft[(size_t)prn - 1][(size_t)i];
-                f.inverse(r.data());
-                for (int i = 0; i < N; i++) acqSum[(size_t)i] += std::norm(r[(size_t)i]);
+            const Spectrum& code = codeFft[(size_t)prn - 1];
+            for (int m = 0; m < kBlocks / 2; m++) {
+                const Spectrum& x = spec[(size_t)(acqDop % kOffsets * kBlocks / 2 + m)];
+                corr.addPower(x.re.data(), x.im.data(), code.re.data(), code.im.data(), acqDop / kOffsets - 10, acqSum.data());
             }
-            int bp = 0; float pk = 0;
-            double mean = 0;
-            for (int i = 0; i < N; i++) { mean += acqSum[(size_t)i]; if (acqSum[(size_t)i] > pk) { pk = acqSum[(size_t)i]; bp = i; } }
-            mean /= N;
-            if (pk > bestPk) { bestPk = pk; bestFloor = (float)mean; bestPos = bp; bestDop = dop; }
+            float mean; int at;
+            const float pk = peakOf(acqSum, &mean, &at);
+            if (pk > bestPk) { bestPk = pk; bestFloor = mean; bestDop = dopOfBin(acqDop); }
         }
-        if (++acqDop >= 81) {
+        if (++acqDop >= kDopplers) {
             acqDop = 0;
-            if (bestPk > 4.0f * bestFloor) confirm(prn, bestDop);
+            if (bestPk > kFound * bestFloor) confirm(prn, bestDop);
             bestPk = 0; bestFloor = 1;
             acqPrn = acqPrn % kNavicMaxPrn + 1;
-            if (acqPrn == 1) { acqFill = 0; acqReady = false; }
+            if (acqPrn == 1) { if (rounds < kFirstRounds) rounds++; acqFill = 0; acqReady = false; haveSpec = false; }
         }
     }
 
     // Search again around the found Doppler in the newest samples (the search buffer is old by now) and start a channel there
     void confirm(int prn, double dop0) {
-        if (chans.size() >= 8) return;
-        std::vector<cf32> buf((size_t)N * 10);
-        for (size_t i = 0; i < buf.size(); i++) buf[i] = recent[(recentPos + i) % recent.size()];
-        const uint64_t start = sampleCount - buf.size();
-        Fft f(N);
-        std::vector<cf32> b((size_t)N), r((size_t)N);
+        const Spectrum& code = codeFft[(size_t)prn - 1];
         std::vector<float> sum((size_t)N);
+        alignas(64) float re[N], im[N];
         float best = 0, mean = 1; int pos = 0; double bd = dop0;
         for (double dop = dop0 - 250; dop <= dop0 + 250; dop += 50) {
             std::fill(sum.begin(), sum.end(), 0.f);
-            for (int m = 0; m < 10; m++) {
-                double ph = -2 * M_PI * dop * m * N / kNavicFs;
-                for (int i = 0; i < N; i++, ph -= 2 * M_PI * dop / kNavicFs) b[(size_t)i] = buf[(size_t)(m * N + i)] * cf32((float)std::cos(ph), (float)std::sin(ph));
-                f.forward(b.data());
-                for (int i = 0; i < N; i++) r[(size_t)i] = b[(size_t)i] * codeFft[(size_t)prn - 1][(size_t)i];
-                f.inverse(r.data());
-                for (int i = 0; i < N; i++) sum[(size_t)i] += std::norm(r[(size_t)i]);
+            std::vector<cf32> w((size_t)N);
+            for (int i = 0; i < N; i++) { const double a = -2 * M_PI * dop * i / kNavicFs; w[(size_t)i] = cf32((float)std::cos(a), (float)std::sin(a)); }
+            for (int m = 0; m < kBlocks; m++) {
+                for (int i = 0; i < N; i++) {
+                    const cf32 v = recent[(recentPos + (size_t)(m * N + i)) % recent.size()] * w[(size_t)i];
+                    re[i] = v.real(); im[i] = v.imag();
+                }
+                fftSplit(re, im, kLog2N, false);
+                corr.addPower(re, im, code.re.data(), code.im.data(), 0, sum.data());
             }
-            double m2 = 0; float pk = 0; int p = 0;
-            for (int i = 0; i < N; i++) { m2 += sum[(size_t)i]; if (sum[(size_t)i] > pk) { pk = sum[(size_t)i]; p = i; } }
-            if (pk > best) { best = pk; mean = (float)(m2 / N); pos = p; bd = dop; }
+            float mn; int p;
+            const float pk = peakOf(sum, &mn, &p);
+            if (pk > best) { best = pk; mean = mn; pos = p; bd = dop; }
         }
         if (best < 3.5f * mean) return;
         Channel c;
-        c.prn = prn; c.chips = chips[prn - 1]; c.doppler = bd; c.pllI = bd;
+        c.prn = prn; c.half = half[prn - 1]; c.doppler = bd; c.pllI = bd;
         c.codeRate = 1.023e6 * (1 + bd / kNavicL5Hz);
-        // the code epoch is pos samples into the newest buffer; carry it to the current position
-        const double elapsed = (double)(sampleCount - start - (uint64_t)pos);
+        // the code epoch is pos samples into the newest samples; carry it to the current position
+        const double elapsed = (double)(N * kBlocks - pos);
         c.codePhase = std::fmod(elapsed * c.codeRate / kNavicFs, 1023.0);
         chans.push_back(c);
     }
@@ -314,7 +357,6 @@ struct NavicReceiver::Impl {
             c.symI += I; c.msInBit++;
         }
         c.ie = c.ip = c.il = c.qe = c.qp = c.ql = 0;
-        c.samples = 0;
     }
 
     void pushSymbol(Channel& c) {
@@ -348,30 +390,65 @@ struct NavicReceiver::Impl {
         }
     }
 
-    void sample(const cf32& x) {
-        recent[recentPos] = x;
-        if (++recentPos == recent.size()) recentPos = 0;
-        sampleCount++;
-        // the search buffer
+    // n samples (up to N) through one channel: the correlators run to the end of a code period or of the samples
+    void track(Channel& c, const cf32* x, int n) {
+        for (int at = 0; at < n && !c.lost;) {
+            const double rc = c.codeRate / kNavicFs, turnStep = c.doppler / kNavicFs;
+            const int left = std::max(1, (int)std::ceil((1023 - c.codePhase) / rc));
+            const int m = std::min(left, n - at);
+            // early and late are half a chip either side: neighbours of the prompt in the table of half chips
+            float *l = rep.data(), *p = l + N, *e = p + N;
+            const float* t = c.half;
+            const uint64_t step = (uint64_t)(2 * rc * 4294967296.0);
+            uint64_t h = (uint64_t)(2 * c.codePhase * 4294967296.0);
+            for (int i = 0; i < m; i++, h += step) { const float* v = t + (h >> 32); l[i] = v[0]; p[i] = v[1]; e[i] = v[2]; }
+            float o[6];
+            gnssCorrelateEpl(x + at, m, c.phase + turnStep, turnStep, p, e, l, o);
+            c.ie += o[0]; c.qe += o[1]; c.ip += o[2]; c.qp += o[3]; c.il += o[4]; c.ql += o[5];
+            c.phase += m * turnStep;
+            c.phase -= std::floor(c.phase);
+            c.codePhase += m * rc;
+            at += m;
+            if (m == left) { c.codePhase = std::max(0.0, c.codePhase - 1023); trackEpoch(c); }
+        }
+    }
+
+    // The samples collected so far (at most N, never across a turn of the search)
+    void flush() {
+        const size_t n = chunkFill;
+        if (n == 0) return;
+        chunkFill = 0;
+        const size_t a = std::min(n, recent.size() - recentPos);
+        std::copy_n(chunk.begin(), a, recent.begin() + (long)recentPos);
+        std::copy_n(chunk.begin() + (long)a, n - a, recent.begin());
+        recentPos = (recentPos + n) % recent.size();
         if (!acqReady) {
-            if (acqFill < acqBuf.size()) acqBuf[acqFill++] = x;
-            if (acqFill == acqBuf.size()) acqReady = true;
+            const size_t k = std::min(n, acqBuf.size() - acqFill);
+            std::copy_n(chunk.begin(), k, acqBuf.begin() + (long)acqFill);
+            acqFill += k;
+            acqReady = acqFill == acqBuf.size();
         }
-        for (auto& c : chans) {
-            c.phase += 2 * M_PI * c.doppler / kNavicFs;
-            if (c.phase > M_PI) c.phase -= 2 * M_PI; else if (c.phase < -M_PI) c.phase += 2 * M_PI;
-            const cf32 m = x * cf32((float)std::cos(-c.phase), (float)std::sin(-c.phase));
-            const double chip = c.codePhase;
-            const auto code = [&](double d) { double p = chip + d; if (p < 0) p += 1023; else if (p >= 1023) p -= 1023; return c.chips[(int)p] ? -1.0 : 1.0; };
-            const double ce = code(0.5), cp = code(0), cl = code(-0.5);
-            c.ip += m.real() * cp; c.qp += m.imag() * cp;
-            c.ie += m.real() * ce; c.qe += m.imag() * ce;
-            c.il += m.real() * cl; c.ql += m.imag() * cl;
-            c.samples++;
-            c.codePhase += c.codeRate / kNavicFs;
-            if (c.codePhase >= 1023) { c.codePhase -= 1023; trackEpoch(c); }
-        }
+        for (auto& c : chans) track(c, chunk.data(), (int)n);
         chans.erase(std::remove_if(chans.begin(), chans.end(), [](const Channel& c) { return c.lost; }), chans.end());
+        sampleCount += n;
+        if (sampleCount % kStepEvery == 0) for (int k = rounds < kFirstRounds ? kSteps : kStepsLater; k > 0; k--) acqStep();
+    }
+    size_t room() const { return (size_t)N - (size_t)(sampleCount % N) - chunkFill; }
+    void sample(const cf32& x) { chunk[chunkFill++] = x; if (room() == 0) flush(); }
+
+    // Samples at the receiver's own rate pass through as they are
+    void copyIn(const cf32* x, size_t n) {
+        while (n > 0) {
+            const size_t k = std::min(n, room());
+            cf32* o = chunk.data() + chunkFill;
+            std::memcpy(static_cast<void*>(o), x, k * sizeof(cf32));
+            uint32_t bad = 0;
+            const float* f = reinterpret_cast<const float*>(o);
+            for (size_t i = 0; i < 2 * k; i++) { uint32_t b; std::memcpy(&b, f + i, 4); bad |= (uint32_t)((b & 0x7f800000u) == 0x7f800000u); }
+            if (bad) for (size_t i = 0; i < k; i++) if (!std::isfinite(o[i].real()) || !std::isfinite(o[i].imag())) o[i] = cf32(0, 0);
+            chunkFill += k; x += k; n -= k;
+            if (room() == 0) flush();
+        }
     }
 
     void publish() {
@@ -403,7 +480,9 @@ void NavicReceiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.init(); }
     if (m.rate <= 0 || n == 0) return;
     const double step = m.rate / kNavicFs;
-    for (size_t i = 0; i < n; i++) {
+    size_t i = 0;
+    for (; i < n; i++) {
+        if (step == 1.0 && m.resampT == 1.0) break;     // no sample falls between two others
         const cf32 cur = std::isfinite(x[i].real()) && std::isfinite(x[i].imag()) ? x[i] : cf32(0, 0);
         while (m.resampT <= 1.0) {
             const float a = (float)m.resampT;
@@ -413,8 +492,12 @@ void NavicReceiver::feed(const cf32* x, size_t n) {
         m.resampT -= 1.0;
         m.prev = cur;
     }
+    if (i < n) {
+        m.copyIn(x + i, n - i);
+        m.prev = std::isfinite(x[n - 1].real()) && std::isfinite(x[n - 1].imag()) ? x[n - 1] : cf32(0, 0);
+    }
+    m.flush();
     m.nIn += n;
-    for (int k = 0; k < 3; k++) m.acqStep();
     if (m.nIn >= m.nextPub) {
         std::lock_guard<std::mutex> lk(m.mu);
         m.nextPub = m.nIn + (uint64_t)(0.25 * m.rate);
