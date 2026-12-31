@@ -390,7 +390,7 @@ public:
 
 private:
     static constexpr double kTuneOffset = 0;      // aisTuning().tuneOffsetHz
-    static constexpr double kRxLat = 25.02, kRxLon = 55.00;
+    static constexpr double kRxLat = 51.98, kRxLon = 3.90;
 
     double u01() { return (double)rng_() / 4294967296.0; }
 
@@ -410,23 +410,23 @@ private:
     void buildVessels(int nv) {
         struct V { int kind; uint32_t mmsi; const char *name, *call, *dest; int type, A, B, C, D; double dr; int mo, d, h, mi; double lat, lon, sog, brg; int path; double len, rad; int nav; bool b19; };
         static const V v[15] = {
-            {0, 636092117, "GULF PIONEER", "D5AB3", "FUJAIRAH ANCH", 80, 300, 30, 30, 30, 20.5, 1, 2, 18, 0, 25.22, 54.78, 11.5, 120, 1, 28000, 0, 0, false},
-            {0, 470611000, "AL KHALEEJ STAR", "A6DE2", "JEBEL ALI", 71, 180, 20, 15, 15, 11.2, 1, 1, 21, 30, 25.15, 55.25, 14.8, 215, 1, 25000, 0, 0, false},
-            {0, 538006710, "EASTERN HARMONY", "V7KZ4", "SINGAPORE", 70, 150, 15, 14, 14, 9.8, 1, 3, 6, 0, 25.005, 55.045, 0, 310, 0, 0, 0, 5, false},
-            {0, 257421000, "NORDIC SPIRIT", "LAHB8", "FUJAIRAH ANCH", 82, 170, 14, 16, 16, 12.4, 1, 2, 9, 0, 25.12, 54.90, 0, 75, 0, 0, 0, 1, false},
-            {0, 477180600, "SEA BREEZE", "VRPD7", "MUMBAI", 79, 140, 10, 12, 12, 8.6, 1, 4, 12, 15, 25.28, 55.10, 9.2, 80, 1, 22000, 0, 0, false},
-            {0, 470103000, "DUBAI TUG 1", "A6TG1", "JEBEL ALI", 52, 18, 8, 5, 5, 3.4, 0, 0, 24, 60, 25.00, 55.065, 6.0, 0, 2, 0, 700, 0, false},
-            {0, 470103500, "DUBAI TUG 2", "A6TG2", "JEBEL ALI", 52, 20, 7, 5, 5, 3.6, 0, 0, 24, 60, 25.01, 55.03, 4.5, 20, 1, 2500, 0, 0, false},
-            {0, 470201700, "JEBEL PILOT", "A6PL4", "JEBEL ALI", 50, 12, 6, 3, 3, 1.8, 0, 0, 24, 60, 25.06, 54.95, 18.2, 150, 1, 9000, 0, 0, false},
-            {1, 470388020, "AL NOOR", "A6DH7", "", 79, 18, 6, 4, 4, 0, 0, 0, 24, 60, 24.94, 55.12, 6.2, 310, 1, 6000, 0, 0, false},
-            {1, 470501234, "BLUE MARLIN", "A6YX3", "", 37, 10, 4, 2, 2, 0, 0, 0, 24, 60, 25.08, 55.15, 12.0, 250, 1, 8000, 0, 0, false},
-            {1, 235098765, "SEA GYPSY", "2ABC9", "", 37, 9, 3, 2, 2, 0, 0, 0, 24, 60, 25.04, 55.20, 5.0, 190, 1, 4000, 0, 0, true},
-            {0, 248935000, "OCEAN VOYAGER", "9HAB2", "FUJAIRAH", 60, 220, 20, 18, 18, 7.3, 1, 2, 22, 45, 25.30, 55.30, 16.5, 40, 1, 30000, 0, 0, false},
-            {0, 470655100, "ADNOC SUPPLY 7", "A6SP7", "ZAKUM FIELD", 90, 70, 10, 10, 10, 5.2, 1, 2, 3, 20, 25.10, 54.85, 10.0, 305, 1, 15000, 0, 0, false},
-            {0, 563210400, "PACIFIC HARMONY", "9V4421", "COLOMBO", 70, 190, 20, 16, 16, 10.1, 1, 6, 8, 0, 25.18, 54.70, 12.4, 100, 1, 26000, 0, 0, false},
-            {0, 470299000, "AL WAFRA", "A6DR5", "JEBEL ALI", 33, 60, 15, 10, 10, 4.0, 1, 2, 24, 60, 25.03, 54.99, 0, 45, 0, 0, 0, 3, false},
+            {0, 636092117, "NORTH PIONEER", "D5AB3", "ROTTERDAM", 80, 300, 30, 30, 30, 20.5, 1, 2, 18, 0, 52.1900, 3.2800, 11.5, 120, 1, 28000, 0, 0, false},
+            {0, 244611000, "BALTIC STAR", "A6DE2", "ROTTERDAM", 71, 180, 20, 15, 15, 11.2, 1, 1, 21, 30, 52.1200, 3.7500, 14.8, 215, 1, 25000, 0, 0, false},
+            {0, 538006710, "EASTERN HARMONY", "V7KZ4", "SINGAPORE", 70, 150, 15, 14, 14, 9.8, 1, 3, 6, 0, 51.9750, 3.5450, 0, 310, 0, 0, 0, 5, false},
+            {0, 257421000, "NORDIC SPIRIT", "LAHB8", "ROTTERDAM", 82, 170, 14, 16, 16, 12.4, 1, 2, 9, 0, 52.0900, 3.4000, 0, 75, 0, 0, 0, 1, false},
+            {0, 477180600, "SEA BREEZE", "VRPD7", "HAMBURG", 79, 140, 10, 12, 12, 8.6, 1, 4, 12, 15, 52.2500, 3.6000, 9.2, 80, 1, 22000, 0, 0, false},
+            {0, 244103000, "HOLLAND TUG 1", "A6TG1", "ROTTERDAM", 52, 18, 8, 5, 5, 3.4, 0, 0, 24, 60, 51.9700, 3.5650, 6.0, 0, 2, 0, 700, 0, false},
+            {0, 244103500, "HOLLAND TUG 2", "A6TG2", "ROTTERDAM", 52, 20, 7, 5, 5, 3.6, 0, 0, 24, 60, 51.9800, 3.5300, 4.5, 20, 1, 2500, 0, 0, false},
+            {0, 244201700, "MAAS PILOT", "A6PL4", "ROTTERDAM", 50, 12, 6, 3, 3, 1.8, 0, 0, 24, 60, 52.0300, 3.4500, 18.2, 150, 1, 9000, 0, 0, false},
+            {1, 244388020, "AURORA", "A6DH7", "", 79, 18, 6, 4, 4, 0, 0, 0, 24, 60, 51.9100, 3.6200, 6.2, 310, 1, 6000, 0, 0, false},
+            {1, 244501234, "BLUE MARLIN", "A6YX3", "", 37, 10, 4, 2, 2, 0, 0, 0, 24, 60, 52.0500, 3.6500, 12.0, 250, 1, 8000, 0, 0, false},
+            {1, 235098765, "SEA GYPSY", "2ABC9", "", 37, 9, 3, 2, 2, 0, 0, 0, 24, 60, 52.0100, 3.7000, 5.0, 190, 1, 4000, 0, 0, true},
+            {0, 248935000, "OCEAN VOYAGER", "9HAB2", "ANTWERP", 60, 220, 20, 18, 18, 7.3, 1, 2, 22, 45, 52.2700, 3.8000, 16.5, 40, 1, 30000, 0, 0, false},
+            {0, 244655100, "OFFSHORE SUPPLY 7", "A6SP7", "DOGGER BANK", 90, 70, 10, 10, 10, 5.2, 1, 2, 3, 20, 52.0700, 3.3500, 10.0, 305, 1, 15000, 0, 0, false},
+            {0, 563210400, "PACIFIC HARMONY", "9V4421", "FELIXSTOWE", 70, 190, 20, 16, 16, 10.1, 1, 6, 8, 0, 52.1500, 3.2000, 12.4, 100, 1, 26000, 0, 0, false},
+            {0, 244299000, "ZEEMEEUW", "A6DR5", "ROTTERDAM", 33, 60, 15, 10, 10, 4.0, 1, 2, 24, 60, 52.0000, 3.4900, 0, 45, 0, 0, 0, 3, false},
         };
-        static const char* const pre[8] = {"GULF", "AL", "EASTERN", "OCEAN", "DUBAI", "ARABIAN", "RED SEA", "BLUE"};
+        static const char* const pre[8] = {"NORTH", "BALTIC", "EASTERN", "OCEAN", "DELTA", "ATLANTIC", "WHITE", "BLUE"};
         static const char* const suf[8] = {"TRADER", "WAVE", "PRIDE", "CARRIER", "SPIRIT", "FORTUNE", "VOYAGER", "STAR"};
         for (int i = 0; i < nv; i++) {
             Station s;
@@ -445,7 +445,7 @@ private:
                 s.call = std::string("A6") + (char)('A' + i % 26) + (char)('A' + (i * 7) % 26) + (char)('0' + i % 10);
                 s.dest = a.dest; s.shipType = a.type; s.dimA = a.A; s.dimB = a.B; s.dimC = a.C; s.dimD = a.D; s.draught = a.dr;
                 s.etaMo = a.mo; s.etaDay = a.d; s.etaH = a.h; s.etaMin = a.mi;
-                s.lat0 = 24.9 + 0.35 * u01(); s.lon0 = 54.7 + 0.6 * u01(); s.sog = a.sog > 0 ? a.sog * (0.7 + 0.6 * u01()) : 0; s.bearing = 360.0 * u01();
+                s.lat0 = 51.9 + 0.4 * u01(); s.lon0 = 3.1 + 0.8 * u01(); s.sog = a.sog > 0 ? a.sog * (0.7 + 0.6 * u01()) : 0; s.bearing = 360.0 * u01();
                 s.path = a.path; s.len = a.len; s.radius = a.rad; s.nav = a.nav; s.b19 = false;
             }
             s.s0 = s.len * u01();
@@ -455,14 +455,14 @@ private:
     }
 
     void buildExtras() {
-        Station b; b.kind = 2; b.mmsi = 4700001; b.name = "JEBEL ALI VTS"; b.lat0 = 25.0; b.lon0 = 55.07;
+        Station b; b.kind = 2; b.mmsi = 2440001; b.name = "MAAS APPROACH"; b.lat0 = 51.98; b.lon0 = 4.05;
         st_.push_back(b);
-        Station a1; a1.kind = 3; a1.mmsi = 994700001; a1.name = "JA CH BUOY 1"; a1.lat0 = 25.045; a1.lon0 = 55.0; a1.aidType = 25; a1.dimA = a1.dimB = a1.dimC = a1.dimD = 1;
+        Station a1; a1.kind = 3; a1.mmsi = 992440001; a1.name = "MAAS BUOY 1"; a1.lat0 = 52.02; a1.lon0 = 3.8; a1.aidType = 25; a1.dimA = a1.dimB = a1.dimC = a1.dimD = 1;
         st_.push_back(a1);
-        Station a2; a2.kind = 3; a2.mmsi = 994700002; a2.name = "JA VIRTUAL SAFE WATER"; a2.lat0 = 25.07; a2.lon0 = 54.92; a2.aidType = 29; a2.virt = true;
-        a2.name = "JA VIRTUAL SW";
+        Station a2; a2.kind = 3; a2.mmsi = 992440002; a2.name = "MAAS VIRTUAL SAFE"; a2.lat0 = 52.04; a2.lon0 = 3.7; a2.aidType = 29; a2.virt = true;
+        a2.name = "MAAS VIRTUAL";
         st_.push_back(a2);
-        Station sar; sar.kind = 4; sar.mmsi = 111470201; sar.name = "SAR HELI"; sar.lat0 = 25.10; sar.lon0 = 55.15; sar.sog = 70; sar.path = 2; sar.radius = 3000;
+        Station sar; sar.kind = 4; sar.mmsi = 111244201; sar.name = "SAR HELI"; sar.lat0 = 52.08; sar.lon0 = 3.6; sar.sog = 70; sar.path = 2; sar.radius = 3000;
         sar.bearing = 0; sar.dir = 1; sar.altitude = 450;
         st_.push_back(sar);
     }

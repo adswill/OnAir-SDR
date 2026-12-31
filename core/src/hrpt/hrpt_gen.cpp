@@ -76,12 +76,17 @@ struct HrptGenerator::Impl {
         I.assign(64, 0); Q.assign(64, 0);
     }
 
+    static auto filmPixel(int ch, int x, int n) -> decltype(hrptTestPixel(0, 0, 0)) {   // the film: 5 planes of kHrptWidth bytes a line
+        static const std::vector<uint8_t> im = [] { std::vector<uint8_t> v; if (const char* e = getenv("ONAIR_FILM_IMG")) if (FILE* f = fopen(e, "rb")) { v.resize((size_t)5 * kHrptWidth * 1400); v.resize(fread(v.data(), 1, v.size(), f)); fclose(f); } return v; }();
+        const size_t i = ((size_t)(n % 1400) * 5 + (size_t)ch) * kHrptWidth + (size_t)x;
+        return i < im.size() ? (decltype(hrptTestPixel(0, 0, 0)))(im[i] * 4) : hrptTestPixel(ch, x, n);
+    }
     hrpt::Line makeLine(int n) const {
         hrpt::Line l;
         l.day = 20000 & 0x1FF; l.ms = (uint32_t)(36000000 + std::llround(n * hrpt::kLineMs));
         if (!bpsk) l.day = 20000;
         for (int ch = 0; ch < kHrptChannels; ch++)
-            for (int x = 0; x < kHrptWidth; x++) l.px[(size_t)ch * kHrptWidth + (size_t)x] = hrptTestPixel(ch, x, n);
+            for (int x = 0; x < kHrptWidth; x++) l.px[(size_t)ch * kHrptWidth + (size_t)x] = filmPixel(ch, x, n);
         return l;
     }
 
@@ -216,7 +221,7 @@ public:
         c.cfoHz = s.cfoHz - hrptTuning().tuneOffsetHz;
         c.variant = s.modeOpt[0] == 2 ? 2 : s.modeOpt[0] == 3 ? 3 : 1;
         if (s.modeOpt[1] == 1) c.apid = 104;
-        c.lines = 200;
+        c.lines = 1400;
         gen_ = std::make_unique<HrptGenerator>(c);
     }
     double sampleRate() const override { return rate_; }
