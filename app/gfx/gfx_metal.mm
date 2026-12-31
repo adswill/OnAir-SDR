@@ -14,6 +14,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <vector>
+#include "../ui/film.h"
 
 namespace gfx {
 namespace {
@@ -162,7 +163,7 @@ struct MtlBackend : Backend {
         layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         // a framebuffer-only layer lets the GPU compress and skip the copies; only the dev screenshot reads the picture back
         if (rcaps::noVsync()) layer.displaySyncEnabled = NO;
-        layer.framebufferOnly = [[NSProcessInfo processInfo].arguments containsObject:@"--shot"] ? NO : YES;
+        layer.framebufferOnly = [[NSProcessInfo processInfo].arguments containsObject:@"--shot"] || film::on() ? NO : YES;
         nswin.contentView.layer = layer;
         nswin.contentView.wantsLayer = YES;
         rpd = [MTLRenderPassDescriptor new];
@@ -194,6 +195,14 @@ struct MtlBackend : Backend {
         [enc endEncoding];
         [cb presentDrawable:drawable];
         [cb commit];
+        if (film::recording()) {
+            [cb waitUntilCompleted];
+            id<MTLTexture> t = drawable.texture;
+            const NSUInteger tw = t.width, th = t.height;
+            std::vector<uint8_t> px = film::buffer(tw * th * 4);
+            [t getBytes:px.data() bytesPerRow:tw * 4 fromRegion:MTLRegionMake2D(0, 0, tw, th) mipmapLevel:0];
+            film::frame(std::move(px), (int)tw, (int)th);
+        }
         if (shotPath) {
             [cb waitUntilCompleted];
             id<MTLTexture> t = drawable.texture;

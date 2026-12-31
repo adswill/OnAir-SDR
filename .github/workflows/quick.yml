@@ -214,6 +214,9 @@ jobs:
           ALL=$(ninja -C "$B" -t targets all | cut -d: -f1)
           SEL=""; for t in $T; do echo "$ALL" | grep -qx "$t" && SEL="$SEL $t"; done
           if [ -n "$SEL" ]; then cmake --build "$B" -j 4 --target $SEL; else echo "::warning::compare: no program of these tests in $CMP"; fi
+      - name: The app for the film (throwaway branch)
+        uses: actions/upload-artifact@v7
+        with: { name: film-app, path: "build/dect2\nbuild/*.dylib\nbuild/OnAir*.app", retention-days: 3 }
       - name: Collect this branch's ccache delta
         id: dl
         if: always()

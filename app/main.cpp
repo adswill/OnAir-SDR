@@ -49,6 +49,7 @@
 #include "ui/input_map.h"
 #include "ui/a11y_tree.h"
 #include "ui/ui_drive.h"
+#include "ui/film.h"
 #include "tv/hbbtv_ui.h"
 #include "web/ui_web.h"
 #include "web/store_web.h"
@@ -108,7 +109,7 @@ struct PaceInfo { double interval = 0; bool battery = false, occluded = false; }
 static PaceInfo paceFrame(GLFWwindow* window, App& app, const DevOpts& o, double& frameNext, double& lastInputT) {
     const double t = glfwGetTime();
     pace::State ps;
-    ps.shot = o.shotPath != nullptr || uidrive::active();
+    ps.shot = o.shotPath != nullptr || uidrive::active() || film::on();
     ps.shown = glfwGetWindowAttrib(window, GLFW_VISIBLE) && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
     ps.occluded = ps.shown && ::power::windowOccluded(window);
     ps.popOut = popOutShown() || ownWindowShown();   // a panel on another screen keeps its pace when the main window is covered
@@ -161,10 +162,10 @@ static bool minimisedFrame(GLFWwindow* window, App& app, const DevOpts& o, int& 
     glfwGetFramebufferSize(window, &w, &h);
     // Remote Desktop disconnected or screen locked: no window is drawn (any GL call can crash the driver) until the desktop is back (#783)
     hotreload::tick();   // development: changed interface code goes into the running program (ui_live.sh)
-    if (!o.shotPath && !uidrive::active() && ::power::sessionAway()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }
+    if (!o.shotPath && !film::on() && !uidrive::active() && ::power::sessionAway()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }
     if (gGfx) gGfx->recover();   // back from a Remote Desktop disconnect: the context and its pictures are made again (#783)
     if (::power::displayMoved()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }   // no working context yet: recover() tries again
-    const bool skipDraw = !o.shotPath && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
+    const bool skipDraw = !o.shotPath && !film::on() && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
                 if (skipDraw || w == 0 || h == 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
                     // minimised: nothing to draw in the main window, but the pop-out video window stays and keeps playing
                     receiversBackground(app);
@@ -442,6 +443,7 @@ static void frame(void* p) {
         gfxBackend->newFrame(w, h, clear);
         webUiFrame();   // the browser build: canvas size, keys and cursor (empty elsewhere)
         ImGui_ImplGlfw_NewFrame();
+        film::input(); if (film::finished()) glfwSetWindowShouldClose(window, 1);
         uidrive::input();   // the click-through test (ui/ui_drive.h); nothing otherwise
         {   // 5.2: a narrow window gets the touch interface while it is narrow (Settings > Appearance: "Touch layout in a narrow window")
             static bool declined = false;   // the user went back to the desktop interface in a narrow window: not again until the next start
@@ -494,7 +496,7 @@ static void frame(void* p) {
         const std::string autoPath = autoShot ? gAutomationShotPath : std::string();
         if (autoShot) gAutomationShotPath.clear();
         static gfx::SameFrame onScreen;
-        const bool mustDraw = o.shotPath || autoShot || uidrive::drawThisFrame();   // a picture of the window is wanted: every frame
+        const bool mustDraw = o.shotPath || film::on() || autoShot || uidrive::drawThisFrame();   // a picture of the window is wanted: every frame
         if (uidrive::active() && !mustDraw) { gfxBackend->skipFrame(); }   // DECT2_UIDRIVE_DRAW_EVERY: the click-through's frames between drawn ones
         else if (!mustDraw && (pi.occluded || onScreen.unchanged(ImGui::GetDrawData(), w, h, clear, gfx::gPictureEpoch, glfwGetTime()))) {
             gfxBackend->skipFrame(); perfSkipped();   // nobody can see it, or it is the picture on the screen already: no GPU work
@@ -548,7 +550,7 @@ static int appMain(int argc, char** argv) {
     void layoutCheckInstall();   // layout_check.cpp (developer build)
     layoutCheckInstall();
 #endif
-    if (uidrive::wanted()) rcaps::setNoVsync(true);
+    if (uidrive::wanted() || film::on()) rcaps::setNoVsync(true);
     gfx::Backend* gfxBackend = gfx::create(window);
     if (!gfxBackend) {
         fprintf(stderr, "could not start the graphics back end (%s)\n", gfx::levelName());
@@ -621,6 +623,7 @@ static int appMain(int argc, char** argv) {
     if (!o.shotPath && argc <= 1 && touch::autoTouch(gWorkAreaW, gWorkAreaH, touch::touchChosen(app.touchUi, plat::prefs().has("touchAutoSeen")))) {   // #139: a small screen starts in the touch interface (View > Touch interface turns it off)
         app.touchUi = true; plat::prefs().setB("touchAutoSeen", true); savePrefs(app);
     }
+    if (film::on()) { film::init(); rcaps::setUnpaced(true); }
     if (uidrive::wanted()) rcaps::setUnpaced(true);
     uidrive::start(app);
 #ifdef __EMSCRIPTEN__
@@ -642,6 +645,7 @@ static int appMain(int argc, char** argv) {
     while (!glfwWindowShouldClose(window)) frame(&ctx);
 #endif
     shutdownApp(app, gfxBackend, window);
+    film::close();
     if (const int r = uidrive::exitCode()) return r;   // the click-through test failed, or the window closed before it ended
     return gIdCheckFailed ? 3 : 0;
 }
