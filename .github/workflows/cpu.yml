@@ -130,8 +130,10 @@ jobs:
           B=$(find build -type f -name test_qa_sweep | head -1)
           C=""; [ -d build-cmp ] && C=$(find build-cmp -type f -name test_qa_sweep | head -1)
           R=1; [ -n "$C" ] && [ -n "$MODES" ] && [ "$KIND" = cpu ] && R=3   # chosen modes: the two versions take turns, the smallest figure counts (tools/perf/cpu_min.py)
+          [ -n "$C" ] && [ -n "$MODES" ] && [ "$KIND" = wake ] && R=6   # other noise in each round, the blocks are added up (tools/perf/wake_sum.py)
           mkdir -p rounds; NEW=(); OLD=()
           for i in $(seq 1 $R); do
+            [ "$KIND" = wake ] && export QA_SEED=$((i - 1))
             echo "===== round $i ====="
             "$B" "--$KIND" $SEL --seconds "$SECS" --out "rounds/$i-new" | tee "rounds/$i-new.md"; NEW+=("rounds/$i-new.tsv")
             if [ -n "$C" ]; then
@@ -139,7 +141,11 @@ jobs:
               "$C" "--$KIND" $SEL --seconds "$SECS" --out "rounds/$i-cmp" | tee "rounds/$i-cmp.md"; OLD+=("rounds/$i-cmp.tsv")
             fi
           done
-          if [ "$KIND" = wake ]; then cp rounds/1-new.tsv "cpu-$OSN-$K.tsv"; [ -z "$C" ] || cp rounds/1-cmp.tsv "cpu-$OSN-$K-cmp.tsv"; exit 0; fi
+          if [ "$KIND" = wake ]; then
+            python3 tools/perf/wake_sum.py "cpu-$OSN-$K.tsv" "${NEW[@]}"
+            [ -z "$C" ] || python3 tools/perf/wake_sum.py "cpu-$OSN-$K-cmp.tsv" "${OLD[@]}"
+            exit 0
+          fi
           python3 tools/perf/cpu_min.py "cpu-$OSN-$K.tsv" "${NEW[@]}"
           if [ -n "$C" ]; then python3 tools/perf/cpu_min.py "cpu-$OSN-$K-cmp.tsv" "${OLD[@]}"; fi
       - name: Profile

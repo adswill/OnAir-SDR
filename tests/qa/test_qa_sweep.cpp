@@ -25,7 +25,7 @@
 //   test_qa_sweep --cpu      CPU only (4.1, docs/CPU-4.1.md): each mode's test signal at its default rate, then noise alone, through the Engine;
 //                            CPU s per s of signal for the whole process and for its busiest thread (steady state: after the first quarter)
 //   test_qa_sweep --wake     5.9: does the receiver find a signal that comes after noise, with strong impulses on both, and again after a gap (see
-//                            wakeSweep below); --seconds, --snr and --max-samples as for --cpu; QA_IMP_US, QA_IMP_MS, QA_IMP_DB: the impulses
+//                            wakeSweep below); --seconds, --snr and --max-samples as for --cpu; QA_IMP_US, QA_IMP_MS, QA_IMP_DB: the impulses; QA_SEED: other noise
 //   test_qa_sweep --hostile  every mode on broken input (zeros, clipped, NaN ...): no crash, no hang (qa_hostile.inc)
 //   test_qa_sweep --switch   one Engine, every mode in turn (start, 0.4 s, stop): no stale state, no hang, no thread or memory growth
 //   test_qa_sweep [--long] [--shard k/N] [--mode id[,id..]] [--seconds S] [--snr dB] [--out prefix] [--list] [--strict]
@@ -415,7 +415,7 @@ private:
     uint64_t len_;
     float sigma_;
     uint64_t pos_ = 0, k_ = 0, at_;
-    genutil::NoiseSource nz_{23};
+    genutil::NoiseSource nz_{23 + (getenv("QA_SEED") ? (uint32_t)atoi(getenv("QA_SEED")) * 101u : 0u)};
 };
 
 int genChild(const Entry& en, double rate, double secs, double snrDb, const std::string& dir) {
@@ -531,7 +531,8 @@ int genChild(const Entry& en, double rate, double secs, double snrDb, const std:
         a.f = fopen((dir + "/a.ci16").c_str(), "wb"); b.f = fopen((dir + "/b.ci16").c_str(), "wb"); c.f = fopen((dir + "/c.ci16").c_str(), "wb");
         if (!a.f || !b.f || !c.f) return 4;
         a.gain = b.gain = c.gain = std::min(g, 0.25f / std::max(1e-9f, imp.sigma()));
-        genutil::NoiseSource nab(7), nc(11);   // A and B have the same noise
+        const uint32_t sd = getenv("QA_SEED") ? (uint32_t)atoi(getenv("QA_SEED")) * 101u : 0u;
+        genutil::NoiseSource nab(7 + sd), nc(11 + sd);   // A and B have the same noise
         std::vector<cf32> x;
         auto putAB = [&] { nab.add(x.data(), x.size(), sigma); a.put(x); imp.add(x.data(), x.size()); b.put(x); };
         for (uint64_t made = 0; made < nN; made += x.size()) { x.assign((size_t)std::min<uint64_t>(1u << 16, nN - made), cf32(0, 0)); putAB(); }
