@@ -4,8 +4,9 @@
 #include "dect2/uat/uat_burst.h"
 #include "dect2/uat/uat_fec.h"
 #include "dect2/uat/uat_frame.h"
-#include "dect2/dsp/fast_phase.h"
 #include "dect2/common/mathconst.h"
+#include "dect2/common/stage_prof.h"
+#include "uat_vec.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -30,15 +31,17 @@ constexpr size_t kBurstSpan = (size_t)(kSyncBits + kUplinkBits + 3) * kSps;   //
 constexpr size_t kHistory = 16;
 constexpr float kSyncThreshold = 0.55f;       // normalised correlation with the sync word
 constexpr int kMaxSyncErrors = 6;
+constexpr float kSyncMatch = 0.5f;            // the sync word against its waveform, carrier phase and all, 1 at best
 constexpr int kNoiseBlock = 1024;
+constexpr float kLeastVar = 1e-6f;
 
 inline float syncSign(int k) { return (kDownlinkSync >> (kSyncBits - 1 - k)) & 1 ? 1.f : -1.f; }
 
-// conj of the CPFSK waveform of one bit, for a 0 and a 1, and the rotations of every 5-bit path
+// conj of the CPFSK waveform of one bit, for a 0 and a 1, and the turns between the bits
 struct Detector {
     std::array<std::array<cf32, kSps>, 2> bitRef;
     std::array<cf32, 2> step;
-    std::array<std::array<cf32, 32>, 5> rot;   // rot[j][p]: rotation in front of bit j for the j-bit prefix p
+    std::array<float, 9> cs, sn;   // 4 + q: the turn in front of a bit that q more zeros than ones went before
     Detector() {
         for (int b = 0; b < 2; b++) {
             const double s = b ? 1.0 : -1.0;
@@ -48,9 +51,7 @@ struct Detector {
             }
             step[b] = cf32((float)std::cos(-s * kBitPhase), (float)std::sin(-s * kBitPhase));
         }
-        rot[0][0] = cf32(1, 0);
-        for (int j = 1; j < 5; j++)
-            for (int p = 0; p < (1 << j); p++) rot[j][p] = rot[j - 1][p >> 1] * step[p & 1];
+        for (int q = -4; q <= 4; q++) { cs[q + 4] = (float)std::cos(q * kBitPhase); sn[q + 4] = (float)std::sin(q * kBitPhase); }
     }
 };
 
@@ -140,8 +141,11 @@ void UatDemod::feed(const cf32* x, size_t n) {
     for (size_t o = 0; o < n; o += kPiece) {
         const size_t m = std::min(kPiece, n - o);
         resampled_.clear();
-        if (resampler_.passthrough()) resampled_.assign(x + o, x + o + m);
-        else resampler_.process(x + o, m, resampled_);
+        {
+            DECT2_STAGE("uat.resample");
+            if (resampler_.passthrough()) resampled_.assign(x + o, x + o + m);
+            else resampler_.process(x + o, m, resampled_);
+        }
         fed_ += m;
         filterAndAppend();
         scan();
@@ -149,17 +153,16 @@ void UatDemod::feed(const cf32* x, size_t n) {
 }
 
 void UatDemod::filterAndAppend() {
+    DECT2_STAGE("uat.filter");
     const size_t first = x_.size();
     if (taps_.empty()) {
         x_.insert(x_.end(), resampled_.begin(), resampled_.end());
     } else {
         tail_.insert(tail_.end(), resampled_.begin(), resampled_.end());
         const size_t nt = taps_.size();
-        for (size_t i = 0; i + nt <= tail_.size(); i++) {
-            float re = 0, im = 0;
-            for (size_t k = 0; k < nt; k++) { re += taps_[k] * tail_[i + k].real(); im += taps_[k] * tail_[i + k].imag(); }
-            x_.emplace_back(re, im);
-        }
+        const size_t n = tail_.size() - (nt - 1);
+        x_.resize(first + n);
+        uatvec::lowpass(reinterpret_cast<const float*>(tail_.data()), taps_.data(), (int)(nt / 2), reinterpret_cast<float*>(x_.data() + first), (int)(2 * n));
         tail_.erase(tail_.begin(), tail_.end() - (long)(nt - 1));
     }
     // noise floor: follows the quietest blocks at once and creeps upwards otherwise, so bursts do not raise it
@@ -175,49 +178,46 @@ void UatDemod::filterAndAppend() {
         else noisePow_ *= 1.0005;
         noiseDb_ = (float)(10 * std::log10(noisePow_));
     }
-    for (size_t i = disc_.size(); i + 1 < x_.size(); i++) {
-        const cf32 a = i > 0 ? x_[i - 1] : cf32(0, 0), b = x_[i + 1];
-        disc_.push_back(fastAtan2(b.imag() * a.real() - b.real() * a.imag(), b.real() * a.real() + b.imag() * a.imag()));
+    const size_t d0 = disc_.size(), b0 = bit_.size();   // sample 0 is behind both since reset()
+    if (x_.size() > d0 + 1) {
+        disc_.resize(x_.size() - 1);
+        uatvec::phaseSteps(reinterpret_cast<const float*>(x_.data() + d0 - 1), disc_.data() + d0, (int)(disc_.size() - d0));
     }
-    for (size_t i = bit_.size(); i + 3 < disc_.size(); i++) bit_.push_back(disc_[i + 1] + disc_[i + 2] + disc_[i + 3]);
+    if (disc_.size() > b0 + 3) {
+        bit_.resize(disc_.size() - 3);
+        const float* d = disc_.data();
+        float* b = bit_.data();
+        for (size_t i = b0; i < bit_.size(); i++) b[i] = d[i + 1] + d[i + 2] + d[i + 3];
+    }
 }
 
 void UatDemod::scan() {
     if (x_.size() < pos_ + kBurstSpan + 8) return;
+    DECT2_STAGE("uat.sync");
     const size_t end = x_.size() - kBurstSpan - 4;   // search [pos_, end)
     const size_t lo = pos_ - 3, count = end + 3 - lo;
 
-    float sign[kSyncBits], meanSign = 0;
-    for (int k = 0; k < kSyncBits; k++) { sign[k] = syncSign(k); meanSign += sign[k]; }
+    float meanSign = 0;
+    for (int k = 0; k < kSyncBits; k++) meanSign += syncSign(k);
     meanSign /= kSyncBits;
     const float signVar = kSyncBits * (1 - meanSign * meanSign);
 
-    rho_.resize(count);
-    double sum[kSps] = {}, sq[kSps] = {};
-    for (size_t i = 0; i < count; i++) {
-        const float* b = bit_.data() + lo + i;
-        const int ph = (int)(i % kSps);
-        if (i < kSps) {
-            for (int k = 0; k < kSyncBits; k++) { sum[ph] += b[k * kSps]; sq[ph] += (double)b[k * kSps] * b[k * kSps]; }
-        } else {
-            const float in = b[(kSyncBits - 1) * kSps], out = b[-kSps];
-            sum[ph] += (double)in - out;
-            sq[ph] += (double)in * in - (double)out * out;
-        }
-        float dot = 0;
-        for (int k = 0; k < kSyncBits; k++) dot += sign[k] * b[k * kSps];
-        const double var = sq[ph] - sum[ph] * sum[ph] / kSyncBits;
-        rho_[i] = var > 1e-6 ? (float)((dot - meanSign * sum[ph]) / std::sqrt(var * signVar)) : 0.f;
-    }
+    num_.resize(count);
+    var_.resize(count);
+    uatvec::sync(bit_.data() + lo, meanSign, num_.data(), var_.data(), (int)count);
+    // the square of the normalised correlation at place i, times signVar
+    const auto match = [&](size_t i) { return var_[i] > kLeastVar ? num_[i] * num_[i] / var_[i] : 0.f; };
 
     size_t at = pos_;
     while (at < end) {
         const size_t i = at - lo;
-        const float r = rho_[i], a = std::fabs(r);
-        bool peak = a >= kSyncThreshold;
-        for (int d = 1; peak && d <= 3; d++) peak = a >= std::fabs(rho_[i + d]) && a > std::fabs(rho_[i - d]);
+        const size_t hit = (size_t)uatvec::nextPeak(num_.data(), var_.data(), kSyncThreshold * kSyncThreshold * signVar, kLeastVar, (int)i, (int)(end - lo));
+        if (hit > i) { at = lo + hit; continue; }
+        const float a = match(i);
+        bool peak = true;
+        for (int d = 1; peak && d <= 3; d++) peak = a >= match(i + d) && a > match(i - d);
         if (peak) {
-            const bool up = r < 0;
+            const bool up = num_[i] < 0;
             candidates_++;
             bool done = false;
             for (int off : {0, 1, -1}) {
@@ -246,6 +246,7 @@ void UatDemod::scan() {
 }
 
 bool UatDemod::tryBurst(size_t at, bool uplink) {
+    DECT2_STAGE("uat.try");
     // fit the sync word on the discriminator: amplitude and the offset a carrier error adds
     const float pol = uplink ? -1.f : 1.f;
     double sumS = 0, sumB = 0, sumSB = 0;
@@ -265,21 +266,32 @@ bool UatDemod::tryBurst(size_t at, bool uplink) {
     double omega = dc / 6.0;
     if (prefilter_ > 0) {
         const Detector& det = detector();
-        cf32 phase(1, 0), prev(0, 0), drift(0, 0);
+        cf32 phase(1, 0), prev(0, 0), drift(0, 0), turn(1, 0), even[6];
+        const cf32 dTurn((float)std::cos(omega), (float)-std::sin(omega));
         for (int chunk = 0; chunk < 6; chunk++) {
             cf32 g(0, 0);
             for (int k = chunk * 6; k < chunk * 6 + 6; k++) {
                 const int b = pol * syncSign(k) > 0;
                 for (int m = 0; m < kSps; m++) {
-                    const size_t n = (size_t)k * kSps + m;
-                    const cf32 turn((float)std::cos(omega * (double)n), (float)-std::sin(omega * (double)n));
-                    g += mul(mul(x_[at + n], turn), mul(det.bitRef[b][m], phase));
+                    const cf32 v = mul(mul(x_[at + (size_t)k * kSps + m], turn), mul(det.bitRef[b][m], phase));
+                    const float p = std::norm(v);
+                    g += v;
+                    if (p > 0) even[chunk] += v / std::sqrt(p);
+                    turn = mul(turn, dTurn);
                 }
                 phase = mul(phase, det.step[b]);
             }
             if (chunk) drift += mul(g, std::conj(prev));
             prev = g;
         }
+        // Noise gets through the test on the phase steps some thousand times a second, and an uplink frame is long: before its bits are worked out the
+        // whole sync word has to fit its waveform. Every sample counts the same, whatever its power, so that an impulse spoils only its own samples.
+        cf32 evenDrift(0, 0);
+        for (int chunk = 1; chunk < 6; chunk++) evenDrift += mul(even[chunk], std::conj(even[chunk - 1]));
+        const double step = std::arg(evenDrift);
+        std::complex<double> all(0, 0);
+        for (int chunk = 0; chunk < 6; chunk++) all += std::complex<double>(even[chunk]) * std::polar(1.0, -step * chunk);
+        if (std::norm(all) < (double)kSyncMatch * kSyncMatch * kSyncSpan * kSyncSpan) return false;
         omega += std::arg(drift) / (6 * kSps);
     }
 
@@ -310,6 +322,7 @@ bool UatDemod::tryBurst(size_t at, bool uplink) {
 
 // value_[k] > 0 means data bit k is a 1; the size says how sure.
 void UatDemod::bitValues(size_t at, int nbits, double omega, double dc) {
+    DECT2_STAGE("uat.bits");
     value_.resize((size_t)nbits);
     const size_t data = at + kSyncSpan;
     if (prefilter_ <= 0) {
@@ -320,40 +333,20 @@ void UatDemod::bitValues(size_t at, int nbits, double omega, double dc) {
     const Detector& det = detector();
     const size_t first = data - 2 * kSps;
     const int total = nbits + 4;
-    work_.resize((size_t)total * 2);   // per bit: correlation with a 0 and with a 1
-    cf32 turn(1, 0);
-    const cf32 dTurn((float)std::cos(omega), (float)-std::sin(omega));
-    for (int k = 0; k < total; k++) {
-        cf32 y0(0, 0), y1(0, 0);
-        for (int m = 0; m < kSps; m++) {
-            const cf32 r = mul(x_[first + (size_t)k * kSps + m], turn);
-            y0 += mul(r, det.bitRef[0][m]);
-            y1 += mul(r, det.bitRef[1][m]);
-            turn = mul(turn, dTurn);
-        }
-        turn /= std::abs(turn);
-        work_[2 * k] = y0;
-        work_[2 * k + 1] = y1;
+    const size_t row = (size_t)total + 16, rows = (size_t)nbits + 8;
+    work_.resize(4 * row + 2 * rows);
+    float* w = work_.data();
+    float* const y[2][2] = {{w, w + row}, {w + 2 * row, w + 3 * row}};
+    const float* const yc[2][2] = {{y[0][0], y[0][1]}, {y[1][0], y[1][1]}};
+    float *best0 = w + 4 * row, *best1 = best0 + rows;
+    cf32 ref[2][kSps];
+    for (int m = 0; m < kSps; m++) {
+        const cf32 turn((float)std::cos(omega * m), (float)-std::sin(omega * m));
+        for (int b = 0; b < 2; b++) ref[b][m] = mul(det.bitRef[b][m], turn);
     }
-    std::array<cf32, 32> acc, next;
-    for (int k = 0; k < nbits; k++) {
-        const cf32* y = work_.data() + 2 * k;
-        acc[0] = y[0];
-        acc[1] = y[1];
-        for (int j = 1; j < 5; j++) {
-            for (int p = 0; p < (1 << j); p++) {
-                next[2 * p] = acc[p] + mul(det.rot[j][p], y[2 * j]);
-                next[2 * p + 1] = acc[p] + mul(det.rot[j][p], y[2 * j + 1]);
-            }
-            std::copy(next.begin(), next.begin() + (2 << j), acc.begin());
-        }
-        float best[2] = {0, 0};
-        for (int p = 0; p < 32; p++) {
-            const int b = (p >> 2) & 1;   // the middle bit of the five
-            best[b] = std::max(best[b], std::norm(acc[p]));
-        }
-        value_[k] = std::sqrt(best[1]) - std::sqrt(best[0]);
-    }
+    uatvec::bitCorrelate(x_.data() + first, ref, cf32(1, 0), cf32((float)std::cos(omega * kSps), (float)-std::sin(omega * kSps)), y, total);
+    uatvec::fiveBits(yc, det.cs.data(), det.sn.data(), best0, best1, nbits);
+    for (int k = 0; k < nbits; k++) value_[k] = std::sqrt(best1[k]) - std::sqrt(best0[k]);
 }
 
 bool UatDemod::decodeDownlink(UatRawFrame& f) {

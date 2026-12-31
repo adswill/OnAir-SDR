@@ -65,9 +65,9 @@ private:
     std::vector<float> disc_, bit_;        // phase step over half a bit around a sample; its sum over the bit starting there
     uint64_t base_ = 0;                    // work-sample number of x_[0]
     size_t pos_ = 0;                       // next position in x_ to search
-    std::vector<float> rho_;
+    std::vector<float> num_, var_;         // correlation with the sync word and variance of the bit values under it, one for each position
     std::vector<float> value_;             // per data bit: sign is the bit, size the confidence
-    std::vector<cf32> work_;
+    std::vector<float> work_;
 };
 
 } // namespace dect2
