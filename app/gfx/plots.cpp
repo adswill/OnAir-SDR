@@ -1403,7 +1403,7 @@ void wfDisplayPopup(App& a) {
         if (a.wf.fast()) ImGui::TextDisabled(tr("%g rows a second: a row every %.1f ms."), a.wf.rowsPerSec, 1e3 / a.wf.rowsPerSec);
     }
     {
-        const double secs = Waterfall::H * (a.wf.timeKnown() || a.wf.nStamps > 8 ? a.wf.rowDt : 1.0 / 30);
+        const double secs = a.wf.shownRows() * (a.wf.timeKnown() || a.wf.nStamps > 8 ? a.wf.rowDt : 1.0 / 30);
         if (secs >= 2 * 3600) ImGui::TextDisabled(tr("The picture holds the last %.1f hours."), secs / 3600);
         else if (secs >= 120) ImGui::TextDisabled(tr("The picture holds the last %.0f minutes."), secs / 60);
         else ImGui::TextDisabled(tr("The picture holds the last %.0f s."), secs);
@@ -1914,14 +1914,14 @@ static double gWfFrac = 0;   // how far the live picture had slid when it was la
 static bool wfLookBack(App& a) {
     if (a.wf.back) return true;
     if (!a.wf.lookBack(gWfFrac)) return false;
-    if (!(gWfScrollHi > gWfScrollLo)) { gWfScrollLo = -Waterfall::H; gWfScrollHi = 0; }
+    if (!(gWfScrollHi > gWfScrollLo)) { gWfScrollLo = -a.wf.shownRows(); gWfScrollHi = 0; }
     gWfScrollPending = true;
     return true;
 }
 // The time view moved by d rows (up: older), inside what is kept. Past the newest row the look back ends.
 static void wfScrollBy(App& a, double d, bool mayEnd) {
     const double oldest = a.wf.back ? a.wf.backOldest() : -Waterfall::H, newest = a.wf.back ? a.wf.backNewest() : 0;
-    double lo = gWfScrollHi > gWfScrollLo ? gWfScrollLo : -Waterfall::H, hi = gWfScrollHi > gWfScrollLo ? gWfScrollHi : 0;
+    double lo = gWfScrollHi > gWfScrollLo ? gWfScrollLo : -a.wf.shownRows(), hi = gWfScrollHi > gWfScrollLo ? gWfScrollHi : 0;
     lo -= d; hi -= d;
     if (hi > newest) { if (a.wf.back && mayEnd) { a.wf.goLive(); return; } lo -= hi - newest; hi = newest; }
     if (lo < oldest) { hi += oldest - lo; lo = oldest; }
@@ -2567,11 +2567,11 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
         // Looking back it is the same with the rows of the long history, down to the oldest one kept.
         const bool still = a.wf.paused || a.wf.back;
         static bool wasBack = false;
-        if (wasBack && !a.wf.back) { gWfScrollLo = -H; gWfScrollHi = 0; gWfScrollPending = a.wf.paused; }   // live again (or the paused picture from its top)
+        if (wasBack && !a.wf.back) { gWfScrollLo = -a.wf.shownRows(); gWfScrollHi = 0; gWfScrollPending = a.wf.paused; }   // live again (or the paused picture from its top)
         wasBack = a.wf.back;
         const double yOld = a.wf.back ? a.wf.backOldest() : -H, yNew = a.wf.back ? a.wf.backNewest() : 0;
         if (gWfScrollPending && still) { plt::SetupAxisLimits(plt::Y1, gWfScrollLo, gWfScrollHi, plt::Cond_Always); gWfScrollPending = false; }   // the wheel scrolled the rows (View > Controls)
-        else plt::SetupAxisLimits(plt::Y1, -H, 0, still ? plt::Cond_Once : plt::Cond_Always);
+        else plt::SetupAxisLimits(plt::Y1, -a.wf.shownRows(), 0, still ? plt::Cond_Once : plt::Cond_Always);
         if (still) { plt::SetupAxisConstraints(plt::Y1, yOld, yNew); plt::SetupAxisSpan(plt::Y1, std::min(8.0, (double)H), yNew - yOld); }   // at least a few rows stay in view
         plt::SetupAxisUnit(plt::Y1, sc.dt);
         if (a.wf.back) wfBackTicks(a, avail.y);

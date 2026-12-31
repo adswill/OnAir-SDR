@@ -1,4 +1,10 @@
 # Machine-translated, not yet reviewed by a native speaker. One English key per line; delete a line once the translation was checked.
+Saves the xHE-AAC stream as received, not encoded again, in an .m4a file (players need an xHE-AAC decoder, e.g. VLC with FFmpeg 7 or newer).
+Only xHE-AAC services: the AAC of DRM is a variant other programs cannot play. The record button beside the volume saves the sound.
+The stream recording ended
+Web pages show text and received local images only: scripts are not run and external links are not opened.
+Programme information is shown in the Radio tab. XML files can also be read here.
+The station signals this service in the SDC. Its content may take several minutes to arrive.
 Hover a name to shade its band. The name of the channel you are tuned to sits in the bar at the top of its band.
 Per system, set the parameters you want or leave them on Any. The list beside them shows the modes that carry the bitrate within the bandwidth at the C/N, the best first: the smallest bandwidth, then the most C/N margin. Satellite modes have a free symbol rate: their bandwidth is what the bitrate needs, their capacity what the whole bandwidth would carry. The thresholds are the ideal AWGN values of the standards (no implementation margin, phase noise or multipath): keep a few dB in hand. The DVB-T2 bitrate is the ideal cell capacity (P1/P2 symbols and signalling not deducted), so the real one is a few percent lower. DVB-T2 has a Profile: T2-Lite (EN 302 755 annex I, for simple mobile receivers) carries at most 4 Mbit/s a programme and adds the code rates 1/3 and 2/5, which have no C/N figure in the standards and are therefore never proposed.
 The total rate of the transport stream: video, audio, tables and null packets that pad it to a constant rate. Keep it at or below the net bitrate of the DVB link, e.g. DVB-T 8 MHz, 64-QAM, code rate 2/3, guard interval 1/4 carries about 19.9 Mbit/s; QPSK 1/2 about 5 Mbit/s. For DVB-T2-Lite keep it at or below 4 Mbit/s, the most a T2-Lite programme may carry (the transmitter then says the exact rate). Auto uses the estimate on the right plus a small margin.
@@ -4601,3 +4607,6 @@ Tuned channel only
 Tuned channel only###onlybtn
 Decodes only the channel at the dial and ignores every other signal the radio picks up. Whole span rests while this is on.
 Only the channel at the dial is decoded. Click to turn this off.
+Show messages
+Hide messages
+reduce the gain (strong FM stations nearby)

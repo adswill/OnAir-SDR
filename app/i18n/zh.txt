@@ -16852,6 +16852,12 @@ Disabled while playing back an MDI file.	播放 MDI 文件时不可用。
 Saves the decoded DRM multiplex (FAC, SDC, SDCI and MSC streams) as ETSI TS 102 820/821 AF packets for replay and analysis.	将解码后的 DRM 复用（FAC、SDC、SDCI 和 MSC 流）保存为 ETSI TS 102 820/821 AF 数据包，供回放和分析。
 waiting for the stream	正在等待数据流
 The MDI recording ended	MDI 录制已结束
+Saves the xHE-AAC stream as received, not encoded again, in an .m4a file (players need an xHE-AAC decoder, e.g. VLC with FFmpeg 7 or newer).	将收到的 xHE-AAC 流原样保存为 .m4a 文件，不重新编码（播放器需要 xHE-AAC 解码器，例如使用 FFmpeg 7 或更新版本的 VLC）。
+Only xHE-AAC services: the AAC of DRM is a variant other programs cannot play. The record button beside the volume saves the sound.	仅限 xHE-AAC 业务：DRM 使用的 AAC 是一种其他程序无法播放的变体。音量旁的录音按钮可保存声音。
+The stream recording ended	流录制已结束
+Web pages show text and received local images only: scripts are not run and external links are not opened.	网页仅显示文字和已接收的本地图片：不运行脚本，也不打开外部链接。
+Programme information is shown in the Radio tab. XML files can also be read here.	节目信息显示在“广播”选项卡中。XML 文件也可以在此阅读。
+The station signals this service in the SDC. Its content may take several minutes to arrive.	电台在 SDC 中通告了此业务。其内容可能需要几分钟才能到达。
 loading...	正在加载...
 (ended)	（已结束）
 (paused)	（已暂停）
@@ -17135,3 +17141,6 @@ Tuned channel only	仅调谐频道
 Tuned channel only###onlybtn	仅调谐频道###onlybtn
 Decodes only the channel at the dial and ignores every other signal the radio picks up. Whole span rests while this is on.	只解码当前调谐频率上的频道，忽略电台收到的其他所有信号。开启时“全带宽”功能暂停。
 Only the channel at the dial is decoded. Click to turn this off.	目前只解码调谐频率上的频道。点击可关闭。
+Show messages	显示提示信息
+Hide messages	隐藏提示信息
+reduce the gain (strong FM stations nearby)	请降低增益（附近有强 FM 电台）

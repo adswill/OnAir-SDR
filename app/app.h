@@ -1118,7 +1118,13 @@ void autogainControl(App& a, bool vertical, bool running);   // the "Auto gain" 
 bool manualStageControls(App& a, bool vertical);
 void autogainMeters(App& a, bool sidePanel);   // the meter strip: ADC headroom bar + clip lamp, noise floor, warnings with advice
 const char* adcOverloadAdvice(const App& a, const char* byHand);   // the text after "ADC OVERLOAD - ": auto gain at work, or byHand; plain "reduce the gain" for a stream
-bool autogainStatus(App& a);                   // the progress / result line of a one-shot; true when it drew something
+// The message place under a level meter: two lines that stay when there is nothing to say, so the controls below never move (#1119). adcMessage gives the
+// text and colour for the converter's level ("" = nothing to say), adcNote draws them; noteFold is the one show / hide state of all these places.
+std::string adcMessage(const App& a, AdcStatus adc, const char* byHand, ImVec4& colour);
+void adcNote(const App& a, AdcStatus adc, const char* byHand);
+struct SteadyFold;                             // ui/steady_text.h
+SteadyFold& noteFold();
+std::string autogainStatus(App& a, ImVec4& colour);   // the progress / result line of a one-shot, "" when there is none
 // The integration API (first-run wizard, automations): how 1 = Auto, 2 = Optimise once, 3 = Safe start. False when no radio is running.
 bool autogainRun(App& a, int how);
 std::string autogainStatusJson(App& a);        // read-only state for the Web server / remote API (dect2::ag::autogainJson)

@@ -499,6 +499,25 @@ const char* adcOverloadAdvice(const App& a, const char* byHand) {
     return byHand;
 }
 
+std::string adcMessage(const App& a, AdcStatus adc, const char* byHand, ImVec4& colour) {
+    colour = adc == AdcStatus::Overload ? pal::badRed() : pal::warnAmber();
+    if (adc == AdcStatus::Overload) {
+        char b[256];
+        snprintf(b, sizeof b, tr("ADC OVERLOAD - %s"), tr(adcOverloadAdvice(a, byHand)));
+        return b;
+    }
+    if (adc == AdcStatus::Low) return tr("ADC level low - raise the gain");
+    if (adc == AdcStatus::NoSignal) return tr("ADC sees almost nothing - antenna / gain?");
+    return std::string();
+}
+
+void adcNote(const App& a, AdcStatus adc, const char* byHand) {
+    ImVec4 colour;
+    const std::string text = adcMessage(a, adc, byHand, colour);
+    flowBreak();   // a place of its own under the meters
+    steadyText("##adcnote", 2, colour, text.c_str(), &noteFold());
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------ the API
 void autogainSetTrace(const char* path) {
     AgUi& s = forRx(1);   // the debug trace follows the first receiver
@@ -753,9 +772,9 @@ void autogainMeters(App& a, bool sidePanel) {
     if (sidePanel) {   // the controls are below: they stay where they are when a message comes, changes or goes (#1119)
         const bool bad = !adv.empty() && (adv.front().kind == ag::Advice::Overload || adv.front().kind == ag::Advice::Intermod || adv.front().kind == ag::Advice::Compressed);
         const std::string text = adv.empty() ? std::string() : std::string("(!) ") + tr(adv.front().text.c_str());
-        if (steadyText("##agadvice", 2, bad ? pal::badRed() : pal::warnAmber(), text.c_str()) && adv.size() > 1) {
-            ImGui::BeginTooltip();
-            for (const auto& x : adv) ImGui::BulletText("%s", tr(x.text.c_str()));
+        if (steadyText("##agadvice", 2, bad ? pal::badRed() : pal::warnAmber(), text.c_str(), &noteFold()) && adv.size() > 1) {
+            ImGui::BeginTooltip();   // the others, under the one shown
+            for (size_t i = 1; i < adv.size(); i++) ImGui::BulletText("%s", tr(adv[i].text.c_str()));
             ImGui::EndTooltip();
         }
     } else if (!adv.empty()) {
@@ -774,16 +793,18 @@ void autogainMeters(App& a, bool sidePanel) {
     }
 }
 
-bool autogainStatus(App& a) {
+std::string autogainStatus(App& a, ImVec4& colour) {
     AgUi& s = S(a);
+    char b[256];
     if (s.oneShot != ag::AgMode::Off && s.c.active()) {
-        ImGui::TextColored(pal::heading(), tr("Auto gain: %s %.0f %% (%.1f dB) ..."), tr(s.oneShot == ag::AgMode::Once ? "optimising" : "safe start"), s.c.progress() * 100, s.c.current().totalDb);
-        return true;
+        colour = pal::heading();
+        snprintf(b, sizeof b, tr("Auto gain: %s %.0f %% (%.1f dB) ..."), tr(s.oneShot == ag::AgMode::Once ? "optimising" : "safe start"), s.c.progress() * 100, s.c.current().totalDb);
+        return b;
     }
-    if (s.result.empty() || ImGui::GetTime() - s.resultAt > 25) return false;
-    ImGui::TextColored(pal::okGreen(), tr("Auto gain: %s"), s.result.c_str());
-    (void)a;
-    return true;
+    if (s.result.empty() || ImGui::GetTime() - s.resultAt > 25) return std::string();
+    colour = pal::okGreen();
+    snprintf(b, sizeof b, tr("Auto gain: %s"), s.result.c_str());
+    return b;
 }
 
 bool autogainRun(App& a, int how) {

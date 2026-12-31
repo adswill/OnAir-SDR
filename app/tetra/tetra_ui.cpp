@@ -75,7 +75,7 @@ struct VoicePlayout {
     std::vector<float> out;
 } gPlayout;
 std::string gVoiceAccess;   // "MCC 234 MNC 10 CC 5" of the cell whose voice is played (under gPlayout.mu)
-struct Listen { int mode = 0, tn = 0; double carrierHz = 0; bool pushed = false; } gListen;   // issue #267: whole span / one channel, timeslot, carrier
+struct Listen { int tn = 0; double carrierHz = 0; bool pushed = false; } gListen;   // issue #267: timeslot, carrier (whole span / one channel is App::tetraSingle)
 
 // the capture is decoded (or, from the UI, its end never came): the held audio goes to the speaker with its lead of silence. gPlayout.mu held.
 void voiceRelease() {
@@ -183,8 +183,8 @@ void voiceStrip(App& a) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(190 * gUi);
         const char* lm[2] = {"the whole span", "this channel only (25 kHz)"};
-        if (ImGui::BeginCombo("##tetralisten", lm[gListen.mode])) {
-            for (int i = 0; i < 2; i++) if (ImGui::Selectable(lm[i], gListen.mode == i)) { gListen.mode = i; ch = true; }
+        if (ImGui::BeginCombo("##tetralisten", lm[a.tetraSingle ? 1 : 0])) {   // the saved choice, the same as Carriers under Listen: tick() gives it to the receiver
+            for (int i = 0; i < 2; i++) if (ImGui::Selectable(lm[i], (a.tetraSingle ? 1 : 0) == i)) a.tetraSingle = i;
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("This channel only: only the carrier at the dial frequency is decoded. The same call sent by other sites in the span\n"
@@ -213,7 +213,6 @@ void voiceStrip(App& a) {
         if (playHz > 0) { flowNext(8 * gUi); ImGui::TextDisabled(tr("playing %.4f MHz, timeslot %d"), playHz / 1e6, a.engine.tetra().voiceTimeslot()); }
         flowEnd();
         if (ch) {
-            a.engine.tetra().setSingleCarrier(gListen.mode == 1);
             a.engine.tetra().setVoiceTimeslot(gListen.tn);
             a.engine.tetra().setVoiceCarrier(gListen.carrierHz);
             gListen.pushed = true;

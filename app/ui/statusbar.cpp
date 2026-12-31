@@ -7,6 +7,7 @@
 #include "streamer.h"
 #include "../app.h"
 #include "theme.h"
+#include "steady_text.h"
 #include "dect2/engine/rate_choice.h"
 #include "dect2/source/antenna_ports.h"
 #include "dect2/hdr/hdr_rx.h"
@@ -184,14 +185,15 @@ static void statusNotes(App& a, bool run, AdcStatus adc) {
         flowNext(15 * gUi);
     }
     if (run && a.devices[a.devIdx].kind != DeviceInfo::File) {
-        ImGui::AlignTextToFramePadding();
-        if (a.sweep.active()) ImGui::TextColored(pal::heading(), tr("gain helper %d/%d ..."), std::max(0, a.sweep.current()) + 1, (int)a.sweep.entries().size());
-        else if (autogainStatus(a)) {}
-        else if (adc == AdcStatus::Overload) ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.25f, 1), tr("ADC OVERLOAD - %s"), tr(adcOverloadAdvice(a, N_("reduce the gain (or enable AGC)"))));
-        else if (adc == AdcStatus::High) ImGui::TextColored(ImVec4(0.95f, 0.70f, 0.15f, 1), "%s", tr("ADC level high"));
-        else if (adc == AdcStatus::Low) ImGui::TextColored(ImVec4(0.95f, 0.70f, 0.15f, 1), "%s", tr("ADC level low - raise the gain"));
-        else if (adc == AdcStatus::NoSignal) ImGui::TextColored(ImVec4(0.95f, 0.70f, 0.15f, 1), "%s", tr("ADC sees almost nothing - antenna / gain?"));
-        else flowBreak();
+        ImVec4 col = pal::heading();
+        std::string text;
+        if (a.sweep.active()) { char b[96]; snprintf(b, sizeof b, tr("gain helper %d/%d ..."), std::max(0, a.sweep.current()) + 1, (int)a.sweep.entries().size()); text = b; }
+        else if (text = autogainStatus(a, col); text.empty()) {
+            text = adcMessage(a, adc, N_("reduce the gain (or enable AGC)"), col);
+            if (adc == AdcStatus::High) text = tr("ADC level high");
+        }
+        flowBreak();
+        steadyText("##adcnote", 2, col, text.c_str(), &noteFold());
     } else flowBreak();
 }
 

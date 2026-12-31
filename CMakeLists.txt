@@ -1362,6 +1362,9 @@ if(DECT2_BUILD_APP)
   add_executable(test_wf_fast tests/app/test_wf_fast.cpp)   # the waterfall's fast rows (CW preset): rate threshold, exact row time, order, no averaging down the rows
   target_link_libraries(test_wf_fast PRIVATE imgui)
   add_test(NAME wf_fast COMMAND test_wf_fast)
+  add_executable(test_wf_fast_scroll tests/app/test_wf_fast_scroll.cpp)   # the even motion of the fast rows, which come several at a time
+  target_link_libraries(test_wf_fast_scroll PRIVATE imgui)
+  add_test(NAME wf_fast_scroll COMMAND test_wf_fast_scroll)
   # Embed OFL Chinese subsets: GB2312 + the interface catalog, with system fallbacks for other characters.
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(_cjk_sources "")

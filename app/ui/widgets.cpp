@@ -11,6 +11,7 @@
 #include "imgui_internal.h"
 #include "kit/anim.h"
 #include "window_fit.h"
+#include "steady_text.h"
 #include "input_map.h"
 
 // Frequency step arrows: one step on press, then after 0.40 s one more step every 0.08 s.
@@ -305,6 +306,15 @@ bool sameLineIf(float w, float spacing) {
     if (ImGui::GetItemRectMax().x + sp + w > right + 0.5f) return false;
     ImGui::SameLine(0, sp);
     return true;
+}
+
+SteadyFold& noteFold() {
+    static SteadyFold f;
+    f.open = plat::prefs().getB("msgAreaOpen", true);
+    f.show = tr("Show messages");
+    f.hide = tr("Hide messages");
+    f.save = [](bool open) { plat::prefs().setB("msgAreaOpen", open); };
+    return f;
 }
 
 StatusPanel::StatusPanel() {

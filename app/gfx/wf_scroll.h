@@ -31,25 +31,26 @@ struct Clock {
 
     // The part of a row the picture has slid past the newest one: at most 1 (the place of the next row); negative: the newest row is still
     // coming in at the top. Called for every frame drawn. newRows / newFilled: rows written since the start and kept (Waterfall).
-    double frac(double now, long long newRows, int newFilled, double rowDt, double pushT) {
+    // batch: rows that come together (fast rows), the measure for the lag and the corrections; most: the longest lag allowed (rows).
+    double frac(double now, long long newRows, int newFilled, double rowDt, double pushT, double batch = 1, double most = kMaxLag) {
         if (!(rowDt > 0) || rowDt > kSlowDt) { on = false; return sinceRow(now, pushT, rowDt > 0 ? rowDt : 1.0); }
         const long long came = newRows - rows;
-        if (!on || came < 0 || came > 8 || newFilled < filled || now < lastT || now - lastT > kGap || rowDt > 1.5 * dt || dt > 1.5 * rowDt) {
-            trim = 0; lag = kMinLag;
+        if (!on || came < 0 || (double)came > 8 * batch || newFilled < filled || now < lastT || now - lastT > kGap || rowDt > 1.5 * dt || dt > 1.5 * rowDt) {
+            trim = 0; lag = std::min(most, kMinLag * batch);
             line = (double)newRows; pos = line - lag; rowT = now; on = true;
         } else {
             const double d = now - lastT, rate = (1 + trim) / rowDt;
-            pos += d * rate * (1 + std::max(-0.08, std::min(0.08, 0.1 * (line - lag - pos))));   // both as they were in the last frame
+            pos += d * rate * (1 + std::max(-0.08, std::min(0.08, 0.1 * (line - lag - pos) / batch)));   // both as they were in the last frame
             line += d * rate;
             pos = std::min(pos, (double)newRows + 1);
             if (came > 0) {
-                if (now - rowT > std::max(kGap, 4 * rowDt)) {   // the rows had stopped: straight to the new one
+                if (now - rowT > std::max(kGap, 4 * rowDt * batch)) {   // the rows had stopped: straight to the new one
                     line = (double)newRows; pos = std::max(pos, line - lag);
                 } else {
                     const double late = line - d * rate - (double)(rows + 1), err = (double)newRows - line;   // late: in the last frame without it
-                    lag = std::min(kMaxLag, std::max({kMinLag, late + 0.2, lag - 0.0002 * (lag - kMinLag)}));
+                    lag = std::min(most, std::max({kMinLag * batch, late + 0.2 * batch, lag - 0.0002 * (lag - kMinLag * batch)}));
                     line += 0.04 * err;
-                    trim = std::max(-0.08, std::min(0.08, trim + 0.0008 * err));
+                    trim = std::max(-0.08, std::min(0.08, trim + 0.0008 * err / batch));
                 }
                 rowT = now;
             }

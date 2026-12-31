@@ -154,9 +154,13 @@ struct Waterfall {
     }
     // The part of a row the live picture has slid since the newest row, at the time now: once per drawn frame
     double slidNow(double now) {
-        if (paused || fast() || !(pushT > 0)) { scroll.reset(); return 0; }
+        if (paused || !(pushT > 0)) { scroll.reset(); return 0; }
+        if (fast()) return scroll.frac(now, rows, filled, rowDt, pushT, std::max(1.0, 1.0 / 30 / rowDt), H - shownRows());   // the rows of a 30th of a second as one step
         return scroll.frac(now, rows, filled, rowDt, pushT);
     }
+    // The rows the live picture shows: of the fast rows, which wait above it for their batch to be complete, 0.15 s are kept out of it
+    // (at most an eighth of the history), so there is no gap at the bottom.
+    int shownRows() const { return fast() ? H - std::min(H / 8, (int)std::ceil(0.15 / rowDt)) : H; }
     void goLive() { back = false; backY0 = 0; }
     double slide(double frac) const { return back ? backY0 - (double)rows : frac; }   // how far below y = 0 the newest row's top is (rows; negative: above)
     double backNewest() const { return std::max(0.0, (double)rows - backY0); }        // the y limits while looking back

@@ -323,6 +323,8 @@ static void testRestorePrefs() {
     CHECK(prefRestorePolicy("", 'S', false) == PrefPolicy::Never && prefRestorePolicy("a b", 'S', false) == PrefPolicy::Never);
     CHECK(prefRestorePolicy(std::string(200, 'a'), 'S', false) == PrefPolicy::Never);
     for (const char* k : {"wfMin", "specMax", "genGain", "uiTypography", "adsbZoom", "freqFav"}) CHECK(prefRestorePolicy(k, 'D', false) == PrefPolicy::Allow);
+    // View > Controls, every key save() of app/ui/input_map.cpp writes: harmless, restored together
+    for (const char* k : {"ctlKeys", "ctlModeKeys", "ctlWhSpec", "ctlWhWf", "ctlStep", "ctlKnobStep", "ctlNotch"}) CHECK(prefRestorePolicy(k, 'I', false) == PrefPolicy::Allow);
     CHECK(prefRestorePolicy("channel", 'C', false) == PrefPolicy::Allow);
     // the passphrase block never applies silently, even for a harmless name
     CHECK(prefRestorePolicy("wfMin", 'D', true) == PrefPolicy::Confirm && prefRestorePolicy("ham.up.qrzKey", 'S', true) == PrefPolicy::Confirm);

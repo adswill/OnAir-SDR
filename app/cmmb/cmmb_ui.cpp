@@ -168,13 +168,8 @@ void status(App& a) {
         snprintf(b, sizeof b, "%llu", (unsigned long long)S.dDrop);
         ro("cw dropped", b, kWarn);
     }
-    if (run && a.devices[a.devIdx].kind != DeviceInfo::File) {
-        ImGui::AlignTextToFramePadding();
-        if (adc == AdcStatus::Overload) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kit::tokens().error, tr("ADC OVERLOAD - %s"), a.agcOn ? "AGC is lowering the gain" : "reduce the gain (or enable AGC)"); ImGui::PopTextWrapPos(); }
-        else if (adc == AdcStatus::Low) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kit::tokens().warn, tr("ADC level low - raise the gain")); ImGui::PopTextWrapPos(); }
-        else if (adc == AdcStatus::NoSignal) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kit::tokens().warn, tr("ADC sees almost nothing - antenna / gain?")); ImGui::PopTextWrapPos(); }
-        else flowBreak();
-    } else flowBreak();
+    if (run && a.devices[a.devIdx].kind != DeviceInfo::File) adcNote(a, adc, N_("reduce the gain (or enable AGC)"));
+    else flowBreak();
 }
 
 void summary(const App& a, std::string& l1, std::string& l2) {

@@ -590,7 +590,7 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
         websiteReader(a, v, h);
     } else {   // 0x003 broadcast website, 0x007 EPG: the object list
         if (v.userApp == 0x003) ImGui::Checkbox(tr("Show source files"), &S.webSource);
-        ImGui::TextDisabled(v.userApp == 0x003 ? "Web pages show text and received local images only: scripts are not run and external links are not opened." : "Programme information is shown in the Radio tab. XML files can also be read here.");
+        ImGui::TextDisabled("%s", tr(v.userApp == 0x003 ? "Web pages show text and received local images only: scripts are not run and external links are not opened." : "Programme information is shown in the Radio tab. XML files can also be read here."));
         if (v.objects.empty()) ImGui::TextDisabled(tr("no object received yet"));
         else if (ImGui::BeginTable("##drm_obj", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0, std::max(70.f * gUi, h * 0.28f)))) {
             ImGui::TableSetupColumn(tr("name"), ImGuiTableColumnFlags_WidthStretch, 3.f);
@@ -658,14 +658,14 @@ static void drmRecording(App& a, const DrmService& s) {
         if (ImGui::Button(tr("Record as broadcast (xHE-AAC .m4a)"))) { if (!xr.start(name(".m4a"), err)) a.engine.log("DRM recording: " + err); else err.clear(); }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", xhe ? "Saves the xHE-AAC stream as received, not encoded again, in an .m4a file (players need an xHE-AAC decoder, e.g. VLC with FFmpeg 7 or newer)."
-                                        : "Only xHE-AAC services: the AAC of DRM is a variant other programs cannot play. The record button beside the volume saves the sound.");
+            ImGui::SetTooltip("%s", tr(xhe ? "Saves the xHE-AAC stream as received, not encoded again, in an .m4a file (players need an xHE-AAC decoder, e.g. VLC with FFmpeg 7 or newer)."
+                                           : "Only xHE-AAC services: the AAC of DRM is a variant other programs cannot play. The record button beside the volume saves the sound."));
     } else {
         if (ImGui::Button(tr("Stop##drmxhe"))) xr.stop();
         ImGui::SameLine();
-        ImGui::Text("%02d:%02d   %.2f MB%s", (int)xs.seconds / 60, (int)xs.seconds % 60, (double)xs.bytes / 1e6, xs.writing ? "" : "   waiting for the stream");
+        ImGui::Text("%02d:%02d   %.2f MB%s", (int)xs.seconds / 60, (int)xs.seconds % 60, (double)xs.bytes / 1e6, xs.writing ? "" : (std::string("   ") + tr("waiting for the stream")).c_str());
     }
-    if (!xs.active && !xs.error.empty()) kit::warnLine(3, ("The stream recording ended: " + xs.error).c_str(), true);
+    if (!xs.active && !xs.error.empty()) kit::warnLine(3, (tr("The stream recording ended") + std::string(": ") + xs.error).c_str(), true);
     if (!err.empty()) kit::warnLine(3, err.c_str(), true);
     static std::string mdiRecErr;
     dect2::drm::MdiRecorder& mr = dect2::drm::MdiRecorder::instance();
@@ -1385,7 +1385,7 @@ void announcedApps(const dect2::DrmDataApps& apps) {
     flowNext(8 * gUi);
     auto indicator = [](const char* label) {
         lamp(label, 1);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The station signals this service in the SDC. Its content may take several minutes to arrive.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The station signals this service in the SDC. Its content may take several minutes to arrive."));
         flowNext(10 * gUi);
     };
     if (apps.epg) indicator("EPG");

@@ -66,7 +66,7 @@ A key is ignored while you type in a text field. Modifiers must match exactly: C
 
 ## Where it is saved
 
-In the preferences (`ctlKeys`, `ctlModeKeys`, `ctlWhSpec`, `ctlWhWf`, `ctlStep`, `ctlNotch`), shared by all receivers, and included in Decode > Data and backup > Backup and restore. Only
+In the preferences (`ctlKeys`, `ctlModeKeys`, `ctlWhSpec`, `ctlWhWf`, `ctlStep`, `ctlKnobStep`, `ctlNotch`), shared by all receivers, and included in Decode > Data and backup > Backup and restore. Only
 what differs from the defaults is written. The web client (OnAir Web) has its own input handling and is not affected.
 
 ## For developers
