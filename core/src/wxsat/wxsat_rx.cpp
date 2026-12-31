@@ -551,6 +551,11 @@ private:
         acquired = true;
     }
 
+    typedef float V4f __attribute__((vector_size(16)));
+    typedef int32_t V4i __attribute__((vector_size(16)));
+    static inline __attribute__((always_inline)) V4f load4(const float* p) { V4f v; std::memcpy(&v, p, 16); return v; }
+    static inline __attribute__((always_inline)) V4f pick(V4i m, V4f a, V4f b) { return (V4f)((m & (V4i)a) | (~m & (V4i)b)); }
+
     // Phase modulation: the residual carrier is followed on the samples, in blocks of eight; what the matched filter gets is the sine of the phase
     void carrierPm() {
         const size_t blocks = pm_.size() / M, at = buf_.size();
@@ -562,24 +567,31 @@ private:
             const cfp base = FastSinCos::get().polar(1.f, -phase_);
             const float br = base.real(), bi = base.imag(), dw = (float)-freq_;
             float e[M], l[M];
-            for (int k = 0; k < M; k++) {
-                const float w = dw * kStep[k], w2 = w * w, c = 1 - w2 * (0.5f - w2 * (1.f / 24)), s = w * (1 - w2 * (1.f / 6 - w2 * (1.f / 120)));
-                const float tr = br * c - bi * s, ti = br * s + bi * c;
-                const float x = v[2 * k] * tr - v[2 * k + 1] * ti, y = v[2 * k] * ti + v[2 * k + 1] * tr;
-                o[2 * k] = y; o[2 * k + 1] = 0;
+            for (int k = 0; k < M; k += 4) {   // four samples at a time: the compilers leave this loop scalar
+                const V4f w = dw * load4(kStep + k), w2 = w * w, c = 1 - w2 * (0.5f - w2 * (1.f / 24)), s = w * (1 - w2 * (1.f / 6 - w2 * (1.f / 120)));
+                const V4f tr = br * c - bi * s, ti = br * s + bi * c;
+                const V4f v0 = load4(v + 2 * k), v1 = load4(v + 2 * k + 4);
+                const V4f re = __builtin_shufflevector(v0, v1, 0, 2, 4, 6), im = __builtin_shufflevector(v0, v1, 1, 3, 5, 7);
+                const V4f x = re * tr - im * ti, y = re * ti + im * tr, none = {};
+                const V4f out0 = __builtin_shufflevector(y, none, 0, 4, 1, 5), out1 = __builtin_shufflevector(y, none, 2, 6, 3, 7);
+                std::memcpy(o + 2 * k, &out0, 16); std::memcpy(o + 2 * k + 4, &out1, 16);
                 // atan2(y, x), within 0.0003
-                const float ax = std::fabs(x), ay = std::fabs(y), hi = ax > ay ? ax : ay, lo = ax > ay ? ay : ax;
-                const float q = lo / (hi + 1e-20f), z = q * q;
-                float r = ((-0.0464964749f * z + 0.15931422f) * z - 0.327622764f) * z * q + q;
-                r = ay > ax ? (float)(kPi / 2) - r : r;
-                r = x < 0 ? (float)kPi - r : r;
-                e[k] = y < 0 ? -r : r;
-                l[k] = x * x / (x * x + y * y + 1e-30f);
+                const V4f ax = (V4f)((V4i)x & 0x7fffffff), ay = (V4f)((V4i)y & 0x7fffffff), hi = pick(ax > ay, ax, ay), lo = pick(ax > ay, ay, ax);
+                const V4f q = lo / (hi + 1e-20f), z = q * q;
+                V4f r = ((-0.0464964749f * z + 0.15931422f) * z - 0.327622764f) * z * q + q;
+                r = pick(ay > ax, (float)(kPi / 2) - r, r);
+                r = pick(x < none, (float)kPi - r, r);
+                r = pick(y < none, -r, r);
+                const V4f part = x * x / (x * x + y * y + 1e-30f);
+                std::memcpy(e + k, &r, 16); std::memcpy(l + k, &part, 16);
             }
             float es = 0, ls = 0;
             for (int k = 0; k < M; k++) { es += e[k]; ls += l[k]; }
             carrierLock += 0.0005f * (ls - M * carrierLock);
-            phase_ = std::remainder(phase_ + M * freq_ + cA_ * 0.5 * es, 2 * kPi);
+            phase_ = phase_ + M * freq_ + cA_ * 0.5 * es;
+            if (std::fabs(phase_) > 2 * kPi) phase_ = std::remainder(phase_, 2 * kPi);
+            else if (phase_ > kPi) phase_ -= 2 * kPi;   // exact, as the remainder is
+            else if (phase_ < -kPi) phase_ += 2 * kPi;
             freq_ += cB_ * 0.5 * es;
         }
         pm_.erase(pm_.begin(), pm_.begin() + (std::ptrdiff_t)(blocks * M));
@@ -595,12 +607,26 @@ private:
         const float useQ = mod == Qpsk ? 1.f : 0.f;
         const Gains g0 = held_ >= kProven ? calm_[0] : Gains{cA_, cB_, tA_, tB_};
         const cfp* x = buf_.data();
+        if (mod == Pm) { turnedRe_.resize(buf_.size()); for (size_t k = 0; k < buf_.size(); k++) turnedRe_[k] = x[k].real(); }
         size_t n = 0;
         for (; pos_ + (M + 1) * sps_ + reach < (double)buf_.size(); n += M) {
             float mr[M], mi[M], ar[M + 1], ai[M + 1];   // [0]: the last symbol of the block before
             ar[0] = lastRe_; ai[0] = lastIm_;
             const double hs = sps_ * 0.5, p0 = pos_ * dsp::StrobeBank::kPhases + 0.5, ps = hs * dsp::StrobeBank::kPhases;
-            for (int k = 0; k < M; k++) bank_.at2(x, (int32_t)(p0 + 2 * k * ps), (int32_t)(p0 + (2 * k + 1) * ps), &mr[k], &mi[k], &ar[k + 1], &ai[k + 1]);
+            if (mod == Pm) {   // the samples are real: half the products, the same sums as at2() gives
+                float o[2 * M];
+                for (int k = 0; k < 2 * M; k += 4) {
+                    const float *h[4], *v[4];
+                    for (int j = 0; j < 4; j++) {
+                        const int32_t q = (int32_t)(p0 + (k + j) * ps);
+                        h[j] = h1_.data() + (size_t)(q & (dsp::StrobeBank::kPhases - 1)) * (size_t)bank_.len;
+                        v[j] = turnedRe_.data() + (q >> 7) - bank_.half + 1;
+                    }
+                    const V4f r = dots<0>(h, v, bank_.len);
+                    std::memcpy(o + k, &r, 16);
+                }
+                for (int k = 0; k < M; k++) { mr[k] = o[2 * k]; ar[k + 1] = o[2 * k + 1]; mi[k] = ai[k + 1] = 0; }
+            } else for (int k = 0; k < M; k++) bank_.at2(x, (int32_t)(p0 + 2 * k * ps), (int32_t)(p0 + (2 * k + 1) * ps), &mr[k], &mi[k], &ar[k + 1], &ai[k + 1]);
             if (mod != Pm) {
                 static constexpr float kStep[M] = {0, 1, 2, 3, 4, 5, 6, 7};
                 const cfp base = FastSinCos::get().polar(1.f, -phase_);
@@ -663,8 +689,6 @@ private:
     }
 
     // Four sums of L products (L 0: len) of the taps at h[k] with the samples at x[k]
-    typedef float V4f __attribute__((vector_size(16)));
-    static inline __attribute__((always_inline)) V4f load4(const float* p) { V4f v; std::memcpy(&v, p, 16); return v; }
     template<int L> static inline __attribute__((always_inline)) V4f dots(const float* const* h, const float* const* x, int len) {
         V4f a = load4(h[0]) * load4(x[0]), b = load4(h[1]) * load4(x[1]), c = load4(h[2]) * load4(x[2]), d = load4(h[3]) * load4(x[3]);
         for (int k = 4, n = L ? L : len; k < n; k += 4) {
