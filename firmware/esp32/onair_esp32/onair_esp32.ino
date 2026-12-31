@@ -272,7 +272,14 @@ public:
             if (!BLEDevice::getInitialized()) BLEDevice::init("OnAir");
             BLEAdvertising* adv = BLEDevice::getAdvertising();
             BLEAdvertisementData ad; ad.addData(String((const char*)(p + 8), p[7])); adv->setAdvertisementData(ad);
+#if defined(CONFIG_NIMBLE_ENABLED)
+            // NimBLE selects scannable advertising through its scan-response setting.
+            const bool nonconnectable = p[0] == 2 || p[0] == 3;
+            adv->setAdvertisementType(nonconnectable ? BLE_GAP_CONN_MODE_NON : BLE_GAP_CONN_MODE_UND);
+            adv->setScanResponse(p[0] != 3);
+#else
             adv->setAdvertisementType(p[0] == 3 ? ADV_TYPE_NONCONN_IND : p[0] == 2 ? ADV_TYPE_SCAN_IND : ADV_TYPE_IND);
+#endif
             adv->start(); res = 0; return kOk;
         }
         return kUnsupported;
