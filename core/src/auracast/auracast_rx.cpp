@@ -53,6 +53,14 @@ struct BitSlicer {
     }
 };
 
+// A channel is demodulated only while there is something on it. Of every block an eighth of its outputs is made first, and their power held against the
+// channel's own noise. A packet that can be read is five times the noise or more, and longer than two blocks: one that begins at the end of a block is
+// seen in the next, so a channel that wakes also gets the block before, and one that goes quiet runs on for kHold blocks.
+constexpr int kLook = 32, kLookStep = kBlock / kLook;
+constexpr float kLoud = 2.5f, kClip = 8;         // times the noise: what wakes a channel, and what one sample counts for at most
+constexpr int kHold = 2;
+constexpr int kRelearn = 256;                    // blocks (16 ms, longer than any packet): loud all that time, the quietest of them is the noise
+
 struct SyncAddr { uint32_t aa, crc; int bc; double heard = 0; };   // bc: index into the broadcast table (-1 for the advertising address); heard: when it was last of use
 
 }
@@ -78,8 +86,15 @@ struct AuracastReceiver::Impl {
     auracast::ChannelBank bank;
     std::vector<float> taps2;            // the filter of the LE 2M path
     // Demodulators: the samples base .. done - 1 of every channel are kept
-    int left = 0;                        // filtered samples that wait for the next multiple of 64
     int64_t base = 0, done = 0;
+    struct Block {                       // the outputs of a block of input
+        int64_t from = 0, start = 0;     // the input sample it starts at; the position of the first output demodulated with it
+        int no = 0, cnt = 0;             // outputs; samples demodulated, a multiple of 64
+        int left = 0, rest = 0;          // filtered samples that wait for the next multiple of 64, before it and after it
+        int at[auracast::ChannelBank::kMaxOut] = {}, idx[auracast::ChannelBank::kMaxOut] = {};   // at: from the start of the block
+    };
+    Block cur, prev;
+    std::vector<float> lookR, lookI;     // kLook + 8 for each channel
 
     struct Chan {
         int idx = 0; double offHz = 0;
@@ -93,6 +108,9 @@ struct AuracastReceiver::Impl {
         int64_t skipUntil = 0, doneUntil = 0;
         struct Cand { int64_t at; uint32_t aa; };
         std::deque<Cand> cands;
+        float noise = 0, lower = 0, least = 0;   // the noise learnt (0: not yet); the last look if it was far below; the lowest since loud was 0
+        int loud = 0, hold = 0;          // loud blocks (quiet ones count back); blocks still to run
+        bool ran = false;                // the last block was demodulated
         std::vector<float> cos2, sin2;   // the LE 2M filter shifted to the channel (made when first needed)
     };
     std::vector<Chan> chans;
@@ -193,10 +211,11 @@ struct AuracastReceiver::Impl {
         for (int j = 0; j < K; j++) stepTab[(size_t)j] = std::complex<float>(std::polar(1.0, w * j));
         lo = 1; loBlock = std::polar(1.0, w * K);
         fill = 0; nBlock = 0; outK = 0;
-        keepInput(L);
+        keepInput(L + K + 8);            // the block before can still be made
         inBase = -inKeep;
         std::fill(hr.begin(), hr.end(), 0.f); std::fill(hi.begin(), hi.end(), 0.f);
-        base = -kKeep; done = 0; left = 0;
+        base = -kKeep; done = 0; cur = prev = Block();
+        lookR.assign(chans.size() * (kLook + 8), 0.f); lookI = lookR;
         for (size_t i = 0; i < chans.size(); i++) {
             Chan& c = chans[i];
             c.yr.assign((size_t)(1 + 64 + auracast::ChannelBank::kMaxOut), 0.f); c.yi = c.yr;
@@ -242,17 +261,16 @@ struct AuracastReceiver::Impl {
             ble::rotate(hr.data() + (nBlock - inBase), hi.data() + (nBlock - inBase), (float)lo.real(), (float)lo.imag(), K);
             lo *= loBlock; lo /= std::abs(lo);
         }
-        int at[auracast::ChannelBank::kMaxOut], idx[auracast::ChannelBank::kMaxOut], no = 0;
+        std::swap(cur, prev);
+        cur.from = nBlock; cur.start = done; cur.left = prev.rest; cur.no = 0;
         const bool whole = step == std::floor(step);
-        for (; no < auracast::ChannelBank::kMaxOut; no++, outK++) {
+        for (; cur.no < auracast::ChannelBank::kMaxOut; cur.no++, outK++) {
             const int64_t f = (int64_t)std::floor((double)outK * step + 0.5) - nBlock;
             if (f >= K) break;
-            at[no] = (int)(f + nBlock - inBase) - L + 1; idx[no] = whole ? no : (int)f;
+            cur.at[cur.no] = (int)f - L + 1; cur.idx[cur.no] = whole ? cur.no : (int)f;
         }
-        for (size_t i = 0; i < chans.size(); i++) { outR[i] = chans[i].yr.data() + 1 + left; outI[i] = chans[i].yi.data() + 1 + left; }
-        auracast::bankRun(bank, hr.data(), hi.data(), at, idx, no, outR.data(), outI.data());
-        const int cnt = (left + no) & ~63;
-        left = left + no - cnt;
+        const int cnt = cur.cnt = (cur.left + cur.no) & ~63;
+        cur.rest = cur.left + cur.no - cnt;
         if (done + cnt - base > (int64_t)chans[0].sm.size()) {   // the past that is still needed to the front
             const size_t drop = (size_t)(done - kKeep - base);
             for (Chan& c : chans) {
@@ -261,7 +279,15 @@ struct AuracastReceiver::Impl {
             }
             base += (int64_t)drop;
         }
-        for (Chan& c : chans) demod(c, cnt);
+        look();
+        bool again = false;
+        for (Chan& c : chans) again |= c.hold > 0 && !c.ran && prev.no > 0;
+        if (again) run(prev, [](const Chan& c) { return c.hold > 0 && !c.ran; });
+        run(cur, [](const Chan& c) { return c.hold > 0; });
+        for (Chan& c : chans) {
+            if (c.hold == 0) std::fill_n(c.sm.begin() + (ptrdiff_t)(done - base), cnt, 0);   // nothing is found there
+            c.ran = c.hold > 0;
+        }
         done += cnt;
         nBlock += K; nIn = nBlock;
         sec = (double)nIn / rate;
@@ -280,9 +306,55 @@ struct AuracastReceiver::Impl {
         }
     }
 
-    // cnt samples (a multiple of 64): their frequency, the smoothing, the slicer against a mean around each bit, and the access addresses in the hard bits (kLag late)
-    void demod(Chan& c, int cnt) {
-        const size_t o = (size_t)(done - base);
+    // Which channels have something on them in the block cur
+    void look() {
+        int at[kLook], idx[kLook];
+        for (int k = 0; k < kLook; k++) { const int o = std::min(k * kLookStep + kLookStep / 2, cur.no - 1); at[k] = cur.at[o]; idx[k] = 0; }
+        for (size_t i = 0; i < chans.size(); i++) { outR[i] = lookR.data() + i * (kLook + 8); outI[i] = lookI.data() + i * (kLook + 8); }
+        auracast::bankRun(bank, hr.data() + (cur.from - inBase), hi.data() + (cur.from - inBase), at, idx, kLook, outR.data(), outI.data());   // the oscillators do not matter for the power
+        for (size_t i = 0; i < chans.size(); i++) {
+            Chan& c = chans[i];
+            const float p = auracast::clippedPower(outR[i], outI[i], c.noise > 0 ? kClip * c.noise : 1e30f, kLook) / kLook;
+            if (c.hold > 0) c.hold--;
+            if (!(p > 0)) continue;             // lost samples: they say nothing about the noise
+            c.least = c.loud > 0 ? std::min(c.least, p) : p;
+            if (p > kLoud * c.noise) {
+                c.hold = 1 + kHold; c.lower = 0;
+                if (++c.loud >= kRelearn) { c.noise = c.least; c.loud = 0; }
+                continue;
+            }
+            c.loud = std::max(0, c.loud - 8);
+            if (p > 0.5f * c.noise) { c.noise += (p - c.noise) / 32; c.lower = 0; }
+            else if (c.lower > 0) { c.noise = std::max(p, c.lower); c.lower = 0; }   // twice in a row: once is the edge of lost samples
+            else c.lower = p;
+        }
+    }
+
+    // Filters and demodulates a block of the channels that want it
+    template <class F> void run(const Block& b, F wanted) {
+        bool any = false;
+        for (size_t i = 0; i < chans.size(); i++) {
+            Chan& c = chans[i];
+            const bool w = wanted(c);
+            any |= w;
+            if (w && !c.ran) {                  // nothing goes before it but what is kept of the last block that ran
+                std::fill(c.yr.begin(), c.yr.end(), 0.f); std::fill(c.yi.begin(), c.yi.end(), 0.f);
+                std::fill_n(c.fz, 3, 0); c.hard[0] = c.hard[1] = 0;
+                const int32_t* s = c.sm.data() + (b.start - base);
+                c.mean = 0;
+                for (int k = 1; k <= kMean; k++) c.mean += s[-k];
+            }
+            outR[i] = w ? c.yr.data() + 1 + b.left : nullptr; outI[i] = w ? c.yi.data() + 1 + b.left : nullptr;
+        }
+        if (!any) return;
+        auracast::bankRun(bank, hr.data() + (b.from - inBase), hi.data() + (b.from - inBase), b.at, b.idx, b.no, outR.data(), outI.data());
+        for (size_t i = 0; i < chans.size(); i++) if (outR[i]) { demod(chans[i], b); chans[i].ran = true; }
+    }
+
+    // The samples of a block (a multiple of 64): their frequency, the smoothing, the slicer against a mean around each bit, and the access addresses in the hard bits (kLag late)
+    void demod(Chan& c, const Block& b) {
+        const int cnt = b.cnt, left = b.rest;
+        const size_t o = (size_t)(b.start - base);
         int32_t* s = c.sm.data() + o;
         ble::discriminate(c.yr.data() + 1, c.yi.data() + 1, (float)(kOut / (2 * kPi)) / kHzUnit, c.fz + 3, cnt);
         ble::box(c.fz + 3, s, cnt);
@@ -294,7 +366,7 @@ struct AuracastReceiver::Impl {
         int32_t cmp[kBlock + 64];              // below 0: a one
         c.mean = ble::slice(s, kMean, kLag, c.mean, cmp, cnt);
         for (int j = 0; j < cnt; j += 64) {
-            const int64_t p0 = done + j - kLag;    // the position of bit 0
+            const int64_t p0 = b.start + j - kLag;    // the position of bit 0
             const uint64_t w = ble::signBits64(cmp + j), h1 = c.hard[1], h0 = c.hard[0];
             c.hard[0] = h1; c.hard[1] = w;
             for (;;) {                          // the earliest position any of the addresses ends at, the first of them if several do

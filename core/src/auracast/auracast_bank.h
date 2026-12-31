@@ -61,7 +61,7 @@ struct ChannelBank {
 };
 
 // no outputs of every channel; output k is filtered from the L samples at a + at[k], b + at[k] on (and reads up to M + 8 beyond them), its oscillators are at
-// entry idx[k]. yr[i], yi[i]: where channel i goes (up to 7 more than no are written).
+// entry idx[k]. yr[i], yi[i]: where channel i goes (up to 7 more than no are written), null for a channel that is not wanted.
 DECT2_SIMD_BODY void bankRunBody(ChannelBank& B, const float* a, const float* b, const int* at, const int* idx, int no, float* const* yr, float* const* yi) {
     const int S = B.G * 8, U = B.U;
     float* const fr = B.fr.data(); float* const fi = B.fi.data();
@@ -99,12 +99,14 @@ DECT2_SIMD_BODY void bankRunBody(ChannelBank& B, const float* a, const float* b,
         }
 #undef DECT2_BANK_COL
         Vec8f v;
-        {
+        if (yr[B.mid]) {
             Vec8f r = r0, i = i0;
             for (int u = 0; u < U; u++) { DECT2_VEC_LOAD(v, sr + 16 * u); r += v; DECT2_VEC_LOAD(v, si + 16 * u); i += v; }
             DECT2_VEC_STORE(yr[B.mid] + k, r); DECT2_VEC_STORE(yi[B.mid] + k, i);
         }
         for (int n = 1; n <= B.nMax; n++) {
+            const bool above = B.mid + n < B.count && yr[B.mid + n], below = n <= B.mid && yr[B.mid - n];
+            if (!above && !below) continue;
             Vec8f cr = r0, ci = i0, dr = {}, di = {};
             const float* c = B.cs.data() + n * U; const float* s = B.sn.data() + n * U;
             for (int u = 0; u < U; u++) {
@@ -124,11 +126,20 @@ DECT2_SIMD_BODY void bankRunBody(ChannelBank& B, const float* a, const float* b,
             }
             const Vec8f pr = cr + di, pi = ci - dr, mr = cr - di, mi = ci + dr;
             const Vec8f ur = pr * tc - pi * ts, ui = pr * ts + pi * tc, lr = mr * tc + mi * ts, li = mi * tc - mr * ts;
-            if (B.mid + n < B.count) { DECT2_VEC_STORE(yr[B.mid + n] + k, ur); DECT2_VEC_STORE(yi[B.mid + n] + k, ui); }
-            if (n <= B.mid) { DECT2_VEC_STORE(yr[B.mid - n] + k, lr); DECT2_VEC_STORE(yi[B.mid - n] + k, li); }
+            if (above) { DECT2_VEC_STORE(yr[B.mid + n] + k, ur); DECT2_VEC_STORE(yi[B.mid + n] + k, ui); }
+            if (below) { DECT2_VEC_STORE(yr[B.mid - n] + k, lr); DECT2_VEC_STORE(yi[B.mid - n] + k, li); }
         }
     }
 }
 DECT2_AVX2_DISPATCH(inline void, bankRun, (ChannelBank& B, const float* a, const float* b, const int* at, const int* idx, int no, float* const* yr, float* const* yi), (B, a, b, at, idx, no, yr, yi))
+
+// The sum of the powers of n samples (a multiple of 8), none counted for more than most: a click is no signal
+DECT2_SIMD_BODY float clippedPowerBody(const float* a, const float* b, float most, int n) {
+    const Vec8f m = Vec8f{} + most;
+    Vec8f s = {}, u, v;
+    for (int k = 0; k < n; k += 8) { DECT2_VEC_LOAD(u, a + k); DECT2_VEC_LOAD(v, b + k); u = u * u + v * v; s += u < m ? u : m; }
+    return s[0] + s[1] + s[2] + s[3] + s[4] + s[5] + s[6] + s[7];
+}
+DECT2_AVX2_DISPATCH(inline float, clippedPower, (const float* a, const float* b, float most, int n), (a, b, most, n))
 
 } // namespace dect2::auracast
