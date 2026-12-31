@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/isdbt/isdbt.h"
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -433,47 +436,78 @@ void demapCell(int mod, cf32 z, float n0, float* llr) {
 }
 
 namespace {
-// The same max-log decisions as demapCell, with the constants folded and no libm call (the level of the 64-QAM axis is a clamped integer cast).
+// The same max-log decisions as demapCell for four cells at a time, with the constants folded. One axis of the cells gives every second bit. The
+// nearest level on the other side of zero is always 1 away from it, so the first bit is worked out for |u| and gets the sign of u.
+typedef float V4 __attribute__((vector_size(16)));
+typedef int32_t I4 __attribute__((vector_size(16)));
+inline V4 load4(const float* p) { V4 v; std::memcpy(&v, p, 16); return v; }
+inline void store4(float* p, V4 v) { std::memcpy(p, &v, 16); }
+inline V4 all4(float x) { return V4{x, x, x, x}; }
+inline V4 sq4(V4 v) { return v * v; }
+#ifdef __ARM_NEON
+inline V4 min4(V4 a, V4 b) { return (V4)vminq_f32((float32x4_t)a, (float32x4_t)b); }
+#else
+inline V4 min4(V4 a, V4 b) { return b < a ? b : a; }
+#endif
+inline V4 signOf(V4 v, V4 s) { return (V4)((I4)v ^ ((I4)s & (int32_t)0x80000000)); }   // v, negated where s is negative
+inline V4 abs4(V4 v) { return (V4)((I4)v & 0x7FFFFFFF); }
+
 template <int Mod>
-inline void demapAxis(float x, float inv, float* llr, int stride) {
+inline void demapAxis(V4 x, V4 inv, float* const* bit, int c) {
     if constexpr (Mod == kQpsk) {
-        llr[0] = 4.f * dect2::math::k1OverSqrt2f * x * inv;
+        store4(bit[0] + c, 4.f * dect2::math::k1OverSqrt2f * x * inv);
     } else if constexpr (Mod == k16Qam) {
         constexpr float n = 0.31622777f, n2 = 0.1f, rn = 1.f / n;
-        const float u = x * rn;
-        const float dpos = std::min(sq(u - 1.f), sq(u - 3.f)), dneg = std::min(sq(u + 1.f), sq(u + 3.f));
-        const float a = std::fabs(u);
-        llr[0] = (dneg - dpos) * n2 * inv;
-        llr[stride] = (sq(a - 1.f) - sq(a - 3.f)) * n2 * inv;
+        const V4 u = x * rn, a = abs4(u);
+        const V4 din = sq4(a - 1.f), dout = sq4(a - 3.f), other = sq4(a + 1.f);
+        store4(bit[0] + c, signOf(other - min4(din, dout), u) * n2 * inv);
+        store4(bit[2] + c, (din - dout) * n2 * inv);
     } else {
         constexpr float n = 0.15430335f, n2 = 1.f / 42.f, rn = 1.f / n;
-        const float u = x * rn, a = std::fabs(u);
-        // nearest positive level of {1, 3, 5, 7} on each side: 2 * floor(v / 2) + 1 clamped, and for v < 0 the clamp gives 1 as a truncation does
-        auto lvl = [](float v) { v *= 0.5f; v = !(v >= 0.f) ? 0.f : v > 3.f ? 3.f : v; return 2.f * (float)(int)v + 1.f; };
-        const float dpos = sq(u - lvl(u)), dneg = sq(u + lvl(-u));
-        const float d0b = std::min(sq(a - 5.f), sq(a - 7.f)), d1b = std::min(sq(a - 1.f), sq(a - 3.f));
-        const float d0c = std::min(sq(a - 1.f), sq(a - 7.f)), d1c = std::min(sq(a - 3.f), sq(a - 5.f));
-        llr[0] = (dneg - dpos) * n2 * inv;
-        llr[stride] = (d1b - d0b) * n2 * inv;
-        llr[2 * stride] = (d1c - d0c) * n2 * inv;
+        const V4 u = x * rn, a = abs4(u);
+        const V4 d1 = sq4(a - 1.f), d3 = sq4(a - 3.f), d5 = sq4(a - 5.f), d7 = sq4(a - 7.f), other = sq4(a + 1.f);
+        const V4 inner = min4(d1, d3), outer = min4(d5, d7);
+        store4(bit[0] + c, signOf(other - min4(inner, outer), u) * n2 * inv);
+        store4(bit[2] + c, (inner - outer) * n2 * inv);
+        store4(bit[4] + c, (min4(d3, d5) - min4(d1, d7)) * n2 * inv);
     }
 }
 template <int Mod>
-void demapRun(const cf32* z, const float* n0, int nc, float* llr) {
-    constexpr int m = Mod == kQpsk ? 2 : Mod == k16Qam ? 4 : 6;
-    for (int c = 0; c < nc; c++) {
-        const float inv = 1.f / std::max(n0[c], 1e-12f);
-        float* o = llr + (size_t)c * m;
-        demapAxis<Mod>(z[c].real(), inv, o, 2);
-        demapAxis<Mod>(z[c].imag(), inv, o + 1, 2);
+void demapRun(const cf32* z, const float* n0, int nc, float* const* bit) {
+    for (int c = 0; c < nc; c += 4) {
+        const float* const p = reinterpret_cast<const float*>(z + c);
+        const V4 a = load4(p), b = load4(p + 4), n = load4(n0 + c);
+        const V4 inv = 1.f / (n < 1e-12f ? all4(1e-12f) : n);
+        demapAxis<Mod>(__builtin_shufflevector(a, b, 0, 2, 4, 6), inv, bit, c);
+        demapAxis<Mod>(__builtin_shufflevector(a, b, 1, 3, 5, 7), inv, bit + 1, c);
     }
 }
 }
 
-void demapCells(int mod, const cf32* z, const float* n0, int nc, float* llr) {
-    if (mod == kQpsk || mod == kDqpsk) demapRun<kQpsk>(z, n0, nc, llr);
-    else if (mod == k16Qam) demapRun<k16Qam>(z, n0, nc, llr);
-    else demapRun<k64Qam>(z, n0, nc, llr);
+void demapCells(int mod, const cf32* z, const float* n0, int nc, float* const* bit) {
+    if (mod == kQpsk || mod == kDqpsk) demapRun<kQpsk>(z, n0, nc, bit);
+    else if (mod == k16Qam) demapRun<k16Qam>(z, n0, nc, bit);
+    else demapRun<k64Qam>(z, n0, nc, bit);
+}
+
+namespace {
+inline V4 zipLo(V4 a, V4 b) { return __builtin_shufflevector(a, b, 0, 4, 1, 5); }
+inline V4 zipHi(V4 a, V4 b) { return __builtin_shufflevector(a, b, 2, 6, 3, 7); }
+inline V4 lowPairs(V4 a, V4 b) { return __builtin_shufflevector(a, b, 0, 1, 4, 5); }
+inline V4 highPairs(V4 a, V4 b) { return __builtin_shufflevector(a, b, 2, 3, 6, 7); }
+}
+
+void joinBits(int m, const float* const* bit, int nc, float* o) {
+    const float *const b0 = bit[0], *const b1 = bit[1], *const b2 = bit[2], *const b3 = bit[3], *const b4 = bit[4], *const b5 = bit[5];
+    for (int c = 0; c < nc; c += 4, o += 4 * m) {   // p, q, r: two bits of a cell side by side
+        const V4 p0 = load4(b0 + c), p1 = load4(b1 + c), pl = zipLo(p0, p1), ph = zipHi(p0, p1);
+        if (m == 2) { store4(o, pl); store4(o + 4, ph); continue; }
+        const V4 q0 = load4(b2 + c), q1 = load4(b3 + c), ql = zipLo(q0, q1), qh = zipHi(q0, q1);
+        if (m == 4) { store4(o, lowPairs(pl, ql)); store4(o + 4, highPairs(pl, ql)); store4(o + 8, lowPairs(ph, qh)); store4(o + 12, highPairs(ph, qh)); continue; }
+        const V4 r0 = load4(b4 + c), r1 = load4(b5 + c), rl = zipLo(r0, r1), rh = zipHi(r0, r1);
+        store4(o, lowPairs(pl, ql)); store4(o + 4, __builtin_shufflevector(rl, pl, 0, 1, 6, 7)); store4(o + 8, highPairs(ql, rl));
+        store4(o + 12, lowPairs(ph, qh)); store4(o + 16, __builtin_shufflevector(rh, ph, 0, 1, 6, 7)); store4(o + 20, highPairs(qh, rh));
+    }
 }
 
 void demapCellGeneric(int mod, cf32 z, float n0, float* llr) {

@@ -68,8 +68,7 @@ struct LayerDecoder {
     Layer cfg;
     int mode = 3, nc = 0, K = 0, m = 2;
     LayerStats st;
-    std::vector<std::vector<float>> ring;
-    std::vector<size_t> ringPos;
+    std::vector<float> branch[6];    // the soft values of each bit: first the ones that wait (the bit interleaving's delay), behind them the new symbol's
     long skipCells = 120;
     bool twoSymbols = false;        // which delay adjustment the transmitter uses for the bit interleaving; flipped after a long run of failures
     bool restart = false;
@@ -78,7 +77,8 @@ struct LayerDecoder {
     int goodRun = 0;
     bool waitFrame = false;         // after a restart: the layer begins again at the next frame
     long holdoff = 0;               // symbols before failures count: the time de-interleaver is still filling with erasures
-    std::vector<float> llrQ;
+    std::vector<float> frameLlr;    // the soft values of a frame, m per cell
+    size_t framePos = 0;            // how many of them are there
     std::vector<int8_t> window;     // soft values as they were sent: the last ones of the frame before, and the new ones behind them
     dvbt::CleanViterbi clean;
     std::vector<uint8_t> dec, by, di;   // bytes: decoded, waiting for the de-interleaver, behind it
@@ -100,11 +100,11 @@ struct LayerDecoder {
         nc = dataPerSegment(mode) * l.segments;
         K = packetsPerFrame(mode, l);
         m = bitsPerCell(l.mod);
-        ring.assign((size_t)m, {});
-        ringPos.assign((size_t)m, 0);
-        for (int r = 0; r < m; r++) ring[(size_t)r].assign((size_t)(120 - kBranchDelay[l.mod][r]), 0.f);
+        for (int r = 0; r < m; r++) branch[r].assign((size_t)(120 - kBranchDelay[l.mod][r] + nc), 0.f);
+        frameLlr.resize((size_t)kSymbolsPerFrame * (size_t)nc * (size_t)m);
+        framePos = 0;
         skipCells = twoSymbols ? 2 * nc : 0;   // the bit interleaving with its delay adjustment takes a whole frame or, in the other model, two symbols
-        llrQ.clear(); window.clear(); clean.reset(); by.clear(); out.clear(); merged.clear(); block.clear();
+        window.clear(); clean.reset(); by.clear(); out.clear(); merged.clear(); block.clear();
         deint = dvbt::ConvInterleaver(true);
         t = u = 0; packetsOut = 0; failStreak = 0;
         st = LayerStats();
@@ -127,36 +127,22 @@ struct LayerDecoder {
         modelKnown = false;
     }
 
-    std::vector<float> symLlr;      // the bit values of one symbol, m per cell
-
     void pushSymbol(const cf32* cells, const float* n0, int symIdx) {
         if (waitFrame) { if (symIdx != 0) return; waitFrame = false; }
         if (holdoff > 0) holdoff--;
         DECT2_STAGE("isdbt.demap");
-        symLlr.resize((size_t)nc * (size_t)m);
-        demapCells(cfg.mod == kDqpsk ? kQpsk : cfg.mod, cells, n0, nc, symLlr.data());
-        // the delay of each bit branch (the bit interleaving), then the cells in order
-        const int skip = (int)std::min<long>(skipCells, nc);
-        for (int r = 0; r < m; r++) {
-            auto& rg = ring[(size_t)r];
-            const size_t len = rg.size();
-            float* d = symLlr.data() + r;
-            for (size_t c = 0, pos = ringPos[(size_t)r]; len && c < (size_t)nc;) {   // as far as the ring goes without a turn
-                const size_t e = std::min((size_t)nc, c + len - pos);
-                float* o = rg.data() + pos;
-                pos += e - c;
-                for (; c < e; c++, o++) std::swap(*o, d[c * (size_t)m]);
-                if (pos == len) pos = 0;
-                ringPos[(size_t)r] = pos;
-            }
-        }
-        if (skip < nc) llrQ.insert(llrQ.end(), symLlr.begin() + (long)skip * m, symLlr.end());
-        skipCells -= skip;
-        const size_t frameBits = (size_t)kSymbolsPerFrame * nc * m;
-        while (llrQ.size() >= frameBits) {
-            processFrame(llrQ.data(), frameBits);
-            if (restart) { switchModel(); break; }
-            llrQ.erase(llrQ.begin(), llrQ.begin() + (long)frameBits);
+        // a bit is written as far behind the start of its branch as it has to wait; the starts of the branches are then the cells in order
+        float* in[6] = {};
+        const float* from[6] = {};
+        for (int r = 0; r < m; r++) { from[r] = branch[r].data(); in[r] = branch[r].data() + (120 - kBranchDelay[cfg.mod][r]); }
+        demapCells(cfg.mod, cells, n0, nc, in);
+        if (skipCells > 0) skipCells -= nc;   // whole symbols
+        else { joinBits(m, from, nc, frameLlr.data() + framePos); framePos += (size_t)nc * (size_t)m; }
+        for (int r = 0; r < m; r++) std::copy(branch[r].begin() + nc, branch[r].end(), branch[r].begin());
+        if (framePos == frameLlr.size()) {
+            processFrame(frameLlr.data(), framePos);
+            framePos = 0;
+            if (restart) switchModel();
         }
     }
 
@@ -391,6 +377,7 @@ struct Demod::Impl {
         if (threaded) {
             std::unique_lock<std::mutex> lk(qm);
             cvSpace.wait(lk, [&] { return produced - consumed < kJobs; });
+            if (produced == consumed) produced = consumed = 0;   // nothing waits: the first job again, which is still in the cache, not one after the other
         }
         return jobs[produced % kJobs];
     }

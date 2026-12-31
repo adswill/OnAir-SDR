@@ -152,7 +152,10 @@ cf32 mapLabel(int mod, unsigned label);
 void demapCell(int mod, cf32 z, float n0, float* llr);
 // The same by comparing with every point (reference for the tests)
 // The cells of a symbol at once: bits per cell values for each, in the order of demapCell.
-void demapCells(int mod, const cf32* z, const float* n0, int nc, float* llr);
+// bit[r][c]: bit r of cell c; nc is a multiple of 4
+void demapCells(int mod, const cf32* z, const float* n0, int nc, float* const* bit);
+// the m bits of each cell side by side; bit always has six pointers, the first m of them used; nc is a multiple of 4
+void joinBits(int m, const float* const* bit, int nc, float* llr);
 void demapCellGeneric(int mod, cf32 z, float n0, float* llr);
 
 // ---- the tables (generated from the standard)
