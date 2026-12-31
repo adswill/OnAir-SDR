@@ -716,7 +716,7 @@ const Orders& orders() {
     }();
     return o;
 }
-using Came = std::array<uint16_t, 4>;        // [R * 2 + L] bit b0 b1 b2 b3: the state there came from its even predecessor
+struct Came { uint16_t of[4]; };             // [R * 2 + L] bit b0 b1 b2 b3: the state there came from its even predecessor
 
 // (always inlined: MinGW does not align the stack for a 32 byte vector)
 DECT2_AVX2_TARGET inline __attribute__((always_inline)) void lanesStep(const Cost& c, const uint8_t (*send)[32], __m256i e, __m256i o, __m256i& p0, __m256i& p1, Came& came) {
@@ -730,7 +730,7 @@ DECT2_AVX2_TARGET inline __attribute__((always_inline)) void lanesStep(const Cos
     p0 = _mm256_min_epu8(c0, c1); p1 = _mm256_min_epu8(c2, c3);
     const int g0 = _mm256_movemask_epi8(_mm256_shuffle_epi8(_mm256_cmpeq_epi8(p0, c0), mirror));
     const int g1 = _mm256_movemask_epi8(_mm256_shuffle_epi8(_mm256_cmpeq_epi8(p1, c2), mirror));
-    std::memcpy(&came[0], &g0, 4); std::memcpy(&came[2], &g1, 4);
+    std::memcpy(&came.of[0], &g0, 4); std::memcpy(&came.of[2], &g1, 4);
 }
 
 DECT2_AVX2_TARGET int64_t acs8Avx2(const Cost* c, int n, uint8_t* pm, Came* came) {
@@ -764,6 +764,18 @@ DECT2_AVX2_TARGET int64_t acs8Avx2(const Cost* c, int n, uint8_t* pm, Came* came
     return taken;
 }
 
+// out: coded bits << 1 | input on the way in, uncoded bit << 1 | input on the way out
+DECT2_AVX2_TARGET void uncodedBits(const uint8_t* sign, int n, uint8_t* out) {
+    const __m256i bit = _mm256_set1_epi32(0x08040201), three = _mm256_set1_epi8(3), two = _mm256_set1_epi8(2), one = _mm256_set1_epi8(1), zero = _mm256_setzero_si256();
+    int t = 0;
+    for (; t + 32 <= n; t += 32) {
+        const __m256i o = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(out + t)), s = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(sign + t));
+        const __m256i is0 = _mm256_cmpeq_epi8(_mm256_and_si256(s, _mm256_shuffle_epi8(bit, _mm256_and_si256(_mm256_srli_epi16(o, 1), three))), zero);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + t), _mm256_or_si256(_mm256_and_si256(o, one), _mm256_andnot_si256(is0, two)));
+    }
+    for (; t < n; t++) out[t] = (uint8_t)((((unsigned)sign[t] >> (out[t] >> 1)) & 1) << 1 | (out[t] & 1));
+}
+
 bool viterbi8Avx2(const Cost* c, const uint8_t* sign, int n, int startState, int endState, uint8_t* out) {
     static thread_local std::vector<Came> came;
     if (came.size() < (size_t)n) came.resize((size_t)n);
@@ -776,9 +788,10 @@ bool viterbi8Avx2(const Cost* c, const uint8_t* sign, int n, int startState, int
     const Orders& ord = orders();
     int k = n % kOrders;
     unsigned r = ord.row[k][s] & 31, lane = ord.row[k][s] >> 5;   // r: R b0 b1 b2 b3
-    const auto evenBit = [&](int t) { return (((unsigned)came[(size_t)t][lane] | (unsigned)came[(size_t)t][2 + lane] << 16) >> r) & 1; };
+    const Came* const way = came.data();     // (the vector checks every index in a build with checks: a sixth of the whole decoder)
+    const auto evenBit = [&](int t) { return (((unsigned)way[t].of[lane] | (unsigned)way[t].of[2 + lane] << 16) >> r) & 1; };
     const auto put = [&](int t, unsigned w, unsigned xy) {   // w: r and the decision
-        out[t] = (uint8_t)((((unsigned)sign[t] >> xy) & 1) << 1 | w >> 5);
+        out[t] = (uint8_t)(xy << 1 | w >> 5);
         cost += c[t].c[xy];
     };
     for (int t = n - 1;;) {
@@ -795,6 +808,7 @@ bool viterbi8Avx2(const Cost* c, const uint8_t* sign, int n, int startState, int
         r = lane << 4 | (r & 15);
         lane = odd;
     }
+    uncodedBits(sign, n, out);
     return cost == low && (startState < 0 || (int)((r & 16) << 1 | lane << 4 | (r & 15)) == startState);
 }
 #endif

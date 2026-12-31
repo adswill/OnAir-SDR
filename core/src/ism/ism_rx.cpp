@@ -14,6 +14,7 @@
 #include <ctime>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <condition_variable>
 #include <deque>
@@ -64,16 +65,22 @@ struct IsmReceiver::Impl {
     IsmTelemetry tel, pub;
     SigfoxRx sfx;
     double lastPubSec = -1;
-    bool changed = false;
+    std::atomic<bool> changed{false};
     // the decoded lists (devices, log, unknown bursts) stay through resets: Clear and a loaded file reach the feed thread's copy
     // through these requests (mu), and pub at once
     bool loadReq = false;
     IsmTelemetry loaded;
 
     // Burst analysis runs on its own thread: demodulating and slicing a long burst takes tens to hundreds of ms, and feed() is on the same
-    // thread as the waterfall (#542). wmu guards tel, taps and the rate set (the worker holds it for one burst); the feed thread only
-    // try-locks it, so it never waits: a publish is skipped until the next call, a reset / clear / load waits by dropping input.
-    struct Job { bool sfxChunk = false; std::vector<cf32> x; std::vector<float> excess; uint64_t s0 = 0, gen = 0; };   // a burst to analyse, or a chunk of input for the Sigfox receiver (also slow, and it must stay in order)
+    // thread as the waterfall (#542). wmu guards tel and the Sigfox receiver. The worker holds it for a chunk of Sigfox input or to enter a
+    // result, never while it works on a burst: that takes up to a second on a slow machine, and a retune would lose all input until it is done.
+    // The feed thread only try-locks it, so it never waits: a publish is skipped until the next call, a reset / clear / load drops its input.
+    struct Plan { double rate = 0, offset = 0, center = 0, rd = 0, clock = 0; int N = 0, dec = 1; std::vector<float> taps; };   // what a burst was received with
+    struct Origin { uint64_t gen = 0, clears = 0; double clock = 0; };   // the state of the lists a result was meant for
+    std::shared_ptr<const Plan> plan;
+    double clock = 0;      // wmu: seconds the clock of the lists was set back by resets
+    uint64_t clears = 0;   // wmu: how often the lists were cleared or replaced
+    struct Job { std::shared_ptr<const Plan> plan; bool sfxChunk = false; std::vector<cf32> x; std::vector<float> excess; uint64_t s0 = 0, gen = 0; };   // a burst to analyse, or a chunk of input for the Sigfox receiver (also slow, and it must stay in order)
     size_t burstJobs = 0, sfxJobs = 0;
     bool sfxOn = false;
     std::mutex wmu, qmu;
@@ -102,8 +109,11 @@ struct IsmReceiver::Impl {
                 busy = true;
             }
             {
-                std::lock_guard<std::mutex> wl(wmu);
-                if (j.gen == gen.load()) { if (j.sfxChunk) sfx.feed(j.x.data(), j.x.size()); else analyse(j); }   // a retune since it was cut: its samples are of the old set-up
+                std::unique_lock<std::mutex> wl(wmu);
+                if (j.gen == gen.load()) {   // else a retune since it was cut: its samples are of the old set-up
+                    if (j.sfxChunk) sfx.feed(j.x.data(), j.x.size());
+                    else { tel.bursts++; const Origin from{j.gen, clears, j.plan->clock}; wl.unlock(); analyse(j, from); }
+                }
             }
             { std::lock_guard<std::mutex> lk(qmu); busy = false; }
             idleCv.notify_all();
@@ -187,6 +197,8 @@ struct IsmReceiver::Impl {
         hangFrames = std::max(4, (int)(kHangSec * rate / N));
         const double t0 = (double)total / std::max(1.0, tel.inputRate);   // the clock starts again: the kept lists move back by it
         total = 0; inBurst = false; idle = 0;
+        clock += t0;
+        plan = std::make_shared<const Plan>(Plan{rate, offset, center, rd, clock, N, dec, taps});
         const uint64_t s0 = tel.seq;
         IsmTelemetry keep;
         moveLists(keep, tel);
@@ -200,8 +212,6 @@ struct IsmReceiver::Impl {
         sfxOn = SigfoxRx::onSigfoxBand(center > 0 ? center + offset : 0);
         changed = true;
     }
-
-    double binHz(int k) const { return (k < N / 2 ? k : k - N) * rate / N; }
 
     void frame(uint64_t endSample) {
         for (int i = 0; i < N; i++) fbuf[i] *= win[i];
@@ -248,14 +258,16 @@ struct IsmReceiver::Impl {
         j.x.resize(s1 - s0);
         for (uint64_t i = s0; i < s1; i++) j.x[i - s0] = ring[i & ringMask];
         j.excess = excess;
-        j.s0 = s0; j.gen = gen.load();
+        j.s0 = s0; j.gen = gen.load(); j.plan = plan;
         enqueue(std::move(j));
     }
 
-    void analyse(const Job& job) {   // the worker thread, wmu held
+    void analyse(const Job& job, const Origin& from) {   // the worker thread, wmu free: the set-up is the job's own
+        const int N = job.plan->N;
+        const double rate = job.plan->rate;
+        auto binHz = [&](int k) { return (k < N / 2 ? k : k - N) * rate / N; };
         const std::vector<cf32>& x = job.x;
         const uint64_t s0 = job.s0;
-        tel.bursts++;
         // the signals in it
         std::vector<float> e = job.excess;
         std::vector<double> found;
@@ -281,10 +293,14 @@ struct IsmReceiver::Impl {
             for (int d = -clr; d <= clr; d++) e[(kb + d + N) % N] = 0;
             if (apart) found.push_back(fc);
         }
-        for (double fc : found) demod(x, fc, s0);
+        for (double fc : found) demod(x, fc, s0, *job.plan, from);
     }
 
-    void demod(const std::vector<cf32>& x, double fc, uint64_t s0) {
+    void demod(const std::vector<cf32>& x, double fc, uint64_t s0, const Plan& plan, const Origin& from) {
+        const double rate = plan.rate, offset = plan.offset, center = plan.center, rd = plan.rd;
+        const int dec = plan.dec;
+        const std::vector<float>& taps = plan.taps;
+        auto fold = [&](IsmTrain& t) { foldTrain(t, rd); };
         const size_t L = x.size(), nt = taps.size();
         if (L < nt + 16) return;
         const size_t M = (L - nt) / dec;
@@ -481,7 +497,7 @@ struct IsmReceiver::Impl {
                                 fold(u);
                                 if (!ismDecode(u).empty()) t = u;
                             }
-                            if (!needDecode || !ismDecode(t).empty()) { handle(t, fAbs, rssi, snr, devHz, sec); anyHandled = true; }
+                            if (!needDecode || !ismDecode(t).empty()) { handle(t, fAbs, rssi, snr, devHz, sec, from); anyHandled = true; }
                             k = e;
                             while (k <= last && !st[k]) k++;
                         }
@@ -533,7 +549,7 @@ struct IsmReceiver::Impl {
                 }
                 fold(t2);
                 if (ismDecode(t2).empty()) continue;
-                handle(t2, fAbs + fe, (float)(10 * std::log10(std::max(1e-20, p2))), (float)(10 * std::log10(std::max(1e-20, p2) / noiseP)), 0, sec);
+                handle(t2, fAbs + fe, (float)(10 * std::log10(std::max(1e-20, p2))), (float)(10 * std::log10(std::max(1e-20, p2) / noiseP)), 0, sec, from);
                 return true;
             }
             return false;
@@ -574,17 +590,17 @@ struct IsmReceiver::Impl {
                     t2.p.push_back({(float)(pl * us), j2 > l2 ? 1e6f : (float)((j2 - a2) * us)});
                 }
                 fold(t2);
-                if (!ismDecode(t2).empty()) { handle(t2, fAbs, rssi, snr, 0, sec); return; }
+                if (!ismDecode(t2).empty()) { handle(t2, fAbs, rssi, snr, 0, sec, from); return; }
             }
         }
         if (ismDecode(t).empty() && (narrowTry() || (narrowRetry && fskPath(0.5, true)))) return;
-        handle(t, fAbs, rssi, snr, 0, sec);
+        handle(t, fAbs, rssi, snr, 0, sec, from);
     }
 
     // Noise splits a pulse or a gap with a sliver of the other state. The shortest real element is found from the train itself (the
     // quarter point of the lengths, slivers under a tenth of the median left out), and anything under a third of it is merged into its
     // neighbours.
-    void fold(IsmTrain& t) {
+    static void foldTrain(IsmTrain& t, double rd) {
         if (t.p.size() < 4) return;
         std::vector<float> d;
         for (const auto& q : t.p) { d.push_back(q.pulseUs); d.push_back(q.gapUs); }
@@ -608,15 +624,20 @@ struct IsmReceiver::Impl {
         t.p = o.p;
     }
 
-    void handle(const IsmTrain& t, double fAbs, float rssi, float snr, float devHz, double sec) {
+    void handle(const IsmTrain& t, double fAbs, float rssi, float snr, float devHz, double sec, const Origin& from) {
         if (t.p.size() < 3) return;
         const int64_t now = (int64_t)std::time(nullptr);
         std::vector<IsmReading> rs = ismDecode(t);
+        if (rs.empty() && t.p.size() < 8) return;
+        const IsmGuess guess = rs.empty() ? ismClassify(t) : IsmGuess();
+        std::lock_guard<std::mutex> wl(wmu);
+        if (from.clears != clears) return;
+        const bool here = from.gen == gen.load();   // else a retune since: the result still enters the lists, but says nothing about the new channel
+        sec -= clock - from.clock;
         if (rs.empty()) {
-            if (t.p.size() < 8) return;
             IsmRaw r;
             r.wallTime = now; r.sec = sec; r.freqHz = fAbs; r.rssiDb = rssi; r.snrDb = snr; r.fsk = t.fsk; r.fskDevHz = devHz;
-            r.guess = ismClassify(t);
+            r.guess = guess;
             r.pulses.assign(t.p.begin(), t.p.begin() + (ptrdiff_t)std::min(t.p.size(), kIsmRawPulsesMax));
             tel.raws.insert(tel.raws.begin(), r);
             if (tel.raws.size() > kIsmRawMax) tel.raws.pop_back();
@@ -626,7 +647,7 @@ struct IsmReceiver::Impl {
             snprintf(b, sizeof b, "%s %s, %zu pulses, short %.0f us, long %.0f us", t.fsk ? "FSK" : "OOK", r.guess.code.c_str(), t.p.size(), r.guess.shortUs, r.guess.longUs);
             ev.text = b;
             pushEvent(ev);
-            tel.blocksBad++;
+            if (here) tel.blocksBad++;
             changed = true;
             return;
         }
@@ -663,8 +684,7 @@ struct IsmReceiver::Impl {
                 ev.wallTime = now; ev.sec = sec; ev.freqHz = fAbs; ev.rssiDb = rssi;
                 ev.model = rd0.model; ev.id = rd0.id; ev.text = ismReadingText(rd0.fields);
                 pushEvent(ev);
-                tel.blocksOk++;
-                tel.snrDb = snr;
+                if (here) { tel.blocksOk++; tel.snrDb = snr; }
                 if (fresh && log) {
                     char b[200];
                     snprintf(b, sizeof b, "ISM: %s, ID %s, at %.3f MHz", rd0.model.c_str(), rd0.id.c_str(), fAbs / 1e6);
@@ -751,12 +771,12 @@ void IsmReceiver::feed(const cf32* x, size_t n) {
     const bool cl = m.clearReq.load();
     std::unique_lock<std::mutex> wl(m.wmu, std::defer_lock);
     if (rs || ld || cl) {
-        if (!m.takeLock(wl)) return;   // the worker is in a burst that uses the old set-up and lists: this input is dropped rather than waited for (#542)
+        if (!m.takeLock(wl)) return;   // the worker has the lists: this input is dropped rather than waited for (#542)
         if (rs) { m.setup(); if (m.rate > 0) m.init(); }
         if (m.rate >= ismTuning().minSampleRate - 1 && m.fft) {
-            if (m.clearReq.exchange(false)) { m.tel.devices.clear(); m.tel.events.clear(); m.tel.raws.clear(); m.tel.blocksOk = m.tel.blocksBad = 0; m.sfx.clear(); m.changed = true; }
+            if (m.clearReq.exchange(false)) { m.tel.devices.clear(); m.tel.events.clear(); m.tel.raws.clear(); m.tel.blocksOk = m.tel.blocksBad = 0; m.sfx.clear(); m.clears++; m.changed = true; }
             std::lock_guard<std::mutex> lk(m.mu);
-            if (m.loadReq) { m.loadReq = false; Impl::moveLists(m.tel, m.loaded); m.changed = true; }
+            if (m.loadReq) { m.loadReq = false; Impl::moveLists(m.tel, m.loaded); m.clears++; m.changed = true; }
         }
         wl.unlock();
     }

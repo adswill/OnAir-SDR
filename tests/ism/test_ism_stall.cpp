@@ -89,5 +89,25 @@ int main() {
         printf("    %.1f s processed, %zu devices\n", t.timeSec, t.devices.size());
         CHECK(t.timeSec > 4, "after a retune the receiver took the input again: only %.1f s of 5", t.timeSec);
     }
+    {   // a retune while the worker is in the middle of long bursts: that must cost no input, however long the processor takes for them
+        const size_t n = (size_t)(5 * kRate), one = (size_t)(0.5 * kRate);
+        std::vector<cf32> hot(3 * one), after(y.begin() + (ptrdiff_t)(3 * kRate), y.begin() + (ptrdiff_t)(3 * kRate) + (ptrdiff_t)n);
+        for (size_t i = 0; i < hot.size(); i++) { const float a = i % one > one / 5 && i % one < one * 4 / 5 ? 0.3f : 0.001f; hot[i] = cf32(a * nd(rng), a * nd(rng)); }
+        IsmReceiver rx;
+        rx.configure(kRate);
+        rx.setSignalOffset(kDial);
+        rx.setRealtime(true);
+        timeFeeds(rx, hot);
+        rx.setCenterHz(868.3e6);
+        rx.reset();
+        const Stat s = timeFeeds(rx, after, true);
+        rx.flush();
+        IsmTelemetry t;
+        rx.telemetry(t, 0);
+        judge("retune in a burst", s);
+        printf("    %.2f s processed, %zu devices, %zu unknown bursts\n", t.timeSec, t.devices.size(), t.raws.size());
+        CHECK(t.timeSec > 4.9, "a retune during a burst lost input: only %.2f s of 5", t.timeSec);
+        for (const auto& r : t.raws) CHECK(r.sec < t.timeSec, "an unknown burst of before the retune is listed at %.1f s of %.1f", r.sec, t.timeSec);
+    }
     return testSummary("ism_stall");
 }

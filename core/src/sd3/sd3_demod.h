@@ -560,6 +560,10 @@ private:
         return from == pieces || from < 2 ? 0 : (from - 1) * kPiece;   // a piece early
     }
 
+    // The bin k of a transform of N (a power of two), any number of turns away: at a sample rate far below the symbol rate (a mode switch keeps
+    // the rate of the radio) the clock line lies many spectra out, and so can the last known place after retuning
+    static size_t wrapped(int k, int N) { return (size_t)(k & (N - 1)); }
+
     // The strongest line in the power-law spectrum against the bins next to it
     double powerLine(const std::vector<cfp>& y, double& off) {
         const int N = 1 << lookLog_;
@@ -579,7 +583,7 @@ private:
             fftSplit(re.data(), im.data(), lookLog_, false);
             for (int i = 0; i < N; i++) pow[(size_t)i] += re[(size_t)i] * re[(size_t)i] + im[(size_t)i] * im[(size_t)i];
         }
-        const auto bin = [&](int k) { return pow[(size_t)((k + 2 * N) % N)]; };
+        const auto bin = [&](int k) { return pow[wrapped(k, N)]; };
         const int maxBin = (int)(0.45 * N);
         const auto line = [&](int best, double& at) {
             double side = 0;
@@ -710,7 +714,7 @@ private:
             }
             addPower(re, im, pow);
         }
-        const auto bin = [&](int k) { return (double)pow[(size_t)((k + 2 * N) % N)] + (double)pow[(size_t)((2 * N - k) % N)]; };
+        const auto bin = [&](int k) { return (double)pow[wrapped(k, N)] + (double)pow[wrapped(-k, N)]; };
         double top = 0, side = 0;
         for (int k = -2; k <= 2; k++) top = std::max(top, bin(mid + k));
         for (int d = kGuard + 1; d <= kNear; d++) side += bin(mid - d) + bin(mid + d);

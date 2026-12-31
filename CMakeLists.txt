@@ -4640,6 +4640,9 @@ if(DECT2_BUILD_TESTS)
     add_custom_target(test_drm_robust_full DEPENDS test_drm_robust)   # the quick CI builds test_<name> for every test it runs
     set_tests_properties(drm_robust_full PROPERTIES LABELS slow TIMEOUT 1800)
   endif()
+  if(TARGET test_sd3_lowrate)   # it turns the index checks of the standard library on before the first header: no precompiled one before that
+    set_source_files_properties(tests/sd3/test_sd3_lowrate.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+  endif()
   if(TEST dtmb_counters)   # a regression of the position overflow can leave feed() stuck
     set_tests_properties(dtmb_counters PROPERTIES TIMEOUT 60)
   endif()

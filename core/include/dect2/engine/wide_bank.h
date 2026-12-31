@@ -247,7 +247,7 @@ public:
             if (centerSet_ && std::fabs(d) < 0.45 * spanRate_ && !live_.empty()) {   // the carriers still inside the span move with the retune
                 finder_.shift(d);
                 for (int id : finder_.takeRemoved()) retire(id);
-                for (auto& s : live_) { s->car.hz -= d; s->ch.setShift(s->car.hz); s->recCh.setShift(s->car.hz); }
+                for (auto& s : live_) { s->car.hz -= d; s->ch.setShift(s->car.hz); s->recCh.setShift(s->car.hz); for (auto& p : s->trail) p.second -= d; }
             } else { retireAll(); finder_.reset(); sel_ = 0; }
             hist_.clear(); center_ = pc; centerSet_ = true; applyPriors(); applySkip(); seq_++;
         }
@@ -262,14 +262,20 @@ public:
                 s->car = c;
                 const double hz = mixHz(c);
                 // the measured centre of a paging signal swings by kilohertz with its data, and a jump of the mixer breaks the page being
-                // read: only a move that lasts is followed, and it is followed slowly
+                // read: only a move that lasts is followed, and it is followed slowly. A carrier that drifts moves along a straight line:
+                // it is followed at once, and faster than it moves
                 const double away = hz - s->ch.shiftHz(), sec = (double)n / spanRate_;
+                s->trailSec += sec;
+                if (c.active && (s->trail.empty() || s->trailSec - s->trail.back().first >= 0.05)) s->trail.emplace_back(s->trailSec, hz);
+                while (!s->trail.empty() && s->trailSec - s->trail.front().first > 4.0) s->trail.pop_front();
+                double drift = std::fabs(away) > follow || s->follow ? driftOf(s->trail) : 0.0;
+                if (drift * away < 0) drift = 0;   // it comes back by itself
                 if (!s->follow) {
                     s->awaySec = std::fabs(away) > follow ? s->awaySec + sec : 0;
-                    s->follow = s->awaySec > 2.0;
+                    s->follow = s->awaySec > 2.0 || drift != 0;
                 }
                 if (s->follow) {
-                    const double most = 0.01 * cfg_.stepHz * sec;   // 250 Hz/s with channels of 25 kHz
+                    const double most = std::max(0.01 * cfg_.stepHz, 2 * std::fabs(drift)) * sec;   // at least 250 Hz/s with channels of 25 kHz
                     const double to = s->ch.shiftHz() + std::clamp(away, -most, most);
                     s->ch.setShift(to); s->recCh.setShift(to);
                     if (std::fabs(away) <= most) { s->follow = false; s->awaySec = 0; }
@@ -364,6 +370,7 @@ private:
         Carrier car; std::unique_ptr<Rx> rx; Channelizer ch; Tel tel; uint64_t telSeq = 0; std::vector<cf32> scratch; std::vector<std::string> log;
         Channelizer recCh; WideIqWav rec; std::vector<cf32> recBuf; std::string recPath;
         double awaySec = 0; bool follow = false;   // how long the carrier has been away from the mixer, and whether the mixer is moving after it
+        std::deque<std::pair<double, double>> trail; double trailSec = 0;   // the measured centre of the last four seconds (time, Hz)
     };
     struct Retired { int id; double hz; Tel tel; };   // hz: relative to the span centre plus the centre of that time (absolute)
     size_t histCap() const { return (size_t)std::min(ops_.preRollSec * spanRate_, (double)(1u << 21)); }   // at most 2 M samples (16 MB)
@@ -450,6 +457,20 @@ private:
             if (sel_ == id) sel_ = 0;
             live_.erase(live_.begin() + (long)i); seq_++; return;
         }
+    }
+    // The speed (Hz/s) of a carrier whose centre has moved along a straight line for two seconds or more, 0 when it has not: the centre of a
+    // signal that swings with its data jumps and rests
+    static double driftOf(const std::deque<std::pair<double, double>>& p) {
+        if (p.size() < 8) return 0;
+        const double len = p.back().first - p.front().first;
+        if (len < 1.9) return 0;
+        double mt = 0, mh = 0, tt = 0, th = 0, off = 0;
+        for (const auto& q : p) { mt += q.first; mh += q.second; }
+        mt /= (double)p.size(); mh /= (double)p.size();
+        for (const auto& q : p) { tt += (q.first - mt) * (q.first - mt); th += (q.first - mt) * (q.second - mh); }
+        const double speed = th / tt;
+        for (const auto& q : p) { const double e = q.second - mh - speed * (q.first - mt); off += e * e; }
+        return std::sqrt(off / (double)p.size()) < 0.08 * std::fabs(speed) * len ? speed : 0.0;
     }
     void tellChannel(Slot& s) { if (ops_.channel) ops_.channel(*s.rx, centerSet_ && center_ > 0 ? center_ + hzOf(s) : 0.0); }
     double hzOf(const Slot& s) const {   // the finder's frequency, refined by what the decoder measured on the carrier
