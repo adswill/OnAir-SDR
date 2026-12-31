@@ -27,6 +27,29 @@ int main() {
                 for (int k = 0; k < e + 3; k++) cw[(size_t)(k * 7 % n)] ^= (uint8_t)(0x31 + k);
                 CHECK(rs.decode(cw.data(), dual != 0) < 0 || cw != orig, "E=%d n=%d dual=%d: too many errors are not passed as good", e, n, dual);
             }
+    // one wrong byte at every place, in the check bytes too, and random patterns of up to e errors; e = 5 takes the way without the table
+    for (int e : {16, 8, 5})
+        for (int n : {255, 60}) {
+            const Rs rs(e, n);
+            std::vector<uint8_t> good((size_t)n);
+            for (int i = 0; i < rs.k(); i++) good[(size_t)i] = (uint8_t)(i * 91 + 7);
+            rs.encode(good.data(), true);
+            unsigned x = 1; int wrong = 0;
+            const auto next = [&] { x = x * 1103515245u + 12345u; return x >> 16; };
+            for (int at = 0; at < n; at++) {
+                std::vector<uint8_t> cw = good;
+                cw[(size_t)at] ^= (uint8_t)(1 + next() % 255);
+                if (rs.decode(cw.data(), true) != 1 || cw != good) wrong++;
+            }
+            for (int r = 0; r < 500; r++) {
+                std::vector<uint8_t> cw = good;
+                for (int k = 0; k < 1 + r % e; k++) cw[next() % (unsigned)n] = (uint8_t)next();
+                int bad = 0;
+                for (int i = 0; i < n; i++) bad += cw[(size_t)i] != good[(size_t)i];
+                if (rs.decode(cw.data(), true) != bad || cw != good) wrong++;
+            }
+            CHECK(!wrong, "E=%d n=%d: %d words with correctable errors come out wrong", e, n, wrong);
+        }
     // the codeblock layouts
     std::vector<std::vector<uint8_t>> frames;
     {

@@ -334,7 +334,15 @@ struct TdmReceiver::Impl {
     double prevFieldPhase = 0;
     bool havePrevField = false;
     long badFields = 0;
-    double lastPhase = 0, goodRate = 0;
+    double lastPhase = 0;
+    // timing from the pilot fields once the slots are found (the loop of the front end slips symbols on weak signals and wanders in a blockage)
+    double rate = 0;               // symbols per second
+    bool nudged = false;           // this slot was moved by a symbol already
+    int fresh = 0;                 // slots with pilots since the slot lock
+    int settle = 0;                // slots until the timing has settled, after the slot lock and after a blockage
+    std::complex<double> turn{0, 0};   // from the first to the second half of the pilot fields, summed over turnSlots
+    int turnSlots = 0, turnWant = 0;
+    long barren = 0;               // slots with pilots since the last good code word
     double amp = 1, sigma2 = 0.1;
     long long slotIdx = 0;         // slots since the slot lock
     std::vector<cf32> pendingSub2; // raw (NCO-corrected) second sub-slot of the previous slot, until the next pilot field
@@ -364,16 +372,16 @@ struct TdmReceiver::Impl {
     long iterSum = 0;
 
     void setupFront() {
-        const double rate = fixedRate > 0 ? fixedRate : cands.empty() ? 4e6 : cands[(size_t)cand].first;
+        const double nominal = fixedRate > 0 ? fixedRate : cands.empty() ? 4e6 : cands[(size_t)cand].first;
         const double ro = fixedRate > 0 ? 0.25 : cands.empty() ? 0.25 : cands[(size_t)cand].second;
         dvbs::DvbsFront::Config c;
-        c.fs = fs; c.symbolRate = rate; c.centerHz = 0; c.rollOff = ro;
+        c.fs = fs; c.symbolRate = nominal; c.centerHz = 0; c.rollOff = ro;
         front.configure(c);
         front.timer().setLoop(0.002, 0.707);
         sy.clear(); syBase = 0; candSymbols = 0;
         slotLock = false; frameLock = false; mod = -1; sfOk = false; dataOn = false;
         std::lock_guard<std::mutex> lk(stMu);
-        st.level = 0; st.symbolRate = rate; st.rateCandidate = fixedRate > 0 ? -1 : cand; st.mod = -1;
+        st.level = 0; st.symbolRate = nominal; st.rateCandidate = fixedRate > 0 ? -1 : cand; st.mod = -1;
     }
     void configure(double f, double b) {
         fs = f; bw = b;
@@ -422,29 +430,36 @@ struct TdmReceiver::Impl {
             return false;
         }
         // frequency: phase steps between the 20-symbol blocks of the fields (coarse), then between the two fields of each slot
-        std::complex<double> c1(0, 0), c2(0, 0);
+        std::complex<double> c0(0, 0), c1(0, 0), c2(0, 0);   // c0: between the halves of the blocks
         for (int s = 0; s < 4; s++) {
             cf32 zf[2] = {cf32(0, 0), cf32(0, 0)};
             for (int f = 0; f < 2; f++) {
                 cf32 zb[4];
                 for (int b = 0; b < 4; b++) {
                     const int o = f * (kPilotField + kSubSlot) + b * 20;
-                    cf32 z(0, 0);
-                    for (int i = 0; i < 20; i++) z += sy[(size_t)(best + s * kSlotSymbols + o + i)] * std::conj(pref[(size_t)(o + i)]);
-                    zb[b] = z;
+                    cf32 z[2] = {cf32(0, 0), cf32(0, 0)};
+                    for (int i = 0; i < 20; i++) z[i / 10] += sy[(size_t)(best + s * kSlotSymbols + o + i)] * std::conj(pref[(size_t)(o + i)]);
+                    c0 += std::complex<double>(z[1] * std::conj(z[0]));
+                    zb[b] = z[0] + z[1];
                 }
                 for (int b = 0; b + 1 < 4; b++) c1 += std::complex<double>(zb[b + 1] * std::conj(zb[b]));
                 zf[f] = zb[0] + zb[1] + zb[2] + zb[3];
             }
             c2 += std::complex<double>(zf[1] * std::conj(zf[0]));
         }
-        const double wc = std::arg(c1) / 20.0;
+        // near the end of the range a block turns by half a cycle, and forward looks like backward: the halves tell
+        const double wc = std::arg(c1) / 20.0 + 2 * kPi / 20 * std::round((std::arg(c0) / 10.0 - std::arg(c1) / 20.0) / (2 * kPi / 20));
         // refine with the 1088-symbol spacing: remove the coarse turn, take the residual
         const double res = std::remainder(std::arg(c2) - wc * (kPilotField + kSubSlot), 2 * kPi);
         w = wc + res / (kPilotField + kSubSlot);
         slotLock = true;
-        goodRate = 0;
         slotStart = syBase + best;
+        // the symbol clock: the row of table 5.13 nearest to what the front end's loop found; from here the pilots steer it
+        rate = fixedRate;
+        if (fixedRate <= 0) for (const auto& c : cands) if (rate <= 0 || std::fabs(c.first - front.symbolRateNow()) < std::fabs(rate - front.symbolRateNow())) rate = c.first;
+        front.timer().setLoop(0, 0.707);
+        steer(0);
+        fresh = 0; barren = 0; settle = kSettle; turn = 0; turnSlots = 0; turnWant = 32;
         lockSamples = samplesIn; lockSymbols = symbolsIn;
         havePrevField = false; badFields = 0; slotIdx = 0; pendingSub2Start = -1;
         frameLock = false; mod = -1;
@@ -460,48 +475,96 @@ struct TdmReceiver::Impl {
         const double p = ncoPh + w * (double)(n - ncoRef);
         return sy[(size_t)(n - syBase)] * cf32((float)std::cos(-p), (float)std::sin(-p));
     }
-    // phase and amplitude of the pilot field starting at absolute index s (field f of its slot)
-    bool fieldAt(long long s, int f, double& ph, double& a, double& var) {
-        const int o = f * (kPilotField + kSubSlot);
-        std::complex<double> z(0, 0);
-        double p = 0;
-        for (int i = 0; i < kPilotField; i++) { const cf32 v = at(s + i) * std::conj(pref[(size_t)(o + i)]); z += std::complex<double>(v); p += std::norm(v); }
-        z /= kPilotField; p /= kPilotField;
-        ph = std::arg(z);
-        a = std::abs(z) / std::sqrt(0.5 * 2);   // the pilot has unit magnitude after the reference (|pref| = 1)
-        var = std::max(1e-9, p - std::norm(z));
-        return std::abs(z) * std::abs(z) > 0.25 * p;
+    static constexpr int kSettle = 40;     // slots
+    // the front end takes symbols at `rate`, and moves its instants by `shift` symbols (+: later) over the next slot
+    void steer(double shift) {
+        front.timer().shiftIntegrator(front.timer().rateOffset() - (rate / front.config().symbolRate * (1.0 - shift / kSlotSymbols) - 1.0));
+    }
+    // a pilot field: the carrier (phase, amplitude), the noise, how late the symbols were taken, and whether it is there at all
+    struct Field { std::complex<double> z, before, after, turn; double power = 0; bool there = false; double phase() const { return std::arg(z); } double noise() const { return std::max(1e-9, power - std::norm(z)); } };
+    Field fieldAt(long long s, int f) const {
+        const cf32* r = &pref[(size_t)(f * (kPilotField + kSubSlot))];
+        cf32 y[kPilotField + 2];
+        for (int i = 0; i < kPilotField + 2; i++) y[i] = s - 1 + i >= syBase ? at(s - 1 + i) : cf32(0, 0);
+        std::complex<double> half[2];
+        Field q;
+        for (int i = 0; i < kPilotField; i++) {
+            const cf32 c = std::conj(r[i]);
+            half[i >= kPilotField / 2] += std::complex<double>(y[i + 1] * c);
+            q.before += std::complex<double>(y[i] * c); q.after += std::complex<double>(y[i + 2] * c);
+            q.power += std::norm(y[i + 1]);
+        }
+        q.z = (half[0] + half[1]) / (double)kPilotField; q.before /= kPilotField; q.after /= kPilotField; q.power /= kPilotField;
+        q.turn = half[1] * std::conj(half[0]);
+        q.there = std::norm(q.z) > 0.12 * q.power;   // (noise alone: 7 in 100 000)
+        return q;
+    }
+    // After a blockage: where in +-32 symbols both fields of the slot at s are; the energy of two neighbouring symbols, since the instants
+    // may be half a symbol off. false: they are not there
+    static constexpr int kSpan = 32;
+    bool findFields(long long s, int& move) const {
+        constexpr int kWide = 2 * kSpan + 2;
+        double e[kWide] = {}, power = 0;
+        for (int f = 0; f < 2; f++) {
+            const int o = f * (kPilotField + kSubSlot);
+            cf32 y[kWide + kPilotField];
+            for (int i = 0; i < kWide + kPilotField; i++) { const long long k = s + o - kSpan + i; y[i] = k >= syBase ? at(k) : cf32(0, 0); power += std::norm(y[i]); }
+            for (int d = 0; d < kWide; d++) {
+                cf32 z(0, 0);
+                for (int i = 0; i < kPilotField; i++) z += y[d + i] * std::conj(pref[(size_t)(o + i)]);
+                e[d] += std::norm(z) / (kPilotField * kPilotField);
+            }
+        }
+        power /= kWide + kPilotField;   // (of both fields together, as e)
+        int best = 0;
+        for (int d = 1; d + 1 < kWide; d++) if (e[d] + e[d + 1] > e[best] + e[best + 1]) best = d;
+        if (e[best] + e[best + 1] < 0.18 * power) return false;   // (noise alone: about 1 in 10^8)
+        move = (e[best + 1] > e[best] ? best + 1 : best) - kSpan;
+        return true;
     }
 
+    double secondSlots() const { return rate / kSlotSymbols; }
+    double interleaverSlots() const { return dataOn ? ti.lmax() * 48.0 * kIuBits / (tdmBitsPerSymbol(mod) * kSlotData) : 0; }
+    void dropSlots() {
+        slotLock = false; frameLock = false; dataOn = false;
+        front.timer().setLoop(0.002, 0.707);
+        std::lock_guard<std::mutex> lk(stMu);
+        st.level = 0; st.heldSeconds = 0;
+    }
     // one slot: called when the slot's two fields and the next slot's first field are in the buffer
     bool processSlot() {
         const long long s = slotStart;
         const long long need = s + kSlotSymbols + kPilotField + 4;
         if (need > syBase + (long long)sy.size()) return false;
         if (slotIdx == 0 && !havePrevField) { ncoRef = s; ncoPh = 0; }
-        // slot position check: the first field at -2 .. 2 (a symbol slip of the timing loop moves the grid); only on a field that is there
-        double p1, a1, v1, p2, a2, v2, p3, a3, v3;
-        const bool ok1 = fieldAt(s, 0, p1, a1, v1);
-        if (ok1 || badFields > 0) {
-            double bestA = -1, a0 = 0; int bestD = 0;
-            const int span = badFields > 0 ? 32 : 2;   // after a blockage the grid may have moved further
-            for (int d = -span; d <= span; d++) {
-                if (s + d - syBase < 0) continue;
-                double ph, a, v;
-                const bool there = fieldAt(s + d, 0, ph, a, v);
-                if (d == 0) a0 = a;
-                if (there && a > bestA) { bestA = a; bestD = d; }   // only a field that is really there (not noise during a blockage)
-            }
-            if (bestD != 0 && bestA > 1.5 * a0) { slotStart += bestD; return true; }   // clearly better there: try again at the moved position
+        bool blocked = badFields > 0;
+        if (blocked) {   // is it over, and has the grid moved? (a single field is too often found in noise to tell)
+            int move = 0;
+            if (findFields(s, move)) { blocked = false; badFields = 0; settle = std::max(settle, kSettle); if (move != 0) { slotStart += move; return true; } }
         }
-        const bool ok2 = fieldAt(s + kPilotField + kSubSlot, 1, p2, a2, v2);
-        const bool ok3 = fieldAt(s + kSlotSymbols, 0, p3, a3, v3);
-        // A blockage (a bridge, a tunnel: what the long time interleaver is for): the slot grid, the frequency and the levels are held
-        // (flywheel) for up to about two seconds, so that the de-interleaver keeps its alignment and the code words come back after it
-        const bool good = ok1 && ok2 && ok3;
+        const Field f1 = fieldAt(s, 0), f2 = fieldAt(s + kPilotField + kSubSlot, 1), f3 = fieldAt(s + kSlotSymbols, 0);
+        const bool ok1 = !blocked && f1.there, ok2 = !blocked && f2.there, ok3 = !blocked && f3.there, good = ok1 && ok2 && ok3;
+        double p1 = f1.phase(), p2 = f2.phase(), p3 = f3.phase();
+        // A blockage (a bridge, a tunnel: what the long time interleaver is for): the slot grid, the frequency, the symbol clock and the levels
+        // are held (flywheel), so that the de-interleaver keeps its alignment and the code words come back after it: for two seconds, or for the
+        // length of the interleaver (at most ten seconds), after which there is nothing left in it to keep
         if (!ok1 && !ok2) {
-            if (++badFields > std::max(50.0, 2.0 * front.symbolRateNow() / kSlotSymbols)) { slotLock = false; frameLock = false; dataOn = false; std::lock_guard<std::mutex> lk(stMu); st.level = 0; return true; }
-        } else badFields = 0;
+            if (++badFields > std::max({50.0, 2 * secondSlots(), std::min(interleaverSlots(), 10 * secondSlots())})) { dropSlots(); return true; }
+            steer(0);
+        } else {
+            badFields = 0;
+            // late by a part of a symbol: the symbols before and after the pilots see their pulses on different sides
+            double late = 0, e = 0, eb = 0, ea = 0;
+            for (const Field* f : {&f1, &f2}) if (f->there) { late += std::real(std::conj(f->z) * (f->before - f->after)); e += std::norm(f->z); eb += std::norm(f->before); ea += std::norm(f->after); }
+            if (!nudged && std::max(eb, ea) > 1.3 * e) { nudged = true; slotStart += ea > eb ? 1 : -1; return true; }   // more than half a symbol: the next symbol is the nearer one
+            nudged = false;
+            late = std::max(-0.5, std::min(0.5, late / (2 * e)));
+            const double k = settle > 0 ? 0.25 : 0.1, ki = fresh < kSettle ? 0.25 * k * k : 0.0025;
+            if (settle > 0) settle--;
+            if (fresh < kSettle) fresh++;
+            rate *= 1.0 + ki * late / kSlotSymbols;
+            steer(-k * late);
+        }
         if (!ok1) p1 = lastPhase;
         if (!ok2) p2 = ok1 ? p1 : lastPhase;
         if (!ok3) p3 = ok2 ? p2 : p1;
@@ -510,9 +573,9 @@ struct TdmReceiver::Impl {
         const double u2 = p1 + std::remainder(p2 - p1, 2 * kPi), u3 = u2 + std::remainder(p3 - p2, 2 * kPi);
         const double cen1 = (double)s + 39.5, cen2 = (double)(s + kPilotField + kSubSlot) + 39.5, cen3 = (double)(s + kSlotSymbols) + 39.5;
         if (good) {
-            goodRate = goodRate > 0 ? 0.95 * goodRate + 0.05 * front.symbolRateNow() : front.symbolRateNow();
-            amp = 0.9 * amp + 0.1 * std::max(1e-3, (a1 + a2) / 2);
-            sigma2 = 0.9 * sigma2 + 0.1 * ((v1 + v2) / 2 / std::max(1e-6, amp * amp)) / 2;   // per real dimension, relative to unit symbols
+            const double c = std::max(0.1, 1.0 / fresh), a = std::max(1e-3, (std::abs(f1.z) + std::abs(f2.z)) / 2);   // (the mean of the first ten slots)
+            amp += c * (fresh > 10 ? std::min(0.5 * amp, a - amp) : a - amp);   // (right after a blockage the front end's gain is still turned up)
+            sigma2 += c * ((f1.noise() + f2.noise()) / (std::norm(f1.z) + std::norm(f2.z)) / 2 - sigma2);   // per real dimension, relative to unit symbols
         }
         const auto& C = tdmScrambling(goldN);
         std::vector<cf32> d((size_t)kSlotData);
@@ -532,10 +595,26 @@ struct TdmReceiver::Impl {
         ncoPh = std::remainder(ncoPh, 2 * kPi);
         ncoRef = s + kSlotSymbols;
         slotStart = s + kSlotSymbols;
+        // The fields fit a carrier that is wrong by a whole number of turns between them just as well, and the data in between is lost. The
+        // turn inside the fields tells: 1 / 1088 cycle per symbol is 13 degrees between their halves
+        if (good) {
+            turn += f1.turn + f2.turn;
+            if (++turnSlots >= turnWant) {
+                const double alias = std::round(std::arg(turn) / (kPilotField / 2) / (2 * kPi / (kPilotField + kSubSlot)));
+                w += alias * 2 * kPi / (kPilotField + kSubSlot);
+                turn = 0; turnSlots = 0; turnWant = alias != 0 ? 32 : 128;
+            }
+        }
+        // Symbols beside a field that is not there may be of a blockage: the front end's gain has turned the noise up to the signal's level.
+        // They carry no information: erasures, not confident wrong values, go into the de-interleaver
+        if (ok1 || ok2) for (int half = 0; half < 2; half++) if (!(ok2 && (half ? ok3 : ok1))) std::fill(d.begin() + half * kSubSlot, d.begin() + (half + 1) * kSubSlot, cf32(0, 0));
         slotsDone(d, !ok1 && !ok2);
+        // Pilots are there, but no code word has been right for longer than the interleaver and two seconds: whatever is wrong with what was found
+        // (a false start of the frame, a carrier or a clock a little beside the right one), search again
+        if (badFields == 0 && ++barren > interleaverSlots() + 2 * secondSlots()) { dropSlots(); return true; }
         slotIdx++;
         // drop what is no longer needed
-        const long long keep = slotStart - 8;
+        const long long keep = slotStart - kSpan - 8;
         if (keep > syBase) { sy.erase(sy.begin(), sy.begin() + (long)(keep - syBase)); syBase = keep; }
         return true;
     }
@@ -551,6 +630,8 @@ struct TdmReceiver::Impl {
             for (int i = 0; i + k <= kSofBits; i += k) { unsigned l = 0; for (int j = 0; j < k; j++) l = l << 1 | b[(size_t)(i + j)]; sofSym[m].push_back(c[l]); }
         }
     }
+    // At the lowest code rate a QPSK signal is received at -4 dB, where its SOF scores 0.53 +- 0.06. Noise and data exceed these in fewer than 1 of 10^7 slots
+    static constexpr float kSofScore[3] = {0.4f, 0.45f, 0.5f};
     float sofScore(const std::vector<cf32>& d, int m) {
         const auto& s = sofSym[m];
         std::complex<double> z(0, 0);
@@ -565,6 +646,7 @@ struct TdmReceiver::Impl {
         {
             std::lock_guard<std::mutex> lk(stMu);
             st.slots++;
+            st.heldSeconds = badFields / secondSlots();
             st.snrDb = (float)(10 * std::log10(1.0 / std::max(1e-9, 2 * sigma2)));
             st.cfoHz = w / (2 * kPi) * front.symbolRateNow();
             st.symbolRate = front.symbolRateNow();
@@ -583,7 +665,7 @@ struct TdmReceiver::Impl {
         } else if (!frameLock || atFrameStart) {
             int bestM = -1; float bestS = 0;
             for (int m = 0; m < 3; m++) { if (frameLock && m != mod) continue; const float sc = sofScore(d, m); if (sc > bestS) { bestS = sc; bestM = m; } }
-            if (bestS > 0.6f) {
+            if (bestS > kSofScore[bestM < 0 ? 0 : bestM]) {
                 if (!frameLock || bestM != mod) { mod = bestM; frameLock = true; sfOk = false; slotsPerFrame = 0; dataOn = false; }
                 frameSlot = slotIdx; frameBitPos = 0; missedSof = 0; sfLlr.clear();
                 std::lock_guard<std::mutex> lk(stMu);
@@ -597,8 +679,6 @@ struct TdmReceiver::Impl {
         const int m = tdmBitsPerSymbol(mod);
         llrBuf.resize((size_t)kSlotData * m);
         tdmDemap(d.data(), kSlotData, mod, (float)sigma2, llrBuf.data());
-        // a slot without its pilots (a blockage: the front end's gain has turned the noise up to the signal's level) carries no information:
-        // erasures, not confident wrong values, go into the de-interleaver
         if (erased) std::fill(llrBuf.begin(), llrBuf.end(), 0.f);
         for (size_t i = 0; i < llrBuf.size(); i++) bitIn(llrBuf[i]);
     }
@@ -627,7 +707,7 @@ struct TdmReceiver::Impl {
             std::lock_guard<std::mutex> lk(stMu);
             if (ok) { st.sfOk++; st.sf = s; st.level = std::max(st.level, 3); } else st.sfBad++;
         }
-        if (!ok) return;
+        if (!ok) { if (!sfOk) frameLock = false; return; }   // the frame length is not known yet: the next SOF has to be found, too
         if (s.frameWidthCu <= kHeaderCu || s.frameWidthCu % tdmCuPerSlot(mod) != 0 || nbil(s.pat) <= 0) return;
         const bool changed = !sfOk || !(s == sf);
         sf = s; sfOk = true;
@@ -680,6 +760,7 @@ struct TdmReceiver::Impl {
         iterSum += it;
         {
             std::lock_guard<std::mutex> lk(stMu);
+            if (e.packetsOk > 0) barren = 0;
             if (e.headerOk && e.packetsOk == kPackets) st.codewordsOk++; else st.codewordsBad++;
             st.packetsOk += e.packetsOk;
             st.packetsBad += kPackets - e.packetsOk;
@@ -693,36 +774,18 @@ struct TdmReceiver::Impl {
     std::vector<cf32> tmp;
     void feed(const cf32* x, size_t n) {
         if (fs <= 0) return;
-        // in pieces of about half a slot, so that a blockage holds the timing loop before it has wandered on the noise
+        // in pieces of about half a slot, so that the timing follows the pilots without delay
         const size_t piece = std::max<size_t>(1024, (size_t)(fs / std::max(1.0, front.config().symbolRate) * kSlotSymbols / 2));
         for (size_t o = 0; o < n; o += piece) feedPiece(x + o, std::min(piece, n - o));
     }
-    // A blockage (the input power falls well below what it was while the slots were good): the timing loop is held at the rate of the
-    // last good slots, since on noise alone it wanders by hundreds of ppm and would come back at another timing phase
-    bool blocked = false;
-    double goodPower = 0;
     void feedPiece(const cf32* x, size_t n) {
-        double pw = 0;
-        for (size_t i = 0; i < n; i++) pw += std::norm(x[i]);
-        pw /= std::max<size_t>(1, n);
-        const bool low = slotLock && goodPower > 0 && pw < 0.3 * goodPower;
-        if (low && !blocked) {
-            blocked = true;
-            front.timer().setLoop(1e-7, 0.707);
-            if (goodRate > 0) front.timer().shiftIntegrator(front.timer().rateOffset() - (goodRate / front.config().symbolRate - 1.0));
-        } else if (!low && blocked && pw > 0.5 * goodPower) {
-            blocked = false;
-            front.timer().setLoop(0.002, 0.707);
-        }
-        if (slotLock && badFields == 0 && !blocked) goodPower = goodPower > 0 ? 0.98 * goodPower + 0.02 * pw : pw;
-        if (!slotLock) goodPower = 0;
         tmp.clear();
         front.process(x, n, tmp);
         samplesIn += (long long)n;
         sy.insert(sy.end(), tmp.begin(), tmp.end());
         symbolsIn += (long long)tmp.size();
         candSymbols += (double)tmp.size();
-        if (front.timer().symbols() % 4096 < tmp.size() && !blocked) front.recentre();
+        if (front.timer().symbols() % 4096 < tmp.size() && !slotLock) front.recentre();
         for (;;) {
             if (!slotLock) {
                 if (!searchSlot()) break;
@@ -734,10 +797,12 @@ struct TdmReceiver::Impl {
         // about 0.2 - 0.25 s)
         bool haveFrames;
         { std::lock_guard<std::mutex> lk(stMu); haveFrames = st.level >= 2; }
-        const double rate = front.config().symbolRate;
-        if (fixedRate <= 0 && !cands.empty() && !haveFrames && candSymbols > (slotLock ? 0.7 : 0.1) * rate) {
+        const double nominal = front.config().symbolRate;
+        if (fixedRate <= 0 && !cands.empty() && !haveFrames && candSymbols > (slotLock ? 0.7 : 0.1) * nominal) {
             cand = (cand + 1) % (int)cands.size();
             setupFront();
+            std::lock_guard<std::mutex> lk(stMu);
+            st.rateMoves++;
         }
         if (haveFrames) candSymbols = 0;
     }
@@ -747,6 +812,12 @@ TdmReceiver::TdmReceiver() : d_(std::make_unique<Impl>()) {}
 TdmReceiver::~TdmReceiver() = default;
 void TdmReceiver::configure(double fs, double bw) { d_->configure(fs, bw); }
 void TdmReceiver::setSymbolRate(double r) { d_->fixedRate = r; if (d_->fs > 0) d_->setupFront(); }
+void TdmReceiver::listen(int row, double seconds) {
+    if (d_->fs <= 0 || row < 0 || row >= (int)d_->cands.size()) return;
+    d_->cand = row; d_->setupFront();
+    d_->candSymbols = -seconds * d_->cands[(size_t)row].first;
+}
+const std::vector<std::pair<double, double>>& TdmReceiver::symbolRates() const { return d_->cands; }
 void TdmReceiver::setGoldCode(int n) { d_->goldN = n; if (d_->fs > 0) d_->configure(d_->fs, d_->bw); }
 void TdmReceiver::setPacketCallback(std::function<void(const uint8_t*, size_t)> cb) { d_->cb = std::move(cb); }
 void TdmReceiver::reset() { if (d_->fs > 0) d_->configure(d_->fs, d_->bw); }

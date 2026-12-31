@@ -36,6 +36,7 @@ env:   # as ci.yml and quick.yml
   CCACHE_COMPRESS: "true"
   CCACHE_COMPRESSLEVEL: "6"
   CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+  CCACHE_COMMENTS: "true"   # a precompiled header from before a change of comments does not match the header any more
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 

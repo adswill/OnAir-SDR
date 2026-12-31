@@ -112,6 +112,10 @@ public:
     // The line has to stand out from the bins around it as well (shaped noise has a hump, not a line), and must not come from a steady
     // carrier. A look that wakes the demodulator without a frame sync within kGiveUp ends in a rest, longer each time up to kRestMax.
     bool lineGate = false;
+    // The rest on noise of the other links, set before configure(): every kLookEvery blocks of input one look for the line, the samples in
+    // between are kept. A look that finds it goes back through them to where the signal began, and the demodulator starts there.
+    bool rests = false;
+    uint64_t wokeAt = 0;                  // rests: `seen` when the demodulator was last started
     bool synced = false;                  // set by the owner while it holds the frame sync
     uint64_t seen = 0;                    // input samples up to the end of the chunk in work, counted from configure()
     uint64_t gateSkipped = 0;             // input samples let go by (tests)
@@ -137,12 +141,13 @@ public:
     void setOffset(double hz) { offsetHz = hz; updateStep(); }
     void resetAll() {
         fir_.clear(); in_.clear(); mixer_.ph = 0;
+        hold_.clear(); holdLen_ = blockIn();
         skip_ = 0; rests_ = 0; synced = false;
         reacquire();
         agc = 0.1f; carrierLock = 0; meanAbs_ = 0; varAbs_ = 0; acqPeak = 0;
         cons.clear(); consPos = 0;
     }
-    void reacquire() { acquired = false; acq_.clear(); acq_.reserve(kAcq + kChunk); cfoCoarse = 0; updateStep(); startTracking(); }
+    void reacquire() { acquired = false; acq_.clear(); acq_.reserve(kAcq + kChunk); cfoCoarse = 0; updateStep(); startTracking(); holdLen_ = blockIn(); }
     double currentCfo() const { return cfoCoarse + freq_ * decRate / (2 * kPi); }
     float snrDb() const { return meanAbs_ == 0 && varAbs_ == 0 ? 0.f : 10.f * (float)std::log10(std::max(1e-3f, meanAbs_ * meanAbs_ / std::max(1e-6f, 2 * varAbs_))); }
 
@@ -152,6 +157,20 @@ public:
             if (skip_) {   // the gate: no signal, this stretch goes by (it starts and ends between two chunks)
                 const size_t k = (size_t)std::min<uint64_t>(skip_, n - i);
                 skip_ -= k; gateSkipped += k; seen += k; i += k;
+                continue;
+            }
+            if (rests && !acquired) {
+                if (!in_.empty()) { hold_.insert(hold_.end(), in_.begin(), in_.end()); in_.clear(); }   // began before the last search was given up
+                const size_t k = std::min(n - i, holdLen_ - hold_.size());
+                hold_.insert(hold_.end(), x + i, x + i + k);
+                i += k; seen += k;
+                if (hold_.size() == holdLen_ && !wake(sink)) {
+                    // nothing there: a signal that began in the last block shows in the next look
+                    const size_t keep = blockIn(), gone = hold_.size() - keep;
+                    gateSkipped += gone;
+                    hold_.erase(hold_.begin(), hold_.begin() + (std::ptrdiff_t)gone);
+                    holdLen_ = kLookEvery * keep;
+                }
                 continue;
             }
             if (in_.empty() && n - i >= kChunk) { seen += kChunk; chunk(x + i, sink); i += kChunk; continue; }
@@ -165,6 +184,7 @@ public:
     // The end of a recording: what waits for a whole chunk, and in the filters' reach, comes out (`more`: symbols the decoder behind needs to
     // finish its last frame). The meters stay as they were, and the clock of the input does too.
     template<class S> void drain(int more, S&& sink) {
+        if (rests && !acquired && hold_.size() > blockIn()) wake(sink);   // what a rest still holds
         if (!acquired || skip_ || seen == drained_) return;
         const float g = agc, lock = carrierLock, mean = meanAbs_, var = varAbs_;
         const auto points = cons;
@@ -184,15 +204,21 @@ private:
     static constexpr size_t kChunk = 1024;
     static constexpr int kAcqLog = 15, kAcq = 1 << kAcqLog;
     static constexpr double kLineMin = 40;
+    static constexpr double kRestLine = 18;    // the same for a link that rests: noise alone gets there once in a thousand looks
+    static constexpr size_t kLookEvery = 12;
     static constexpr int kGateSkip = 7;
     static constexpr double kGiveUp = 0.04, kRestMax = 0.16;   // s
     static constexpr double kPmStep = 0.02;    // phase modulation: the most the carrier may turn a sample before the mixer takes it over (rad)
     static constexpr double kAcqStep = 0.15;   // of the symbol rate
     static constexpr float kAbsurd = 1e8f;
+    static constexpr float kClip = 4;          // times the median amplitude
     uint64_t skip_ = 0, since_ = 0;       // since_: input samples since the last frame sync
     int rests_ = 0;
+    bool sawLine_ = false;                // the last search saw a line, before the steady carriers were taken out
     uint64_t drained_ = 0;                // seen at the last drain
     std::vector<cfp> in_, clean_, mixed_, acq_, buf_;   // buf_: the samples the clock has not passed yet, with the filter's reach before them
+    std::vector<cf32> hold_;              // rests: the input since the block before the last look, whole blocks when a look is due
+    size_t holdLen_ = 0;
     std::vector<float> outI_, outQ_;
     FirBlock fir_;
     dsp::StrobeBank bank_;
@@ -211,7 +237,47 @@ private:
         lastRe_ = lastIm_ = 0; since_ = 0;
     }
 
-    template<class S> void chunk(const cf32* x, S&& sink) {
+    size_t blockIn() const { return (size_t)kAcq * (size_t)ratio_; }   // input samples of one look
+
+    // One look at a block of input, on its own: the mixer and the filter start anew
+    bool lookAt(const cf32* x, double& hz) {
+        cfoCoarse = 0; updateStep(); mixer_.ph = 0; fir_.clear(); acq_.clear();
+        for (size_t i = 0; i < blockIn(); i += kChunk) front(x + i, acq_);
+        double tuned = 0;
+        Line l;
+        const bool found = search(kRestLine, l, tuned);
+        acqPeak = l.peak;
+        hz = lineHz(l, tuned);
+        acq_.clear();
+        return found;
+    }
+    // Is there a signal in the last block of hold_? Then all of hold_ from a block before the first one that shows the same line goes through
+    // the demodulator, and hold_ is empty.
+    template<class S> bool wake(S&& sink) {
+        const size_t one = blockIn(), end = hold_.size();
+        double hz = 0, at = 0;
+        if (!lookAt(&hold_[end - one], hz)) { cfoCoarse = 0; updateStep(); return false; }
+        const double peak = acqPeak;
+        size_t from = end - one;
+        for (size_t b = 0; b + one < end; b += one) if (lookAt(&hold_[b], at) && std::fabs(at - hz) < 0.002 * sym) { from = b; break; }
+        from -= std::min(from, one);
+        acqPeak = peak;
+        cfoCoarse = hz; updateStep(); mixer_.ph = 0; fir_.clear();
+        startTracking();
+        acquired = true;
+        std::vector<cf32> v;
+        v.swap(hold_);
+        gateSkipped += from;
+        const uint64_t now = seen;
+        wokeAt = now;
+        for (size_t i = from; i < end; i += kChunk) { seen = now - (end - i) + kChunk; chunk(&v[i], sink); }
+        seen = now;
+        v.clear(); hold_.swap(v);         // keeps its memory
+        return true;
+    }
+
+    // The front of the receiver: a chunk of input, mixed and decimated, goes to the end of `to`
+    void front(const cf32* x, std::vector<cfp>& to) {
         const float* v = reinterpret_cast<const float*>(x);
         int bad = 0;
         for (size_t k = 0; k < 2 * kChunk; k++) bad |= (int)!(std::fabs(v[k]) < kAbsurd);
@@ -220,9 +286,12 @@ private:
             for (auto& c : clean_) if (!(std::fabs(c.real()) < kAbsurd && std::fabs(c.imag()) < kAbsurd)) c = cfp(0, 0);
             x = clean_.data();
         }
-        std::vector<cfp>& to = !acquired ? acq_ : mod == Pm ? pm_ : buf_;
         if (ratio_ == 1) { const size_t at = to.size(); to.resize(at + kChunk); mixer_.mix(x, kChunk, to.data() + at); }
         else { mixed_.resize(kChunk); mixer_.mix(x, kChunk, mixed_.data()); fir_.block(mixed_.data(), kChunk, to); }
+    }
+
+    template<class S> void chunk(const cf32* x, S&& sink) {
+        front(x, !acquired ? acq_ : mod == Pm ? pm_ : buf_);
         if (!acquired) { if (acq_.size() >= (size_t)kAcq) { acquire(); acq_.clear(); } return; }
         if (mod == Pm) { recentre(pm_, 0, kPmStep); carrierPm(); } else recentre(buf_, pos_, 0.001 * 2 * kPi / spsNom_);
         size_t n = 0;
@@ -285,6 +354,11 @@ private:
     bool notch(std::vector<cfp>& s, std::vector<float>& re, std::vector<float>& im, std::vector<float>& pow) const {
         constexpr int N = kAcq;
         const std::vector<float>& win = hann();
+        // an impulse would come out of this spread over the whole block, over the signal: no sample counts more than a few times the median
+        for (int i = 0; i < N; i++) pow[(size_t)i] = std::norm(s[(size_t)i]);
+        std::nth_element(pow.begin(), pow.begin() + N / 2, pow.end());
+        const float most = kClip * kClip * pow[(size_t)N / 2];
+        for (cfp& c : s) { const float p = std::norm(c); if (p > most) c *= std::sqrt(most / p); }
         for (int i = 0; i < N; i++) { re[(size_t)i] = s[(size_t)i].real() * win[(size_t)i]; im[(size_t)i] = s[(size_t)i].imag() * win[(size_t)i]; }
         spectrum(re, im, pow);
         bool any = false;
@@ -300,14 +374,17 @@ private:
         return true;
     }
 
-    void acquire() {
+    double lineHz(const Line& l, double tuned) const { return tuned + (l.bin + l.delta) * decRate / kAcq / (mod == Pm ? 1 : mod == Bpsk ? 2 : 4); }
+
+    // The line of the block in acq_; tuned: the middle of the matched filter that showed it (Hz). True when it stands out by `least` (0: always).
+    bool search(double least, Line& l, double& tuned) {
         constexpr int N = kAcq;
         std::vector<float> re((size_t)N), im((size_t)N), pow((size_t)N);
         const int mult = mod == Pm ? 1 : mod == Bpsk ? 2 : 4;
         const double maxHz = mod == Pm ? std::min(0.45 * decRate, 0.45 * sym) : 0.45 * decRate / mult;
         const int maxBin = (int)(maxHz * mult / decRate * N);
-        double tuned = 0;   // the middle of the matched filter that showed the line (Hz)
-        Line l;
+        const auto strong = [&] {
+        l = Line{}; tuned = 0;
         if (mod == Qpsk) {
             // The matched filter first: the fourth power works on the noise of the whole band otherwise. One filter for each kAcqStep of the
             // symbol rate over the range (a filter at the centre alone cuts a signal that is far off), each looks for the line around its own middle.
@@ -323,19 +400,26 @@ private:
                 if (x.peak > l.peak) { l = x; tuned = t * step; }
             }
         } else l = look(acq_, mult, maxBin, re, im, pow);
-        if (lineGate) {
-            const auto seen = [&] { return l.peak >= kLineMin && l.local >= kLineMin; };
-            const bool first = seen();
-            if (first && notch(acq_, re, im, pow)) l = look(acq_, mult, maxBin, re, im, pow);
-            if (!seen()) {   // nothing there: look again later
-                if (!first) rests_ = 0;
-                acqPeak = l.peak;
-                skip_ = (uint64_t)kGateSkip * kAcq * (uint64_t)ratio_;
-                return;
-            }
+        return l.peak >= least && l.local >= least;
+        };
+        sawLine_ = strong();
+        if (least <= 0 || !sawLine_) return least <= 0;
+        // a steady carrier has a line in every power: the line of a signal is still there without it (phase modulation: the carrier is the line)
+        return mod == Pm || !notch(acq_, re, im, pow) || strong();
+    }
+
+    void acquire() {
+        double tuned = 0;
+        Line l;
+        const bool found = search(lineGate ? kLineMin : 0, l, tuned);
+        if (lineGate && !found) {   // nothing there: look again later
+            if (!sawLine_) rests_ = 0;
+            acqPeak = l.peak;
+            skip_ = (uint64_t)kGateSkip * kAcq * (uint64_t)ratio_;
+            return;
         }
         acqPeak = l.peak;
-        if (acqPeak > 6) cfoCoarse += tuned + (l.bin + l.delta) * decRate / N / mult;
+        if (acqPeak > 6) cfoCoarse += lineHz(l, tuned);
         updateStep();
         startTracking();
         acquired = true;
@@ -508,6 +592,9 @@ struct WxsatReceiver::Impl {
     float headSize[wxsat::kRdasSoft] = {};   // RDAS: |symbol| of the header of the running frame
     // QPSK Viterbi
     std::vector<int8_t> pairs;
+    int pairsDone = 0;                        // how many of them the search for the sync word has seen; its shift registers and finds, for each ambiguity
+    uint64_t asmBits[8] = {};
+    std::vector<int> asmHits[8];
     int pairsSince = 0, xt = 0, symsLost = 0;
     bool searchLock = false;
     hrpt::Viterbi vit;
@@ -608,6 +695,7 @@ struct WxsatReceiver::Impl {
         }
         if (P == kWxArktikaGgak) { ggak.configure(rate); ggak.setSignalOffset(offset); return; }
         if (isFilecast()) { if (dvb) configureDvb(); return; }
+        dem.rests = P == kWxNoaaHrpt || P == kWxNoaaGac || P == kWxMeteorHrpt || P == kWxAws || P == kWxMsgRaw;
         if (rate >= info.minRate - 1) { dem.configure(rate, info.symbolRate, mod, alpha); dem.setOffset(offset); dem.lineGate = P == kWxElektroRdas || P == kWxArktikaRdas; }
         const auto frameCb = [this](const uint8_t* f) { frame(f); };
         for (int k = 0; k < 2; k++) def[k].onFrame = frameCb;
@@ -700,22 +788,36 @@ struct WxsatReceiver::Impl {
         pairs.push_back(a); pairs.push_back(b);
         pairsSince++;
         const int frameSyms = wxsat::kAwsCadu * 8, need = 2 * frameSyms + 64;
-        if ((int)pairs.size() / 2 > 3 * need) pairs.erase(pairs.begin(), pairs.begin() + (std::ptrdiff_t)(pairs.size() - (size_t)need * 2));
+        if ((int)pairs.size() / 2 > 3 * need) {
+            const int gone = (int)pairs.size() / 2 - need;
+            pairs.erase(pairs.begin(), pairs.begin() + (std::ptrdiff_t)gone * 2);
+            pairsDone -= gone;
+            for (auto& h : asmHits) { for (int& i : h) i -= gone; h.erase(std::remove_if(h.begin(), h.end(), [](int i) { return i < 31; }), h.end()); }
+        }
         if (pairsSince >= frameSyms / 2 && (int)pairs.size() / 2 >= frameSyms + 64) { pairsSince = 0; search(frameSyms); }
     }
-    void dropSearch() { searchLock = false; pairsSince = 0; pairs.clear(); }
+    void dropSearch() { searchLock = false; pairsSince = 0; clearPairs(); }
+    void clearPairs() {
+        pairs.clear(); pairsDone = 0;
+        for (int t = 0; t < 8; t++) { asmBits[t] = 0; asmHits[t].clear(); }
+    }
     void search(int frameSyms) {
         static const uint64_t pat = meteor::encodedAsm();
         const uint64_t mask = (1ull << 52) - 1;
         const int np = (int)(pairs.size() / 2);
-        for (int t = 0; t < 8; t++) {
-            uint64_t w = 0;
-            std::vector<int> hits;
-            for (int i = 0; i < np; i++) {
+        for (int t = 0; t < 8; t++) {   // only the pairs that are new; the places found before are kept
+            uint64_t w = asmBits[t];
+            std::vector<int>& hits = asmHits[t];
+            for (int i = pairsDone; i < np; i++) {
                 int oa, ob; xform(t, pairs[(size_t)i * 2], pairs[(size_t)i * 2 + 1], oa, ob);
                 w = w << 2 | (uint64_t)(oa > 0) << 1 | (uint64_t)(ob > 0);
                 if (i >= 31 && ::dect2::bits::popcount((uint64_t)((w ^ pat) & mask)) <= 7) hits.push_back(i);
             }
+            asmBits[t] = w;
+        }
+        pairsDone = np;
+        for (int t = 0; t < 8; t++) {
+            const std::vector<int>& hits = asmHits[t];
             int at = -1;
             for (size_t x = 0; x < hits.size() && at < 0; x++)
                 for (size_t y = x + 1; y < hits.size(); y++) if (hits[y] - hits[x] == frameSyms) { at = hits[y]; break; }
@@ -724,7 +826,7 @@ struct WxsatReceiver::Impl {
             vit.reset(); defCcsds.reset();
             const int from = std::max(0, at - 31 - frameSyms - 40);
             for (int i = from; i < np; i++) { int oa, ob; xform(xt, pairs[(size_t)i * 2], pairs[(size_t)i * 2 + 1], oa, ob); vitPush(oa, ob); }
-            pairs.clear();
+            clearPairs();
             say("sync word found, ambiguity " + std::to_string(t));
             return;
         }
@@ -1036,8 +1138,9 @@ struct WxsatReceiver::Impl {
             tel.frameLock = fl;
             const double since = now() - lastGood;
             tel.state = tel.blocksOk > 0 && since < 3 ? 3 : fl ? 2 : (dem.acquired && dem.carrierLock > 0.3f ? 1 : 0);
-            const double again = dem.mod == Qpsk ? 0.5 : 2.5;   // s without a frame: another search. QPSK: a hundred frames, a wrong line must not hold
-            if (!dem.lineGate && !fl && now() - lastAcq > again && since > again) { dem.reacquire(); dropSearch(); lastAcq = now(); }
+            const double again = dem.rests ? 0.5 : 2.5;   // s without a frame: another search. A link that rests: three frames or more, a wrong line must not hold
+            if (dem.rests) lastAcq = (double)dem.wokeAt / std::max(1.0, rate);
+            if (!dem.lineGate && (dem.acquired || !dem.rests) && !fl && now() - lastAcq > again && since > again) { dem.reacquire(); dropSearch(); lastAcq = now(); }
         } else tel.hint = "the sample rate is below what this link needs";
         tel.dataValid = tel.state >= 3;
         tel.seq++;

@@ -67,46 +67,58 @@ Bits convEncode(const Bits& u, Code c) {
     return out;
 }
 
-Bits convDecode(const Soft& cs, size_t k, Code c, float* metric) {
-    const auto& g = polys(c);
-    const size_t n = g.size(), steps = k + 4;
-    constexpr int S = 16;   // state = the last 4 inputs, bit 0 newest
-    constexpr float NEG = -1e30f;
-    std::vector<float> pm(S, NEG), nm(S);
-    pm[0] = 0;
-    std::vector<uint8_t> dec(steps * S);   // the previous state's oldest bit
-    // branch outputs for (state, input)
-    uint8_t outs[S][2][5];
-    for (int s = 0; s < S; s++)
-        for (int b = 0; b < 2; b++) {
-            const unsigned reg = ((unsigned)s << 1 | (unsigned)b) & 0x1F;
-            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)bits::parity32(reg & g[i]);
-        }
-    for (size_t t = 0; t < steps; t++) {
-        std::fill(nm.begin(), nm.end(), NEG);
-        const float* x = cs.data() + t * n;
-        const bool tail = t >= k;
-        for (int s = 0; s < S; s++) {
-            if (pm[(size_t)s] <= NEG / 2) continue;
-            for (int b = 0; b < (tail ? 1 : 2); b++) {
-                float bm = 0;
-                for (size_t i = 0; i < n; i++) {
-                    const float v = (t * n + i) < cs.size() ? x[i] : 0.f;
-                    bm += outs[s][b][i] ? -v : v;
-                }
-                const int ns = ((s << 1) | b) & 0xF;
-                const float m = pm[(size_t)s] + bm;
-                if (m > nm[(size_t)ns]) { nm[(size_t)ns] = m; dec[t * S + (size_t)ns] = (uint8_t)((s >> 3) & 1); }
+namespace {
+constexpr int kStates = 16;     // state = the last 4 inputs, bit 0 newest
+constexpr float kNever = -1e30f;
+
+// Branch metrics of one step: the sum of the n soft bits, each added or taken away, for every pattern of output bits (bit i of the pattern =
+// output i), and the pattern a transition into state ns sends when it comes from (ns >> 1) | (old << 3)
+struct Trellis {
+    uint8_t pat[2][kStates];
+    size_t n;
+    explicit Trellis(const std::vector<uint8_t>& g) : n(g.size()) {
+        for (int old = 0; old < 2; old++)
+            for (int ns = 0; ns < kStates; ns++) {
+                const unsigned reg = (unsigned)(ns | old << 4);
+                pat[old][ns] = 0;
+                for (size_t i = 0; i < n; i++) pat[old][ns] |= (uint8_t)(bits::parity32(reg & g[i]) << i);
             }
+    }
+    void metrics(const Soft& cs, size_t t, float* bm) const {
+        bm[0] = 0;
+        for (size_t i = 0; i < n; i++) {
+            const size_t at = t * n + i, half = (size_t)1 << i;
+            const float v = at < cs.size() ? cs[at] : 0.f;
+            for (size_t p = 0; p < half; p++) { const float b = bm[p]; bm[p + half] = b - v; bm[p] = b + v; }
         }
-        pm.swap(nm);
+    }
+};
+} // namespace
+
+Bits convDecode(const Soft& cs, size_t k, Code c, float* metric) {
+    const Trellis tr(polys(c));
+    const size_t steps = k + 4;
+    float pm[kStates], nm[kStates], bm[32];
+    std::fill(pm, pm + kStates, kNever);
+    pm[0] = 0;
+    std::vector<uint8_t> dec(steps * kStates);   // the previous state's oldest bit
+    for (size_t t = 0; t < steps; t++) {
+        tr.metrics(cs, t, bm);
+        uint8_t* d = &dec[t * kStates];
+        for (int ns = 0; ns < kStates; ns++) {
+            const float a = pm[ns >> 1] + bm[tr.pat[0][ns]], b = pm[(ns >> 1) | 8] + bm[tr.pat[1][ns]];
+            nm[ns] = b > a ? b : a;
+            d[ns] = (uint8_t)(b > a);
+        }
+        if (t >= k) for (int ns = 1; ns < kStates; ns += 2) nm[ns] = kNever;   // the tail: zeros only
+        std::copy(nm, nm + kStates, pm);
     }
     if (metric) *metric = pm[0];
     Bits u(steps);
     int s = 0;
     for (size_t t = steps; t-- > 0;) {
         u[t] = (uint8_t)(s & 1);
-        s = (s >> 1) | (dec[t * S + (size_t)s] << 3);
+        s = (s >> 1) | (dec[t * kStates + (size_t)s] << 3);
     }
     u.resize(k);
     return u;
@@ -114,56 +126,44 @@ Bits convDecode(const Soft& cs, size_t k, Code c, float* metric) {
 
 // List Viterbi (parallel: the L best paths into every state), terminated in state 0. The paths come out best first.
 std::vector<Bits> convDecodeList(const Soft& cs, size_t k, Code c, int L) {
-    const auto& g = polys(c);
-    const size_t n = g.size(), steps = k + 4;
-    constexpr int S = 16;
-    constexpr float NEG = -1e30f;
+    const Trellis tr(polys(c));
+    const size_t steps = k + 4;
     L = std::clamp(L, 1, 32);
-    std::vector<float> pm((size_t)S * L, NEG), nm((size_t)S * L);
+    std::vector<float> pm((size_t)kStates * L, kNever), nm((size_t)kStates * L);
     pm[0] = 0;
-    std::vector<uint8_t> bp(steps * S * (size_t)L);   // (the previous state's oldest bit << 5) | the previous rank
-    uint8_t outs[S][2][5];
-    for (int s = 0; s < S; s++)
-        for (int b = 0; b < 2; b++) {
-            const unsigned reg = ((unsigned)s << 1 | (unsigned)b) & 0x1F;
-            for (size_t i = 0; i < n; i++) outs[s][b][i] = (uint8_t)bits::parity32(reg & g[i]);
-        }
-    std::vector<std::pair<float, uint8_t>> cand((size_t)2 * L);
+    std::vector<uint8_t> bp(steps * kStates * (size_t)L);   // (the previous state's oldest bit << 5) | the previous rank
+    float bm[32];
     for (size_t t = 0; t < steps; t++) {
-        const float* x = cs.data() + t * n;
+        tr.metrics(cs, t, bm);
         const bool tail = t >= k;
-        std::fill(nm.begin(), nm.end(), NEG);
-        for (int ns = 0; ns < S; ns++) {
-            const int b = ns & 1;
-            if (tail && b) continue;
-            int nc = 0;
-            for (int old = 0; old < 2; old++) {
-                const int ps = (ns >> 1) | (old << 3);
-                float bm = 0;
-                for (size_t i = 0; i < n; i++) {
-                    const float v = (t * n + i) < cs.size() ? x[i] : 0.f;
-                    bm += outs[ps][b][i] ? -v : v;
-                }
-                for (int l = 0; l < L; l++) {
-                    const float m = pm[(size_t)ps * L + l];
-                    if (m <= NEG / 2) break;
-                    cand[(size_t)nc++] = {m + bm, (uint8_t)(old << 5 | l)};
-                }
+        std::fill(nm.begin(), nm.end(), kNever);
+        for (int ns = 0; ns < kStates; ns += tail ? 2 : 1) {
+            // both predecessors' lists are sorted, best first: merged
+            const float *a = &pm[(size_t)(ns >> 1) * L], *b = &pm[(size_t)((ns >> 1) | 8) * L];
+            const float ma = bm[tr.pat[0][ns]], mb = bm[tr.pat[1][ns]];
+            float* o = &nm[(size_t)ns * L];
+            uint8_t* from = &bp[(t * kStates + (size_t)ns) * L];
+            int i = 0, j = 0;
+            for (int l = 0; l < L; l++) {   // (i, j <= l < L)
+                const float va = a[i] + ma, vb = b[j] + mb;
+                const bool second = vb > va;
+                const float v = second ? vb : va;
+                if (v <= kNever / 2) break;
+                o[l] = v;
+                from[l] = (uint8_t)(second ? 32 | j : i);
+                j += second; i += !second;
             }
-            const int keep = std::min(nc, L);
-            std::partial_sort(cand.begin(), cand.begin() + keep, cand.begin() + nc, [](const auto& a, const auto& b2) { return a.first > b2.first; });
-            for (int l = 0; l < keep; l++) { nm[(size_t)ns * L + l] = cand[(size_t)l].first; bp[(t * S + (size_t)ns) * L + l] = cand[(size_t)l].second; }
         }
         pm.swap(nm);
     }
     std::vector<Bits> out;
     for (int r0 = 0; r0 < L; r0++) {
-        if (pm[(size_t)r0] <= NEG / 2) break;
+        if (pm[(size_t)r0] <= kNever / 2) break;
         Bits u(steps);
         int s = 0, r = r0;
         for (size_t t = steps; t-- > 0;) {
             u[t] = (uint8_t)(s & 1);
-            const uint8_t e = bp[(t * S + (size_t)s) * L + r];
+            const uint8_t e = bp[(t * kStates + (size_t)s) * L + r];
             r = e & 31;
             s = (s >> 1) | ((e >> 5) << 3);
         }

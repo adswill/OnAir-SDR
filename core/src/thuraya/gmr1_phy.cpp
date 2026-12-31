@@ -3,6 +3,7 @@
 
 // GMR-1 bursts, modulation and burst demodulation. See gmr1_phy.h for the sources.
 #include "dect2/thuraya/gmr1_phy.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,11 +121,121 @@ inline double chirpPhase(double t) { const double u = t - 58.5; return 2 * kPi *
 constexpr double kChirpRateHzPerSec = 0.64 / 117.0 * kSymRate * kSymRate;   // 2.9952 MHz/s
 constexpr double kChirpOn0 = 2.5, kChirpOn1 = 114.5;                       // active part (half-symbol numbers 5 .. 228)
 
+// ---- the unique word search: eight neighbouring sample offsets at a time ----
+constexpr int kLanes = 8;
+
+// x at pos, pos + 1, ... (linear interpolation, the same fraction everywhere), split into real and imaginary parts
+DECT2_SIMD_BODY void lerpRunBody(const float* x, float f, int n, float* __restrict re, float* __restrict im) {
+    const float g = 1 - f;
+    for (int i = 0; i < n; i++) { re[i] = x[2 * i] * g + x[2 * i + 2] * f; im[i] = x[2 * i + 1] * g + x[2 * i + 3] * f; }
+}
+DECT2_AVX2_DISPATCH(void, lerpRun, (const float* x, float f, int n, float* re, float* im), (x, f, n, re, im))
+
+void samplesAt(const std::vector<cf>& x, double pos, int n, float* re, float* im);
+
+// One burst type's unique word: runs of neighbouring symbols, correlated one by one (robust to a residual frequency error)
+struct UwPlan {
+    int runs = 0, syms = 0;
+    int first[4] = {}, len[4] = {};
+    float refRe[32] = {}, refIm[32] = {};
+};
+
+// Scores at eight offsets. re, im: the samples from symbol 0 at the first offset (only those under the unique word need to be there)
+DECT2_SIMD_BODY void uwLanesBody(const float* re, const float* im, const UwPlan& u, float* out) {
+    Vec8f den = {};
+    float mag[4][kLanes], d[kLanes];
+    int q = 0;
+    for (int r = 0; r < u.runs; r++) {
+        Vec8f ar = {}, ai = {}, a, b;
+        for (int i = 0; i < u.len[r]; i++, q++) {
+            const int at = (u.first[r] + i) * kSps;
+            DECT2_VEC_LOAD(a, re + at); DECT2_VEC_LOAD(b, im + at);
+            ar += a * u.refRe[q] + b * u.refIm[q];
+            ai += b * u.refRe[q] - a * u.refIm[q];
+            den += a * a + b * b;
+        }
+        ar = ar * ar + ai * ai;
+        DECT2_VEC_STORE(mag[r], ar);
+    }
+    DECT2_VEC_STORE(d, den);
+    for (int l = 0; l < kLanes; l++) {
+        float num = 0;
+        for (int r = 0; r < u.runs; r++) num += std::sqrt(mag[r][l]);
+        out[l] = d[l] > 0 ? num / std::sqrt(d[l] * (float)u.syms) : 0;
+    }
+}
+DECT2_AVX2_DISPATCH(void, uwLanes, (const float* re, const float* im, const UwPlan& u, float* out), (re, im, u, out))
+
+// The 18 four-symbol sums of a BACH burst against the 16 sequences, at eight offsets: out[16][8]
+DECT2_SIMD_BODY void bachLanesBody(const float* re, const float* im, const float* pr, const float* pi, const float* refRe, const float* refIm, float* out) {
+    Vec8f cr[18], ci[18], e = {}, a, b;
+    for (int i = 0; i < 18; i++) {
+        Vec8f sr = {}, si = {};
+        for (int k = 4 * i; k < 4 * i + 4; k++) {
+            DECT2_VEC_LOAD(a, re + k * kSps); DECT2_VEC_LOAD(b, im + k * kSps);
+            sr += a * pr[k] - b * pi[k];
+            si += a * pi[k] + b * pr[k];
+        }
+        cr[i] = sr; ci[i] = si;
+        e += sr * sr + si * si;
+    }
+    float en[kLanes], m[kLanes];
+    DECT2_VEC_STORE(en, e);
+    for (int j = 0; j < 16; j++) {
+        const float *rr = refRe + 18 * j, *ri = refIm + 18 * j;
+        Vec8f sr = {}, si = {};
+        for (int i = 0; i < 18; i++) { sr += cr[i] * rr[i] + ci[i] * ri[i]; si += ci[i] * rr[i] - cr[i] * ri[i]; }
+        sr = sr * sr + si * si;
+        DECT2_VEC_STORE(m, sr);
+        for (int l = 0; l < kLanes; l++) out[kLanes * j + l] = en[l] > 0 ? std::sqrt(m[l] / (18.f * en[l])) : 0;
+    }
+}
+DECT2_AVX2_DISPATCH(void, bachLanes, (const float* re, const float* im, const float* pr, const float* pi, const float* refRe, const float* refIm, float* out),
+                    (re, im, pr, pi, refRe, refIm, out))
+
+// z[k] turned by p0 + dp k: eight symbols at a time from one small table, the oscillator stepped between them in double precision
+void turn(std::vector<cf>& z, double p0, double dp) {
+    float tr[8], ti[8];
+    for (int l = 0; l < 8; l++) { tr[l] = (float)std::cos(dp * l); ti[l] = (float)std::sin(dp * l); }
+    const double dr = std::cos(8 * dp), di = std::sin(8 * dp);
+    double pr = std::cos(p0), pi = std::sin(p0);
+    float* v = reinterpret_cast<float*>(z.data());
+    for (size_t k = 0; k < z.size(); k += 8, v += 16) {
+        const float br = (float)pr, bi = (float)pi;
+        const int n = (int)std::min<size_t>(8, z.size() - k);
+        for (int l = 0; l < n; l++) {
+            const float c = br * tr[l] - bi * ti[l], s = br * ti[l] + bi * tr[l], a = v[2 * l], b = v[2 * l + 1];
+            v[2 * l] = a * c - b * s; v[2 * l + 1] = a * s + b * c;
+        }
+        const double q = pr * dr - pi * di;
+        pi = pr * di + pi * dr; pr = q;
+    }
+}
+
+// the angle of a point in the right half plane, to 2e-4 rad (the phase loop takes a fiftieth of it)
+inline float angleRight(float x, float y) {
+    const float ay = std::fabs(y), hi = std::max(x, ay), lo = std::min(x, ay);
+    if (!(hi > 0)) return 0;
+    const float r = lo / hi, s = r * r;
+    float a = ((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * r + r;
+    if (ay > x) a = 1.57079633f - a;
+    return y < 0 ? -a : a;
+}
+
 inline cf at(const std::vector<cf>& x, double pos) {
     if (pos < 0 || pos >= (double)x.size() - 1) return cf();
     const size_t i = (size_t)pos;
     const float f = (float)(pos - (double)i);
     return x[i] * (1 - f) + x[i + 1] * f;
+}
+
+void samplesAt(const std::vector<cf>& x, double pos, int n, float* re, float* im) {
+    if (pos >= 0 && pos + n + 1 < (double)x.size()) {
+        const size_t i = (size_t)pos;
+        lerpRun(reinterpret_cast<const float*>(x.data() + i), (float)(pos - (double)i), n, re, im);
+        return;
+    }
+    for (int i = 0; i < n; i++) { const cf v = at(x, pos + i); re[i] = v.real(); im[i] = v.imag(); }
 }
 
 } // namespace
@@ -160,28 +271,26 @@ std::vector<cf> bachBurst(int seq) {
 }
 
 float bachScore(const std::vector<cf>& x, double start, double cfoHintHz, int search, int* seq) {
+    constexpr int kSyms = 72;   // symbols 3 .. 74
+    struct Refs { float re[16][18], im[16][18]; };
+    static const Refs refs = [] {
+        Refs t;
+        for (int j = 0; j < 16; j++)
+            for (int i = 0; i < 18; i++) { const cf p = hpsk(kBachSeq[j][i]); t.re[j][i] = p.real(); t.im[j][i] = p.imag(); }
+        return t;
+    }();
     const double w = 2 * kPi * cfoHintHz / kSymRate;
+    float pr[kSyms], pi[kSyms];
+    for (int k = 0; k < kSyms; k++) { pr[k] = (float)std::cos(-w * (k + 3)); pi[k] = (float)std::sin(-w * (k + 3)); }
     float best = 0;
     int bs = 0;
-    for (int off = -search; off <= search; off++) {
-        cf c[18];
-        double e = 0;
-        for (int i = 0; i < 18; i++) {
-            cf acc;
-            for (int q = 0; q < 4; q++) {
-                const int k = 3 + 4 * i + q;
-                acc += at(x, start + off + (double)k * kSps) * cf((float)std::cos(-w * k), (float)std::sin(-w * k));
-            }
-            c[i] = acc;
-            e += std::norm(acc);
-        }
-        if (e <= 0) continue;
-        for (int j = 0; j < 16; j++) {
-            cf m;
-            for (int i = 0; i < 18; i++) m += c[i] * std::conj(hpsk(kBachSeq[j][i]));
-            const float sc = (float)(std::abs(m) / std::sqrt(18.0 * e));
-            if (sc > best) { best = sc; bs = j; }
-        }
+    float re[4 * kSyms + kLanes], im[4 * kSyms + kLanes], sc[16][kLanes];
+    for (int off = -search; off <= search; off += kLanes) {
+        samplesAt(x, start + off + 3.0 * kSps, 4 * kSyms + kLanes, re, im);
+        bachLanes(re, im, pr, pi, &refs.re[0][0], &refs.im[0][0], &sc[0][0]);
+        const int lanes = std::min(kLanes, search - off + 1);
+        for (int l = 0; l < lanes; l++)
+            for (int j = 0; j < 16; j++) if (sc[j][l] > best) { best = sc[j][l]; bs = j; }
     }
     if (seq) *seq = bs;
     return best;
@@ -264,29 +373,76 @@ std::vector<cf> fcchBurst() {
     return out;
 }
 
-float uwScore(const std::vector<cf>& x, double start, BurstType t, int search, int* bestOff) {
-    const BurstFormat& f = burstFormat(t);
-    // unique word reference symbols, grouped into contiguous segments (correlated separately: robust to a residual frequency error)
-    float best = 0; int bo = 0;
-    for (int off = -search; off <= search; off++) {
-        float num = 0, den = 0;
-        cf acc; int prev = -10, cnt = 0;
-        auto flush = [&]() { num += std::abs(acc); acc = cf(); };
-        for (size_t q = 0; q < f.uwSyms.size(); q++) {
-            const int k = f.uwSyms[q];
-            if (k != prev + 1 && cnt) flush();
-            prev = k; cnt++;
-            const cf y = at(x, start + off + (double)k * kSps);
-            acc += y * std::conj(f.uwRef[q]);
-            den += std::norm(y);
+namespace {
+
+const std::array<UwPlan, (size_t)BurstType::Count>& uwPlans() {
+    static const auto plans = [] {
+        std::array<UwPlan, (size_t)BurstType::Count> a;
+        for (size_t t = 0; t < a.size(); t++) {
+            const BurstFormat& f = burstFormat((BurstType)t);
+            UwPlan& u = a[t];
+            for (size_t q = 0; q < f.uwSyms.size(); q++) {
+                if (q == 0 || f.uwSyms[q] != f.uwSyms[q - 1] + 1) u.first[u.runs++] = f.uwSyms[q];
+                u.len[u.runs - 1]++;
+                u.refRe[q] = f.uwRef[q].real(); u.refIm[q] = f.uwRef[q].imag();
+            }
+            u.syms = (int)f.uwSyms.size();
         }
-        flush();
-        const float s = den > 0 ? num / std::sqrt(den * (float)f.uwSyms.size()) : 0;
-        // ties (a periodic unique word shifted by whole symbols) go to the expected time
-        if (s - 0.004f * (float)std::abs(off) > best - 0.004f * (float)std::abs(bo)) { best = s; bo = off; }
+        return a;
+    }();
+    return plans;
+}
+
+constexpr int kMaxUwSym = 9 * kSlotSyms + 1;   // the longest burst
+struct UwSamples { float re[kMaxUwSym * kSps + kLanes], im[kMaxUwSym * kSps + kLanes]; };   // from symbol 0 at the first offset
+
+void loadRun(const std::vector<cf>& x, double pos, int first, int len, UwSamples& s) {
+    const int i = first * kSps;
+    samplesAt(x, pos + i, (len - 1) * kSps + kLanes, s.re + i, s.im + i);
+}
+
+// the best of the scores at offsets from .. from + n - 1; ties (a periodic unique word shifted by whole symbols) go to the expected time
+void takeBest(const float* s, int from, int n, float& best, int& bo) {
+    for (int l = 0; l < n; l++) {
+        const int off = from + l;
+        if (s[l] - 0.004f * (float)std::abs(off) > best - 0.004f * (float)std::abs(bo)) { best = s[l]; bo = off; }
+    }
+}
+
+} // namespace
+
+float uwScore(const std::vector<cf>& x, double start, BurstType t, int search, int* bestOff) {
+    const UwPlan& u = uwPlans()[(size_t)t];
+    UwSamples y;
+    float best = 0, s[kLanes]; int bo = 0;
+    for (int off = -search; off <= search; off += kLanes) {
+        for (int r = 0; r < u.runs; r++) loadRun(x, start + off, u.first[r], u.len[r], y);
+        uwLanes(y.re, y.im, u, s);
+        takeBest(s, off, std::min(kLanes, search - off + 1), best, bo);
     }
     if (bestOff) *bestOff = bo;
     return best;
+}
+
+void uwScores(const std::vector<cf>& x, double start, float scores[(size_t)BurstType::Count]) {
+    constexpr int kSearch = 3;
+    const auto& plans = uwPlans();
+    // the runs of all types, those that overlap or touch joined
+    static const std::vector<std::pair<int, int>> runs = [&plans] {
+        std::vector<std::pair<int, int>> v, m;   // first symbol, one past the last
+        for (const UwPlan& u : plans) for (int r = 0; r < u.runs; r++) v.push_back({u.first[r], u.first[r] + u.len[r]});
+        std::sort(v.begin(), v.end());
+        for (const auto& e : v) { if (!m.empty() && e.first <= m.back().second) m.back().second = std::max(m.back().second, e.second); else m.push_back(e); }
+        return m;
+    }();
+    UwSamples y;
+    for (const auto& [a, b] : runs) loadRun(x, start - kSearch, a, b - a, y);
+    for (size_t t = 0; t < plans.size(); t++) {
+        float s[kLanes]; int bo = 0;
+        uwLanes(y.re, y.im, plans[t], s);
+        scores[t] = 0;
+        takeBest(s, -kSearch, 2 * kSearch + 1, scores[t], bo);
+    }
 }
 
 BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int search, float minCorr, double cfoHintHz, bool atStart) {
@@ -308,9 +464,13 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
     // symbols, pi/4 rotation removed
     std::vector<cf> z((size_t)nsym);
     std::vector<char> active((size_t)nsym, 0);
+    static const std::array<cf, 8> unturn = [] {
+        std::array<cf, 8> a;
+        for (int k = 0; k < 8; k++) a[(size_t)k] = cf((float)std::cos(-kPi / 4 * k), (float)std::sin(-kPi / 4 * k));
+        return a;
+    }();
     for (int k = 0; k < nsym; k++) {
-        const double ph = -kPi / 4 * (k & 7);
-        z[(size_t)k] = at(x, s0 + (double)k * kSps) * cf((float)std::cos(ph), (float)std::sin(ph));
+        z[(size_t)k] = at(x, s0 + (double)k * kSps) * unturn[(size_t)(k & 7)];
         if (f.bpsk) active[(size_t)k] = k < len && f.map[(size_t)k] != -1;
         else {
             const int h1 = 2 * k - 1, h2 = 2 * k;
@@ -319,7 +479,7 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
     }
     // frequency error: the hint (the carrier's tracked offset), then the phase slope between the unique word segments
     double w = 2 * kPi * cfoHintHz / kSymRate;   // rad per symbol
-    for (int k = 0; k < nsym; k++) z[(size_t)k] *= cf((float)std::cos(-w * k), (float)std::sin(-w * k));
+    if (w != 0) turn(z, 0, -w);
     {
         std::vector<double> kc, phs, wt;
         cf acc; double ks = 0; int cnt = 0, prev = -10;
@@ -345,7 +505,7 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
             double num = 0, den2 = 0;
             for (size_t i = 0; i < kc.size(); i++) { num += wt[i] * (kc[i] - km) * (phs[i] - pm); den2 += wt[i] * (kc[i] - km) * (kc[i] - km); }
             const double dw = den2 > 0 ? num / den2 : 0;
-            for (int k = 0; k < nsym; k++) z[(size_t)k] *= cf((float)std::cos(-dw * k), (float)std::sin(-dw * k));
+            turn(z, 0, -dw);
             w += dw;
         }
     }
@@ -353,15 +513,14 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
     // phase from the unique word
     cf acc;
     for (size_t q = 0; q < f.uwSyms.size(); q++) acc += z[(size_t)f.uwSyms[q]] * std::conj(f.uwRef0[q]);
-    float A = std::abs(acc) / (float)std::max<size_t>(1, f.uwSyms.size());
+    const float A = std::abs(acc) / (float)std::max<size_t>(1, f.uwSyms.size());
     if (A <= 0) return r;
-    cf rot = std::conj(acc) / std::abs(acc);
+    const cf rot = std::conj(acc) / std::abs(acc);
     {
         // decision-directed refinement over the whole burst: the unique word segments are short (3 symbols at the ends of a 6-slot burst), so
         // their phase slope is noisy at low SNR. Every symbol against its decision (the unique word against its reference), in windows of
         // 24 symbols: a phase per window, a weighted straight line through them, twice.
         for (int k = 0; k < nsym; k++) z[(size_t)k] *= rot / A;
-        rot = cf(1, 0);
         std::vector<int> uwAtSym((size_t)nsym, -1);
         for (size_t q = 0; q < f.uwSyms.size(); q++) uwAtSym[(size_t)f.uwSyms[q]] = (int)q;
         for (int it = 0; it < 2; it++) {
@@ -393,25 +552,28 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
             double num = 0, den2 = 0;
             for (size_t i = 0; i < kc.size(); i++) { num += wt[i] * (kc[i] - km) * (phs[i] - pm); den2 += wt[i] * (kc[i] - km) * (kc[i] - km); }
             const double dw = den2 > 0 ? num / den2 : 0;
-            for (int k = 0; k < nsym; k++) { const double p = pm + dw * (k - km); z[(size_t)k] *= cf((float)std::cos(-p), (float)std::sin(-p)); }
+            turn(z, -(pm - dw * km), -dw);
             w += dw;
         }
-        A = 1;
     }
     // decision-directed phase tracking (first order), and the error vector. A light touch: the fit above has the phase already, and at low SNR
     // a faster loop follows wrong decisions (0.02 against 0.05: about 2% more blocks at Es/N0 0 - 2 dB over a range of frequency errors, with
     // and without oscillator phase noise)
-    double ph = 0, err2 = 0; int nerr = 0;
+    double err2 = 0; int nerr = 0;
+    double pr = 1, pi = 0;   // the correction so far, as a phasor
     const double g = 0.02;
     for (int k = 0; k < nsym; k++) {
-        cf v = z[(size_t)k] * rot * cf((float)std::cos(ph), (float)std::sin(ph)) / A;
+        cf v = z[(size_t)k] * cf((float)pr, (float)pi);
         z[(size_t)k] = v;
         if (!active[(size_t)k]) continue;
         cf dec;
         if (f.bpsk) dec = cf(v.real() >= 0 ? 1.f : -1.f, 0);
         else dec = std::fabs(v.real()) >= std::fabs(v.imag()) ? cf(v.real() >= 0 ? 1.f : -1.f, 0) : cf(0, v.imag() >= 0 ? 1.f : -1.f);
-        const double e = std::arg(v * std::conj(dec));
-        ph -= g * e;
+        const cf toward = v * std::conj(dec);   // (its nearest point: always in the right half plane)
+        const double e = angleRight(toward.real(), toward.imag());
+        const double dp = -g * e, c = 1 - 0.5 * dp * dp, s = dp - dp * dp * dp / 6;   // |dp| < 0.032: exact to 1e-7
+        const double q = pr * c - pi * s;
+        pi = pr * s + pi * c; pr = q;
         err2 += std::norm(v - dec); nerr++;
     }
     const double evm2 = nerr ? err2 / nerr : 1;

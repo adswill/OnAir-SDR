@@ -447,7 +447,7 @@
     <string name="tv_status_lost_before">, lost before the player %1$d</string>
     <string name="tv_status_stream_gaps">, stream gaps %1$d</string>
     <string name="usb_no_host">This phone has no USB host (OTG) support. Use a network radio (rtl_tcp, SpyServer, KiwiSDR) instead.</string>
-    <string name="usb_no_supported">No supported radio is plugged in.\n\nConnect an RTL-SDR, HackRF or Airspy through a USB OTG adapter. Android then asks whether OnAir SDR may use it.\n\nSDRplay radios cannot be used on Android (their driver does not exist for it).</string>
+    <string name="usb_no_supported">No supported radio is plugged in.\n\nConnect an RTL-SDR, HackRF, Airspy or PlutoSDR through a USB OTG adapter. Android then asks whether OnAir SDR may use it.\n\nSDRplay radios cannot be used on Android (their driver does not exist for it).</string>
     <string name="usb_status_ready">Ready</string>
     <string name="usb_status_needs_permission">Tap to allow OnAir SDR to use it</string>
     <string name="usb_status_asking">Waiting for your answer in Android\'s dialog</string>
@@ -488,4 +488,11 @@
     <string name="usb_msg_not_switched">The PortaPack did not switch. Tap HackRF on its own screen instead.</string>
     <string name="usb_note_portapack">A HackRF running its own screen: switch it to HackRF mode</string>
     <string name="usb_note_mirics_rsp1a">OnAir SDR\'s own driver, untested on hardware: please report whether it works (issue #1049)</string>
+    <string name="usb_note_pluto">Tuning range and gain are read from the board once opened (USB IIO)</string>
+    <string name="pluto_usb_lost">Android closed the USB connection to the PlutoSDR. Unplug it, plug it in again, then press Start.</string>
+    <string name="pluto_stopping">The PlutoSDR is still stopping. Press Start again in a moment.</string>
+    <string name="pluto_not_streaming">The PlutoSDR sent no signal. Check the OTG cable and its power, and close other apps that use it.</string>
+    <string name="pluto_not_tuned">The PlutoSDR cannot tune to the frequency you chose: this board covers %1$s to %2$s MHz.</string>
+    <string name="pluto_too_slow">Only %1$s of %2$s million samples per second arrive from the PlutoSDR over USB, so reception has gaps. Choose a lower sample rate, or try another cable or adapter.</string>
+    <string name="pluto_stopped">The PlutoSDR stopped: %1$s. Check the cable and its power, then press Start again.</string>
 </resources>

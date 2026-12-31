@@ -10,7 +10,8 @@ import io.github.adswill.onair.OnAirNative
  * descriptors, network radios, the pushed sound-card input.
  *
  * THREADING: like [OnAirNative], call these only inside ReceiverEngine blocks (data/RadioRepository does), except [nativeAudioPush],
- * which the recording thread of audio/SoundCardInput calls (the push buffer has its own lock and touches nothing else).
+ * which the recording thread of audio/SoundCardInput calls (the push buffer has its own lock and touches nothing else), and the
+ * nativePluto functions, which the threads of usb/pluto/PlutoSdr call (they have their own locks too).
  */
 object RadioNative {
     /** The library is the same one: loaded by [OnAirNative]. */
@@ -25,4 +26,11 @@ object RadioNative {
     external fun nativeNetSpec(type: Int, host: String, port: Int, remote: String): String
     external fun nativeAudioConfigure(rate: Int, seconds: Double)
     external fun nativeAudioPush(samples: FloatArray, frames: Int): Int
+    external fun nativePlutoConfigure(rate: Int, centerHz: Double, gainDb: Double, agc: Boolean)
+    external fun nativePlutoAgc(on: Boolean)
+    external fun nativePlutoControl(): String
+    /** Interleaved signed 16-bit I and Q, full scale 32768; [length] counts values. */
+    external fun nativePlutoPush(samples: ShortArray, length: Int): Int
+    /** What the opened board covers, for the radio list and the gain slider; [name] is the one given to [nativeUsbAttach]. */
+    external fun nativePlutoReport(name: String, minHz: Double, maxHz: Double, maxRate: Double, gainMin: Double, gainMax: Double)
 }

@@ -180,6 +180,14 @@ int main() {
         CHECK(r.st.level == 4 && r.good > 1500 && r.bad == 0 && r.gaps == 0 && r.st.codewordsBad == 0 && r.st.mod == kTdm16apsk, "16APSK round trip");
     }
     {
+        // a carrier so far off that the blocks of 20 symbols of the first estimate turn by more than half a cycle
+        TdmParams p; p.mod = kTdmQpsk; p.pat = 4; p.bwMhz = 5; p.ofdmGuard = 3; p.rollIdx = 1;
+        const double cfo = 0.0265 * p.symbolRate();
+        const Run r = run(p, 6e6, 8.0, cfo, 5, 0.9, false);
+        report("QPSK 1/3, 5 MHz, 8 dB, carrier 0.0265 cycle/symbol off", r);
+        CHECK(r.st.level == 4 && r.good > 500 && r.bad == 0 && std::fabs(r.st.cfoHz - cfo) < 200, "carrier far off: level %d, %+.0f Hz", r.st.level, r.st.cfoHz);
+    }
+    {
         // early/late interleaver (2 x 24 taps): a 50 ms blockage is repaired; without the long interleaver it is not
         TdmParams p; p.mod = kTdmQpsk; p.pat = 4; p.bwMhz = 5; p.ofdmGuard = 3; p.rollIdx = 0;
         p.ti.commonMultiplier = 2; p.ti.lateTaps = 24; p.ti.slices = 2; p.ti.sliceDistance = 1; p.ti.nonLateIncrement = 1;

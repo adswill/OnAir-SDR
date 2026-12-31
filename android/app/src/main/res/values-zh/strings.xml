@@ -417,7 +417,7 @@
     <string name="tv_status_lost_before">，播放器前丢失 %1$d</string>
     <string name="tv_status_stream_gaps">，流间隙 %1$d</string>
     <string name="usb_no_host">此手机不支持 USB 主机（OTG）。请改用网络电台（rtl_tcp、SpyServer、KiwiSDR）。</string>
-    <string name="usb_no_supported">未插入受支持的电台。\n\n请通过 USB OTG 转接头连接 RTL-SDR、HackRF 或 Airspy。Android 随后会询问是否允许 OnAir SDR 使用它。\n\nSDRplay 电台无法在 Android 上使用（没有适用于 Android 的驱动）。</string>
+    <string name="usb_no_supported">未插入受支持的电台。\n\n请通过 USB OTG 转接头连接 RTL-SDR、HackRF、Airspy 或 PlutoSDR。Android 随后会询问是否允许 OnAir SDR 使用它。\n\nSDRplay 电台无法在 Android 上使用（没有适用于 Android 的驱动）。</string>
     <string name="usb_status_ready">已就绪</string>
     <string name="usb_status_needs_permission">点击允许 OnAir SDR 使用</string>
     <string name="usb_status_asking">正在等待您在 Android 对话框中的回答</string>
@@ -458,4 +458,11 @@
     <string name="usb_msg_not_switched">PortaPack 未切换。请改在其自身屏幕上点按 HackRF。</string>
     <string name="usb_note_portapack">正在运行自身界面的 HackRF：请切换到 HackRF 模式</string>
     <string name="usb_note_mirics_rsp1a">OnAir SDR 自带驱动，未经硬件测试：请反馈是否可用（issue #1049）</string>
+    <string name="usb_note_pluto">调谐范围和增益在打开后从设备读取（USB IIO）</string>
+    <string name="pluto_usb_lost">Android 关闭了与 PlutoSDR 的 USB 连接。请拔下后重新插入，然后按“开始”。</string>
+    <string name="pluto_stopping">PlutoSDR 仍在停止中。请稍后再次按“开始”。</string>
+    <string name="pluto_not_streaming">PlutoSDR 没有送出信号。请检查 OTG 线缆和供电，并关闭其他正在使用它的应用。</string>
+    <string name="pluto_not_tuned">PlutoSDR 无法调谐到所选频率：此设备的范围是 %1$s 至 %2$s MHz。</string>
+    <string name="pluto_too_slow">PlutoSDR 通过 USB 每秒只传来 %1$s 百万个采样（应为 %2$s 百万个），因此接收会有中断。请选择较低的采样率，或更换线缆或转接头。</string>
+    <string name="pluto_stopped">PlutoSDR 已停止：%1$s。请检查线缆和供电，然后再次按“开始”。</string>
 </resources>

@@ -136,6 +136,8 @@ struct TdmStatus {
     size_t tiBytes = 0;
     bool tiTooLarge = false;
     int rateCandidate = -1;     // automatic symbol rate: the row of table 5.13 in use
+    long rateMoves = 0;         // and how often it went on to the next row
+    double heldSeconds = 0;     // how long the pilot fields have been missing while the slots are held
 };
 
 class TdmReceiver {
@@ -145,6 +147,9 @@ public:
     // input rate and channel width; the symbol rate is searched over the 12 rows of table 5.13 for that width unless set
     void configure(double fs, double bwMhz);
     void setSymbolRate(double symPerSec);       // 0: automatic
+    // Start the automatic search at this row of table 5.13 (a symbol rate of symbolRates()) and give it this much longer than the others
+    void listen(int row, double seconds);
+    const std::vector<std::pair<double, double>>& symbolRates() const;   // the rows searched: symbol rate and roll-off
     void setGoldCode(int n);                    // PL scrambling code number (default 0)
     void setPacketCallback(std::function<void(const uint8_t* pkts, size_t count)> cb);
     void reset();

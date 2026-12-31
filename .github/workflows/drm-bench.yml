@@ -22,6 +22,7 @@ env:
   CCACHE_PCH_EXTSUM: "1"   # precompiled headers whose objects the cache can share (Linux; tools/ci_pch_sum.py)
   CCACHE_COMPRESS: "true"
   CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+  CCACHE_COMMENTS: "true"   # a precompiled header from before a change of comments does not match the header any more
 jobs:
   build:
     name: Build drmtool

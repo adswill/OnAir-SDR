@@ -19,7 +19,7 @@ static double since(Clock::time_point t) { return std::chrono::duration<double>(
 
 // a source whose end takes as long as `gate` says
 static std::atomic<bool> gate{false};
-static std::atomic<int> ended{0}, alive{0};
+static std::atomic<int> sourcesEnded{0}, alive{0};
 class SlowEnd : public IqSource {
 public:
     explicit SlowEnd(bool later) : later_(later) { alive++; }
@@ -27,7 +27,7 @@ public:
     bool start(const TuneSettings& s, IqRing&, std::string&) override { rate_ = s.sampleRate; return true; }
     void stop() override {
         if (later_) while (!gate) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        ended++;
+        sourcesEnded++;
     }
     bool stopLater() override { return later_; }
     bool retune(const TuneSettings&, std::string&) override { return true; }
@@ -55,14 +55,14 @@ int main() {
         for (int i = 0; i < 2; i++) {
             CHECK(e->start(dev, tune, FileOptions{}), "start %d", i + 1);
             e->stop();
-            CHECK(!gate && ended == 0, "stop %d waited for the source", i + 1);
+            CHECK(!gate && sourcesEnded == 0, "stop %d waited for the source", i + 1);
         }
         CHECK(e->start(dev, tune, FileOptions{}), "the start beside the sources that still end");
         e->stop();
-        CHECK(ended == 1 && alive == 2, "an ordinary source is stopped at once: %d ended, %d there", ended.load(), alive.load());
+        CHECK(sourcesEnded == 1 && alive == 2, "an ordinary source is stopped at once: %d ended, %d there", sourcesEnded.load(), alive.load());
         through = true;
         e.reset();
-        CHECK(ended == 3 && alive == 0, "the engine went before its sources: %d ended, %d there", ended.load(), alive.load());
+        CHECK(sourcesEnded == 3 && alive == 0, "the engine went before its sources: %d ended, %d there", sourcesEnded.load(), alive.load());
         guard.join();
         setTestSourceFactory(nullptr);
     }

@@ -23,6 +23,7 @@
 #include "dect2/source/gain.h"
 #include "dect2/source/iq_file.h"
 #include "dect2/engine/mode_tuning.h"
+#include "dect2/engine/rate_choice.h"
 #include "dect2/engine/mode_registry.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/remote_api.h"
@@ -159,6 +160,8 @@ void applyModeTuning(Bridge& b, double wantRate) {
         if (b.sub) applySubModeSynth(t.synth, *b.sub);
         break;
     }
+    // a PlutoSDR runs no faster than its USB link carries when the mode works at that rate; one that needs more keeps its own
+    if (b.dev.board == "pluto-push") t.sampleRate = linkRateFor(b.dev, t, t.sampleRate, minSampleRateFor(b.std, b.std == 6 ? t.isdbtBwMhz : t.bandwidthMhz));
     if (wantRate > 0) t.sampleRate = wantRate;
 }
 
@@ -179,6 +182,8 @@ std::vector<RadioSetting> hackrfStageSettings() {
 // A SpyServer advertises discrete IQ rates at HELLO. Before that its desktop defaults
 // describe an Airspy R2, so leave the phone's controls empty until a probe or start.
 std::string tunerCaps(const DeviceInfo& d, const SpyServerStatus& spy) {
+    // a PlutoSDR runs at any rate, but only these arrive whole over its USB 2 cable: the list offers no faster one
+    if (d.board == "pluto-push") return ",\"sampleRates\":[500000,1000000,2000000,2400000,3000000,4000000,5000000,6000000]";
     // a radio with fixed rates only (HydraSDR 2.5, 5 and 10, Airspy): its own list instead of the usual one, which lacks 2.5 and 5 (#1098)
     bool fixed = d.board != "spyserver" && !d.rateRanges.empty();
     for (const auto& r : d.rateRanges) fixed = fixed && r.first == r.second && r.first > 0;
@@ -469,7 +474,7 @@ FN(jboolean, nativeSpectrum)(JNIEnv* e, jobject, jfloatArray out, jdoubleArray m
     e->SetFloatArrayRegion(out, 0, m, v.data());
     const double md[4] = {b.eng.captureCentreHz(), b.eng.sampleRate(), f.stats.rmsDbfs, f.stats.clipFraction};
     e->SetDoubleArrayRegion(meta, 0, 4, md);
-    if (b.agcOn && b.eng.running() && b.dev.isGeneric()) {
+    if (b.agcOn && b.eng.running() && b.dev.isGeneric() && b.dev.board != "pluto-push") {   // a PlutoSDR's AGC runs on the board
         if (b.dev.board == "spyserver" && (b.gainMax == 0 || !spyServerStatus(b.dev).canControl)) return JNI_TRUE;
         GainSetting g = genericGain((int)std::lround(b.tune.gainDb), b.gainMax);
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();

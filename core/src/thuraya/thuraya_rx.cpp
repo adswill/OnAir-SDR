@@ -11,6 +11,7 @@
 #include "dect2/nr/nr_phy.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/results/results_io.h"
 #include <algorithm>
 #include <array>
@@ -41,6 +42,42 @@ double agreement(const Soft& soft, const Bits& bits) {
     for (size_t i = 0; i < soft.size(); i++) a += ((soft[i] > 0) == (bits[i] == 0));
     return (double)a / (double)soft.size();
 }
+
+// ---- the loops that run on every sample ----
+// |X|^2 of one FFT added to the running sum
+DECT2_SIMD_BODY void addPowerBody(const float* __restrict re, const float* __restrict im, float* __restrict acc, int n) {
+    for (int i = 0; i < n; i++) acc[i] += re[i] * re[i] + im[i] * im[i];
+}
+DECT2_AVX2_DISPATCH(void, addPower, (const float* re, const float* im, float* acc, int n), (re, im, acc, n))
+
+// bins times the channel filter
+DECT2_SIMD_BODY void mulBinsBody(const float* __restrict xr, const float* __restrict xi, const float* __restrict hr, const float* __restrict hi,
+                                 float* __restrict yr, float* __restrict yi, int n) {
+    for (int i = 0; i < n; i++) { yr[i] = xr[i] * hr[i] - xi[i] * hi[i]; yi[i] = xr[i] * hi[i] + xi[i] * hr[i]; }
+}
+DECT2_AVX2_DISPATCH(void, mulBins, (const float* xr, const float* xi, const float* hr, const float* hi, float* yr, float* yi, int n),
+                    (xr, xi, hr, hi, yr, yi, n))
+
+// The matched filter: symmetric taps (2 half + 1, h[half] the middle), 16 outputs at a time, each tap pair one addition and one
+// multiplication. Output i is centred on re[i + half]; reads up to 15 samples past the last one needed and writes whole groups of 16.
+constexpr int kFirGroup = 16;
+DECT2_SIMD_BODY void matchedFilterBody(const float* x, const float* h, int half, int n, float* out) {
+    for (int i = 0; i < n; i += kFirGroup) {
+        const float* p = x + i;
+        Vec8f a, b, c, d;
+        DECT2_VEC_LOAD(a, p + half); DECT2_VEC_LOAD(b, p + half + 8);
+        a *= h[half]; b *= h[half];
+        for (int k = 0; k < half; k++) {
+            const float g = h[k];
+            DECT2_VEC_LOAD(c, p + k); DECT2_VEC_LOAD(d, p + 2 * half - k);
+            a += (c + d) * g;
+            DECT2_VEC_LOAD(c, p + k + 8); DECT2_VEC_LOAD(d, p + 2 * half - k + 8);
+            b += (c + d) * g;
+        }
+        DECT2_VEC_STORE(out + i, a); DECT2_VEC_STORE(out + i + 8, b);
+    }
+}
+DECT2_AVX2_DISPATCH(void, matchedFilter, (const float* x, const float* h, int half, int n, float* out), (x, h, half, n, out))
 
 constexpr int kFcchPeriod = 8 * kFrameSamples;   // the FCCH repeats every 8 frames
 constexpr int kAcqPeriods = 3;                   // acquisition folds this many repeats (about 1 s of signal)
@@ -276,11 +313,13 @@ struct Chan {
     std::vector<cf> rsOut;
     double ncoPh = 0;
     double cfoHz = 0;            // removed by the NCO on top of residHz
-    std::vector<cf> hist;        // matched filter history
+    std::vector<float> mixRe, mixIm;   // mixed samples for the matched filter: its history (one filter length less one), then the new ones
     std::vector<cf> buf;         // matched-filtered samples at 93.6 kHz
     int64_t base = 0;            // absolute index of buf[0]
+    int64_t oldest = 0;          // absolute index of the oldest sample still to be used (those before it wait to be dropped)
     int64_t t0 = 0;              // absolute index of this carrier's first sample
     int64_t produced = 0;
+    void dropAll() { base += (int64_t)buf.size(); oldest = base; buf.clear(); }
     // state
     int role = 0;
     bool locked = false;
@@ -330,15 +369,20 @@ struct ThurayaReceiver::Impl {
     // channeliser
     int NF = 0, M = 0, H = 0;
     double binHz = 0, fo = 0;
-    std::unique_ptr<Fft> fftBig, fftSmall;
-    std::vector<cf> inBuf, work, small;
+    int log2NF = 0, log2M = 0;
+    std::vector<cf> inBuf, chanOut;
+    std::vector<float> workRe, workIm, chRe, chIm, firRe, firIm;   // the capture's spectrum, one channel's bins, the matched filter's output
     size_t inFill = 0;
-    std::vector<cf> Hf;          // channel filter over M bins (with the delay)
+    std::vector<float> HfRe, HfIm;   // channel filter over M bins (with the delay)
     int64_t blocks = 0;
     double absPos = 0;           // absolute 93.6 kHz sample count of the channel streams
     // spectrum
     std::vector<double> psd;
     int psdN = 0;
+    std::vector<float> psdSum;   // the FFTs since the last flushPsd()
+    int psdSumN = 0;
+    double scanFrom = 0;         // no scan before this time: the level jumped, the average holds too few FFTs (their noise would pass for carriers)
+    double postponedAt = 0;      // when the first of these jumps in a row came
     double gridShift = 0;        // measured offset of the carrier grid (receiver frequency error), Hz
     bool gridKnown = false;
     double gridCand = 1e9;       // a better grid offset seen in the last scan (it is taken when the next scan agrees)
@@ -471,38 +515,68 @@ struct ThurayaReceiver::Impl {
         while (M < NF && binHz * M < 100e3) M <<= 1;
         H = NF / 2;
         fo = binHz * M;
-        fftBig = std::make_unique<Fft>(NF);
-        fftSmall = std::make_unique<Fft>(M);
+        for (log2NF = 0; (1 << log2NF) < NF;) log2NF++;
+        for (log2M = 0; (1 << log2M) < M;) log2M++;
         inBuf.assign((size_t)NF, cf());
-        work.assign((size_t)NF, cf());
-        small.assign((size_t)M, cf());
+        for (auto* v : {&workRe, &workIm, &psdSum}) v->assign((size_t)NF, 0.f);
+        for (auto* v : {&chRe, &chIm, &HfRe, &HfIm}) v->assign((size_t)M, 0.f);
+        chanOut.assign((size_t)(M / 2), cf());
         // channel filter: flat to 18 kHz, raised-cosine to zero at 36 kHz, delayed by M / 4 output samples (overlap-save validity)
-        Hf.assign((size_t)M, cf());
         for (int j = -M / 2; j < M / 2; j++) {
             const double f = std::fabs(j * binHz);
             double g = f <= 18e3 ? 1 : f >= 36e3 ? 0 : 0.5 + 0.5 * std::cos(kPi * (f - 18e3) / 18e3);
             const double ph = -2 * kPi * j * 0.25;
-            Hf[(size_t)((j + M) % M)] = cf((float)(g * std::cos(ph) / NF), (float)(g * std::sin(ph) / NF));
+            HfRe[(size_t)((j + M) % M)] = (float)(g * std::cos(ph) / NF);
+            HfIm[(size_t)((j + M) % M)] = (float)(g * std::sin(ph) / NF);
         }
         psd.assign((size_t)NF, 0.0);
         resetState();
     }
 
     void resetState() {
-        inFill = 0; blocks = 0; absPos = 0; psdN = 0;
-        std::fill(psd.begin(), psd.end(), 0.0);
+        inFill = 0; blocks = 0; absPos = 0;
+        clearPsd();
         chans.clear();
-        now = 0; nextScan = kScanSec; nextPublish = kPublishSec;
+        // the receiver's clock runs on: the results that stay (events, minutes of activity, satellite tracks, unknown messages) hold its times
+        nextScan = now + kScanSec; nextPublish = now + kPublishSec;
+        lastBcchOk = -100;
         gridKnown = false; gridShift = 0; gridCand = 1e9; addDb = 0.6f;
         noLockUntil.clear();
         pendingAssign.clear(); shiftVotes.clear(); chanShift = 0; invert = false; invertFlips = 0; mirrorProven = false;
         otherSeen.clear(); wideRanges.clear(); std::fill(std::begin(gpsWarned), std::end(gpsWarned), false); segSeen.clear(); accessNoted.clear(); nb.active = false; nb.buf.clear(); nbTried.clear(); nbQueue.clear(); nrp.active = false; nrp.buf.clear(); nrTried.clear(); bp.active = false; bp.buf.clear(); bp.pre.clear(); bpTried.clear();
     }
 
-    // a new frequency: the averaged spectrum, the carriers, the grid, the other signals and the probes (and which offsets were probed)
+    void clearPsd() {
+        std::fill(psd.begin(), psd.end(), 0.0); psdN = 0;
+        std::fill(psdSum.begin(), psdSum.end(), 0.f); psdSumN = 0;
+    }
+
+    // Bursts that come again and again (a radar) must not put the scan off for ever: two scans' time in all, until none came for as long
+    void postponeScan() {
+        if (now >= scanFrom + 2 * kScanSec) postponedAt = now;
+        scanFrom = std::min(now + kScanSec, postponedAt + 2 * kScanSec);
+    }
+
+    // the FFTs added up since the last call go into the average: a running mean, then an average over about 2 s
+    void flushPsd() {
+        if (psdSumN == 0) return;
+        const double sc = 1.0 / ((double)NF * NF * psdSumN);
+        // 40 dB under the average: that holds a burst of interference (or an old gain), which would hide every carrier for many seconds while
+        // it fades. The average starts again. (Nothing at all is a gap in the input, not a new level.)
+        double fresh = 0, held = 0;
+        for (int i = 0; i < NF; i++) { fresh += (double)psdSum[(size_t)i] * sc; held += psd[(size_t)i]; }
+        if (fresh > 0 && fresh * 1e4 < held) { std::fill(psd.begin(), psd.end(), 0.0); psdN = 0; postponeScan(); }
+        else if (psdN > 0 && held > 0 && fresh > held * 1e4) postponeScan();   // such a burst begins
+        psdN += psdSumN;
+        const double a = std::min(1.0, psdSumN * std::max(1.0 / psdN, (H / fs) / 2.0));
+        for (int i = 0; i < NF; i++) psd[(size_t)i] += a * ((double)psdSum[(size_t)i] * sc - psd[(size_t)i]);
+        std::fill(psdSum.begin(), psdSum.end(), 0.f); psdSumN = 0;
+    }
+
+    // a new frequency or signal offset: the averaged spectrum, the carriers, the grid, the other signals and the probes (and which offsets were probed)
     // belonged to the old one. Results (beams, events, satellite tracks) stay.
     void dialChanged() {
-        std::fill(psd.begin(), psd.end(), 0.0); psdN = 0;
+        clearPsd();
         chans.clear();
         gridKnown = false; gridShift = 0; gridCand = 1e9;
         noLockUntil.clear(); pendingAssign.clear(); shiftVotes.clear(); chanShift = 0;
@@ -568,7 +642,7 @@ struct ThurayaReceiver::Impl {
     struct NrProbe { bool active = false; double lo = 0, hi = 0; std::vector<cf32> buf; } nrp;
     std::vector<double> nrTried;
     void nrFeed(const cf32* x, size_t n) {
-        for (size_t i = 0; i < n && nrp.buf.size() < (size_t)(0.1 * fs); i++) nrp.buf.push_back(invert ? std::conj(x[i]) : x[i]);
+        nrp.buf.insert(nrp.buf.end(), x, x + (long)std::min(n, (size_t)(0.1 * fs) - nrp.buf.size()));
         if (nrp.buf.size() < (size_t)(0.1 * fs)) return;
         nrp.active = false;
         const double absLo = dialHz + nrp.lo - sigOff, absHi = dialHz + nrp.hi - sigOff;
@@ -617,8 +691,7 @@ struct ThurayaReceiver::Impl {
         const std::complex<double> step(std::cos(w), std::sin(w));
         std::complex<double> rot(std::cos(bp.ph), std::sin(bp.ph));
         for (size_t i = 0; i < n; i++) {
-            const cf32 v = invert ? std::conj(x[i]) : x[i];
-            m[i] = v * cf32((float)rot.real(), (float)rot.imag());
+            m[i] = x[i] * cf32((float)rot.real(), (float)rot.imag());
             rot *= step;
         }
         bp.ph = std::remainder(bp.ph + w * (double)n, 2 * kPi);
@@ -670,8 +743,7 @@ struct ThurayaReceiver::Impl {
         const std::complex<double> step(std::cos(w), std::sin(w));
         std::complex<double> rot(std::cos(nb.ph), std::sin(nb.ph));
         for (size_t i = 0; i < n; i++) {
-            const cf32 v = invert ? std::conj(x[i]) : x[i];
-            m[i] = v * cf32((float)rot.real(), (float)rot.imag());
+            m[i] = x[i] * cf32((float)rot.real(), (float)rot.imag());
             rot *= step;
         }
         nb.ph = std::remainder(nb.ph + w * (double)n, 2 * kPi);
@@ -916,7 +988,8 @@ struct ThurayaReceiver::Impl {
     }
 
     void scanChannels() {
-        if (psdN == 0) return;
+        flushPsd();
+        if (psdN == 0 || now < scanFrom) return;
         // the grid offset (the receiver's frequency error): the shift that puts the most power into the channel centres
         bool locked = false;
         for (auto& c : chans) if (c->locked && c->role == 1) locked = true;
@@ -967,7 +1040,7 @@ struct ThurayaReceiver::Impl {
             } else gridCand = 1e9;
             gridKnown = gridKnown || clear;
             if (std::fabs(gridShift - saved) > 1.0)
-                for (auto& c : chans) if (!c->locked) { retune(*c); c->base += (int64_t)c->buf.size(); c->buf.clear(); }   // old samples were mixed elsewhere
+                for (auto& c : chans) if (!c->locked) { retune(*c); c->dropAll(); }   // old samples were mixed elsewhere
         }
         int k0, k1; gridRange(k0, k1);
         std::vector<std::pair<double, int>> pw;
@@ -1044,7 +1117,7 @@ struct ThurayaReceiver::Impl {
         retune(*c);
         c->rs.configure(fo, kChanRate, 8);
         c->t0 = (int64_t)std::llround(absPos);
-        c->base = c->t0;
+        c->base = c->oldest = c->t0;
         c->snrDb = snr; c->lastActiveSec = now;
         c->nextAcqSec = now + 0.4;
         chans.push_back(std::move(c));
@@ -1057,16 +1130,19 @@ struct ThurayaReceiver::Impl {
     }
 
     // ---- input ----
+    // a sample as it is used: one that is not a number, or so large that sums of its square would overflow, counts as silence
+    static cf32 usable(cf32 v) {
+        const float p = v.real() * v.real() + v.imag() * v.imag();
+        return p <= 1e20f ? v : cf32(0.f, 0.f);   // (false for a value that is not a number, and for a square that overflowed)
+    }
+
     void feed(const cf32* x, size_t n) {
         if (!isReady) return;
-        if (nb.active) nbFeed(x, n);
-        if (nrp.active) nrFeed(x, n);
-        if (bp.active) bpFeed(x, n);
         while (n > 0) {
             const size_t need = (size_t)NF - inFill;
             const size_t take = std::min(need, n);
-            if (invert) for (size_t i = 0; i < take; i++) inBuf[inFill + i] = std::conj(x[i]);
-            else std::copy(x, x + take, inBuf.begin() + (long)inFill);
+            if (invert) for (size_t i = 0; i < take; i++) inBuf[inFill + i] = std::conj(usable(x[i]));
+            else for (size_t i = 0; i < take; i++) inBuf[inFill + i] = usable(x[i]);
             inFill += take; x += take; n -= take;
             if (inFill == (size_t)NF) {
                 block();
@@ -1077,13 +1153,21 @@ struct ThurayaReceiver::Impl {
     }
 
     void block() {
-        std::copy(inBuf.begin(), inBuf.end(), work.begin());
-        fftBig->forward(work.data());
-        psdN++;
-        const double a = std::max(1.0 / psdN, (H / fs) / 2.0);   // a running mean, then an average over about 2 s
-        for (int i = 0; i < NF; i++) psd[(size_t)i] += a * (std::norm(work[(size_t)i]) / ((double)NF * NF) - psd[(size_t)i]);
+        {
+            const float* v = reinterpret_cast<const float*>(inBuf.data());
+            float *re = workRe.data(), *im = workIm.data();
+            for (int i = 0; i < NF; i++) { re[i] = v[2 * i]; im[i] = v[2 * i + 1]; }
+        }
+        fftSplit(workRe.data(), workIm.data(), log2NF, false);
+        addPower(workRe.data(), workIm.data(), psdSum.data(), NF);
+        if (++psdSumN >= 32) flushPsd();
         const double dt = H / fs;
         now += dt;
+        // the probes take the block's new half: they start and stop at blocks, however the input is cut
+        const cf32* fresh = inBuf.data() + (NF - H);
+        if (nb.active) nbFeed(fresh, (size_t)H);
+        if (nrp.active) nrFeed(fresh, (size_t)H);
+        if (bp.active) bpFeed(fresh, (size_t)H);
         for (auto& cp : chans) extract(*cp);
         absPos += H / fs * kChanRate;
         blocks++;
@@ -1093,30 +1177,44 @@ struct ThurayaReceiver::Impl {
     }
 
     void extract(Chan& c) {
-        for (int j = -M / 2; j < M / 2; j++) {
-            const int b = ((c.bin + j) % NF + NF) % NF;
-            small[(size_t)((j + M) % M)] = work[(size_t)b] * Hf[(size_t)((j + M) % M)];
+        // the channel's bins, 0 Hz first: M / 2 from its centre up, then the M / 2 under it; each half may wrap round the end of the spectrum
+        for (int part = 0; part < 2; part++) {
+            const int first = (((c.bin - part * (M / 2)) % NF) + NF) % NF, at = part * (M / 2);
+            const int n1 = std::min(M / 2, NF - first), n2 = M / 2 - n1;
+            mulBins(&workRe[(size_t)first], &workIm[(size_t)first], &HfRe[(size_t)at], &HfIm[(size_t)at], &chRe[(size_t)at], &chIm[(size_t)at], n1);
+            if (n2 > 0)
+                mulBins(workRe.data(), workIm.data(), &HfRe[(size_t)(at + n1)], &HfIm[(size_t)(at + n1)], &chRe[(size_t)(at + n1)], &chIm[(size_t)(at + n1)], n2);
         }
-        fftSmall->inverse(small.data());
+        fftSplit(chRe.data(), chIm.data(), log2M, true);
         const float sgn = ((int64_t)c.bin * blocks) & 1 ? -1.f : 1.f;
-        for (int i = M / 2; i < M; i++) small[(size_t)i] *= sgn;
+        for (int i = 0; i < M / 2; i++) chanOut[(size_t)i] = cf(chRe[(size_t)(i + M / 2)] * sgn, chIm[(size_t)(i + M / 2)] * sgn);
         c.rsOut.clear();
-        c.rs.process(small.data() + M / 2, (size_t)(M / 2), c.rsOut);
+        c.rs.process(chanOut.data(), (size_t)(M / 2), c.rsOut);
+        const size_t n = c.rsOut.size();
+        if (n == 0) return;
         // fine mix (grid remainder + measured offset), then the matched filter
         const auto& h = rrcTaps();
-        const size_t L = h.size();
-        const double w = -2 * kPi * (c.residHz + c.cfoHz) / kChanRate;
-        if (c.hist.size() != L) c.hist.assign(L, cf());
-        for (const cf& v0 : c.rsOut) {
-            const cf v = v0 * cf((float)std::cos(c.ncoPh), (float)std::sin(c.ncoPh));
-            c.ncoPh += w;
-            if (c.ncoPh > kPi) c.ncoPh -= 2 * kPi; else if (c.ncoPh < -kPi) c.ncoPh += 2 * kPi;
-            std::rotate(c.hist.begin(), c.hist.begin() + 1, c.hist.end());
-            c.hist.back() = v;
-            cf a;
-            for (size_t i = 0; i < L; i++) a += c.hist[i] * h[L - 1 - i];
-            c.buf.push_back(a);
+        const size_t keep = h.size() - 1;   // samples of history the filter needs
+        if (c.mixRe.size() < keep) { c.mixRe.assign(keep, 0.f); c.mixIm.assign(keep, 0.f); }
+        c.mixRe.resize(keep + n + kFirGroup); c.mixIm.resize(keep + n + kFirGroup);   // (the filter reads up to a group past the end)
+        const double w = -2 * kPi * (c.residHz + c.cfoHz) / kChanRate, dr = std::cos(w), di = std::sin(w);
+        double pr = std::cos(c.ncoPh), pi = std::sin(c.ncoPh);   // the oscillator turned step by step, set anew every block
+        for (size_t i = 0; i < n; i++) {
+            const float a = c.rsOut[i].real(), b = c.rsOut[i].imag(), cr = (float)pr, ci = (float)pi;
+            c.mixRe[keep + i] = a * cr - b * ci;
+            c.mixIm[keep + i] = a * ci + b * cr;
+            const double q = pr * dr - pi * di;
+            pi = pr * di + pi * dr; pr = q;
         }
+        c.ncoPh = std::remainder(c.ncoPh + w * (double)n, 2 * kPi);
+        firRe.resize(n + kFirGroup); firIm.resize(n + kFirGroup);
+        matchedFilter(c.mixRe.data(), h.data(), (int)keep / 2, (int)n, firRe.data());
+        matchedFilter(c.mixIm.data(), h.data(), (int)keep / 2, (int)n, firIm.data());
+        const size_t was = c.buf.size();
+        c.buf.resize(was + n);
+        for (size_t i = 0; i < n; i++) c.buf[was + i] = cf(firRe[i], firIm[i]);
+        std::copy(c.mixRe.begin() + (long)n, c.mixRe.begin() + (long)(n + keep), c.mixRe.begin());
+        std::copy(c.mixIm.begin() + (long)n, c.mixIm.begin() + (long)(n + keep), c.mixIm.begin());
         c.produced += (int64_t)c.rsOut.size();
     }
 
@@ -1203,12 +1301,13 @@ struct ThurayaReceiver::Impl {
             } else { c.locked = false; c.leader = -1; c.tel.role = 0; }
         }
         if (c.locked) runFrames(c, end);
-        // keep about nine frames
+        // keep about 26 frames, 43 at the most. Moving them down costs more than the frame's own work: the old ones are dropped sixteen frames at a time
         const size_t keep = (size_t)(kAcqPeriods * kFcchPeriod + 2 * kFrameSamples);
-        if (c.buf.size() > keep + (size_t)kFrameSamples) {
-            const size_t drop = c.buf.size() - keep;
-            c.buf.erase(c.buf.begin(), c.buf.begin() + (long)drop);
-            c.base += (int64_t)drop;
+        const int64_t bufEnd = c.base + (int64_t)c.buf.size();
+        if (bufEnd - c.oldest > (int64_t)keep + kFrameSamples) c.oldest = bufEnd - (int64_t)keep;
+        if (c.oldest - c.base >= 16 * (int64_t)kFrameSamples) {
+            c.buf.erase(c.buf.begin(), c.buf.begin() + (long)(c.oldest - c.base));
+            c.base = c.oldest;
         }
     }
 
@@ -1222,7 +1321,7 @@ struct ThurayaReceiver::Impl {
             c.cfoBefore = o->cfoHz - c.cfoHz;   // what the samples already buffered still carry
             c.cfoHz = o->cfoHz;   // the same receiver error
             c.cfoFixAt = (double)(c.base + (int64_t)c.buf.size());
-            c.nextFrame = (int64_t)std::floor(((double)c.base - c.frameRef) / kFrameSamples) + 1;   // from the oldest whole frame buffered
+            c.nextFrame = (int64_t)std::floor(((double)c.oldest - c.frameRef) / kFrameSamples) + 1;   // from the oldest whole frame buffered
             c.fnBase = o->fnBase;
             c.tel.role = 2;
             return;
@@ -1239,7 +1338,7 @@ struct ThurayaReceiver::Impl {
         c.cfoHz += cfo;
         const int64_t endIdx = c.base + (int64_t)c.buf.size();
         // start with the frames still in the buffer (the BCCH two frames after this FCCH)
-        c.nextFrame = std::max<int64_t>(0, (int64_t)std::floor(((double)c.base - c.frameRef) / kFrameSamples) + 1);
+        c.nextFrame = std::max<int64_t>(0, (int64_t)std::floor(((double)c.oldest - c.frameRef) / kFrameSamples) + 1);
         (void)endIdx;
         c.fcchMiss = 0;
         c.lastGoodSec = now;
@@ -1266,7 +1365,7 @@ struct ThurayaReceiver::Impl {
             for (auto& o : chans) {
                 retune(*o);
                 if (o->locked) o->cfoHz -= delta;
-                else { o->base += (int64_t)o->buf.size(); o->buf.clear(); }
+                else { o->dropAll(); }
             }
         }
         // the receiver's offset seen on this carrier: the grid shift plus what the FCCH measured
@@ -1294,7 +1393,7 @@ struct ThurayaReceiver::Impl {
         for (int guard = 0; guard < 8; guard++) {
             const double fStart = c.frameRef + (double)c.nextFrame * kFrameSamples;
             if (fStart + 34 * kSlotSamples + 64 > (double)endIdx) return;
-            if (fStart - 64 < (double)c.base) { c.nextFrame++; continue; }
+            if (fStart - 64 < (double)c.oldest) { c.nextFrame++; continue; }
             if (c.role == 1) broadcastFrame(c, c.nextFrame, fStart);
             trafficFrame(c, c.nextFrame, fStart);
             c.nextFrame++;
@@ -1588,19 +1687,22 @@ struct ThurayaReceiver::Impl {
             SlotState& st = c.slots[tn];
             const bool tracked = st.family > 0 && st.strong * std::exp2(-(now - st.strongAt) / 0.5) > 2.5;
             BurstType bestT = BurstType::Count; float best = 0, bestTh = 0;
+            float score[(size_t)BurstType::Count];
+            uwScores(c.buf, s, score);
+            const float s0 = score[(size_t)BurstType::Nt3Facch0], s1 = score[(size_t)BurstType::Nt3Facch1];
             for (BurstType t : kScanTypes) {
                 if (c.role == 1 && burstFormat(t).slots + tn > 24 + 6) continue;
-                const float sc = uwScore(c.buf, s, t, 3);
+                const float sc = score[(size_t)t];
                 const float th = tracked && slotFamily(t) == st.family ? trackedThreshold(t) : scanThreshold(t);
                 if (sc >= th && sc - th > best) { best = sc - th; bestT = t; bestTh = th; }
             }
-            if (bestT == BurstType::Count) { facchCandidate(c, f, tn, s, fStart); continue; }
+            if (bestT == BurstType::Count) { facchCandidate(c, f, tn, s, fStart, s0, s1); continue; }
             const BurstResult r = demodBurst(c.buf, s, bestT, 3, bestTh, hintFor(c, fStart + tn * kSlotSamples),
                                              c.timUpdates >= 30 && decodedType(bestT));   // blocks that are decoded: at the predicted place
-            if (!r.found) { facchCandidate(c, f, tn, s, fStart); continue; }
+            if (!r.found) { facchCandidate(c, f, tn, s, fStart, s0, s1); continue; }
             // strict: the scan threshold, and an SNR bar where noise passes that threshold often (the long data unique words take 0.72)
             const bool strict = r.snrDb >= (slotFamily(bestT) == 1 ? 0 : 4) && best + bestTh >= scanThreshold(bestT);
-            if (!strict && !(tracked && slotFamily(bestT) == st.family)) { facchCandidate(c, f, tn, s, fStart); continue; }
+            if (!strict && !(tracked && slotFamily(bestT) == st.family)) { facchCandidate(c, f, tn, s, fStart, s0, s1); continue; }
             if (strict) { c.timOff += 0.05 * std::clamp((double)r.timingSyms * kSps, -3.0, 3.0); c.timUpdates++; }
             if (strict && slotFamily(bestT)) {
                 st.strong = st.strong * std::exp2(-(now - st.strongAt) / 0.5) + 1; st.strongAt = now; st.family = slotFamily(bestT);
@@ -1681,10 +1783,9 @@ struct ThurayaReceiver::Impl {
 
     // A FACCH3 block that did not pass as traffic (a call's first frames, before its timeslot is tracked): kept by B = FN mod 4 and decoded
     // when four are in. Only a block that passes the CRC and parses says anything; nothing is counted otherwise, so noise costs one decode.
-    void facchCandidate(Chan& c, int64_t f, int tn, double s, double fStart) {
+    void facchCandidate(Chan& c, int64_t f, int tn, double s, double fStart, float s0, float s1) {   // s0, s1: its unique words' scores
         const int64_t fn = fnOf(c, f);
         if (fn < 0 || (c.role == 1 && tn < 6)) return;
-        const float s0 = uwScore(c.buf, s, BurstType::Nt3Facch0, 3), s1 = uwScore(c.buf, s, BurstType::Nt3Facch1, 3);
         const BurstType t = s0 >= s1 ? BurstType::Nt3Facch0 : BurstType::Nt3Facch1;
         if (std::max(s0, s1) < 0.70f) return;
         const BurstResult r = demodBurst(c.buf, s, t, 3, 0.70f, hintFor(c, fStart + tn * kSlotSamples));
@@ -1961,7 +2062,7 @@ struct ThurayaReceiver::Impl {
 ThurayaReceiver::ThurayaReceiver() : p_(std::make_unique<Impl>()) {}
 ThurayaReceiver::~ThurayaReceiver() = default;
 void ThurayaReceiver::configure(double r) { std::lock_guard<std::mutex> lk(p_->procMu); p_->configure(r); }
-void ThurayaReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->procMu); if (hz != p_->sigOff) { p_->sigOff = hz; p_->chans.clear(); p_->gridKnown = false; } }
+void ThurayaReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> lk(p_->procMu); if (hz != p_->sigOff) { p_->sigOff = hz; p_->dialChanged(); } }
 void ThurayaReceiver::setDialFreqHz(double hz) { std::lock_guard<std::mutex> lk(p_->procMu); if (hz != p_->dialHz) { p_->dialHz = hz; p_->dialChanged(); } }
 void ThurayaReceiver::setWallClock(bool on) { std::lock_guard<std::mutex> lk(p_->procMu); p_->wallClock = on; }
 void ThurayaReceiver::setMaxCarriers(int n) { std::lock_guard<std::mutex> lk(p_->procMu); p_->maxCarriers = std::clamp(n, 1, 128); }

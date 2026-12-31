@@ -55,6 +55,39 @@ const Tables& gf() {
 
 constexpr int kMaxChecks = 32;
 
+// The remainder of a word divided by the generator of 2e = 8W check bytes: zero for a word without errors, and otherwise all the syndromes need
+// (the generator is zero at their points). One table lookup for each byte of the word instead of one for each byte and syndrome.
+template <int W> struct Divider {
+    uint64_t row[256][W];   // f times the generator below its leading term; the coefficient of the highest degree is the lowest byte
+    Divider() {
+        const Tables& t = gf();
+        const int checks = 8 * W;
+        uint8_t gen[8 * W + 1] = {1};
+        for (int j = 128 - checks / 2, len = 1; j <= 127 + checks / 2; j++, len++)
+            for (int i = len; i > 0; i--) gen[i] ^= t.mul(gen[i - 1], t.beta(j));
+        for (int f = 0; f < 256; f++)
+            for (int w = 0; w < W; w++) {
+                row[f][w] = 0;
+                for (int b = 0; b < 8; b++) row[f][w] |= (uint64_t)t.mul((uint8_t)f, gen[1 + 8 * w + b]) << (8 * b);
+            }
+    }
+    // false when there is no remainder
+    bool operator()(const uint8_t* word, int n, uint8_t* rem) const {
+        uint64_t r[W] = {0};
+        for (int i = 0; i < n; i++) {
+            const uint64_t* f = row[r[0] & 0xFF];
+            for (int w = 0; w < W - 1; w++) r[w] = (r[w] >> 8 | r[w + 1] << 56) ^ f[w];
+            r[W - 1] = (r[W - 1] >> 8 | (uint64_t)word[i] << 56) ^ f[W - 1];
+        }
+        uint64_t any = 0;
+        for (int w = 0; w < W; w++) {
+            any |= r[w];
+            for (int b = 0; b < 8; b++) rem[8 * w + b] = (uint8_t)(r[w] >> (8 * b));
+        }
+        return any != 0;
+    }
+};
+
 } // namespace
 
 std::vector<uint8_t> randomiser(size_t n) {
@@ -104,15 +137,22 @@ int Rs::decode(uint8_t* cw, bool dual) const {
     uint8_t word[255];
     for (int i = 0; i < n_; i++) word[i] = dual ? t.fromDual[cw[i]] : cw[i];
 
+    // for the usual codes the syndromes come from the remainder, 2e bytes, which a word without errors does not have
+    uint8_t rem[kMaxChecks];
+    const uint8_t* poly = word;
+    int terms = n_;
+    if (e_ == 16) { static const Divider<4> by; if (!by(word, n_, rem)) return 0; poly = rem; terms = checks; }
+    else if (e_ == 8) { static const Divider<2> by; if (!by(word, n_, rem)) return 0; poly = rem; terms = checks; }
+
     uint8_t syn[kMaxChecks];
     int rootLog[kMaxChecks];
     for (int s = 0; s < checks; s++) {
         rootLog[s] = t.log[t.beta(first + s)];
         syn[s] = 0;
     }
-    for (int i = 0; i < n_; i++)
+    for (int i = 0; i < terms; i++)
         for (int s = 0; s < checks; s++)
-            syn[s] = (uint8_t)(word[i] ^ (syn[s] ? t.exp[t.log[syn[s]] + rootLog[s]] : 0));
+            syn[s] = (uint8_t)(poly[i] ^ (syn[s] ? t.exp[t.log[syn[s]] + rootLog[s]] : 0));
     if (std::all_of(syn, syn + checks, [](uint8_t v) { return v == 0; })) return 0;
 
     // Berlekamp-Massey: the shortest recursion that generates the syndromes

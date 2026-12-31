@@ -3,6 +3,7 @@
 
 // DVB-SH OFDM (SH-A) receiver, EN 302 583 V1.2.1. See dvbsh_rx.h.
 #include "dect2/dvbsh/dvbsh_rx.h"
+#include "dvbsh_look.h"
 #include "dect2/dvbt/dvbt.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/ofdm/echo_window.h"
@@ -95,57 +96,27 @@ struct Receiver::Impl {
         st = keep;
     }
 
+    SignalLook look;
     // ------------------------------------------------------------------ search: FFT size, guard, timing, fractional offset
     bool search() {
-        const size_t need = 80000;
+        const size_t need = kLookSamples;
         if (buf.size() < need) return false;
-        const int len = (int)need;
-        double best = 0;
-        int bm = -1, bg = 0, bt = 0;
-        double bphase = 0;
-        std::vector<std::complex<double>> c, acc;
-        std::vector<double> e, en;
-        for (int m : {k1K, k2K, k4K, k8K}) {
-            const int n = fftN(m);
-            const int L = len - n;
-            c.assign(L, 0); e.assign(L, 0);
-            for (int i = 0; i < L; i++) {
-                c[i] = std::complex<double>(buf[i]) * std::conj(std::complex<double>(buf[i + n]));
-                e[i] = 0.5 * (std::norm(buf[i]) + std::norm(buf[i + n]));
-            }
-            for (int g = 0; g < 4; g++) {
-                const int gl = guardSamples(m, g), s = n + gl;
-                if (L - gl < 3 * s) continue;
-                acc.assign(s, 0); en.assign(s, 0);
-                std::complex<double> w = 0;
-                double we = 0;
-                for (int i = 0; i < gl; i++) { w += c[i]; we += e[i]; }
-                for (int i = 0; i + gl < L; i++) {
-                    acc[i % s] += w; en[i % s] += we;
-                    w += c[i + gl] - c[i]; we += e[i + gl] - e[i];
-                }
-                for (int t = 0; t < s; t++) {
-                    const double r = std::abs(acc[t]) / (en[t] + 1e-30);
-                    // Eight symbols of 1K with a guard interval of 1/32 last as long as one of 8K, and their pilots correlate over it (0.7): when two equal
-                    // paths halve the peak of the 1K signal that would win, so a larger size has to be clearly better than a smaller one
-                    if (r > (bm >= 0 && m != bm && best > 0.25 ? 1.5 * best : best)) { best = r; bm = m; bg = g; bt = t; bphase = std::arg(acc[t]); }
-                }
-            }
-        }
-        if (bm < 0 || best < 0.25) {   // nothing OFDM-like: drop most of the buffer and wait
+        look.load(buf.data(), need);
+        const GuardFind f = look.guards(kFindGuard);
+        if (f.mode < 0) {   // nothing OFDM-like: drop most of the buffer and wait
             buf.erase(buf.begin(), buf.begin() + (long)(need / 2));
             base += (long long)(need / 2);
             return false;
         }
-        mode = bm; guard = bg; N = fftN(mode); G = guardSamples(mode, guard); S = N + G; K = carriersK(mode); kc = (K - 1) / 2;
+        mode = f.mode; guard = f.guard; N = fftN(mode); G = guardSamples(mode, guard); S = N + G; K = carriersK(mode); kc = (K - 1) / 2;
         fft = std::make_unique<Fft>(N);
-        fnorm = -bphase / (kTwoPi * N);
+        fnorm = -f.phase / (kTwoPi * N);
         ncoPhase = 0; ncoPos = base;
         backoff = std::max(1, G / 8);
-        pos = base + bt + G - backoff;
+        pos = base + f.start + G - backoff;
         Y.assign(K, 0); Yprev.assign(K, 0); startEstimate(); window.reset(N, G); winShift = 0;
         level = 1; st.level = 1;
-        if (getenv("DVBSH_DEBUG")) fprintf(stderr, "dvbsh: search %s GI %d metric %.3f t %d fnorm %.6f\n", modeName(mode), guard, best, bt, fnorm);
+        if (getenv("DVBSH_DEBUG")) fprintf(stderr, "dvbsh: search %s GI %d metric %.3f t %d fnorm %.6f\n", modeName(mode), guard, f.metric, f.start, fnorm);
         intKnown = false; intVotes = 0; havePrev = false; symIdx = -1; tpsHist.clear();
         return true;
     }
@@ -155,16 +126,12 @@ struct Receiver::Impl {
     double ncoPhase = 0;          // carrier phase removed at sample ncoPos (cycles)
     long long ncoPos = 0;
     void fftAt(long long at) {
-        X.resize(N);
         const long long off = at - base;
         // a phase accumulator: a change of fnorm only bends the phase from here on
         ncoPhase += fnorm * (double)(at - ncoPos);
         ncoPhase -= std::floor(ncoPhase);
         ncoPos = at;
-        for (int i = 0; i < N; i++) {
-            const double ph = -kTwoPi * (ncoPhase + fnorm * i);
-            X[i] = buf[(size_t)(off + i)] * cf32((float)std::cos(ph), (float)std::sin(ph));
-        }
+        centre(&buf[(size_t)off], (size_t)N, fnorm, X, ncoPhase);
         fft->forward(X.data());
     }
     inline int bin(int k) const { return ((k - kc) % N + N) % N; }

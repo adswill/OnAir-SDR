@@ -26,11 +26,12 @@ public:
     explicit SyncFinder(int rateIndex) : rate_(rateIndex) {}
     void setCallback(Cb cb) { cb_ = std::move(cb); }
     void feed(const float* phaseDiff, size_t n);   // radians per sample, at 4 samples per symbol
+    int64_t looked() const { return looked_; }     // positions that passed the first look (tests: the work done on noise)
 private:
     int rate_;
     Cb cb_;
     std::vector<float> h_;                         // history
-    int64_t base_ = 0, n_ = 0, last_ = -100000;
+    int64_t base_ = 0, looked_ = 0, last_ = -100000;
     Hit pend_;                                     // best candidate of the current peak
 };
 

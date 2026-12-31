@@ -61,6 +61,8 @@ class ReceiverEngine(
     @Volatile var uiVisible = true
     @Volatile var peakHold = true
     @Volatile var agc = false
+    /** Where [gainNow] comes from when the radio's own AGC regulates (PlutoSDR); null: the core's AGC does. */
+    @Volatile var boardGain: (() -> Double)? = null
     /** The converter shift of the running radio (#992, settings/Converter.kt): the spectrum is labelled with the frequency on the air. */
     @Volatile var shiftHz = 0.0
     /** Ask for a full telemetry snapshot next time (after a mode change). */
@@ -187,7 +189,7 @@ class ReceiverEngine(
             wfCeil += (maxOf(med + 30f, top + 3f) - wfCeil) * 0.05f
             _frames.value = SpectrumFrame(++seq, buf.copyOf(), next, meta[0] - shiftHz, meta[1], meta[2], meta[3], wfFloor, wfCeil)
         }
-        if (agc) _gainNow.value = core.gainNow()
+        if (agc) _gainNow.value = boardGain?.invoke() ?: core.gainNow()
     }
 
     private fun pollTelemetryAndLog() {

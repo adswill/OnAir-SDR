@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // DVB-SH (family 746, engine standard 748, active receiver 747) in the engine: the SH-A receiver behind a resampler from the radio rate to
-// the OFDM rate of the channel, the automatic channel width (5, 8, 7, 6 and 1.7 MHz tried in turn), the telemetry, the tuning and the test
-// signal. The transport stream goes to the TV player like DVB-T. The TDM waveform (SH-B, dvbsh_tdm.h) is received by the same entry: on
-// automatic each channel width is tried as OFDM and then as TDM (whose symbol rate is searched over table 5.13).
+// the OFDM rate of the channel, the automatic channel width (5, 8, 7, 6 and 1.7 MHz), the telemetry, the tuning and the test signal. The
+// transport stream goes to the TV player like DVB-T. The TDM waveform (SH-B, dvbsh_tdm.h) is received by the same entry. Without a signal
+// both receivers rest: about ten times a second a short window of the input is looked at for either waveform in every channel width (and the
+// symbol rates of table 5.13), and the receiver of the one that answers starts on the samples kept since the look before.
 #pragma once
 #include "dvbsh.h"
 #include "dvbsh_tdm.h"
@@ -29,7 +30,7 @@ struct DvbshTelemetry {
     bool locked = false;
     uint64_t blocksOk = 0, blocksBad = 0;   // turbo codewords (EFRAMEs) with all CRCs good / not
     uint64_t packetsOk = 0, packetsBad = 0, tpsFrames = 0;
-    double bwMhz = 0;           // channel width in use (the automatic search moves it)
+    double bwMhz = 0;           // channel width in use, or the last one found
     dvbsh::Params params;       // valid from state 3
     int tiLmax = 0;             // time interleaver depth (cycles of 48 IU)
     double tiSeconds = 0;       // and its length in time
@@ -54,10 +55,11 @@ public:
     void reset();
     void setBandwidth(double mhz);              // 0 automatic (default), or 8, 7, 6, 5, 1.7
     void setLowPriority(bool lp);               // hierarchical 16-QAM: the LP stream
-    void setWaveform(int w);                    // 0 automatic (default): OFDM and TDM tried in turn, 1 OFDM (SH-A) only, 2 TDM (SH-B) only
+    void setWaveform(int w);                    // 0 automatic (default): OFDM and TDM, 1 OFDM (SH-A) only, 2 TDM (SH-B) only
     void setTdmGoldCode(int n);                 // TDM PL scrambling code number (default 0)
     void setSignalOffset(double hz);
     void feed(const cf32* x, size_t n);
+    void flush();                               // the end of a recording: what is still kept is received
     bool telemetry(DvbshTelemetry& out, uint64_t lastSeq);
     void setPacketCallback(std::function<void(const uint8_t* packets, size_t nPackets, double secs)> cb);
 private:

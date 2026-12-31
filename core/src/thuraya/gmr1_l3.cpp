@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace dect2::gmr1 {
 
@@ -26,8 +27,8 @@ struct Br {
 };
 
 struct Sbr {   // the same over a '0'/'1' string
-    const std::string& s; size_t pos = 0;
-    explicit Sbr(const std::string& str) : s(str) {}
+    const std::string s; size_t pos = 0;   // its own copy: some callers give a sum of two strings
+    explicit Sbr(std::string str) : s(std::move(str)) {}
     bool more(int w) const { return pos + (size_t)w <= s.size(); }
     unsigned u(int w) { unsigned v = 0; for (int i = 0; i < w; i++) v = (v << 1) | (pos < s.size() && s[pos++] == '1' ? 1u : 0u); return v; }
 };

@@ -88,6 +88,8 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
 // burst's own estimate for that loop
 // Unique word correlation only (cheap detection), best over +- search samples
 float uwScore(const std::vector<cf>& x, double start, BurstType t, int search, int* bestOff = nullptr);
+// The same with search = 3 for every burst type at once (scores[BurstType]): the types share the samples under their unique words
+void uwScores(const std::vector<cf>& x, double start, float scores[(size_t)BurstType::Count]);
 
 // BACH detection: the 18 four-symbol sums correlated with each of the 16 sequences (phase unknown), best over +- search samples.
 // 1: a clean BACH burst; a normal burst or noise gives well under 0.6. *seq: the best sequence. Only the presence is used: the

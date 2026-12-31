@@ -12,9 +12,11 @@
 #include <dlfcn.h>
 #include <algorithm>
 #include <string>
+#include <mutex>
 #include <vector>
 
 #include "dect2/source/audio_push.h"
+#include "dect2/source/iq_push.h"
 #include "dect2/source/source.h"
 #include "dect2/source/usb_fd.h"
 #include "dect2/net/netradio.h"
@@ -69,6 +71,20 @@ std::string radioJson(const DeviceInfo& d, const std::string& usbName, const std
     return base.substr(0, base.size() - 1) + extra + "}";
 }
 
+// What a PlutoSDR said about itself when it was opened (nativePlutoReport). Until then: an AD9363 as delivered, 325 MHz to 3.8 GHz. Only an
+// AD9364-type or unlocked board tunes 70 MHz to 6 GHz, and it says so.
+struct PlutoReport {
+    std::string name;   // the registry name it belongs to
+    double minFreqHz = 325e6, maxFreqHz = 3.8e9, maxRateHz = 61.44e6, gainMinDb = 0, gainMaxDb = 73;
+};
+constexpr double kPlutoSteadyHz = 6e6;   // the fastest its USB 2 link carries whole (16-bit I and Q)
+std::mutex gPlutoMu;
+PlutoReport gPluto;
+PlutoReport plutoReport(const std::string& name) {
+    std::lock_guard<std::mutex> lk(gPlutoMu);
+    return gPluto.name == name ? gPluto : PlutoReport{};
+}
+
 // The drivers' entries of the radios in the registry, each paired with the registry name it came from
 struct UsbEntry { DeviceInfo dev; UsbFdRadio fd; };
 std::vector<UsbEntry> usbEntries(std::string& err) {
@@ -80,6 +96,25 @@ std::vector<UsbEntry> usbEntries(std::string& err) {
     if (err.empty()) err = e2;
     const auto rtl = usbFdList("rtlsdr");
     for (const UsbFdRadio& r : usbFdList()) {
+        if (r.kind == "pluto") {
+            DeviceInfo d;
+            d.kind = DeviceInfo::Native;
+            d.name = "PlutoSDR (USB OTG)";
+            d.serial = r.serial;
+            d.board = "pluto-push";
+            d.nativeArgs = r.name;
+            const PlutoReport p = plutoReport(r.name);
+            d.minFreqHz = p.minFreqHz;
+            d.maxFreqHz = p.maxFreqHz;
+            d.minRateHz = 200e3;
+            d.maxRateHz = p.maxRateHz;
+            d.steadyRateHz = kPlutoSteadyHz;
+            d.gainMinDb = p.gainMinDb;
+            d.gainMaxDb = p.gainMaxDb;
+            d.canReceive = true;
+            out.push_back({d, r});
+            continue;
+        }
         for (const DeviceInfo& d : all) {
             bool match = false;
             if (r.kind == "hackrf") match = d.kind == DeviceInfo::HackRF && d.serial == r.serial;
@@ -142,7 +177,9 @@ bool radioDevice(int kind, const std::string& key, DeviceInfo& out, std::string&
 
 #define RFN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_io_github_adswill_onair_usb_RadioNative_##name
 
-// what this build of the library can drive: {"rtlsdr":true,"hackrf":bool,"airspy":bool,"airspyhf":bool,"mirics":bool}
+static const char* jsonBool(bool value) { return value ? "true" : "false"; }
+
+// what this build of the library can drive: {"rtlsdr":true,"hackrf":bool,"airspy":bool,"airspyhf":bool,"mirics":bool,"pluto":true}
 RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
 #ifdef ONAIR_REAL_LIBUSB
     const bool lu = true;
@@ -152,8 +189,8 @@ RFN(jstring, nativeUsbFeatures)(JNIEnv* e, jobject) {
     // the Airspy libraries are loaded at run time by the core: present when the app ships them (native/CMakeLists.txt AIRSPY_SRC)
     auto has = [](const char* lib) { void* h = dlopen(lib, RTLD_LAZY | RTLD_LOCAL); if (h) dlclose(h); return h != nullptr; };
     const bool as = lu && has("libairspy.so"), ahf = lu && has("libairspyhf.so");
-    std::string s = std::string("{\"rtlsdr\":true,\"hackrf\":") + (lu ? "true" : "false") + ",\"airspy\":" + (as ? "true" : "false") +
-                    ",\"airspyhf\":" + (ahf ? "true" : "false") + ",\"mirics\":" + (lu ? "true" : "false") + "}";
+    std::string s = std::string("{\"rtlsdr\":true,\"hackrf\":") + jsonBool(lu) + ",\"airspy\":" + jsonBool(as) +
+                    ",\"airspyhf\":" + jsonBool(ahf) + ",\"mirics\":" + jsonBool(lu) + ",\"pluto\":true}";
     return mk(e, s);
 }
 
@@ -211,4 +248,41 @@ RFN(jint, nativeAudioPush)(JNIEnv* e, jobject, jfloatArray samples, jint frames)
     std::vector<float> tmp((size_t)nf * 2);
     e->GetFloatArrayRegion(samples, 0, nf * 2, tmp.data());
     return (jint)audioPushWrite(tmp.data(), (size_t)nf);
+}
+
+// interleaved signed 16-bit I/Q (full scale 32768) from the app's PlutoSDR USB-IIO driver; length counts values. Called on its receive thread.
+RFN(jint, nativePlutoPush)(JNIEnv* e, jobject, jshortArray samples, jint length) {
+    if (!samples) return 0;
+    const jsize len = std::min<jint>(length, e->GetArrayLength(samples));
+    const jint frames = len / 2;
+    if (frames <= 0) return 0;
+    static thread_local std::vector<int16_t> tmp;   // about 50 blocks a second
+    tmp.resize((size_t)frames * 2);
+    e->GetShortArrayRegion(samples, 0, frames * 2, tmp.data());
+    return (jint)iqPushWrite(tmp.data(), (size_t)frames);
+}
+
+// The Pluto driver polls the receiver's requested centre, rate, gain and AGC. These calls touch only the IQ push state and may run
+// on the receiver thread, the UI thread or the Pluto thread.
+RFN(void, nativePlutoAgc)(JNIEnv*, jobject, jboolean on) { iqPushSetHardwareAgc(on == JNI_TRUE); }
+
+RFN(void, nativePlutoConfigure)(JNIEnv*, jobject, jint rate, jdouble centerHz, jdouble gainDb, jboolean agc) {
+    iqPushSetControl(centerHz, rate, gainDb);
+    iqPushSetHardwareAgc(agc == JNI_TRUE);
+}
+
+// The ranges the opened board reported, for the radio list and the gain slider
+RFN(void, nativePlutoReport)(JNIEnv* e, jobject, jstring name, jdouble minHz, jdouble maxHz, jdouble maxRate, jdouble gainMin, jdouble gainMax) {
+    PlutoReport p;
+    p.name = jstr(e, name);
+    p.minFreqHz = minHz; p.maxFreqHz = maxHz; p.maxRateHz = maxRate; p.gainMinDb = gainMin; p.gainMaxDb = gainMax;
+    std::lock_guard<std::mutex> lk(gPlutoMu);
+    gPluto = p;
+}
+
+RFN(jstring, nativePlutoControl)(JNIEnv* e, jobject) {
+    const IqPushControl c = iqPushControl();
+    char b[160];
+    snprintf(b, sizeof b, "%.3f\t%.3f\t%.3f\t%d", c.centerHz, c.sampleRate, c.gainDb, c.hardwareAgc ? 1 : 0);
+    return mk(e, b);
 }

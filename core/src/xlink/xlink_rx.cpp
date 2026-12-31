@@ -6,11 +6,14 @@
 #include "dect2/common/mathconst.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/dsp/resampler.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/xlink/ht_phy.h"
 #include "dect2/xlink/npr.h"
 #include "dect2/xlink/winmor.h"
 #include "dect2/xlink/mioty.h"
 #include "dect2/xlink/nrplus.h"
+#include "../atv/atv_fm_kernels.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -51,6 +54,17 @@ std::string hexOf(const uint8_t* p, size_t n, size_t maxN) {
     if (n > maxN) s += "..";
     return s;
 }
+
+// Moves the channel to 0 Hz: a table of the first kTurn steps, turned on every kTurn samples from a phase kept in double. The place in the table
+// goes on from one block to the next, so the result does not depend on their size.
+constexpr size_t kTurn = 256;
+DECT2_SIMD_BODY void turnBody(const float* __restrict x, const float* __restrict c, const float* __restrict d, float ar, float ai, float* __restrict o, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        const float wr = ar * c[i] - ai * d[i], wi = ar * d[i] + ai * c[i], re = x[2 * i], im = x[2 * i + 1];
+        o[2 * i] = re * wr - im * wi; o[2 * i + 1] = re * wi + im * wr;
+    }
+}
+DECT2_AVX2_DISPATCH(void, turn, (const float* x, const float* c, const float* d, float ar, float ai, float* o, size_t n), (x, c, d, ar, ai, o, n))
 } // namespace
 
 struct XlinkReceiver::Impl {
@@ -68,11 +82,12 @@ struct XlinkReceiver::Impl {
     xlink::ht::HtRx ht;
     struct NprChain {
         double sr = 0;
+        bool resample = false;
         RationalResampler rs;
         std::unique_ptr<xlink::npr::SyncFinder> f;
         std::vector<cf32> out;
         std::vector<float> phase;
-        cf32 prev{1, 0};
+        float pr = 1, pi = 0;     // the last sample
     };
     std::vector<std::unique_ptr<NprChain>> npr;
     RationalResampler wrs;
@@ -87,7 +102,9 @@ struct XlinkReceiver::Impl {
     std::vector<cf32> nout;
     std::vector<cf32> mout;
     std::vector<cf32> wout;
-    double phase = 0, dphi = 0;
+    double phase = 0, dphi = 0;                 // of the first entry of the table, per sample
+    size_t turnAt = 0;                          // the next entry
+    float turnC[kTurn] = {}, turnS[kTurn] = {};
     std::vector<cf32> buf, out;
     struct Seq { uint64_t lastBlock = 0; int lastFrag = -1; int maxFrag = -1; bool have = false; };
     std::map<std::string, Seq> sq;
@@ -105,8 +122,12 @@ struct XlinkReceiver::Impl {
             if (fs < 4 * sr - 1) continue;
             auto c = std::make_unique<NprChain>();
             c->sr = sr;
+            // Every chain filters the capture itself: taking the slow chains from a faster one costs weak frames (its filter is not flat over all that
+            // theirs let through) and saves little, as the taps per second are about the same for all.
+            c->rs.allowFastX86(true);
+            c->resample = std::fabs(fs - 4 * sr) > 1;
             double err = 0;
-            if (std::fabs(fs - 4 * sr) > 1 && !c->rs.configure(fs, 4 * sr, &err, 1.3 * sr)) continue;
+            if (c->resample && !c->rs.configure(fs, 4 * sr, &err, 1.3 * sr)) continue;
             c->f = std::make_unique<xlink::npr::SyncFinder>(i);
             c->f->setCallback([this, sr](const xlink::npr::Hit& h) {
                 char id[32], det[96];
@@ -180,6 +201,8 @@ struct XlinkReceiver::Impl {
         resample = false;
         phase = 0;
         dphi = -2 * math::kPi * offset / fs;
+        turnAt = 0;
+        if (offset != 0) for (size_t i = 0; i < kTurn; i++) { turnC[i] = (float)std::cos(dphi * (double)i); turnS[i] = (float)std::sin(dphi * (double)i); }
         ht.reset();
         if (fs < 20e6 - 1) {
             if (!rateTold && log) { log("wfb-ng / OpenHD: a 20 MHz channel needs a sample rate of at least 20 Msps"); rateTold = true; }
@@ -296,18 +319,21 @@ void XlinkReceiver::feed(const cf32* x, size_t n) {
     const cf32* in = x;
     if (s.offset != 0) {
         s.buf.resize(n);
-        double ph = s.phase;
-        for (size_t i = 0; i < n; i++) { s.buf[i] = x[i] * cf32((float)std::cos(ph), (float)std::sin(ph)); ph += s.dphi; }
-        s.phase = std::remainder(ph, 2 * math::kPi);
+        for (size_t i = 0; i < n;) {
+            const size_t m = std::min(n - i, kTurn - s.turnAt);
+            turn(reinterpret_cast<const float*>(x + i), s.turnC + s.turnAt, s.turnS + s.turnAt, (float)std::cos(s.phase), (float)std::sin(s.phase), reinterpret_cast<float*>(s.buf.data() + i), m);
+            i += m;
+            if ((s.turnAt += m) == kTurn) { s.turnAt = 0; s.phase = std::remainder(s.phase + s.dphi * (double)kTurn, 2 * math::kPi); }
+        }
         in = s.buf.data();
     }
     for (auto& cp : s.npr) {
         Impl::NprChain& c = *cp;
         const cf32* y = in;
         size_t m = n;
-        if (std::fabs(s.fs - 4 * c.sr) > 1) { c.out.clear(); c.rs.process(in, n, c.out); y = c.out.data(); m = c.out.size(); }
-        c.phase.resize(m);
-        for (size_t i = 0; i < m; i++) { c.phase[i] = (float)std::arg(y[i] * std::conj(c.prev)); c.prev = y[i]; }
+        if (c.resample) { c.out.clear(); c.rs.process(in, n, c.out); y = c.out.data(); m = c.out.size(); }
+        c.phase.resize(m + 8);
+        fmvec::discriminate(y, m, c.pr, c.pi, c.phase.data());
         c.f->feed(c.phase.data(), m);
     }
     if (s.nActive) {

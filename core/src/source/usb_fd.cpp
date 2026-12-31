@@ -62,6 +62,7 @@ std::string usbFdKindForId(int vid, int pid) {
         {0x1d50, 0xcc15, "hackrf"},      // rad1o
         {0x1d50, 0x60a1, "airspy"},      // Airspy R2 and Mini
         {0x03eb, 0x800c, "airspyhf"},    // Airspy HF+ (Dual, Discovery)
+        {0x0456, 0xb673, "pluto"},       // Analog Devices ADALM-Pluto / AD936x (IIO over USB, driven in the Android app)
         {0x1df7, 0x2500, "mirics"},      // SDRplay RSP1 and its clones (Mirics MSi2500 + MSi001; OnAir's own driver, mirics_usb.cpp)
         {0x1df7, 0x3000, "mirics"},      // SDRplay RSP1A and its clones
         {0x2040, 0xd300, "mirics"},      // Hauppauge WinTV 133559 LF (MSi2500 + MSi001)

@@ -54,6 +54,7 @@ object UsbText {
         "One or Pro: the board says which once opened" -> ctx.getString(R.string.usb_note_hackrf)
         "R2 or Mini: the firmware says which once opened" -> ctx.getString(R.string.usb_note_airspy)
         "HF 9 kHz - 31 MHz and VHF 60 - 260 MHz" -> ctx.getString(R.string.usb_note_airspyhf)
+        "Tuning range and gain are read from the board once opened (USB IIO)" -> ctx.getString(R.string.usb_note_pluto)
         "OnAir SDR's own driver, untested on hardware: please report whether it works (issue #503)" -> ctx.getString(R.string.usb_note_mirics_untested)
         "MSi2500 + MSi001 TV stick; OnAir SDR's own driver, untested on hardware" -> ctx.getString(R.string.usb_note_mirics_tv)
         "A HackRF running its own screen: switch it to HackRF mode" -> ctx.getString(R.string.usb_note_portapack)

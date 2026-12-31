@@ -1132,7 +1132,7 @@ static bool set_742(Engine& e, const std::string& n, double v) {
     if (n == "setBlocking") { call(r, &Rx<decltype(r)>::setBlocking, v); return true; }
     return false;
 }
-static const char kOpt_747[] = R"JSON([{"n":"setBandwidth","k":"num","l":"Bandwidth","h":"0 automatic (default), or 8, 7, 6, 5, 1.7","t":"s"},{"n":"setLowPriority","k":"bool","l":"Low Priority","h":"hierarchical 16-QAM: the LP stream","t":"s"},{"n":"setWaveform","k":"int","l":"Waveform","h":"0 automatic (default): OFDM and TDM tried in turn, 1 OFDM (SH-A) only, 2 TDM (SH-B) only","t":"s"},{"n":"setTdmGoldCode","k":"int","l":"Tdm Gold Code","h":"TDM PL scrambling code number (default 0)","t":"s"}])JSON";
+static const char kOpt_747[] = R"JSON([{"n":"setBandwidth","k":"num","l":"Bandwidth","h":"0 automatic (default), or 8, 7, 6, 5, 1.7","t":"s"},{"n":"setLowPriority","k":"bool","l":"Low Priority","h":"hierarchical 16-QAM: the LP stream","t":"s"},{"n":"setWaveform","k":"int","l":"Waveform","h":"0 automatic (default): OFDM and TDM, 1 OFDM (SH-A) only, 2 TDM (SH-B) only","t":"s"},{"n":"setTdmGoldCode","k":"int","l":"Tdm Gold Code","h":"TDM PL scrambling code number (default 0)","t":"s"}])JSON";
 static bool set_747(Engine& e, const std::string& n, double v) {
     auto& r = e.dvbsh();
     if (n == "setBandwidth") { call(r, &Rx<decltype(r)>::setBandwidth, v); return true; }

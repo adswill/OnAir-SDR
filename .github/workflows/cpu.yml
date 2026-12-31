@@ -82,6 +82,7 @@ jobs:
       CCACHE_PCH_EXTSUM: "1"   # precompiled headers whose objects the cache can share (Linux; tools/ci_pch_sum.py)
       CCACHE_COMPRESS: "true"
       CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+      CCACHE_COMMENTS: "true"   # a precompiled header from before a change of comments does not match the header any more
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies (Linux)
@@ -127,12 +128,20 @@ jobs:
           lscpu 2>/dev/null | grep -E 'Model name|^CPU\(s\)|Thread' || sysctl -n machdep.cpu.brand_string hw.ncpu
           SEL="--shard $K/$N"; [ -n "$MODES" ] && SEL="--mode $MODES"
           B=$(find build -type f -name test_qa_sweep | head -1)
-          "$B" "--$KIND" $SEL --seconds "$SECS" --out "cpu-$OSN-$K" | tee "cpu-$OSN-$K.md"
-          if [ -d build-cmp ]; then
-            echo "===== the comparison ref ====="
-            C=$(find build-cmp -type f -name test_qa_sweep | head -1)
-            "$C" "--$KIND" $SEL --seconds "$SECS" --out "cpu-$OSN-$K-cmp" | tee "cpu-$OSN-$K-cmp.md"
-          fi
+          C=""; [ -d build-cmp ] && C=$(find build-cmp -type f -name test_qa_sweep | head -1)
+          R=1; [ -n "$C" ] && [ -n "$MODES" ] && [ "$KIND" = cpu ] && R=3   # chosen modes: the two versions take turns, the smallest figure counts (tools/perf/cpu_min.py)
+          mkdir -p rounds; NEW=(); OLD=()
+          for i in $(seq 1 $R); do
+            echo "===== round $i ====="
+            "$B" "--$KIND" $SEL --seconds "$SECS" --out "rounds/$i-new" | tee "rounds/$i-new.md"; NEW+=("rounds/$i-new.tsv")
+            if [ -n "$C" ]; then
+              echo "===== the comparison ref ====="
+              "$C" "--$KIND" $SEL --seconds "$SECS" --out "rounds/$i-cmp" | tee "rounds/$i-cmp.md"; OLD+=("rounds/$i-cmp.tsv")
+            fi
+          done
+          if [ "$KIND" = wake ]; then cp rounds/1-new.tsv "cpu-$OSN-$K.tsv"; [ -z "$C" ] || cp rounds/1-cmp.tsv "cpu-$OSN-$K-cmp.tsv"; exit 0; fi
+          python3 tools/perf/cpu_min.py "cpu-$OSN-$K.tsv" "${NEW[@]}"
+          if [ -n "$C" ]; then python3 tools/perf/cpu_min.py "cpu-$OSN-$K-cmp.tsv" "${OLD[@]}"; fi
       - name: Profile
         if: needs.plan.outputs.perf != '' && runner.os == 'Linux' && matrix.shard == 1
         env: { PM: "${{ needs.plan.outputs.perf }}", SECS: "${{ needs.plan.outputs.seconds }}" }
