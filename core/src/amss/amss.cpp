@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/amss/amss.h"
+#include "../general/gen_front.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -116,8 +117,9 @@ void AmssDecoder::reset(double rate) {
         sum += sinc * w;
     }
     for (auto& t : lpTaps_) t = (float)(t / sum);
-    lp_.assign(2 * (size_t)kLpTaps, {0.f, 0.f});
-    lpPos_ = 0;
+    lpTwice_.assign(2 * (kLpTaps + 1), 0.f);   // each tap twice (re, im), a zero in front: whole vectors
+    for (size_t k = 0; k < kLpTaps; k++) lpTwice_[2 * k + 2] = lpTwice_[2 * k + 3] = lpTaps_[k];
+    lp_.assign(kLpTaps, {0.f, 0.f});
     th_ = fr_ = 0;
     n12_ = 0;
     phAcc_ = 0;
@@ -144,20 +146,21 @@ void AmssDecoder::reset(double rate) {
 
 void AmssDecoder::feed(const std::complex<float>* x, size_t n) {
     if (!ok_) return;
-    const size_t L = lpTaps_.size();
+    // 12 kHz behind the samples of the calls before
     for (size_t i = 0; i < n; i++) {
         // a NaN or Inf sample would poison the PLL phase for good: count it as silence
         acc_ += std::isfinite(x[i].real()) && std::isfinite(x[i].imag()) ? x[i] : std::complex<float>(0, 0);
         if (++accN_ < d1_) continue;
-        const std::complex<float> z = acc_ / (float)d1_;
+        lp_.push_back(acc_ / (float)d1_);
         acc_ = {0, 0};
         accN_ = 0;
-        // carrier low-pass at 12 kHz
-        lp_[lpPos_] = z;
-        lp_[lpPos_ + L] = z;
-        lpPos_ = (lpPos_ + 1) % L;
-        std::complex<float> y{0, 0};
-        for (size_t k = 0; k < L; k++) y += lpTaps_[k] * lp_[lpPos_ + k];
+    }
+    // carrier low-pass at 12 kHz
+    const size_t m = lp_.size() - kLpTaps;
+    lpOut_.resize(m);
+    genfront::firReal(reinterpret_cast<const float*>(lp_.data()), 2, lpTwice_.data(), (int)lpTwice_.size(), reinterpret_cast<float*>(lpOut_.data()), m);
+    lp_.erase(lp_.begin(), lp_.begin() + (std::ptrdiff_t)m);
+    for (const std::complex<float>& y : lpOut_) {
         // carrier PLL: wide while it pulls in (1.5 s), then narrow so the data does not pull it
         const double bw = n12_ < 18000 ? 25.0 : 4.0;
         const double wn = 2 * kPi * bw / 12000.0, al = 2 * 0.707 * wn, be = wn * wn;
@@ -182,9 +185,7 @@ void AmssDecoder::bitStep() {
     // matched filter for every sample of the 3 kHz stream; the timing is the bit-phase with the most energy
     const uint64_t endAbs = p3Base_ + phi3_.size();
     while (nextM_ + (kTmplHi - 1) < endAbs) {
-        double yv = 0;
-        const size_t base = (size_t)(nextM_ + kTmplLo - p3Base_);
-        for (int j = 0; j < kTmplHi - kTmplLo; j++) yv += (double)phi3_[base + (size_t)j] * tmpl_[(size_t)j];
+        const double yv = genfront::dot(tmpl_.data(), &phi3_[(size_t)(nextM_ + kTmplLo - p3Base_)], kTmplHi - kTmplLo);
         const size_t r = (size_t)(nextM_ % kBitSamples3);
         energy_[r] += yv * yv;
         if (r == 0) {

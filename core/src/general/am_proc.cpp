@@ -3,6 +3,9 @@
 
 // AM audio processor, see am_proc.h.
 #include "dect2/general/am_proc.h"
+#include "gen_front.h"
+#include "dect2/common/stage_prof.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -29,6 +32,8 @@ constexpr int kNrN = 1024, kNrHop = 512;   // 50% overlap with sqrt-Hann windows
 constexpr int kNrSub = 12 * 512 / kNrHop;  // frames per minimum-statistics sub-window (the same 128 ms)
 constexpr int kMaxNotch = 6;
 constexpr int kLook = 144;           // limiter look-ahead, 3 ms
+constexpr double kLimit = 0.9;       // the limiter's ceiling
+constexpr size_t kBlk = 1024;        // the filters run over at most this many samples at a time
 
 double blackman(int k, int n) { return 0.42 - 0.5 * std::cos(2 * kPi * k / (n - 1)) + 0.08 * std::cos(4 * kPi * k / (n - 1)); }
 
@@ -37,6 +42,24 @@ double expint1(double v) {
     v = std::max(v, 1e-10);
     if (v <= 1) return -std::log(v) - 0.57721566 + v * (0.99999193 + v * (-0.24991055 + v * (0.05519968 + v * (-0.00976004 + v * 0.00107857))));
     return (v * v + 2.334733 * v + 0.250621) / (v * v + 3.330657 * v + 1.681534) * std::exp(-v) / v;
+}
+
+// cosine and sine of |a| <= 2 pi in one go, to 1e-13: the rest to the next quarter turn through their series
+void cosSin(double a, double& c, double& s) {
+    const int q = (int)iround(a * (2 / kPi));
+    const double d = a - q * (kPi / 2), z = d * d;
+    const double sn = d * (1 + z * (-1.0 / 6 + z * (1.0 / 120 + z * (-1.0 / 5040 + z * (1.0 / 362880 + z * (-1.0 / 39916800 + z * (1.0 / 6227020800)))))));
+    const double cs = 1 + z * (-1.0 / 2 + z * (1.0 / 24 + z * (-1.0 / 720 + z * (1.0 / 40320 + z * (-1.0 / 3628800 + z * (1.0 / 479001600 + z * (-1.0 / 87178291200)))))));
+    const double u = q & 1 ? sn : cs, v = q & 1 ? cs : sn;
+    c = (q + 1) & 2 ? -u : u;
+    s = q & 2 ? -v : v;
+}
+
+// atan2(y, x): what a locked loop sees is a small angle, and its series is short
+double smallAngle(double y, double x) {
+    if (!(std::fabs(y) < 0.1 * x)) return std::atan2(y, x);
+    const double t = y / x, z = t * t;
+    return t * (1 + z * (-1.0 / 3 + z * (1.0 / 5 + z * (-1.0 / 7 + z * (1.0 / 9 + z * (-1.0 / 11 + z * (1.0 / 13)))))));
 }
 
 struct Biq {
@@ -63,30 +86,48 @@ struct Biq {
     void clear() { z1 = z2 = 0; }
 };
 
-// a real FIR with a doubled history
+using genfront::Vec4f;
+
+// o[i] = the sum of h[k] w[n - 1 - i + k] over k < len, i < n: w holds the newest sample first. Eight sums side by side for each output, four outputs at a time.
+void firRun(const float* h, int len, const float* w, float* o, size_t n) {
+    const int whole = len & ~7;
+    for (size_t i = 0; i < n; i += 4) {
+        const size_t left = n - i;   // fewer than four outputs left: the last one again
+        const float *p0 = w + (left - 1), *p1 = left > 1 ? p0 - 1 : p0, *p2 = left > 2 ? p1 - 1 : p1, *p3 = left > 3 ? p2 - 1 : p2;
+        Vec4f a0 = {}, a1 = {}, a2 = {}, a3 = {}, b0 = {}, b1 = {}, b2 = {}, b3 = {};
+        for (int k = 0; k < whole; k += 8) {
+            const Vec4f c = GENF_LOAD(Vec4f, h + k), d = GENF_LOAD(Vec4f, h + k + 4);
+            a0 += c * GENF_LOAD(Vec4f, p0 + k); b0 += d * GENF_LOAD(Vec4f, p0 + k + 4);
+            a1 += c * GENF_LOAD(Vec4f, p1 + k); b1 += d * GENF_LOAD(Vec4f, p1 + k + 4);
+            a2 += c * GENF_LOAD(Vec4f, p2 + k); b2 += d * GENF_LOAD(Vec4f, p2 + k + 4);
+            a3 += c * GENF_LOAD(Vec4f, p3 + k); b3 += d * GENF_LOAD(Vec4f, p3 + k + 4);
+        }
+        const float* p[4] = {p0, p1, p2, p3};
+        float s[4][8];
+        std::memcpy(s[0], &a0, 16); std::memcpy(s[0] + 4, &b0, 16); std::memcpy(s[1], &a1, 16); std::memcpy(s[1] + 4, &b1, 16);
+        std::memcpy(s[2], &a2, 16); std::memcpy(s[2] + 4, &b2, 16); std::memcpy(s[3], &a3, 16); std::memcpy(s[3] + 4, &b3, 16);
+        for (size_t q = 0; q < std::min<size_t>(left, 4); q++) {
+            float a = (s[q][0] + s[q][1]) + (s[q][2] + s[q][3]) + (s[q][4] + s[q][5]) + (s[q][6] + s[q][7]);
+            for (int k = whole; k < len; k++) a += h[k] * p[q][k];
+            o[i + q] = a;
+        }
+    }
+}
+
+// a real FIR over blocks. What came in lies in buf from pos on, the newest sample first; as many old samples as there are taps are kept.
 struct Fir {
-    std::vector<float> h, hist;
-    int pos = 0;
-    void set(const std::vector<float>& t) { h = t; hist.assign(2 * h.size(), 0.f); pos = 0; }
-    float run(float x) {
-        const int n = (int)h.size();
-        pos = (pos + n - 1) % n;
-        hist[(size_t)pos] = hist[(size_t)(pos + n)] = x;
-        const float* w = &hist[(size_t)pos];
-        float s[8] = {};   // eight sums side by side: the compiler can use the vector unit
-        const float* t = h.data();
-        int k = 0;
-        for (; k + 8 <= n; k += 8) for (int j = 0; j < 8; j++) s[j] += t[k + j] * w[k + j];
-        float a = (s[0] + s[1]) + (s[2] + s[3]) + (s[4] + s[5]) + (s[6] + s[7]);
-        for (; k < n; k++) a += t[k] * w[k];
-        return a;
+    static constexpr size_t kRoom = 4 * kBlk;
+    std::vector<float> h, buf;
+    size_t pos = kRoom;
+    void set(const std::vector<float>& t) { h = t; buf.assign(kRoom + h.size(), 0.f); pos = kRoom; }
+    float* room(size_t n) {   // the place of the next n <= kBlk samples: sample i goes to [n - 1 - i]
+        if (pos < n) { std::memcpy(&buf[kRoom], &buf[pos], h.size() * sizeof(float)); pos = kRoom; }
+        pos -= n;
+        return &buf[pos];
     }
-    void takeHistory(const Fir& o) {   // the newest samples of another filter, which may have another length
-        const size_t m = std::min(h.size(), o.h.size()), n = h.size();
-        for (size_t k = 0; k < m; k++) hist[k] = hist[k + n] = o.hist[(size_t)o.pos + k];
-        pos = 0;
-    }
-    void clear() { std::fill(hist.begin(), hist.end(), 0.f); pos = 0; }
+    void push(const float* x, size_t n) { std::reverse_copy(x, x + n, room(n)); }
+    void run(float* o, size_t n) const { firRun(h.data(), (int)h.size(), &buf[pos], o, n); }   // the outputs of the n samples that came last
+    void takeHistory(const Fir& o) { std::copy_n(&o.buf[o.pos], std::min(h.size(), o.h.size()), &buf[pos]); }   // of another filter, which may have another length
 };
 
 std::vector<float> lowpassTaps(double fc, double fs, int n) {
@@ -124,7 +165,7 @@ struct AmProcessor::Impl {
     bool acquired = false;
     double ph = 0, fr = 0;                // NCO
     cf32 carC{0, 0};                      // the carrier: derotated signal low-passed (about 30 Hz)
-    double carMag = 0, carLong = 0;       // |r| low-passed alike; the carrier level over a second
+    double carLong = 0;                   // the carrier level over a second
     double tLock = 0, unlockFor = 0, sinceAcq = 0, lockQ = 0;
     Fir envR, envI;                       // the channel filter of the envelope path (the bank's taps on I and Q)
     int envIdx = -1;
@@ -134,8 +175,7 @@ struct AmProcessor::Impl {
     double dcS = 0;                       // the carrier (mean) of the detected audio
     // Hilbert split
     std::vector<float> hil;
-    std::vector<cf32> hHist;
-    int hPos = 0;
+    Fir hilI, hilR;                       // the filter on the imaginary part; the real part, of which only the delay is used
     // analysis
     std::unique_ptr<Fft> anaFft;
     std::vector<cf32> anaBuf;
@@ -167,6 +207,7 @@ struct AmProcessor::Impl {
     std::vector<double> nrGOut, nrSmooth, nrMin, nrMinSub, nrNoise, nrPrevG2Gamma, nrG;
     int nrFrame = 0, nrSub = 0;
     std::vector<std::vector<double>> nrSubMins;
+    std::vector<double> nrOldMin;         // the minimum over nrSubMins
     bool nrPrimed = false;
     double nrFloorDb = 0;
     std::vector<cf32> nrSpec;
@@ -177,6 +218,10 @@ struct AmProcessor::Impl {
     std::vector<float> limBuf;
     int limPos = 0;
     double limGain = 1;
+    // the peak of the look-ahead window: its samples above the ceiling that no later one reaches, falling from the first on (none most of the time)
+    float hotV[kLook] = {};
+    uint64_t hotT[kLook] = {}, limT = 0;
+    size_t hotHead = 0, hotN = 0;
     Biq eqShelf, dcHp, exBp, exHp;
     float eqSet = -1, exSet = -1;
     double exEnv = 0;
@@ -207,9 +252,9 @@ struct AmProcessor::Impl {
         AmProcConfig keep = cfg;
         nbMean = -1; nbHold = 0; nbG1 = nbG2 = nbFill = cf32(0, 0); nbCount = nbBlanked = 0;
         acqBuf.clear(); acqPow.assign(kAnaN, 0.0); acqFrames = 0; acquired = false;
-        ph = fr = 0; carC = cf32(0, 0); carMag = carLong = 0; carLongN = 0; tLock = unlockFor = sinceAcq = lockQ = 0; locked = fade = false; envMean = -1; dcS = 0;
+        ph = fr = 0; carC = cf32(0, 0); carLong = 0; carLongN = 0; tLock = unlockFor = sinceAcq = lockQ = 0; locked = fade = false; envMean = -1; dcS = 0;
         envIdx = -1; prevDet = 0; detFade = 0;
-        hHist.assign(2 * kHil, cf32(0, 0)); hPos = 0;
+        hilI.set(hil); hilR.set(hil);
         anaBuf.clear(); pU.assign(kAnaN / 2, 0.0); pL.assign(kAnaN / 2, 0.0); qU.assign(kAnaN / 2, 0.0); qL.assign(kAnaN / 2, 0.0); anaFrames = 0; floorP = 0; cands.clear();
         det = 0; side = 0; sideWant = 0; sideCount = 0;
         lpCur = -1; lpNext = -1; fadeLeft = 0; bwWant = 4500;
@@ -218,11 +263,11 @@ struct AmProcessor::Impl {
         for (auto& b : hum) b.clear();
         nrIn.assign(kNrN, 0.f); nrOut.assign(kNrN, 0.f); nrInPos = 0;
         nrSmooth.assign(kNrN / 2 + 1, 0.0); nrNoise.assign(kNrN / 2 + 1, 0.0); nrPrevG2Gamma.assign(kNrN / 2 + 1, 1.0); nrG.assign(kNrN / 2 + 1, 1.0); nrGOut.assign(kNrN / 2 + 1, 1.0);
-        nrSubMins.assign(8, std::vector<double>(kNrN / 2 + 1, 1e30)); nrMinSub.assign(kNrN / 2 + 1, 1e30);
+        nrSubMins.assign(8, std::vector<double>(kNrN / 2 + 1, 1e30)); nrMinSub.assign(kNrN / 2 + 1, 1e30); nrOldMin.assign(kNrN / 2 + 1, 1e30);
         nrFrame = 0; nrSub = 0; nrPrimed = false; nrSpec.assign(kNrN, cf32(0, 0));
         nrQueue.clear(); nrQHead = 0;
         lvlGain = 1; lvlRms = 0; lvlHang = 0;
-        limBuf.assign(kLook, 0.f); limPos = 0; limGain = 1;
+        limBuf.assign(kLook, 0.f); limPos = 0; limGain = 1; hotN = 0;
         eqShelf.clear(); dcHp.highpass(40, 0.707, fs); dcHp.clear(); eqSet = -1; exSet = -1; exEnv = 0;
         pubT = 0;
         st = AmProcStatus();
@@ -303,6 +348,7 @@ struct AmProcessor::Impl {
 
     // ---- the analysis of the derotated signal: noise floor, audio edges, interference per sideband, whistles, hum, SNR
     void analyse() {
+        DECT2_STAGE("amproc.analyse");
         for (int k = 0; k < kAnaN; k++) anaBuf[(size_t)k] *= anaWin[(size_t)k];
         anaFft->forward(anaBuf.data());
         const double a = anaFrames < 4 ? 1.0 / (anaFrames + 1) : 0.25;
@@ -425,6 +471,7 @@ struct AmProcessor::Impl {
     // ---- noise reduction: one STFT frame (the window filled with the newest kNrN audio samples)
     static double nrBias() { return 1.0; }   // the minimum-statistics bias (measured: 1.0 to 1.2 best on speech and music)
     void nrFrameRun() {
+        DECT2_STAGE("amproc.nr");
         for (int k = 0; k < kNrN; k++) nrSpec[(size_t)k] = cf32(nrIn[(size_t)((nrInPos + (size_t)k) % kNrN)] * nrWin[(size_t)k], 0.f);
         nrFft->forward(nrSpec.data());
         const int K = kNrN / 2 + 1;
@@ -440,6 +487,8 @@ struct AmProcessor::Impl {
             nrSubMins[(size_t)nrSub] = nrMinSub;
             nrSub = (nrSub + 1) % 8;
             std::fill(nrMinSub.begin(), nrMinSub.end(), 1e30);
+            nrOldMin = nrSubMins[0];
+            for (const auto& s : nrSubMins) for (int k = 0; k < K; k++) nrOldMin[(size_t)k] = std::min(nrOldMin[(size_t)k], s[(size_t)k]);
         }
         // a white floor: the 20th percentile of the smoothed power over the audio band; the noise of a bin is held below twice that, so a
         // note held longer than the tracker's window is not taken for noise
@@ -451,13 +500,14 @@ struct AmProcessor::Impl {
             if (v.size() > 8) { std::nth_element(v.begin(), v.begin() + (long)v.size() / 5, v.end()); cap = 1.2 * v[v.size() / 5]; }
         }
         for (int k = 0; k < K; k++) {
-            double m = nrMinSub[(size_t)k];
-            for (const auto& s : nrSubMins) m = std::min(m, s[(size_t)k]);
+            const double m = std::min(nrMinSub[(size_t)k], nrOldMin[(size_t)k]);
             nrNoise[(size_t)k] = std::min(m < 1e29 ? nrBias() * m : nrSmooth[(size_t)k], cap);
         }
         {   // the noise estimate smoothed across 7 bins: a ragged estimate makes ragged gains (musical noise)
             std::vector<double> t(nrNoise);
-            for (int k = 0; k < K; k++) { double a = 0; int c = 0; for (int j = std::max(0, k - 3); j <= std::min(K - 1, k + 3); j++) { a += t[(size_t)j]; c++; } nrNoise[(size_t)k] = a / c; }
+            const double* q = t.data();
+            for (int k = 3; k < K - 3; k++) nrNoise[(size_t)k] = (q[k - 3] + q[k - 2] + q[k - 1] + q[k] + q[k + 1] + q[k + 2] + q[k + 3]) / 7;
+            for (int k : {0, 1, 2, K - 3, K - 2, K - 1}) { double a = 0; int c = 0; for (int j = std::max(0, k - 3); j <= std::min(K - 1, k + 3); j++) { a += t[(size_t)j]; c++; } nrNoise[(size_t)k] = a / c; }
         }
         if (nrFloorDb > 0) {
             for (int k = 0; k < K; k++) {
@@ -492,97 +542,146 @@ struct AmProcessor::Impl {
         std::fill(nrOut.begin() + (kNrN - kNrHop), nrOut.end(), 0.f);
     }
 
-    float lpRun(float x) {
-        if (lpCur < 0) { lpCur = bwIndex(bwWant); lpA.set(lpBank[(size_t)lpCur]); }
+    // the audio low-pass, in place
+    void lowpass(float* a, size_t n) {
         const int want = bwIndex(bwWant);
-        if (fadeLeft == 0 && want != lpCur) { lpNext = want; lpB.set(lpBank[(size_t)want]); lpB.takeHistory(lpA); fadeLeft = 2048; }
-        const float a = lpA.run(x);
-        if (fadeLeft > 0) {
-            const float b = lpB.run(x);
-            const float w = (float)fadeLeft / 2048.f;
-            fadeLeft--;
+        if (lpCur < 0) { lpCur = want; lpA.set(lpBank[(size_t)lpCur]); }
+        float b[kBlk];
+        for (size_t i = 0, m; i < n; i += m) {
+            m = std::min(n - i, kBlk);
+            if (fadeLeft == 0 && want != lpCur) { lpNext = want; lpB.set(lpBank[(size_t)want]); lpB.takeHistory(lpA); fadeLeft = 2048; }
+            if (fadeLeft > 0) { m = std::min(m, (size_t)fadeLeft); lpB.push(a + i, m); lpB.run(b, m); }
+            lpA.push(a + i, m); lpA.run(a + i, m);
+            if (fadeLeft == 0) continue;
+            for (size_t k = 0; k < m; k++, fadeLeft--) { const float w = (float)fadeLeft / 2048.f; a[i + k] = w * a[i + k] + (1 - w) * b[k]; }
             if (fadeLeft == 0) { std::swap(lpA, lpB); lpCur = lpNext; }
-            return w * a + (1 - w) * b;
         }
-        return a;
     }
 
+    // ---- carrier: z turned by the loop's phase to r; for each sample the carrier's level and whether the loop is locked. Only the first sample
+    // may complete a frame of the analysis, whose choices so hold for the whole block.
+    float bRe[kBlk], bIm[kBlk], envRe[kBlk], envIm[kBlk], hilOut[kBlk];
+    double lev[kBlk];
+    bool lockedAt[kBlk];
     uint64_t carLongN = 0;
-    void process(const cf32* xin, size_t n, std::vector<float>& out) {
-        std::vector<cf32> x(xin, xin + n);
-        for (auto& v : x) if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-        blank(x.data(), n);
-        if (!acquired) acquire(x.data(), n);
-        const double carK = 1 - std::exp(-1.0 / (0.001 * fs));     // the carrier filter: about 160 Hz (inside the loop)
-        const double longK = 1 - std::exp(-1.0 / (1.0 * fs));
-        const double dcK = 1 - std::exp(-1.0 / (0.05 * fs));
-        const bool sync = cfg.detector != 0 && (cfg.detector > 0 || cfg.autoQuality);
-        std::vector<float> aud;
-        aud.reserve(n);
+    void carrier(const cf32* x, size_t n) {
+        DECT2_STAGE("amproc.carrier");
+        const float carK = (float)(1 - std::exp(-1.0 / (0.001 * fs)));     // the carrier filter: about 160 Hz (inside the loop)
+        const double longK = 1 - std::exp(-1.0 / (1.0 * fs)), lockK = 1.0 / (0.05 * fs), dt = 1 / fs, frMax = 2 * kPi * 3500 / fs;
+        auto loopK = [&](double bn) { const double wn = 2 * bn / (0.707 + 1 / (4 * 0.707)); return wn / fs; };
+        const double fast = loopK(40.0), slow = loopK(12.0);
         for (size_t i = 0; i < n; i++) {
             const cf32 z = x[i];
             // PLL (only once a carrier was found)
-            const cf32 r = z * cf32((float)std::cos(-ph), (float)std::sin(-ph));
-            carC += (float)carK * (r - carC);
-            carMag += carK * (std::abs(r) - carMag);
+            double co, si;
+            cosSin(ph, co, si);
+            const float c = (float)co, d = -(float)si;
+            const cf32 r(z.real() * c - z.imag() * d, z.real() * d + z.imag() * c);
+            carC += carK * (r - carC);
+            const double cRe = carC.real(), cIm = carC.imag(), cMag = (float)std::sqrt(cRe * cRe + cIm * cIm);
             // the carrier's level over a second: from the carrier filter once locked (an adjacent station does not count), else the envelope
-            const double m = locked ? std::abs(carC) : std::abs(z);
+            const double m = locked ? cMag : (double)(float)std::sqrt((double)z.real() * z.real() + (double)z.imag() * z.imag());
             // a running mean while the record is young (the one-second filter would start from zero and the sound gain would creep for seconds), then the filter
             carLong += std::max(longK, 1.0 / (double)++carLongN) * (m - carLong);
             if (acquired) {
-                sinceAcq += 1 / fs;
-                const double bn = sinceAcq < 0.3 ? 40.0 : 12.0, wn = 2 * bn / (0.707 + 1 / (4 * 0.707)), wT = wn / fs;
-                const double e = std::atan2((double)carC.imag(), (double)carC.real());
-                fade = std::abs(carC) < 0.25 * carLong && sinceAcq > 0.3;
+                sinceAcq += dt;
+                const double wT = sinceAcq < 0.3 ? fast : slow;
+                const double e = smallAngle(cIm, cRe);
+                fade = cMag < 0.25 * carLong && sinceAcq > 0.3;
                 if (!fade) { fr += wT * wT * e; ph += fr + 2 * 0.707 * wT * e; } else ph += fr;
-                fr = std::clamp(fr, -2 * kPi * 3500 / fs, 2 * kPi * 3500 / fs);
+                fr = std::clamp(fr, -frMax, frMax);
                 if (ph > kPi) ph -= 2 * kPi; else if (ph < -kPi) ph += 2 * kPi;
                 // lock: the phase error of the carrier filter's output stays small (its cosine averaged over 50 ms)
-                lockQ += (std::cos(e) - lockQ) * (1.0 / (0.05 * fs));
-                if (lockQ > 0.7 || fade) { tLock += 1 / fs; unlockFor = 0; } else if (lockQ < 0.4) { unlockFor += 1 / fs; tLock = 0; }
+                lockQ += ((cMag > 0 ? cRe / cMag : 1.0) - lockQ) * lockK;
+                if (lockQ > 0.7 || fade) { tLock += dt; unlockFor = 0; } else if (lockQ < 0.4) { unlockFor += dt; tLock = 0; }
                 if (!locked && tLock > 0.1) locked = true;
                 if (locked && unlockFor > 0.4) locked = false;
                 if (!locked && unlockFor > 1.5) { acquired = false; acqBuf.clear(); acqPow.assign(kAnaN, 0.0); acqFrames = 0; unlockFor = 0; }   // search again
             }
+            bRe[i] = r.real(); bIm[i] = r.imag(); lev[i] = carLong; lockedAt[i] = locked;
             // analysis on the derotated signal
             anaBuf.push_back(r);
             if ((int)anaBuf.size() == kAnaN) analyse();
-            // Hilbert split of the derotated signal
-            hPos = (hPos + kHil - 1) % kHil;
-            hHist[(size_t)hPos] = hHist[(size_t)(hPos + kHil)] = r;
-            const cf32* h = &hHist[(size_t)hPos];
-            const cf32 mid = h[kHil / 2];
-            const bool useSync = sync && locked;
-            const int d = useSync ? (cfg.detector > 0 ? cfg.detector : (side == 0 ? 1 : side == 1 ? 2 : 3)) : 0;
-            if (d != det) { prevDet = det; det = d; detFade = (int)(0.02 * fs); }
-            // the envelope through the channel filter (both paths delayed alike: the filter's centre is near the Hilbert filter's)
-            const int ei = bwIndex(bwWant);
-            if (ei != envIdx) { envIdx = ei; envR.set(envBank[(size_t)ei]); envI.set(envBank[(size_t)ei]); }
-            const float fr_ = envR.run(z.real()), fi_ = envI.run(z.imag());
-            auto detOut = [&](int dd) -> double {
-                if (dd == 0) return std::sqrt((double)fr_ * fr_ + (double)fi_ * fi_);
-                if (dd == 1) return mid.real();
-                double hi = 0;
-                for (int k = 0; k < kHil; k++) hi += hil[(size_t)k] * h[k].imag();
-                return dd == 2 ? mid.real() - hi : mid.real() + hi;
-            };
-            double a = detOut(det);
-            if (detFade > 0) { const double w = detFade / (0.02 * fs); a = w * detOut(prevDet) + (1 - w) * a; detFade--; }
+        }
+    }
+
+    // ---- detector: the block that carrier() left, and its samples x before the turn, to audio
+    void detect(const cf32* x, size_t n, std::vector<float>& aud) {
+        DECT2_STAGE("amproc.detect");
+        const bool sync = cfg.detector != 0 && (cfg.detector > 0 || cfg.autoQuality);
+        const double dcK = 1 - std::exp(-1.0 / (0.05 * fs)), fixGain = cfg.agc ? 0 : std::pow(10.0, cfg.gainDb / 20.0), fadeLen = 0.02 * fs;
+        // the envelope through the channel filter (both paths delayed alike: the filter's centre is near the Hilbert filter's)
+        const int ei = bwIndex(bwWant);
+        if (ei != envIdx) { envIdx = ei; envR.set(envBank[(size_t)ei]); envI.set(envBank[(size_t)ei]); }
+        float *er = envR.room(n), *ec = envI.room(n);
+        for (size_t i = 0; i < n; i++) { er[n - 1 - i] = x[i].real(); ec[n - 1 - i] = x[i].imag(); }
+        hilR.push(bRe, n); hilI.push(bIm, n);
+        const float* mid = &hilR.buf[hilR.pos] + kHil / 2 + (n - 1);
+        // the filters see every sample but run only when their detector is listened to
+        bool haveEnv = false, haveHil = false;
+        auto detOut = [&](int dd, size_t i) -> double {
+            if (dd == 0) {
+                if (!haveEnv) { envR.run(envRe, n); envI.run(envIm, n); haveEnv = true; }
+                return std::sqrt((double)envRe[i] * envRe[i] + (double)envIm[i] * envIm[i]);
+            }
+            const double re = *(mid - i);
+            if (dd == 1) return re;
+            if (!haveHil) { hilI.run(hilOut, n); haveHil = true; }
+            return dd == 2 ? re - hilOut[i] : re + hilOut[i];
+        };
+        const int lockDet = !sync ? 0 : cfg.detector > 0 ? cfg.detector : side == 0 ? 1 : side == 1 ? 2 : 3;
+        for (size_t i = 0; i < n; i++) {
+            const int d = lockedAt[i] ? lockDet : 0;
+            if (d != det) { prevDet = det; det = d; detFade = (int)fadeLen; }
+            double a = detOut(det, i);
+            if (detFade > 0) { const double w = detFade / fadeLen; a = w * detOut(prevDet, i) + (1 - w) * a; detFade--; }
             dcS += dcK * (a - dcS);
-            const double c = std::max(carLong, 1e-9);
-            double y = cfg.agc ? (a - dcS) / c * 0.5 : (a - dcS) * std::pow(10.0, cfg.gainDb / 20.0);
-            aud.push_back((float)y);
+            aud.push_back((float)(cfg.agc ? (a - dcS) / std::max(lev[i], 1e-9) * 0.5 : (a - dcS) * fixGain));
+        }
+    }
+
+    // the largest magnitude of the limiter's window with v as its newest sample, 0 when nothing is above the ceiling
+    double windowPeak(float v) {
+        limT++;
+        if (hotN && limT - hotT[hotHead] >= (uint64_t)kLook) { hotHead = (hotHead + 1) % kLook; hotN--; }
+        v = std::fabs(v);
+        if ((double)v > kLimit) {
+            while (hotN && hotV[(hotHead + hotN - 1) % kLook] <= v) hotN--;
+            const size_t k = (hotHead + hotN++) % kLook;
+            hotV[k] = v; hotT[k] = limT;
+        }
+        return hotN ? (double)hotV[hotHead] : 0.0;
+    }
+
+    std::vector<cf32> xBuf;
+    std::vector<float> aud;
+    void process(const cf32* xin, size_t n, std::vector<float>& out) {
+        xBuf.assign(xin, xin + n);
+        for (auto& v : xBuf) if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
+        const cf32* x = xBuf.data();
+        { DECT2_STAGE("amproc.blank"); blank(xBuf.data(), n); }
+        if (!acquired) acquire(x, n);
+        aud.clear();
+        for (size_t i = 0, m; i < n; i += m) {
+            const size_t room = (size_t)kAnaN - anaBuf.size();
+            m = std::min({n - i, kBlk, room > 1 ? room - 1 : kBlk});
+            carrier(x + i, m);
+            detect(x + i, m, aud);
         }
         // audio: low-pass (the bandwidth), notches, hum
         const int bwFix = cfg.bandwidthHz > 0 ? bwNear(cfg.bandwidthHz) : 0;
         if (bwFix) bwWant = bwFix;
         else if (!cfg.autoQuality) bwWant = 4500;
         if (cfg.maxBandwidthHz > 0) bwWant = std::min(bwWant, bwNear(cfg.maxBandwidthHz));   // at once, not at the next analysis
-        for (auto& v : aud) {
-            double y = lpRun(v);
-            for (int k = 0; k < nNotch; k++) y = notch[k].run(y);
-            if (humHz) for (auto& b : hum) y = b.run(y);
-            v = (float)y;
+        {
+            DECT2_STAGE("amproc.lowpass");
+            lowpass(aud.data(), aud.size());
+            if (nNotch || humHz) for (auto& v : aud) {
+                double y = v;
+                for (int k = 0; k < nNotch; k++) y = notch[k].run(y);
+                if (humHz) for (auto& b : hum) y = b.run(y);
+                v = (float)y;
+            }
         }
         // noise reduction strength
         if (cfg.nr == 0 || (cfg.nr < 0 && !cfg.autoQuality)) nrFloorDb = 0;
@@ -593,11 +692,17 @@ struct AmProcessor::Impl {
             nrIn[nrInPos] = v; nrInPos = (nrInPos + 1) % kNrN;
             if (((nrInPos) % kNrHop) == 0) nrFrameRun();
         }
-        // EQ, extension, leveler, limiter, DC
+        level(out);
+        publish(n);
+    }
+
+    // ---- EQ, extension, leveler, limiter, DC
+    void level(std::vector<float>& out) {
+        DECT2_STAGE("amproc.level");
         const double eqDb = cfg.eq == 0 ? 0 : (cfg.eq > 0 || cfg.autoQuality) && bwWant <= 6000 ? 3.0 : 0.0;
         if (eqDb != eqSet) { eqSet = (float)eqDb; if (eqDb > 0) eqShelf.highShelf(0.55 * bwWant, eqDb, fs); }
         if (cfg.enhance && exSet != bwWant) { exSet = (float)bwWant; exBp.bandpass(0.7 * bwWant, 1.5, fs); exHp.highpass(bwWant, 0.707, fs); }
-        const double tgt = 0.12;
+        const double tgt = 0.12, rmsK = 1.0 / (0.06 * fs), downK = 1.0 / (0.25 * fs), upK = 1.0 / (1.5 * fs), limK = 1.0 / (0.05 * fs), dt = 1 / fs;
         while (nrQHead < nrQueue.size()) {
             double y = nrQueue[nrQHead++];
             if (eqSet > 0) y = eqShelf.run(y);
@@ -608,28 +713,26 @@ struct AmProcessor::Impl {
             }
             if (cfg.agc) {
                 // leveler: 60 ms rms, attack 250 ms, release 1.5 s after a hang of 0.8 s, within +-12 dB
-                lvlRms += (y * y - lvlRms) * (1.0 / (0.06 * fs));
+                lvlRms += (y * y - lvlRms) * rmsK;
                 const double r = std::sqrt(lvlRms);
                 if (r > 1e-4 && cfg.leveler) {
                     const double want = std::clamp(tgt / r, 0.25, 4.0);
-                    if (want < lvlGain) { lvlGain += (want - lvlGain) * (1.0 / (0.25 * fs)); lvlHang = 0.8; }
-                    else if (lvlHang > 0) lvlHang -= 1 / fs;
-                    else lvlGain += (want - lvlGain) * (1.0 / (1.5 * fs));
+                    if (want < lvlGain) { lvlGain += (want - lvlGain) * downK; lvlHang = 0.8; }
+                    else if (lvlHang > 0) lvlHang -= dt;
+                    else lvlGain += (want - lvlGain) * upK;
                 }
                 y *= lvlGain;
-                // limiter: 3 ms ahead, at 0.9
+                // limiter: 3 ms ahead
                 const float old = limBuf[(size_t)limPos];
                 limBuf[(size_t)limPos] = (float)y; limPos = (limPos + 1) % kLook;
-                double pk = 0;
-                for (float s : limBuf) pk = std::max(pk, (double)std::fabs(s));
-                const double need = pk > 0.9 ? 0.9 / pk : 1.0;
-                limGain = need < limGain ? need : limGain + (need - limGain) * (1.0 / (0.05 * fs));
+                const double pk = windowPeak((float)y);
+                const double need = pk > kLimit ? kLimit / pk : 1.0;
+                limGain = need < limGain ? need : limGain + (need - limGain) * limK;
                 y = old * limGain;
             }
             out.push_back((float)std::clamp(y, -1.0, 1.0));
         }
         if (nrQHead > 65536) { nrQueue.erase(nrQueue.begin(), nrQueue.begin() + (long)nrQHead); nrQHead = 0; }
-        publish(n);
     }
 
     void publish(size_t n) {

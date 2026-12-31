@@ -25,9 +25,9 @@
 #include "dect2/chanvoice/chv_subtone.h"
 #include "dect2/engine/channelizer.h"
 #include "dect2/dsp/fftutil.h"
-#include "dect2/qo100/qo100_dsp.h"
 #include "dect2/common/timecompat.h"
 #include "../hfdig/hfdig_usb.h"
+#include "gen_front.h"
 #include <algorithm>
 #include <cerrno>
 #include <atomic>
@@ -42,6 +42,7 @@
 #include <string>
 #include <vector>
 #include "dect2/common/mathconst.h"
+#include "dect2/common/stage_prof.h"
 
 namespace dect2 {
 
@@ -81,10 +82,7 @@ public:
         if (++pos_ >= T) pos_ = 0;
         if (++ph_ < decim_) return false;
         ph_ = 0;
-        const float* w = &hist_[(size_t)pos_];
-        float s = 0;
-        for (int k = 0; k < T; k++) s += taps_[(size_t)k] * w[k];   // symmetric taps: the order does not matter
-        y = s;
+        y = genfront::dot(taps_.data(), &hist_[(size_t)pos_], T);   // symmetric taps: the order does not matter
         return true;
     }
 private:
@@ -266,8 +264,7 @@ struct GeneralReceiver::Impl {
     double curRate = 0;
     bool wide = false, built = false;
     double mixHz = 1e300;
-    qo100::Nco nco;
-    qo100::Decimator dec;
+    genfront::Tuner front;
     ExactResampler rs;
     double decRate = 0, demodRate = kGeneralAudioRate;
     int adec = 1;                          // channel rate / 48 kHz (1 in every default case)
@@ -275,10 +272,9 @@ struct GeneralReceiver::Impl {
     std::vector<float> wAud, wDry;         // adec > 1: the wide demodulated audio of this feed, gated and dry
     std::function<void(const float*, size_t, double)> wtapSet, wtap;
     std::atomic<bool> wtapReq{false};
-    std::vector<cf32> clean, decd, base;
+    std::vector<cf32> decd, base, filt;
     // channel filter
-    std::vector<cf32> taps, hist;
-    int hpos = 0;
+    genfront::Fir chan;
     double fLo = 0, fHi = 0;
     // noise beside the channel
     std::unique_ptr<Fft> fft;
@@ -558,8 +554,8 @@ struct GeneralReceiver::Impl {
         amssDec.reset(demodRate);
         adec = wide ? 1 : (int)std::lround(demodRate / kGeneralAudioRate);
         const double pass = wide ? 115000.0 : adec > 1 ? 0.5417 * demodRate : 26000.0;
-        dec.configure(curRate, pass, demodRate * (wide ? 1.0 : 2.0));
-        decRate = dec.outRate();
+        front.configure(curRate, pass, demodRate * (wide ? 1.0 : 2.0));
+        decRate = front.outRate();
         if (!rs.configure(decRate, demodRate)) return;
         blkLen = (int)std::lround(demodRate * kBlockSec);
         carK = 1 - std::exp(-1.0 / (0.05 * demodRate));
@@ -586,19 +582,18 @@ struct GeneralReceiver::Impl {
         const auto lp = bbf::overrideTaps("general", hfdig::lowpass(T0, 0.5 * w / demodRate, 7.0), demodRate, w);   // the user's baseband filter, if switched on
         const int T = (int)lp.size();
         const double w0 = 2 * kPi * 0.5 * (fLo + fHi) / demodRate, c = (T - 1) * 0.5;
-        taps.assign((size_t)T, cf32(0, 0));
+        std::vector<float> re((size_t)T), im;
+        if (w0 != 0) im.resize((size_t)T);   // a passband around 0 Hz: real taps
         for (int k = 0; k < T; k++) {
-            const cf32 h((float)(lp[(size_t)k] * std::cos(w0 * (k - c))), (float)(lp[(size_t)k] * std::sin(w0 * (k - c))));
-            taps[(size_t)(T - 1 - k)] = h;   // reversed: the history is kept oldest first
+            re[(size_t)k] = (float)(lp[(size_t)k] * std::cos(w0 * (k - c)));
+            if (w0 != 0) im[(size_t)k] = (float)(lp[(size_t)k] * std::sin(w0 * (k - c)));
         }
-        hist.assign(2 * (size_t)T, cf32(0, 0));
-        hpos = 0;
+        chan.design(re, im, 1);
         acc.assign(kNoiseN, 0.0); accN = 0; fbuf.clear(); noisePsd = -1; noisePsdIn = -1;   // the bins beside the channel moved
     }
 
     void clearState() {
-        nco.reset(); dec.reset(); rs.reset(); amssDec.reset(demodRate);
-        std::fill(hist.begin(), hist.end(), cf32(0, 0)); hpos = 0;
+        front.reset(); rs.reset(); amssDec.reset(demodRate); chan.reset();
         acc.assign(kNoiseN, 0.0); accN = 0; fbuf.clear(); noisePsd = -1; noisePsdIn = -1;
         amp.reset();   // its carrier lock, notches, noise estimate and queued audio belong to the old channel (#988)
         prev = cf32(0, 0); pllPh = 0; pllW = 0; pllWeak = false; car = 0; env = 0; carInit = false; bfoPh = 0; nbMean = -1; nbHold = 0; nbG1 = nbG2 = nbFill = cf32(0, 0);
@@ -1057,48 +1052,33 @@ void GeneralReceiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false) && m.built) m.clearState();
     if (!m.built || n == 0) return;
     const double f = m.sigOff.load() + m.cfg.chanOff;
-    if (f != m.mixHz) { m.mixHz = f; m.nco.set(f, m.curRate); }
+    if (f != m.mixHz) { m.mixHz = f; m.front.tune(f); }
     m.fmSetup(f);
     m.fmFeed(x, n);
-    m.clean.resize(n);
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.clean[i] = m.nco.mix(cf32(std::clamp(re, -2.f, 2.f), std::clamp(im, -2.f, 2.f)));
-    }
-    m.decd.clear();
-    m.dec.process(m.clean.data(), n, m.decd);
+    { DECT2_STAGE("general.tuner"); m.front.process(x, n, m.decd); }
     if (m.cfg.nbOn && !m.useAmp()) m.blank(m.decd, m.decRate);   // AM through the processor has its own blanker
-    m.noiseFeed(m.decd.data(), m.decd.size());
+    { DECT2_STAGE("general.noise"); m.noiseFeed(m.decd.data(), m.decd.size()); }
     m.base.clear();
-    m.rs.process(m.decd.data(), m.decd.size(), m.base);
+    { DECT2_STAGE("general.resample"); m.rs.process(m.decd.data(), m.decd.size(), m.base); }
     m.aud.clear(); m.dryAud.clear(); m.iqBlk.clear(); m.wAud.clear(); m.wDry.clear();
     m.ampOut.clear();
-    if (m.useAmp()) m.amp.process(m.base.data(), m.base.size(), m.ampOut);
-    if (m.cfg.demod == GenAm) m.amssDec.feed(m.base.data(), m.base.size());
-    const int T = (int)m.taps.size();
+    if (m.useAmp()) { DECT2_STAGE("general.amproc"); m.amp.process(m.base.data(), m.base.size(), m.ampOut); }
+    if (m.cfg.demod == GenAm) { DECT2_STAGE("general.amss"); m.amssDec.feed(m.base.data(), m.base.size()); }
+    { DECT2_STAGE("general.filter"); m.chan.process(m.base.data(), m.base.size(), m.filt); }
+    DECT2_STAGE_VAR(stDemod, "general.demod");
     m.dmrSetup();
     const size_t piece = (size_t)std::max(1, m.blkLen);   // DMR first, 10 ms ahead, so that the FM sound is muted as soon as bursts decode
     for (size_t i = 0; i < m.base.size(); i++) {
         if (m.dmr && i % piece == 0) m.dmrFeed(m.base.data() + i, std::min(piece, m.base.size() - i));
-        const cf32 v = m.base[i];
-        m.hist[(size_t)m.hpos] = v; m.hist[(size_t)(m.hpos + T)] = v;
-        if (++m.hpos >= T) m.hpos = 0;
-        const cf32* w = &m.hist[(size_t)m.hpos];
-        float ar = 0, ai = 0;
-        for (int k = 0; k < T; k++) {
-            const cf32 h = m.taps[(size_t)k], s = w[k];
-            ar += h.real() * s.real() - h.imag() * s.imag();
-            ai += h.real() * s.imag() + h.imag() * s.real();
-        }
-        const cf32 z(ar, ai);
+        const cf32 z = m.filt[i];
         m.blkPow += std::norm(z);
         if (++m.blkN >= m.blkLen) m.squelchBlock();
         if (m.iqThis || m.wantIq.load(std::memory_order_relaxed)) m.iqBlk.push_back(z);
         m.demod(z);
     }
     for (float v : m.ampOut) m.emit(v);
-    m.play();
+    stDemod.stop();
+    { DECT2_STAGE("general.play"); m.play(); }
     m.pubAcc += n / m.curRate;
     if (m.pubAcc >= 0.1) { m.pubAcc = 0; m.publish(); }
 }

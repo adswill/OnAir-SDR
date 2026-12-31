@@ -80,9 +80,8 @@ private:
     int d1_ = 1;                          // decimation to 12 kHz
     std::complex<float> acc_{0, 0};
     int accN_ = 0;
-    std::vector<std::complex<float>> lp_;  // LPF history (doubled ring)
-    std::vector<float> lpTaps_;
-    size_t lpPos_ = 0;
+    std::vector<std::complex<float>> lp_, lpOut_;   // the low-pass: its last inputs (12 kHz), its outputs of one call
+    std::vector<float> lpTaps_, lpTwice_;
     double th_ = 0, fr_ = 0;              // carrier NCO: phase and frequency per sample at 12 kHz
     uint64_t n12_ = 0;                    // samples at 12 kHz
     float phAcc_ = 0;
