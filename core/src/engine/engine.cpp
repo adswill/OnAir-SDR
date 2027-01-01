@@ -756,12 +756,13 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
         if (!dabCensusReady_ || c != dabCensusC_ || r != dabCensusR_) { dabCensusC_ = c; dabCensusR_ = r; dabCensusReady_ = dabCensus_.configure(r, c); }
         if (dabCensusReady_) dabCensus_.feed(x, n);
     }
-    if (all && amCensusOn_.load(std::memory_order_relaxed)) {             // the AM census: every carrier of the capture, analysis only
+    const bool amScreen = a == 56 || a == 213 || a == 11;   // General, Shortwave and DRM show what the two AM searches find; elsewhere they rest, the switches stay
+    if (all && amScreen && amCensusOn_.load(std::memory_order_relaxed)) {   // the AM census: every carrier of the capture, analysis only
         const double c = captureCentreHz(), r = rate_.load();
         if (!amCensusReady_ || c != amCensusC_ || r != amCensusR_) { amCensusC_ = c; amCensusR_ = r; amCensusReady_ = amCensus_.configure(r, c); }
         if (amCensusReady_) amCensus_.feed(x, n);
     }
-    if (all && amFindOn_.load(std::memory_order_relaxed)) {               // the AM signal finder: every AM carrier of the capture, analysis only
+    if (all && amScreen && amFindOn_.load(std::memory_order_relaxed)) {     // the AM signal finder: every AM carrier of the capture, analysis only
         const double c = captureCentreHz(), r = rate_.load();
         if (!amFindReady_ || c != amFindC_ || r != amFindR_) {
             amFindC_ = c; amFindR_ = r; amFindCfgRaster_ = amFindRaster_; amFindSamples_ = 0;

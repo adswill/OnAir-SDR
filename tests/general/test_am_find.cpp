@@ -5,6 +5,8 @@
 // different strengths and widths among SSB, data tones and birdies. Counts found / missed / false, classification, snapping, auto tune,
 // a frequency offset, and the SNR sweep.
 #include "dect2/general/am_find.h"
+#include "dect2/engine/engine.h"
+#include "dect2/engine/engine_testkit.h"
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -66,8 +68,32 @@ static void score(const char* name, const std::vector<AmFound>& r, const std::ve
     t.found += l.found; t.missed += l.missed; t.falseAm += l.falseAm; t.wrongKind += l.wrongKind;
 }
 
+// The switch stays on over a change of mode, but the search runs only in the modes whose screens show it: seconds of signal it took in mode m
+static double searched(Engine& e, int m) {
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.centerHz = 10e6; t.sampleRate = 2e6; t.bandwidthMhz = 1;
+    t.synth.mode = 25; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(m);
+    const double c0 = e.amFindClockSec();
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "mode %d: the engine did not start", m); return -1; }
+    enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > 1.0; });
+    e.stop();
+    return e.amFindClockSec() - c0;
+}
+static void onlyWhereShown() {
+    Engine e;
+    e.fm().setMuted(true); e.general().setMuted(true);
+    e.setAmFind(true);
+    const double pager = searched(e, 25), general = searched(e, 57), pagerAgain = searched(e, 25);
+    printf("AM finder in the engine: %.2f s in Pagers, %.2f s in General, %.2f s in Pagers again\n", pager, general, pagerAgain);
+    CHECK(pager == 0 && pagerAgain == 0, "the AM finder runs in a mode that does not show it");
+    CHECK(general > 0.5 && e.amFindOn(), "the AM finder does not run in General");
+}
+
 int main() {
     Tally T;
+    onlyWhereShown();
     // medium wave, 9 kHz raster: strong, medium and weak AM, a birdie, an SSB voice, a data pair
     { Span s(1e6, 1.0e6, 22, -70); s.am(603e3, 50, 3500); s.am(639e3, 38, 2500); s.am(711e3, 28, 4500); s.am(891e3, 40, 3000); s.tone(765e3, 40); s.ssb(1017e3 - 20e3, 40); s.data(543e3, 40);
       AmFinder f; AmFindConfig c; c.rasterHz = 9e3; auto r = run(s, c, f);
