@@ -418,6 +418,8 @@ void loadState() {
     S.schedTakeOver = p.getB("passSchedTakeOver", false);
     S.onlyTicked = p.getB("passOnlyTicked", false);
     S.recordArmed = p.getB("passRecordArmed", true);
+    S.follow = passpick::decode(p.getS("passFollow", ""));
+    S.autoStart = p.getB("passAutoStart", false); S.autoRecord = p.getB("passAutoRecord", false);
     S.userTx = dect2::cubesat::txFromText(p.getS("csmUserTx", ""));
     if (std::string q = p.getS("passQueue", ""); !q.empty()) {   // armed passes survive a restart (those already over are dropped by refreshQueue)
         std::stringstream ss(q);
@@ -1730,16 +1732,16 @@ void advancedPage(App& a) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stop following this satellite"));
                 ImGui::PopID();
             }
-            if (drop) { passpick::toggle(S.follow, drop); S.planDirty = true; }
+            if (drop) { passpick::toggle(S.follow, drop); pr.setS("passFollow", passpick::encode(S.follow)); S.planDirty = true; }
         }
         ImGui::BeginDisabled(!sel);
         bool t = sel && passpick::contains(S.follow, S.sats[sel->sat].norad);
-        if (ImGui::Checkbox(sel ? (std::string(tr("Follow")) + " " + S.sats[sel->sat].name + "##follow").c_str() : tr("Follow the satellite"), &t)) { passpick::toggle(S.follow, S.sats[sel->sat].norad); S.planDirty = true; }
+        if (ImGui::Checkbox(sel ? (std::string(tr("Follow")) + " " + S.sats[sel->sat].name + "##follow").c_str() : tr("Follow the satellite"), &t)) { passpick::toggle(S.follow, S.sats[sel->sat].norad); pr.setS("passFollow", passpick::encode(S.follow)); S.planDirty = true; }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Every pass of the chosen satellite, as long as this is ticked. Choose another pass to follow more satellites. To receive one pass, arm it instead."));
         ImGui::BeginDisabled(!following);
-        ImGui::SameLine(); if (ImGui::Checkbox(tr("Auto start at AOS, stop at LOS"), &S.autoStart)) S.planDirty = true;
-        ImGui::SameLine(); if (ImGui::Checkbox(tr("Auto record IQ"), &S.autoRecord)) S.planDirty = true;
+        ImGui::SameLine(); if (ImGui::Checkbox(tr("Auto start at AOS, stop at LOS"), &S.autoStart)) { pr.setB("passAutoStart", S.autoStart); S.planDirty = true; }
+        ImGui::SameLine(); if (ImGui::Checkbox(tr("Auto record IQ"), &S.autoRecord)) { pr.setB("passAutoRecord", S.autoRecord); S.planDirty = true; }
         ImGui::EndDisabled();
         {
             bool drive = rotatorPassWanted();
