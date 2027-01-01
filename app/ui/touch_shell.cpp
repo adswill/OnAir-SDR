@@ -5,6 +5,7 @@
 // transmit panel) that scrolls by drag and swipes between tabs, and a bottom dock with the primary controls (start / stop, tuning,
 // gain, volume, tuner, more). Panels are the existing ones: the shell only arranges them and sizes the controls.
 #include "touch.h"
+#include "../state/listen_freq.h"
 #include "../app.h"
 #include "theme.h"
 #include "scale.h"
@@ -73,7 +74,7 @@ void dock(App& a, ImVec2 disp, float dockH) {
     const float h = gL.rowH;
     const bool wide = gL.dockRows == 1;
     const bool running = a.engine.running();
-    const std::string fq = mhzText(a.freqMhz) + " MHz";
+    const std::string fq = mhzText(listenMhz(a)) + " MHz";
     char step[32]; stepLabel(stepHz(), step, sizeof step);
     char stepBtn[48]; snprintf(stepBtn, sizeof stepBtn, "%s: %s", tr("Step"), step);
     const char* startLbl = running ? tr("Stop") : tr("Start");
@@ -108,9 +109,10 @@ void dock(App& a, ImVec2 disp, float dockH) {
     }
     const double stepMhz = stepHz() / 1e6;
     switch (hit) {
-    case 0: tuneFreq(a, a.freqMhz - stepMhz); break;
-    case 1: openKeypad(a.freqMhz * 1e6); break;
-    case 2: tuneFreq(a, a.freqMhz + stepMhz); break;
+    // the General receiver steps what is heard; tuneFreq would drop its offset from the dial
+    case 0: if (isGeneralFamily(a.family)) generalWheelTune(a, -1, stepHz()); else tuneFreq(a, a.freqMhz - stepMhz); break;
+    case 1: openKeypad(listenMhz(a) * 1e6); break;
+    case 2: if (isGeneralFamily(a.family)) generalWheelTune(a, 1, stepHz()); else tuneFreq(a, a.freqMhz + stepMhz); break;
     case 3: openStepPicker(); break;
     case 10: if (running) a.engine.stop(); else startReceiver(a); break;
     case 11: gOpenGain = true; break;

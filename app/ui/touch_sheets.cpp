@@ -4,6 +4,7 @@
 // The touch interface's pickers and sheets: the numeric keypad for the frequency, the tuning step picker, the full-screen mode picker
 // (a grid of big tiles in the mode list's group colours, searchable) and the menu sheet that replaces the menu bar.
 #include "touch.h"
+#include "../state/listen_freq.h"
 #include "../app.h"
 #include "view_switch_ui.h"
 #include "ui2_internal.h"
@@ -89,7 +90,7 @@ void keypadSheet(App& a) {
     if (gOpenKeypad) { ImGui::OpenPopup("tsheet_keypad"); gOpenKeypad = false; }
     if (!beginSheet("keypad", tr("Frequency"))) return;
     const float d = dpi();
-    ImGui::TextDisabled(tr("now %s MHz"), mhzText(a.freqMhz).c_str());
+    ImGui::TextDisabled(tr("now %s MHz"), mhzText(listenMhz(a)).c_str());
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 2.4f);
     char big[64]; snprintf(big, sizeof big, "%s %s", gKp.shown().c_str(), unitName(gKp.unit));
     ImGui::TextColored(gKp.empty() ? pal::grey() : pal::accent(), "%s", big);
@@ -117,7 +118,7 @@ void keypadSheet(App& a) {
     if (bigButton(tr("Cancel"), ImVec2(hw, 0))) closeSheet();
     ImGui::SameLine();
     ImGui::BeginDisabled(gKp.empty());
-    if (bigButton(tr("OK"), ImVec2(hw, 0), true)) { tuneFreq(a, gKp.hz() / 1e6); closeSheet(); }
+    if (bigButton(tr("OK"), ImVec2(hw, 0), true)) { tuneListen(a, gKp.hz() / 1e6); closeSheet(); }
     ImGui::EndDisabled();
     (void)d;
     endSheet();
