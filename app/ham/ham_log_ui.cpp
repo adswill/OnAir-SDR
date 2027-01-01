@@ -3,6 +3,7 @@
 
 // The Ham view's logbook, awards and contest screens: see ham_ops_ui.h.
 #include "../ui/table_widths.h"
+#include "../state/listen_freq.h"
 #include "dect2/common/incognito.h"
 #include "ham_ops_ui.h"
 #include "ham_station_ui.h"
@@ -358,7 +359,7 @@ void hamLogTab(App& a) {
         o.openAdd = false;
         ham::LogQso q;
         q.startUtc = q.endUtc = (double)time(nullptr);
-        q.freqHz = a.freqMhz * 1e6;
+        q.freqHz = listenMhz(a) * 1e6;
         q.mode = "SSB";
         q.rstSent = q.rstRcvd = "59";
         q.myCall = o.myCall; q.myGrid = o.myGrid;

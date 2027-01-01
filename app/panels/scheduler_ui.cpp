@@ -7,6 +7,7 @@
 // storage (scheduler.json and scheduler_history.json in the data folder). The tick runs every frame from floatingWindows(), with the window shut,
 // like the pass tracking does; it is a once-a-second clock check, nothing more.
 #include "dect2/common/incognito.h"
+#include "../state/listen_freq.h"
 #include "../ui/typography.h"
 #include "../ui/theme.h"
 #include "../app.h"
@@ -103,9 +104,14 @@ struct AppHost : sd::Host {
     struct PassCache { int64_t at = 0, from = 0, to = 0; std::vector<sd::PassWindow> v; };
     std::map<std::string, PassCache> passCache;
 
+    // the General receiver's channel may sit off the dial: both go to hz
+    void goTo(double hz) {
+        if (isGeneralFamily(a->family)) generalRecallHz(*a, hz);
+        tuneFreq(*a, hz / 1e6);
+    }
     sd::RadioState snapshot() override {
         sd::RadioState s;
-        s.freqHz = a->freqMhz * 1e6; s.mode = currentModeKey(*a); s.gainDb = a->tune.gainDb; s.running = a->engine.running();
+        s.freqHz = listenMhz(*a) * 1e6; s.mode = currentModeKey(*a); s.gainDb = a->tune.gainDb; s.running = a->engine.running();
         if (a->devIdx >= 0 && a->devIdx < (int)a->devices.size()) s.radio = a->devices[(size_t)a->devIdx].name;
         return s;
     }
@@ -124,7 +130,7 @@ struct AppHost : sd::Host {
             selectMode(*a, kModes[mi].family, kModes[mi].subId);   // restarts a running receiver in the new mode
         }
         if (act.gainDb >= 0) { a->tune.gainDb = act.gainDb; if (a->engine.running()) a->engine.retune(a->tune); }
-        if (act.freqHz > 0) tuneFreq(*a, act.freqHz / 1e6);
+        if (act.freqHz > 0) goTo(act.freqHz);
         if (!a->engine.running()) startReceiver(*a);
         if (!a->engine.running()) { err = "the receiver did not start"; return false; }
         return true;
@@ -185,7 +191,7 @@ struct AppHost : sd::Host {
         if (!b.running && a->engine.running()) a->engine.stop();
         if (!b.mode.empty()) { const int mi = scanModeIndex(b.mode); if (mi >= 0) selectMode(*a, kModes[mi].family, kModes[mi].subId); }
         if (b.gainDb >= 0) { a->tune.gainDb = b.gainDb; if (a->engine.running()) a->engine.retune(a->tune); }
-        if (b.freqHz > 0) tuneFreq(*a, b.freqHz / 1e6);
+        if (b.freqHz > 0) goTo(b.freqHz);
         if (!b.radio.empty()) {
             for (int i = 0; i < (int)a->devices.size(); i++) if (a->devices[(size_t)i].name == b.radio && i != a->devIdx) {
                 const bool was = a->engine.running();

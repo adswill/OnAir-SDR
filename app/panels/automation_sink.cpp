@@ -3,6 +3,7 @@
 
 // The actions of the Automations inside OnAir: notification, sound (respects Mute), recording, tuning, memories, screenshot, webhook, run.
 #include "dect2/common/thread_name.h"
+#include "../state/listen_freq.h"
 #include "dect2/common/diag.h"
 #include "../app.h"
 #include "../memory/memory_options.h"
@@ -197,7 +198,7 @@ std::pair<bool, std::string> doOnUi(App& a, const Pending& p) {
         int sec = std::max(1, std::min(3600, atoi(get("seconds").c_str())));
         auto& rec = dect2::AudioRecorder::instance();
         if (rec.active()) { gAudioStop = std::max(gAudioStop, now + sec); return {true, "already recording: extended"}; }
-        const std::string path = recordingsDir() + "/" + dect2::AudioRecorder::fileName("automation", a.freqMhz * 1e6, dect2::AudioRecFormat::Wav);
+        const std::string path = recordingsDir() + "/" + dect2::AudioRecorder::fileName("automation", listenMhz(a) * 1e6, dect2::AudioRecFormat::Wav);
         std::string err;
         dect2::AudioRecOptions o;
         if (!rec.start(path, o, err)) return {false, err};
@@ -217,6 +218,7 @@ std::pair<bool, std::string> doOnUi(App& a, const Pending& p) {
             if (!memoryRecallApp(a, m, true, note)) return {false, note.empty() ? "cannot switch to mode '" + mode + "'" : note};
             return {true, "tuned"};
         }
+        if (isGeneralFamily(a.family)) generalRecallHz(a, mhz * 1e6);   // the channel too, not only the dial
         a.freqMhz = mhz;
         if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; retuneDial(a); }
         return {true, "tuned"};

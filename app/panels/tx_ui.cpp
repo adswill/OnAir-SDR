@@ -30,6 +30,7 @@
 using namespace dect2;
 
 #include "tx_state.h"
+#include "../state/listen_freq.h"
 #include "../simtx/simtx_ui.h"
 #include "dect2/source/rig_control.h"
 #include <ctime>
@@ -147,7 +148,7 @@ void ensureTxMode(App& a, TxUi& s) {
     const SubMode* t = subModes(n);
     if (a.sub >= 1 && a.sub <= n) snprintf(s.subId, sizeof s.subId, "%s", t[a.sub - 1].id);
     const TxModeSpec* m = txModeForList(s.family, s.subId[0] ? s.subId : nullptr, s.dvbVariant);
-    if (m) { s.modeId = m->id; s.synth = (rxMode(a) == m) ? txSynthFromRx(*m, a.tune.synth) : SynthConfig(); s.freqMhz = a.freqMhz; }
+    if (m) { s.modeId = m->id; s.synth = (rxMode(a) == m) ? txSynthFromRx(*m, a.tune.synth) : SynthConfig(); s.freqMhz = listenMhz(a); }
 }
 
 // The generator settings a transmitter takes from the receiver's test signal: all of them for a test-scene generator (its table has scene.options),
@@ -164,11 +165,11 @@ void chooseMode(App& a, TxUi& s, const TxModeSpec& m) {
     s.bwIdx = 0;
     const TxModeSpec* rm = rxMode(a);
     s.armed = false;   // a new signal is armed again on purpose
-    if (rm && rm == &m) { s.synth = txSynthFromRx(m, a.tune.synth); s.freqMhz = a.freqMhz; }
+    if (rm && rm == &m) { s.synth = txSynthFromRx(m, a.tune.synth); s.freqMhz = listenMhz(a); }
     else {
         s.synth = SynthConfig();
         const double def = txModeDefaultMhz(m);
-        s.freqMhz = def > 0 ? def : a.freqMhz;
+        s.freqMhz = def > 0 ? def : listenMhz(a);
     }
 }
 

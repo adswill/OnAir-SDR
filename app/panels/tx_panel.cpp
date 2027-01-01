@@ -6,6 +6,7 @@
 // window) stacks them in one scrolling column. Sending is two deliberate steps: ARM, then TRANSMIT (a test or an IQ file needs no arming); a big STOP is always
 // there, and Space or Esc stop (and disarm) when no text box has the keyboard. Space never starts anything. Nothing starts by itself.
 #include "tx_state.h"
+#include "../state/listen_freq.h"
 #include "dect2/tx/tx_netsink.h"
 #include "../ui/typography.h"
 #include "../ui/ui2_internal.h"
@@ -83,7 +84,7 @@ Ctx frameCtx(App& a, TxUi& s) {
     Ctx c{txModeById(s.modeId), nullptr, 0};
     c.radio = bindRadio(a, s, c.conflict);
     if (c.mode && s.pvMode != s.modeId) paramsEnter(s, *c.mode);
-    if (s.linkRx && !s.session.running()) s.freqMhz = a.freqMhz;
+    if (s.linkRx && !s.session.running()) s.freqMhz = listenMhz(a);
     return c;
 }
 
@@ -336,10 +337,10 @@ void txTopBar(App& a, ImVec2 disp) {
         chip(s.linkRx ? tr("TX = RX") : tr("TX independent"), s.linkRx, clicked);
         ImGui::PopID();
         ImGui::EndDisabled();
-        if (clicked) { s.linkRx = !s.linkRx; if (s.linkRx) s.freqMhz = a.freqMhz; }
+        if (clicked) { s.linkRx = !s.linkRx; if (s.linkRx) s.freqMhz = listenMhz(a); }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             if (s.linkRx) ImGui::SetTooltip("%s", tr("The transmit frequency follows the receiver's. Typing a different one here unlinks them. Click to unlink."));
-            else ImGui::SetTooltip(tr("The transmit frequency is its own. The receiver is on %.6f MHz. Click to make the transmitter follow it."), a.freqMhz);
+            else ImGui::SetTooltip(tr("The transmit frequency is its own. The receiver is on %.6f MHz. Click to make the transmitter follow it."), listenMhz(a));
         }
         x = ImGui::GetItemRectMax().x + 8 * gUi;
         if (c.mode) {
@@ -355,7 +356,7 @@ void txTopBar(App& a, ImVec2 disp) {
             }
         }
         ImGui::SetCursorScreenPos(ImVec2(x, o.y + 22 * gUi));
-        if (!s.linkRx) ImGui::TextDisabled(tr("RX %.6f MHz"), a.freqMhz);
+        if (!s.linkRx) ImGui::TextDisabled(tr("RX %.6f MHz"), listenMhz(a));
         else ImGui::TextDisabled("%s", tr("follows the receiver"));
 
         // right: the output meter and the level
@@ -413,8 +414,8 @@ void fallbackBar(App& a) {
     if (ImGui::InputDouble("##txfreqc", &s.freqMhz, 0, 0, "%.6f MHz")) s.linkRx = false;
     ImGui::SameLine(0, 10 * gUi);
     bool link = s.linkRx;
-    if (ImGui::Checkbox(tr("Follow the receiver"), &link)) { s.linkRx = link; if (link) s.freqMhz = a.freqMhz; }
-    if (!s.linkRx) { ImGui::SameLine(0, 8 * gUi); ImGui::TextDisabled(tr("RX %.6f MHz"), a.freqMhz); }
+    if (ImGui::Checkbox(tr("Follow the receiver"), &link)) { s.linkRx = link; if (link) s.freqMhz = listenMhz(a); }
+    if (!s.linkRx) { ImGui::SameLine(0, 8 * gUi); ImGui::TextDisabled(tr("RX %.6f MHz"), listenMhz(a)); }
     if (c.mode) for (const auto& m : allModes()) {
         if (txModeForList(m.family, m.subId, s.dvbVariant) != c.mode) continue;
         double mhz = 0;

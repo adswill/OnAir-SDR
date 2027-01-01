@@ -6,6 +6,7 @@
 // exact announcement is shown. The rules and the threat model are in core/include/dect2/net/swarm.h and docs/LAN-SWARM.md.
 // NOT yet compiled in the app (see docs/LAN-SWARM.md, NEEDS BUILD/TEST).
 #include "dect2/common/exit_stop.h"
+#include "../state/listen_freq.h"
 #include "dect2/common/incognito.h"
 #include "../app.h"
 #include "../memory/memory_options.h"
@@ -325,7 +326,7 @@ Announce describe(App& a, const St& s) {
     n.loHz = have ? std::max(0.0, d.minFreqHz) : 0;
     n.hiHz = have ? std::max(n.loHz, d.maxFreqHz) : 0;
     char b[64];
-    snprintf(b, sizeof b, run ? "receiving %.3f MHz" : "stopped", a.freqMhz);
+    snprintf(b, sizeof b, run ? "receiving %.3f MHz" : "stopped", listenMhz(a));
     n.summary = b;
     n.load = run ? std::max(0, std::min(100, (int)(a.engine.sampleLoss().loadPct + 0.5f))) : 0;
     n.ctlPort = s.ctl ? s.ctl->port() : 0;

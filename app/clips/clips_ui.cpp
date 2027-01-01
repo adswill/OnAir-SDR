@@ -3,6 +3,7 @@
 
 // Radio clips dialog: choose a range on the history bar (or a preset), choose what goes in, save a folder + zip, copy the Discord text.
 #include "dect2/common/incognito.h"
+#include "../state/listen_freq.h"
 #include "dect2/common/thread_name.h"
 #include "clips_ui.h"
 #include "../ui/typography.h"
@@ -110,7 +111,7 @@ Content collect(App& a, Range r, double now) {
     m.mode = !l1.empty() ? l1 : id;
     if (m.mode.size() > 40) m.mode.resize(40);
     m.summary = l2.size() > 80 ? l2.substr(0, 80) : l2;
-    m.freqHz = a.freqMhz * 1e6; m.t0 = r.t0; m.t1 = r.t1;
+    m.freqHz = listenMhz(a) * 1e6; m.t0 = r.t0; m.t1 = r.t1;
     if (!a.hist.empty() && std::isfinite(a.hist.back().snr) && glfwGetTime() - a.hist.back().t < 5) m.snrDb = a.hist.back().snr;
     m.title = D.title; m.notes = D.notes; m.version = ONAIR_VERSION;
     if (D.incImage) {
@@ -131,7 +132,7 @@ SnapCaption snapCaptionNow(App& a, double now) {
     std::string id = dect2::recordingModeId(a.engine.standardMode());
     for (auto& ch : id) ch = (char)toupper((unsigned char)ch);
     c.mode = (!l1.empty() ? l1 : id).substr(0, 40);
-    c.freqHz = a.freqMhz * 1e6; c.epoch = now; c.version = ONAIR_VERSION;
+    c.freqHz = listenMhz(a) * 1e6; c.epoch = now; c.version = ONAIR_VERSION;
     c.place = D.place;
     return c;
 }

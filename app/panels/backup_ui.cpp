@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/incognito.h"
+#include "../state/listen_freq.h"
 #include "../ui/window_groups.h"
 #include "backup_ui.h"
 #include "dect2/common/diag.h"
@@ -388,7 +389,7 @@ std::string exportSession(App& a, bool withRec, bool withSet, bool withLoc, bool
     in.version = ONAIR_VERSION;
     const double now = (double)std::time(nullptr);
     in.t1 = now;
-    in.freqHz = a.freqMhz * 1e6;
+    in.freqHz = listenMhz(a) * 1e6;
     in.sampleRateHz = a.engine.sampleRate();
     in.device = a.gainDev.substr(0, a.gainDev.find(':'));   // the board name, not its serial number
     std::string l1, l2;
