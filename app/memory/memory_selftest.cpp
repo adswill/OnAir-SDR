@@ -74,6 +74,16 @@ void receiversSelfTest(App& a) {
     remoteSync(b);
     check(serverRadioInfo(a).valid && a.server.sentHz == 1e8 && !serverRadioInfo(b).valid, "RX 2 without a server leaves RX 1's server link alone");
     a.server = {};
+
+    // the notches go to an engine when they change, not again each time another receiver had its turn
+    dect2::Notch nt; nt.rfHz = 100e6;
+    const std::string notch0 = a.notchText;
+    a.notchText = dect2::NotchBank::toText({nt}); notchSync(a);
+    check(a.engine.notches().size() == 1, "a notch reaches the engine");
+    a.engine.setNotches({});
+    notchSync(b); notchSync(a);
+    check(a.engine.notches().empty(), "RX 2's turn does not make RX 1 set its notches again");
+    a.notchText = notch0; notchSync(a);
 }
 }  // namespace
 

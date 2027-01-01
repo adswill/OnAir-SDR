@@ -49,9 +49,9 @@ void fmtHz(double hz, bool rf, char* b, size_t n) {
 std::vector<Notch> notchList(const App& a) { refresh(a); return cache(); }
 
 void notchSync(App& a) {
-    static const Engine* who = nullptr; static std::string applied = "\x01";
-    if (who != &a.engine || applied != a.notchText) {
-        who = &a.engine; applied = a.notchText;
+    App::EngineSent& s = a.engineSent;
+    if (!s.notchSent || s.notch != a.notchText) {
+        s.notchSent = true; s.notch = a.notchText;
         a.engine.setNotches(NotchBank::fromText(a.notchText));
     }
 }

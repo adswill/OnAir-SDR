@@ -656,6 +656,12 @@ struct App {
     bool sweepRetune = false;
     Scanner scanner;
     ScanConfig scanCfg;
+    struct EngineSent {   // what the engine was last told (a static here made two receivers tell theirs again every frame, which restarts the blanker)
+        bool overlapSent = false, nbSent = false, nbOn = false, notchSent = false;
+        float overlap = 0, nbThr = 0, nbWidthUs = 0;
+        std::string notch;
+    } engineSent;
+    uint64_t densZoomSeq = 0;   // the last zoom frame the signal density took
     int scanPreset = 0;
     int scanRaster = 0;   // the channel raster scanCfg holds now: 0 DVB (the ScanConfig defaults), 1 the 6 MHz US raster, 2 ISDB-T, 3 DTMB
     std::vector<VfoRow> vfoRows;   // multi-VFO channels (vfo_ui.cpp; saved as vfoRows)

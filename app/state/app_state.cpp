@@ -565,6 +565,7 @@ std::string saveFileDialog(const char* name) { return plat::saveFileDialog(name)
 // Verbose logging (View > Verbose logging): the switch for the whole process, and every 2 s the frame times of the window (average and worst
 // frame) and the number of threads of the process, into the same log as everything else
 static void verboseFrameLog(App& a) {
+    if (a.rxId != 1) return;   // one switch and one window: receiver 1 speaks for them
     dect2::setVerboseLogging(a.verboseLog);
     static bool sinkSet = false;
     if (!sinkSet) { sinkSet = true; dect2::setDiagSink([&a](const std::string& s) { a.engine.log(s); }); }   // driver lines (radio lost / reopened, USB counts) in the Log panel
@@ -585,13 +586,10 @@ static void syncSpectrumEngine(App& a) {
     notchSync(a);
     if (a.engine.spectrumFft() != a.specFft) a.engine.setSpectrumFft(a.specFft);
     if (a.engine.spectrumWindow() != a.specWindow) a.engine.setSpectrumWindow(a.specWindow);   // 4.0: the display window and overlap
-    {
-        static float ov = -2.f; static const Engine* ow = nullptr;
-        if (ov != a.specOverlap || ow != &a.engine) { ov = a.specOverlap; ow = &a.engine; a.engine.setSpectrumOverlap(a.specOverlap); }
-    }
-    static bool on = false; static float thr = 0, wid = 0; static const Engine* who = nullptr;
-    if (who != &a.engine || on != a.nbOn || thr != a.nbThr || wid != a.nbWidthUs) {
-        who = &a.engine; on = a.nbOn; thr = a.nbThr; wid = a.nbWidthUs;
+    App::EngineSent& s = a.engineSent;
+    if (!s.overlapSent || s.overlap != a.specOverlap) { s.overlapSent = true; s.overlap = a.specOverlap; a.engine.setSpectrumOverlap(a.specOverlap); }
+    if (!s.nbSent || s.nbOn != a.nbOn || s.nbThr != a.nbThr || s.nbWidthUs != a.nbWidthUs) {
+        s.nbSent = true; s.nbOn = a.nbOn; s.nbThr = a.nbThr; s.nbWidthUs = a.nbWidthUs;
         a.engine.setNoiseBlanker(a.nbOn, a.nbThr, a.nbWidthUs);
     }
 }
@@ -657,7 +655,7 @@ static void zoomIngest(App& a, double now, float dt) {
 static void densityIngest(App& a, double now) {
     if (!a.specDensity) { a.dens.off(); return; }
     const double fsHz = a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate, rc = radioCenterMhz(a);
-    static uint64_t zoomSeq = 0;
+    uint64_t& zoomSeq = a.densZoomSeq;
     if (a.specZoomFft && a.zd.fresh(now) && a.zd.covers(a.dens.reqLo, a.dens.reqHi)) {
         if (a.zd.lastSeq == zoomSeq) return;
         zoomSeq = a.zd.lastSeq;
