@@ -91,7 +91,7 @@ bool live(const App& a) { return a.rx.standard == 27; }   // the engine reports 
 void tuneDialTo(App& a, double hz) {
     a.freqMhz = std::round(hz / 25e3) * 25e3 / 1e6;
     a.tune.centerHz = a.freqMhz * 1e6;
-    if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }
+    if (a.engine.running()) { retuneDial(a, true); a.peak.clear(); }
     savePrefs(a);
 }
 

@@ -650,7 +650,7 @@ void shareTick(App& a) {
     if (a.rxId != 1 || !a.share.on || !a.share.allowControl) return;
     bool retune = false;
     for (const dect2::ShareCommand& m : dect2::ShareServer::get().takeCommands()) {
-        if (m.cmd == 0x01 && m.value > 0) { a.freqMhz = m.value / 1e6; a.tune.centerHz = a.freqMhz * 1e6; retune = true; }
+        if (m.cmd == 0x01 && m.value > 0) { a.freqMhz = m.value / 1e6; a.tune.centerHz = a.freqMhz * 1e6; a.engine.setDecodeShiftHz(0); retune = true; }
         else if (m.cmd == 0x04 && a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isGeneric()) { a.tune.gainDb = m.value / 10.0; retune = true; }
         else if (m.cmd == 0x0e) { a.tune.biasTee = m.value != 0; retune = true; }
     }

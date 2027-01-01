@@ -213,7 +213,7 @@ void heardView(App& a) {
 void hopTo(App& a, double mhz) {
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);   // no reset: the tables stay
+    retuneDial(a);   // no reset: the tables stay
 }
 
 // ---------------------------------------------------------------- hooks

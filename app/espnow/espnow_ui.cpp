@@ -89,7 +89,7 @@ void tuneChannel(App& a, int ch) {
     if (mhz <= 0) return;
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);
+    retuneDial(a);
 }
 bool isFile(const App& a) { return a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[(size_t)a.devIdx].kind == DeviceInfo::File; }
 

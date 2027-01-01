@@ -592,7 +592,7 @@ void hamlibFollowRig(App& a) {
     if (st.seq == a.hamlibRigSeq) return;
     a.hamlibRigSeq = st.seq;
     bool changed = false;
-    if (st.hz > 0 && std::fabs(st.hz - a.freqMhz * 1e6) > 1.0) { a.freqMhz = st.hz / 1e6; a.tune.centerHz = st.hz; changed = true; }
+    if (st.hz > 0 && std::fabs(st.hz - a.freqMhz * 1e6) > 1.0) { a.freqMhz = st.hz / 1e6; a.tune.centerHz = st.hz; a.engine.setDecodeShiftHz(0); changed = true; }
     for (const auto& m : hamlibModeChoices())
         if (hamlibSameMode(m, st.mode)) {
             std::string& cur = a.tune.radio["hamlib_mode"];

@@ -48,7 +48,7 @@ void modeSwitchRetune(App& a) {
     a.tune.centerHz = a.freqMhz * 1e6;
     applyBandwidth(a);
     a.engine.setStandard(engineStd(a));
-    a.engine.retune(a.tune);
+    retuneDial(a);
     savePrefs(a);
     a.smooth.clear(); a.peak.clear(); a.lastSeq = 0;
 }

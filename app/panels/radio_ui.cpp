@@ -196,7 +196,7 @@ void calStart(App& a, const std::string& serial, bool quick, bool tracking) {
     c.subCarrier = sub;
     if (std::fabs(hz - a.freqMhz * 1e6) > 1.0 && !(c.method == 0 && c.useTuned)) {   // tune to the chosen reference
         a.freqMhz = hz / 1e6;
-        if (a.engine.running()) { a.tune.centerHz = hz; a.engine.retune(a.tune); }
+        if (a.engine.running()) { a.tune.centerHz = hz; retuneDial(a); }
     }
     c.live.reset(new selfcal::LiveCal(c.method == 0 ? selfcal::LiveCal::FmStation : selfcal::LiveCal::Carrier, hz));
     c.wiz = (quick || tracking) ? selfcal::Wizard(0.3, 60) : selfcal::Wizard(0.05, 180);

@@ -244,7 +244,7 @@ void airportTuneCentre(App& a, double centreHz) {
     const double dial = std::round((centreHz - dect2::airbandTuning().tuneOffsetHz) / 25e3) * 25e3;
     a.freqMhz = dial / 1e6;
     a.tune.centerHz = dial;
-    if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }
+    if (a.engine.running()) { retuneDial(a, true); a.peak.clear(); }
     savePrefs(a);
 }
 

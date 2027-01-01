@@ -41,7 +41,7 @@ void tuneTo(App& a, double hz) {
     if (std::fabs(a.freqMhz * 1e6 - hz) <= 1) return;
     a.freqMhz = hz / 1e6;
     a.tune.centerHz = a.freqMhz * 1e6;
-    a.engine.retuneReset(a.tune);
+    retuneDial(a, true);
     a.peak.clear();
 }
 }  // namespace

@@ -165,7 +165,7 @@ void tuneTo(App& a, const dect2::SatnogsTx& t) {
     const int fam = dect2::satnogsFamily(t.mode, t.baud);
     if (fam && a.family != fam) selectMode(a, fam);
     a.freqMhz = t.downHz / 1e6;
-    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; a.engine.retune(a.tune); }
+    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; retuneDial(a); }
 }
 
 void rebuild() {

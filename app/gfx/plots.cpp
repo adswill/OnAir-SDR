@@ -2940,6 +2940,10 @@ int dragTuneSelfTest(App& a) {
             a.engine.setDecodeShiftHz(200e3);
             startReceiver(a);
             check(a.engine.running() && a.engine.decodeShiftHz() == 0, "start: the radio is on the clicked frequency, without the click's shift");
+            // the same for a retune on the running radio (a live mode switch, the scanner and the other lists that tune)
+            a.engine.setDecodeShiftHz(200e3);
+            modeSwitchRetune(a);
+            check(a.engine.decodeShiftHz() == 0, "live mode switch: the radio is on the clicked frequency, without the click's shift");
             a.engine.stop();
             a.devIdx = was;
             break;

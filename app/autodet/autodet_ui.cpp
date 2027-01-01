@@ -55,7 +55,7 @@ void switchTo(App& a, int fam) {
 // the radio onto freqMhz (the mode stays): a running receiver retunes, a stopped one starts
 void tuneTo(App& a, double mhz) {
     a.freqMhz = mhz;
-    if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; a.engine.retune(a.tune); }
+    if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; retuneDial(a); }
     else startReceiver(a);
 }
 

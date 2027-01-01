@@ -124,7 +124,7 @@ bool covered(const dect2::MarineVhfTelemetry& t, double mhz) {
 void tuneDialTo(App& a, double mhz) {
     a.freqMhz = std::round(mhz * 1e6 / 25e3) * 25e3 / 1e6;
     a.tune.centerHz = a.freqMhz * 1e6;
-    if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }
+    if (a.engine.running()) { retuneDial(a, true); a.peak.clear(); }
     savePrefs(a);
 }
 

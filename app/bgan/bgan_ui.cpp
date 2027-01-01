@@ -49,7 +49,7 @@ void startScan(App& a) {
     S.oldMhz = a.freqMhz;
     a.freqMhz = 1525.0 + S.stepMhz / 2;
     a.tune.centerHz = a.freqMhz * 1e6;
-    if (a.engine.running()) a.engine.retune(a.tune);
+    if (a.engine.running()) retuneDial(a);
     a.engine.bgan().setScanStatus(true, 1, S.steps);
 }
 
@@ -185,7 +185,7 @@ void tick(App& a) {
         } else {
             a.freqMhz = 1525.0 + S.stepMhz * (S.step + 0.5);
             a.tune.centerHz = a.freqMhz * 1e6;
-            a.engine.retune(a.tune);
+            retuneDial(a);
             a.engine.bgan().setScanStatus(true, S.step + 1, S.steps);
             S.stepStart = ImGui::GetTime();
         }

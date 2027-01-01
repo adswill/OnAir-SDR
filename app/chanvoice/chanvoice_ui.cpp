@@ -165,7 +165,7 @@ bool covered(const dect2::ChvTelemetry& t, double mhz) {
 void tuneDialTo(App& a, double mhz) {
     a.freqMhz = mhz;
     a.tune.centerHz = a.freqMhz * 1e6;
-    if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }
+    if (a.engine.running()) { retuneDial(a, true); a.peak.clear(); }
     savePrefs(a);
 }
 

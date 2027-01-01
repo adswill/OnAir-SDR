@@ -378,7 +378,7 @@ void sharedView(App& a) {
         ImGui::TableSetColumnIndex(2);
         char lbl[48]; snprintf(lbl, sizeof lbl, "%.3f##%zu", r.freqMhz, i);
         if (ImGui::Selectable(lbl) && !scanRunning(a)) {
-            if (mode == "dab") { a.freqMhz = r.freqMhz; a.tune.centerHz = r.freqMhz * 1e6; if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); } }
+            if (mode == "dab") { a.freqMhz = r.freqMhz; a.tune.centerHz = r.freqMhz * 1e6; if (a.engine.running()) { retuneDial(a, true); a.peak.clear(); } }
             else if (mode == "fm") fmTune(a, r.freqMhz);
             else {
                 if (mode == "dvb-t") for (int k = 0; k < (int)(sizeof(kBw) / sizeof(kBw[0])); k++) if (kBw[k].mhz == r.bwMhz) { a.bwIdx = k; applyBandwidth(a); }

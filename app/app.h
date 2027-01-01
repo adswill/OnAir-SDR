@@ -799,6 +799,12 @@ bool modeacFullMap(App& a, ImVec2 disp);         // modeac_ui.cpp: the same in M
 // The radio centre (Hz) for a retune that only changes the gain or a radio setting: a.freqMhz, unless a click decodes off the centre
 // (tuneDecode, "Decode offset only"): then the radio stays where it is (#236)
 double settingsRetuneCentreHz(const App& a);
+// The radio onto the new dial in a.tune.centerHz: a click's shift belongs to the old one and goes first. reset: the decoders forget the old station
+inline void retuneDial(App& a, bool reset = false) {
+    a.engine.setDecodeShiftHz(0);
+    if (reset) a.engine.retuneReset(a.tune);
+    else a.engine.retune(a.tune);
+}
 void receiverLocation(double& lat, double& lon);  // adsb_ui.cpp: the one receiver position (the ADS-B antenna position)
 bool receiverLocationSet();                        // the user has set it (else it is a placeholder)
 void receiverPositionFields(App& a);               // its fields (latitude, longitude, altitude) and the Locate button

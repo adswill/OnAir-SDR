@@ -251,7 +251,7 @@ void hopTo(App& a, int ch) {
     const double mhz = dect2::zigbee::channelCodeMhz(ch);
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);   // no reset: the tables stay
+    retuneDial(a);   // no reset: the tables stay
 }
 
 // Home network health (3.9, docs/SMART5-iot-3.9.md item 14, wired for Zigbee / Thread in docs/SMART5-UI-3.9.md): for the one PAN the user picks

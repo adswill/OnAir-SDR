@@ -33,7 +33,7 @@ bool notchAdd(App& a, double rfHz);
 static void x40TuneRow(App& a, const dect2::X40Row& r) {
     const double mhz = (radioCenterMhz(a) * 1e6 + r.hz) / 1e6;
     a.freqMhz = mhz;
-    if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; a.engine.retune(a.tune); }
+    if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; retuneDial(a); }
     else startReceiver(a);
 }
 

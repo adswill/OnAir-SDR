@@ -383,7 +383,7 @@ void hopTo(App& a, double mhz) {
     if (!a.engine.running() || !live(a)) return;   // wait until activeStd is 71 (engine stdMode 72)
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);   // no reset: the tables stay
+    retuneDial(a);   // no reset: the tables stay
 }
 
 // A new receive width: the radio rate follows it (applyBandwidth asks halowRateHz()), a radio is opened again when the rate changed

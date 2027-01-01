@@ -400,7 +400,7 @@ void aisSatTick(App& a) {
                 S.hopAt = t;
                 a.freqMhz = plan[(size_t)S.hopStep].centreHz / 1e6;
                 a.tune.centerHz = plan[(size_t)S.hopStep].centreHz;
-                a.engine.retune(a.tune);   // no reset: the stations stay
+                retuneDial(a);   // no reset: the stations stay
             }
         }
     }
