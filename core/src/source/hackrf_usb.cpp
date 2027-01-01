@@ -42,6 +42,12 @@
 #define DECT2_HACKRF_FD 1
 #endif
 
+#ifdef ONAIR_LIBUSB_NO_GET_PARENT
+// FreeBSD before its libusb had this call: the hackrf library refers to it and the program did not link (#1075). "No parent known" is an answer
+// libusb itself gives.
+extern "C" __attribute__((visibility("default"))) libusb_device* libusb_get_parent(libusb_device*) { return nullptr; }
+#endif
+
 namespace dect2 {
 
 namespace {

@@ -985,6 +985,16 @@ else()
   endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_link_libraries(dect2core PUBLIC execinfo)   # backtrace() of the crash report
+    # The system's own libusb has no libusb_get_parent before a certain release, and the hackrf package asks for it: nothing linked (#1075).
+    include(CheckCXXSymbolExists)
+    set(CMAKE_REQUIRED_INCLUDES ${LIBUSB_INCLUDE_DIRS})
+    set(CMAKE_REQUIRED_LIBRARIES ${LIBUSB_LIBRARIES})
+    check_cxx_symbol_exists(libusb_get_parent "libusb.h" ONAIR_HAVE_LIBUSB_GET_PARENT)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    unset(CMAKE_REQUIRED_LIBRARIES)
+    if(NOT ONAIR_HAVE_LIBUSB_GET_PARENT)
+      set_property(SOURCE core/src/source/hackrf_usb.cpp APPEND PROPERTY COMPILE_DEFINITIONS ONAIR_LIBUSB_NO_GET_PARENT)
+    endif()
     # The system has its own iconv, but with the libiconv package installed (FFmpeg and GLib bring it) its header in /usr/local/include is found first
     # and renames the functions to those of the package's library.
     find_library(ONAIR_LIBICONV iconv PATHS /usr/local/lib)
