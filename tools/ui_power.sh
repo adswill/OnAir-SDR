@@ -43,6 +43,10 @@ for st in "${STATES[@]}"; do
     { echo; echo "$name, $label:"; head -12 "$home/t" | awk -F'\t' '{printf "  %5.1f %%  %s\n", $1, $2}'; grep -a '^painted:' "$home/out.log" | tail -1; } >> "$busy"
     if [ -s "$home/perf.data" ]; then   # which functions, per thread, without the software drawing
       { echo; echo "$name, $label: functions (share of all samples)"; perf report -i "$home/perf.data" --stdio --no-children -g none --percent-limit 0.4 --sort comm,symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | grep -v llvmpipe | head -70 | cut -c1-170; } >> "$busy"
+      # each thread by itself (100 % = that thread): what the window, the receiver, the input path and the spectrum spend their time on
+      for c in $(awk -F'\t' '$2 !~ /llvmpipe|onair-src/ && $1 >= 1 {print $2}' "$home/t" | sort -u); do
+        { echo; echo "$name, $label: inside $c"; perf report -i "$home/perf.data" --stdio --no-children -g none --comm "$c" --percentage relative --percent-limit 0.8 --sort dso,symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | head -40 | cut -c1-170; } >> "$busy"
+      done
     fi
     frames=$(grep -a '^perf:' "$home/out.log" | tail -1 | sed -E 's/^perf: ([^;]*), process.*/\1/')
     echo "| $name | $label | $(( (t1 - t0) * 100 / HZ / SPAN )) | $(( (t1 - t0) * 100 / HZ / SPAN - draw )) | $draw | $(( $(kb $pid VmRSS) / 1024 )) | $(( $(kb $pid VmHWM) / 1024 )) | $(kb $pid Threads) | $frames |"
