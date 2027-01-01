@@ -3,10 +3,13 @@
 
 #include "dect2/common/incognito.h"
 #include "dect2/backup/backup.h"
+#include "dect2/channels/memory_bank.h"
+#include "dect2/presets/preset.h"
 #include "dect2/common/u8file.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -446,13 +449,45 @@ VersionState checkVersion(const Manifest& m, const std::string& thisApp, std::st
     return VersionState::Ok;
 }
 
+// The files that hold a list of entries: a Merge adds the entries that are missing instead of keeping the file as it is
+static bool isListFile(const std::string& name) { return name == "memories.json" || name == "frequencies.json" || name == "presets.json"; }
+
+// `here` with the entries of `there` that it lacks. False: nothing to add (or one of the two cannot be read: `here` stays)
+static bool mergeList(const std::string& name, const std::string& here, const std::string& there, std::string& out) {
+    if (name != "presets.json") {   // memories and the user's frequencies: the same frequency and mode is the same entry
+        MemoryBank b;
+        if (!b.fromJson(here).ok) return false;
+        const size_t had = b.size();
+        b.importText(there, DupPolicy::Skip);
+        if (b.size() == had) return false;
+        out = b.toJson();
+        return true;
+    }
+    presets::Store mine, theirs;
+    std::string err;
+    if (!presets::loadStoreText(here, mine, err) || !presets::loadStoreText(there, theirs, err)) return false;
+    bool added = false;
+    std::map<std::string, std::string> ids;   // the backup's preset id -> the id here
+    for (const presets::Preset& p : theirs.user) {
+        std::string id;
+        for (const presets::Preset& q : mine.user) if (q.name == p.name && q.mode == p.mode) { id = q.id; break; }
+        if (id.empty()) { id = mine.add(p); added = true; }
+        ids[p.id] = id;
+    }
+    auto hereId = [&](const std::string& id) { auto it = ids.find(id); return it != ids.end() ? it->second : id; };   // a built-in keeps its id
+    for (const std::string& f : theirs.favourite) if (!mine.isFavourite(hereId(f)) && mine.setFavourite(hereId(f), true)) added = true;
+    for (const auto& [mode, id] : theirs.defaultFor) if (!mine.defaultFor.count(mode) && mine.setDefault(mode, hereId(id))) added = true;
+    if (added) out = presets::storeText(mine);
+    return added;
+}
+
 std::vector<PlanOp> planRestore(const Manifest& m, const std::set<std::string>& ids, Mode mode, const std::set<std::string>& existing) {
     std::vector<PlanOp> ops;
     for (const auto& f : m.files) {
         if (!ids.count(f.item)) continue;
         if (!restorablePath(f.name) || itemOfPath(f.name) != f.item) continue;   // defence in depth: checkManifestAgainst refuses these first
         const bool ex = existing.count(f.name) != 0;
-        ops.push_back({f.name, mode == Mode::Merge && ex ? PlanOp::SkipExisting : PlanOp::Write, ex});
+        ops.push_back({f.name, mode != Mode::Merge || !ex ? PlanOp::Write : isListFile(f.name) ? PlanOp::Merge : PlanOp::SkipExisting, ex});
     }
     return ops;
 }
@@ -507,8 +542,14 @@ ExtractReport extractTo(const std::string& root, const std::vector<Entry>& entri
         if (!insideRoot(u8file(root), op.name, target)) { rep.errors.push_back("refused (outside the data folder): " + op.name); continue; }
         { std::error_code ec; const fs::file_status st = fs::symlink_status(target, ec);
           if (!ec && fs::exists(st) && !fs::is_regular_file(st)) { rep.errors.push_back("refused (target is not a plain file): " + op.name); continue; } }
+        std::string merged;
+        if (op.kind == PlanOp::Merge) {
+            std::ifstream in(target, std::ios::binary);
+            const std::string here((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (!in || !mergeList(op.name, here, e->data, merged)) { rep.skipped++; continue; }
+        }
         if (dryRun) { rep.written++; continue; }
-        if (writeAtomicP(target, e->data)) rep.written++;
+        if (writeAtomicP(target, op.kind == PlanOp::Merge ? merged : e->data)) rep.written++;
         else rep.errors.push_back("could not write: " + op.name);
     }
     return rep;
