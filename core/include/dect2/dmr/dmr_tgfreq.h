@@ -40,6 +40,7 @@ public:
             const double fr = std::round(f / 10) * 10;
             const auto key = std::make_tuple(c.carrierId, (int64_t)std::llround(c.startSec * 1000), c.slot, c.dst);
             auto it = seen_.find(key);
+            if (it != seen_.end() && it->second < 0) continue;   // cleared by the user while still in the call log
             const double dur = c.active ? c.voiceFrames * 0.02 : std::max(0.0, c.endSec - c.startSec);
             DmrTgFreqRow& r = row(c.dst, c.kind == 1, fr, c.slot, wall);
             if (it == seen_.end()) { r.calls++; seen_[key] = dur; r.airtimeSec += dur; }
@@ -57,7 +58,8 @@ public:
         return v;
     }
     size_t size() const { return rows_.size(); }
-    void clear() { rows_.clear(); seen_.clear(); }
+    // The calls counted so far stay marked, so the ones still in the call log do not bring their rows back
+    void clear() { rows_.clear(); for (auto& kv : seen_) kv.second = -1; }
     std::string csv() const {
         std::string o = "talkgroup,private,frequency_mhz,slot,calls,airtime_s,radios,first_utc,last_utc\n";
         char b[200];

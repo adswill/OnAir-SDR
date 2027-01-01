@@ -501,6 +501,7 @@ void trunkTick(App& a) {
         T.ctl.follower.setConfig(fc);
         T.voicePick = (int)pf.getI("p25follow.voicepick", 0);
         S.demod = (int)pf.getI("p25.demod", 0);
+        T.ctl.tgs.setScanOnly(pf.getB("p25follow.scanonly", false));
     }
     if (T.on && !T.owner && live(a) && p25Family(a)) T.owner = a.rxId;   // on by default: the first running P25 receiver owns the follower
     if (T.owner && a.rxId != T.owner) return;   // the follower belongs to another receiver; this one (the voice radio) only decodes
@@ -776,12 +777,13 @@ void followView(App& a) {
     voicePicker(a);
     {   // the settings are kept
         plat::Prefs& pf = plat::basePrefs();
-        const std::string cur = std::to_string(T.on) + "," + std::to_string(fc.allowRetune) + "," + std::to_string(fc.followPhase2) + "," + std::to_string(fc.maxSlices) + "," + std::to_string(S.hang) + "," + std::to_string(T.voicePick) + "," + std::to_string(S.demod);
+        const std::string cur = std::to_string(T.on) + "," + std::to_string(fc.allowRetune) + "," + std::to_string(fc.followPhase2) + "," + std::to_string(fc.maxSlices) + "," + std::to_string(S.hang) + "," + std::to_string(T.voicePick) + "," + std::to_string(S.demod) + "," + std::to_string(T.ctl.tgs.scanOnly());
         if (cur != T.lastPrefs) {
             if (!T.lastPrefs.empty()) {
                 pf.setB("p25follow.on", T.on); pf.setB("p25follow.retune", fc.allowRetune); pf.setB("p25follow.p2", fc.followPhase2);
                 pf.setI("p25follow.slices", fc.maxSlices); pf.setD("p25follow.hang", S.hang); pf.setI("p25follow.voicepick", T.voicePick);
                 pf.setI("p25.demod", S.demod);
+                pf.setB("p25follow.scanonly", T.ctl.tgs.scanOnly());
             }
             T.lastPrefs = cur;
         }
@@ -814,12 +816,22 @@ void followView(App& a) {
     if (ImGui::Button(tr("Export CSV"))) { const std::string p = saveFileDialog("talkgroups.csv"); if (!p.empty()) tgSave(p); }
     ImGui::SameLine();
     if (ImGui::Button(tr("Add heard"))) { for (const auto& g : a.rx.p25.talkgroups) T.ctl.tgs.upsert(g.tg); T.dirty = true; }
+    static std::vector<TgEntry> removed;   // what the last Remove or Clear list took away, for Undo
+    ImGui::SameLine();
+    ImGui::BeginDisabled(T.ctl.tgs.entries().empty());
+    if (ImGui::Button(tr("Clear list"))) { removed = T.ctl.tgs.entries(); T.ctl.tgs.clear(); T.dirty = true; }
+    ImGui::EndDisabled();
+    if (!removed.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Undo"))) { for (const TgEntry& e : removed) T.ctl.tgs.upsert(e.id) = e; removed.clear(); T.dirty = true; }
+    }
     if (!T.status.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", T.status.c_str()); }
-    if (ImGui::BeginTable("##ttg", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, 170 * gUi))) {
+    if (ImGui::BeginTable("##ttg", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, 170 * gUi))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(tr("Talkgroup")); ImGui::TableSetupColumn(tr("Name"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(tr("Listen")); ImGui::TableSetupColumn(tr("Lockout"));
-        ImGui::TableSetupColumn(tr("Priority")); ImGui::TableSetupColumn(tr("Tag"));
+        ImGui::TableSetupColumn(tr("Priority")); ImGui::TableSetupColumn(tr("Tag")); ImGui::TableSetupColumn("##rm");
         tablew::headersRow();
+        int drop = -1;
         std::vector<TgEntry>& v = const_cast<std::vector<TgEntry>&>(T.ctl.tgs.entries());
         for (TgEntry& e : v) {
             ImGui::PushID(e.id);
@@ -830,8 +842,10 @@ void followView(App& a) {
             ImGui::TableNextColumn(); if (ImGui::Checkbox("##x", &e.lockout)) T.dirty = true;
             ImGui::TableNextColumn(); ImGui::SetNextItemWidth(70 * gUi); if (ImGui::DragInt("##p", &e.priority, 0.1f, 0, 10, e.priority ? "%d" : "none")) T.dirty = true;
             ImGui::TableNextColumn(); ImGui::TextUnformatted(e.tag.c_str());
+            ImGui::TableNextColumn(); if (ImGui::SmallButton(tr("Remove"))) drop = e.id;
             ImGui::PopID();
         }
+        if (drop >= 0) if (const TgEntry* e = T.ctl.tgs.find(drop)) { removed = {*e}; T.ctl.tgs.remove(drop); T.dirty = true; }   // not while walking the list
         ImGui::EndTable();
     }
     ImGui::Spacing();

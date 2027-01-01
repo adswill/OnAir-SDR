@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Pagers screens: lamps for the signal, the sync and the two protocols; the message list with a filter; the statistics per speed.
+#include "pager_hide.h"
 #include "dect2/common/incognito.h"
 #include "../d40/d40_ui.h"
 #include "dect2/common/diag.h"
@@ -110,6 +111,8 @@ void loadRead() {
     { const long cs = d.getI("pagerCharset", 0); S.charset = cs >= 0 && cs < dect2::kPagerCharsets ? (int)cs : 0; }
     S.decodedOnly = d.getI("pagerDecodedOnly", 0) != 0;
     S.hideAuto = d.getI("pagerHideAuto", 0) != 0;
+    S.pocsag = d.getI("pagerShowPocsag", 1) != 0;
+    S.flex = d.getI("pagerShowFlex", 1) != 0;
     S.combine = d.getI("pagerCombine", 1) != 0;
     S.smartRepair = d.getI("pagerSmartRepair", 1) != 0;
     S.smartInsight = d.getI("pagerSmartInsight", 1) != 0;
@@ -199,10 +202,21 @@ std::string oneLine(const std::string& s) {
     return o;
 }
 
+pagerhide::Why addressHides(const dect2::PagerMessage& m) {
+    return pagerhide::byAddress(m.selcall, m.flex ? S.flex : S.pocsag, !S.ignored.empty() && S.ignored.has(m.address), S.showIgnored);
+}
+
+// "Decoded only" and "Hide automatic pages"
+bool contentHides(const dect2::PagerMessage& m) {
+    return pagerhide::byContent(m.selcall, S.decodedOnly, dect2::pagerIsDecoded(m), S.hideAuto,
+                                S.hideAuto && !m.selcall && insightPagerAutomatic(m.flex ? "FLEX" : "POCSAG", m.address));
+}
+
 bool passes(const dect2::PagerMessage& m) {   // m: resolved
     if (m.selcall) return !S.filter[0] || lower(m.text + " " + m.selStd).find(lower(S.filter)) != std::string::npos;   // no address: the ignore and watch lists do not apply
-    if (m.flex ? !S.flex : !S.pocsag) return false;
-    if (!S.ignored.empty() && S.ignored.has(m.address) && !S.showIgnored) { S.ignoredHidden++; return false; }
+    const pagerhide::Why why = addressHides(m);
+    if (why == pagerhide::Why::Ignored) S.ignoredHidden++;
+    if (why != pagerhide::Why::Shown) return false;
     if (S.watchOnly && !S.watched.empty() && !S.watched.has(m.address)) return false;
     if (!S.filter[0]) return true;
     char adr[16];
@@ -213,11 +227,10 @@ bool passes(const dect2::PagerMessage& m) {   // m: resolved
     return false;
 }
 
-// passes() plus the "Decoded only" switch; hidden (when given) is incremented for a page that only that switch removed.
+// passes() plus "Decoded only" and "Hide automatic pages"; hidden (when given) is incremented for a page that only that switch removed.
 bool shows(const dect2::PagerMessage& m, size_t* hidden = nullptr) {
     if (!passes(m)) return false;
-    if (S.decodedOnly && !dect2::pagerIsDecoded(m)) { if (hidden) (*hidden)++; return false; }
-    if (S.hideAuto && !m.selcall && insightPagerAutomatic(m.flex ? "FLEX" : "POCSAG", m.address)) { if (hidden) (*hidden)++; return false; }
+    if (contentHides(m)) { if (hidden) (*hidden)++; return false; }
     return true;
 }
 
@@ -271,10 +284,10 @@ void messageView(App& a) {
     if (ImGui::Checkbox(tr("POCSAG + FLEX (both)"), &S.both)) { plat::prefs().setI("pagerBoth", S.both ? 1 : 0); savePrefs(a); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Decode POCSAG and FLEX at the same time on this channel, whichever mode entry is selected. They share one demodulator; only the channel you are tuned to is heard, so use it when a network or neighbouring channels carry both."));
     flowNext(12 * gUi);
-    ImGui::Checkbox("POCSAG", &S.pocsag);
+    if (ImGui::Checkbox("POCSAG", &S.pocsag)) { plat::prefs().setI("pagerShowPocsag", S.pocsag ? 1 : 0); savePrefs(a); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("POCSAG is the ITU-R M.584 / CCIR Radiopaging Code No. 1 (RPC1): the same signal, so CCIR paging on the pager bands is decoded here at 512, 1200 and 2400 baud. The CCIR 5-tone selective calls are in the Tones mode."));
     flowNext(10 * gUi);
-    ImGui::Checkbox("FLEX", &S.flex);
+    if (ImGui::Checkbox("FLEX", &S.flex)) { plat::prefs().setI("pagerShowFlex", S.flex ? 1 : 0); savePrefs(a); }
     flowNext(10 * gUi);
     if (ImGui::Checkbox(tr("Selective call tones (CCIR / ZVEI / EEA / EIA / DZVEI...)"), &S.selcall)) { plat::prefs().setI("pagerSelcall", S.selcall ? 1 : 0); savePrefs(a); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Also decode five-tone sequential calls (CCIR, ZVEI1/2, EEA, EIA, DZVEI) on the same channel audio, alongside POCSAG and FLEX. They appear in the table with the standard in the Protocol column and the digits as the message."));
@@ -322,15 +335,15 @@ void messageView(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Receive filter width. 12.5 kHz cuts a neighbouring channel better but needs the signal on the channel centre; 25 kHz is the wider, more forgiving filter."));
     flowNext(12 * gUi);
     if (S.pocsag) {
-        ImGui::Checkbox("512 bd", &S.baud512);
+        bool bd = ImGui::Checkbox("512 bd", &S.baud512);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Decode POCSAG at 512 baud."));
         flowNext(10 * gUi);
-        ImGui::Checkbox("1200 bd", &S.baud1200);
+        bd |= ImGui::Checkbox("1200 bd", &S.baud1200);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Decode POCSAG at 1200 baud."));
         flowNext(10 * gUi);
-        ImGui::Checkbox("2400 bd", &S.baud2400);
+        bd |= ImGui::Checkbox("2400 bd", &S.baud2400);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Decode POCSAG at 2400 baud. Turn off when only a slower speed is on air to avoid false decodes."));
-        if (ImGui::IsItemDeactivatedAfterEdit()) { saveBaud(a); S.pushedBaud = -1; }
+        if (bd) { saveBaud(a); S.pushedBaud = -1; }
         flowNext(12 * gUi);
         ImGui::TextDisabled(tr("Message type")); ImGui::SameLine(0, 5 * gUi);
         ImGui::SetNextItemWidth(150 * gUi);
@@ -775,7 +788,7 @@ void list(App& a) {
     for (const auto& raw : all) {
         if (n >= 100) break;
         const dect2::PagerMessage m = resolved(raw);
-        if (S.decodedOnly && !dect2::pagerIsDecoded(m)) continue;
+        if (addressHides(m) != pagerhide::Why::Shown || contentHides(m)) continue;
         n++;
         ImGui::TableNextRow();
         if (wide) { ImGui::TableNextColumn(); wideCarrierCell(a, m.carrierId, m.carrierHz); }
