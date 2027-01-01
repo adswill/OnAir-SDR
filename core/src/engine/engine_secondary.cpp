@@ -96,6 +96,7 @@ bool Engine::placeSecondary(std::string& why) {
     const double toff = secondaryOffsetHz(dev, sm, secRate_.load());
     const double vc = hz + toff;
     secShift_ = vc - centre;
+    ensureReceiver(activeStdFor(sm), false);   // before the placement: it puts a receiver it sets up where the first mode's belongs
     placeReceiver(activeStdFor(sm), -toff, file ? 0.0 : vc, file ? 0.0 : hz, hz);
     return true;
 }
@@ -136,6 +137,22 @@ void Engine::stopSecondary() {
     stopSecondaryLocked();
 }
 
+// The second receiver at its own rate, empty and quiet; under secFeedMu_
+void Engine::setUpSecondary(int a) {
+    ranAt_[a] = resets_.load();
+    configureReceiver(a, secRate_.load());
+    muteReceiver(a, !secSound_.load());   // the first mode keeps the speakers unless the second is asked to play
+    resetReceiver(a);
+    if (a == 7) {   // DVB-S/S2 beside QO-100: its stream is the stream of the engine, the old one (and what played from it) goes
+        rxDvbs_.setSymbolRate(secSym_.load());
+        rxDvbs_.setStandardHint(0);
+        player_.select(-1);
+        std::lock_guard<std::mutex> tl(tsMu_);
+        demux_.reset();
+        tsSnap_ = TsSnapshot();
+    }
+}
+
 bool Engine::startSecondaryLocked(bool keep) {
     const int sm = secStd_.load();
     if (!sm || !running_ || secTh_.joinable()) return false;
@@ -154,21 +171,8 @@ bool Engine::startSecondaryLocked(bool keep) {
         }
         secRate_ = rate_.load() > want * 1.001 ? want : rate_.load();
         ok = placeSecondary(why);
-        if (ok) {
-            ensureReceiver(a, false);   // its callbacks and clocks: start() set up the first mode only
-            ranAt_[a] = resets_.load();
-            configureReceiver(a, secRate_.load());
-            muteReceiver(a, !secSound_.load());   // the first mode keeps the speakers unless the second is asked to play
-            resetReceiver(a);   // the first mode does not use it, the second thread is not running yet
-            if (a == 7) {   // DVB-S/S2 beside QO-100: its stream is the stream of the engine, the old one (and what played from it) goes
-                rxDvbs_.setSymbolRate(secSym_.load());
-                rxDvbs_.setStandardHint(0);
-                player_.select(-1);
-                std::lock_guard<std::mutex> tl(tsMu_);
-                demux_.reset();
-                tsSnap_ = TsSnapshot();
-            }
-        }
+        secReady_ = ok;
+        if (ok) setUpSecondary(a);   // the first mode does not use it, the second thread is not running yet
     }
     if (!ok && !keep) {
         secStd_ = 0; setSecNote(why); log("second mode refused: " + why);
@@ -227,6 +231,7 @@ void Engine::refreshSecondary(bool force) {
     if (was && !force) return;
     std::string why;
     if (placeSecondary(why)) {
+        if (!secReady_) { secReady_ = true; setUpSecondary(a); }   // it did not fit at the start, so nothing has set it up yet
         if (!was) { secFlush_ = true; setSecNote(""); log("second mode resumed"); }
         secAct_ = a;
     } else {

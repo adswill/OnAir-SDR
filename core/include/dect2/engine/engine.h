@@ -1350,6 +1350,8 @@ private:
     bool startSecondaryLocked(bool keep);     // under secCtlMu_; keep: a pair that does not fit stays asked for (suspended)
     void stopSecondaryLocked();
     void refreshSecondary(bool force);        // after a retune: placed again (force: the radio moved), suspended or resumed
+    void setUpSecondary(int a);
+    bool secReady_ = false;                   // the second receiver was set up for its rate; under secFeedMu_
     bool placeSecondary(std::string& why);   // checks the pair with the current tuning and shifts the receiver there; false = refused
     void setVoiceChannel(int a, double hz);
     void placeReceiver(int a, double sigOffHz, double centreHz, double dialHz, double chanHz, bool setOffset = true);

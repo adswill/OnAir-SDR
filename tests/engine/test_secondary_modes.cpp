@@ -5,6 +5,7 @@
 // own test signal is written as a recording; it must decode (a) as the first mode alone and (b) as the second mode beside VDL Mode 2 (which only sees
 // noise in it), through latestRx2(), with the same kind of result. Modes that stay refused must say why. SEC_MODES="65 67" limits the run.
 #include "dect2/engine/engine.h"
+#include "dect2/engine/engine_testkit.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/engine/modes.h"
@@ -78,6 +79,37 @@ static bool run(const std::string& path, int sm, double rate, bool asSecond, dou
     return ok;
 }
 
+// On a source with a tuning (the test signal here, a radio in life) the second receiver works at its own frequency, not at the first mode's: ACARS on
+// 131.5 MHz beside VDL Mode 2 dialled 500 kHz below. late: the pair does not fit at the start and a retune brings the channel into the capture.
+static void placedOnItsOwn(bool late) {
+    const double acars = 131.5e6, first = 131.0e6;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.sampleRate = 4e6; t.bandwidthMhz = 0.4; t.centerHz = late ? 120e6 : first;
+    t.synth.mode = 18; t.synth.snrDb = 30; t.synth.cfoHz = acars - first; t.synth.modeVal[0] = 4; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    CHECK(e.setSecondaryHz(18, acars), "placement: refused: %s", e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "placement: start"); return; }
+    if (late) {
+        CHECK(!e.secondaryNote().empty(), "placement: 11.5 MHz away in a 4 Msps capture, but not suspended");
+        t.centerHz = first;
+        CHECK(e.retune(t), "placement: retune");
+        CHECK(e.secondaryNote().empty(), "placement: still suspended: %s", e.secondaryNote().c_str());
+    }
+    RxTelemetry r; uint64_t seq = 0;
+    enginetest::waitFor(90, [&] { if (e.latestRx2(r, seq)) seq = r.seq; return r.acars.blocksOk >= 5; });
+    e.stop();
+    printf("second mode at its own frequency%s: %llu blocks\n", late ? ", fits after a retune" : "", (unsigned long long)r.acars.blocksOk);
+    CHECK(r.acars.blocksOk >= 5, "placement%s: %llu ACARS blocks", late ? " after a retune" : "", (unsigned long long)r.acars.blocksOk);
+    for (const auto& c : r.acars.channels) {
+        if (!c.messages) continue;
+        bool known = false;
+        for (double hz : {131.525e6, 131.725e6, 131.825e6}) known |= std::fabs(c.freqHz - hz) < 3e3;
+        CHECK(known, "placement%s: messages on %.4f MHz, where nothing was sent", late ? " after a retune" : "", c.freqHz / 1e6);
+    }
+}
+
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
@@ -111,6 +143,8 @@ int main() {
         CHECK(!Engine::secondaryAllowed(sm), "mode %d must stay refused", sm);
         CHECK(Engine::secondaryCheck(29, sm, 100e6, 20e6, 100e6).find("cannot run as a second mode") != std::string::npos, "mode %d: no reason", sm);
     }
+    placedOnItsOwn(false);
+    placedOnItsOwn(true);
     for (int sm : modes) {
         const ModeTuning* mt = modeTuning(sm);
         if (!mt) { CHECK(false, "no tuning for mode %d", sm); continue; }
