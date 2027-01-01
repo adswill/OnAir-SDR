@@ -113,7 +113,8 @@ std::unique_ptr<ModeSynth> goesMake(const TxRequest& r, const SynthConfig& s, do
     GoesDcsGenConfig c;
     c.rate = rate; c.snrDb = s.snrDb;
     GoesDcsGenTx t;   // 300 bit/s on channel 100, as the built-in scene's middle platform
-    t.address21 = 0x1A2B3;   // made up: never a real platform's t.startSec = 0.1;
+    t.address21 = 0x1A2B3;   // made up: never a real platform's
+    t.startSec = 0.1;
     t.data.assign(body.begin(), body.end());
     t.repeatSec = 2 + t.carrierSec + (double)body.size() * 8 / 300 + 2;
     t.extraHz = s.cfoHz;
