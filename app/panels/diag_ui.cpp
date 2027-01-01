@@ -3,7 +3,6 @@
 
 // Radio problems where the user looks: the listing error, a failed start, a frequency the radio cannot tune and the USB hints, all under the
 // radio picker, plus a "Copy diagnostics" button that puts what a bug report needs on the clipboard.
-#include "automation_internal.h"
 #include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include "dect2/common/u8file.h"
@@ -16,6 +15,7 @@
 #include "dect2/audio/mp3_enc.h"
 #include "dect2/source/iq_record.h"
 #include "../app.h"
+#include "automation_internal.h"
 #include "../transcribe/transcribe_app.h"
 #include "../clips/clips_ui.h"
 #include "dect2/source/converter.h"
