@@ -429,4 +429,21 @@ test("SpectrumView: a resize repaints at once, keeps the history, grows the ring
   delete globalThis.devicePixelRatio;
 });
 
+test("a revoked socket connects again with a role, and not without one", () => {
+  const now = (v) => () => ({ then: (ok) => ok(v) });   // a loadSession that answers at once
+  let connects = 0;
+  const connect = () => connects++;
+  L.recoverRevoked(true, now({ role: "viewer" }), connect);
+  assert.strictEqual(connects, 1);
+  L.recoverRevoked(true, now({ role: "none" }), connect);   // loadSession has shown the login window
+  assert.strictEqual(connects, 1);
+  L.recoverRevoked(false, now({ role: "owner" }), connect);   // refused at once: no loop
+  assert.strictEqual(connects, 1);
+});
+
+test("a private mode or a lost listener place turns Listen off", () => {
+  assert.ok(L.endsListening("private") && L.endsListening("audio"));
+  assert.ok(!L.endsListening("refused") && !L.endsListening("busy"));
+});
+
 console.log("app.test.js: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ""));

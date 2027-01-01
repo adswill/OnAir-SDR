@@ -89,15 +89,17 @@
     const ws = new WebSocket(url);
     ws.binaryType = "arraybuffer";
     S.ws = ws;
+    let worked = false;   // the server said hello on this socket
+    const recover = () => L.recoverRevoked(worked, loadSession, connect, () => { setState("", "server unreachable"); setTimeout(recover, S.retry); });
     ws.onopen = () => { S.wsOk = true; S.retry = 1000; sub(); setState("wait", "connected"); };
     ws.onclose = (ev) => {
       S.wsOk = false; setState("", "disconnected - retrying");
-      if (ev.code === 4001) { setState("", "login needed"); return; }
+      if (ev.code === 4001) { setState("", "login needed"); recover(); return; }
       if (ev.code === 4029) { setState("", "server busy (too many visitors)"); toast("The server has as many visitors as it allows. Try again later.", true); }
       setTimeout(connect, S.retry); S.retry = Math.min(15000, S.retry * 1.5);
     };
     ws.onmessage = (m) => {
-      if (typeof m.data === "string") { onText(JSON.parse(m.data)); return; }
+      if (typeof m.data === "string") { const j = JSON.parse(m.data); if (j.type === "hello") worked = true; onText(j); return; }
       const d = new DataView(m.data);
       const t = d.getUint8(0);
       if (t === 1) { const f = L.decodeSpectrum(m.data); if (f) { S.spec.push(f); specInfo((f.rateHz / 1e6).toFixed(3) + " Msps, " + f.db.length + " bins"); } }
@@ -143,7 +145,8 @@
     if (j.type === "hello") { S.perms = L.permissions(j); return; }
     if (j.type === "status") { onStatus(j.data); return; }
     if (j.type === "panel") { onPanel(j); return; }
-    if (j.type === "error") { if (j.code === "busy" || j.code === "login") return; toast(j.message || j.code, true); return; }
+    if (j.type === "error") { if (S.listening && L.endsListening(j.code)) showListening(false);
+      if (j.code === "busy" || j.code === "login") return; toast(j.message || j.code, true); return; }
   }
 
   // ---- status
@@ -362,11 +365,15 @@
     if (!S.audio) S.audio = new window.AudioOut();
     S.listening = !S.listening;
     if (S.listening) { try { await S.audio.start(); S.audio.setGain(Number($("vol").value) / 100); } catch (e) { toast("Audio could not start: " + e.message, true); S.listening = false; } }
-    else { S.audio.stop(); }
-    $("listenbtn").className = S.listening ? "on" : "";
-    $("listenbtn").textContent = S.listening ? "Mute" : "Listen";
+    showListening(S.listening);
     sub();
   };
+  function showListening(on) {
+    S.listening = on;
+    if (!on && S.audio) S.audio.stop();
+    $("listenbtn").className = on ? "on" : "";
+    $("listenbtn").textContent = on ? "Mute" : "Listen";
+  }
   $("vol").oninput = () => { if (S.audio) S.audio.setGain(Number($("vol").value) / 100); };
   // buffering badge: an underrun in the last two seconds means the audio ran dry and is refilling
   let bufUntil = 0, lastUnder = 0;

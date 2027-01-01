@@ -199,6 +199,8 @@ int main() {
         CHECK(w.role == Role::Owner && ss.mayTransmit(w), "direct: the owner transmits");
         w = ss.identify("onair_session=" + tok, "127.0.0.1", false, true, t + 1, true);
         CHECK(w.role == Role::Remote && ss.mayControl(w) && !ss.mayTransmit(w) && !ss.maySettings(w) && !ss.mayRecord(w), "limited listener: tune only");
+        const Who secret = ss.identify("", "127.0.0.1", true, false, t + 1, true, true);
+        CHECK(secret.role == Role::Remote && ss.socketAuthorized(secret, "", false, t + 169 * 3600), "a limited listener's socket, admitted by the secret, stays open");
         w = ss.identify("", "127.0.0.1", true, false, t + 1, true);
         CHECK(w.role == Role::None, "limited listener without a login: nobody, even from loopback");
         w = ss.identify("other=1; onair_session=" + tok + "; x=2", "203.0.113.5", false, true, t + 1);
@@ -855,6 +857,7 @@ int main() {
     listener.collect(1000, audioText, audioFrames);
     CHECK(!audioFrames.empty(), "the viewer can subscribe again in FM");
     listener.close();
+    for (int i = 0; i < 50 && !has(lan.get("viewers").body, "\"viewers\":0"); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // the place is free again
     // the visitor cap (3 after the settings change): the 4th WebSocket gets busy
     {
         Ws a, b, c, d;
