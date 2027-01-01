@@ -76,6 +76,9 @@ const char* const kTypeNames[] = {"every type", "Vaisala RS41", "Vaisala RS92", 
 int& typeFilter() { static int v = std::clamp((int)plat::prefs().getI("sondeTypeFilter", 0), 0, 11); return v; }   // SondeKind, 0 every type
 void pushTypeFilter(App& a) { const int k = typeFilter(); a.engine.sonde().setKindMask(k ? 1u << k : 0u); }   // every frame (an atomic store): each receiver gets it
 
+int& maxChannels() { static int v = std::clamp((int)plat::prefs().getI("sondeChannels", 8), 1, 8); return v; }
+void pushMaxChannels(App& a) { a.engine.sonde().setMaxChannels(maxChannels()); }   // every frame, like the type filter
+
 void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
@@ -154,6 +157,7 @@ void tick(App& a) {
     if (sondePredict40On() && live(a) && a.engine.running()) sondePredict40Tick(a.rx.sonde.sondes);   // 5.5: scores landed sondes for the calibration
     loadState();
     pushTypeFilter(a);
+    pushMaxChannels(a);
     if (a.engine.running()) {
         dect2::SondeReceiver& r = a.engine.sonde();
         if (S.pushedCenter != a.freqMhz) { r.setCenterMhz(a.freqMhz); S.pushedCenter = a.freqMhz; }
@@ -648,9 +652,8 @@ void tuner(App& a, bool& retune) {
 void decoder(App& a, bool&) {
     loadState();
     ImGui::TextDisabled(tr("Channels")); ImGui::SameLine(0, 5 * gUi);
-    static int maxCh = 8;
     ImGui::SetNextItemWidth(std::min(80 * gUi, ImGui::GetContentRegionAvail().x));   // no wider than the side panel
-    if (ImGui::SliderInt("##sdch", &maxCh, 1, 8) && a.engine.running()) a.engine.sonde().setMaxChannels(maxCh);
+    if (ImGui::SliderInt("##sdch", &maxChannels(), 1, 8)) { plat::prefs().setI("sondeChannels", maxChannels()); plat::prefs().flush(); pushMaxChannels(a); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("How many sondes are followed at once. Each one costs a little CPU."));
     sameLineIf(ImGui::CalcTextSize("clear list").x + 2 * ImGui::GetStyle().FramePadding.x, 8 * gUi);
     if (ImGui::SmallButton(tr("clear list"))) { a.engine.sonde().clearSondes(); S.sel.clear(); }
