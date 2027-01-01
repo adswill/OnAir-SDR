@@ -448,6 +448,7 @@ struct FakeSpy {
     std::thread th;
     std::atomic<bool> run{true}, dropNow{false}, canControl{true};
     bool hfPlus = false;
+    std::atomic<double> stationHz{0};   // a carrier on this frequency in place of the constant: where it is in the capture follows the tuning
     bool longWave = false;   // #1036: a radio whose IQ centre goes no lower than 600 kHz (300 kHz from decimation 4 on); it says where it stopped
     std::atomic<int> skipEvery{0}, syncEvery{0};   // #435: leave out every n-th IQ message (its sequence number is used up); a CLIENT_SYNC after every n-th
     std::atomic<uint64_t> skipped{0};               // IQ messages left out
@@ -511,6 +512,7 @@ struct FakeSpy {
             bool streaming = false;
             uint32_t fmt = 1, seq = 0, gainDb = 0, asked = 7000000, dec = 0;
             uint64_t iqCount = 0;
+            double phase = 0;
             std::vector<unsigned char> syncBody;
             while (run && !dropNow) {
                 fd_set r2; FD_ZERO(&r2); FD_SET(c, &r2);
@@ -543,6 +545,7 @@ struct FakeSpy {
                                 syncBody = centreAt(asked, dec);
                                 message(c, 1, seq++, syncBody);
                             }
+                            if (id == 101) asked = v;
                             if (id == 100) fmt = v;
                             if (id == 103) gainDb = v == UINT32_MAX ? 20 : v;
                         }
@@ -551,7 +554,16 @@ struct FakeSpy {
                 }
                 if (streaming) {
                     std::vector<unsigned char> body;
-                    for (int i = 0; i < 1024; i++) {
+                    const double st = stationHz.load();
+                    for (int i = 0; st > 0 && i < 1024; i++) {
+                        phase = std::remainder(phase + 2 * 3.14159265358979 * (st - asked) / 768000, 2 * 3.14159265358979);
+                        const double re = 0.5 * std::cos(phase), im = 0.5 * std::sin(phase);
+                        for (double x : {re, im}) {
+                            if (fmt == 2) { const int16_t v = (int16_t)std::lround(x * 32767); body.push_back((unsigned char)v); body.push_back((unsigned char)(v >> 8)); }
+                            else body.push_back((unsigned char)std::lround(x * 127 + 128));
+                        }
+                    }
+                    for (int i = 0; st <= 0 && i < 1024; i++) {
                         if (fmt == 2) { const int16_t re = 16384, im = -8192; body.push_back((unsigned char)re); body.push_back((unsigned char)(re >> 8)); body.push_back((unsigned char)im); body.push_back((unsigned char)((uint16_t)im >> 8)); }
                         else { body.push_back(200); body.push_back(50); }
                     }
@@ -747,6 +759,7 @@ static void testSpyLongWave() {
 static void testSpyLiveModeChange() {
     FakeSpy srv;
     srv.hfPlus = true;
+    srv.stationHz = 1e6;
     if (!srv.start()) { CHECK(false); return; }
     std::string err;
     CHECK(native::spyServerProbe("127.0.0.1", srv.port, 1000, err));
@@ -768,10 +781,12 @@ static void testSpyLiveModeChange() {
         GeneralTelemetry t;
         double best = -200;
         uint64_t seq = 0;
+        int n = 0;
         for (int i = 0; i < 100; i++) {
-            if (g.telemetry(t, seq)) { seq = t.seq; best = std::max(best, (double)t.levelDb); }
+            if (g.telemetry(t, seq)) { seq = t.seq; n++; best = std::max(best, (double)t.levelDb); }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        printf("  receiver: %d reports, rate %.0f Hz, looks %+.0f Hz from the centre, level %.1f dBFS\n", n, t.rate, t.chanOffsetHz, best);
         return best;
     };
     for (int round = 0; round < 2; round++) {   // the second time the receiver exists already, left where it was
@@ -786,6 +801,37 @@ static void testSpyLiveModeChange() {
         e.setStandard(7);
         CHECK(e.retune(fm));
     }
+    e.stop();
+    srv.stop();
+}
+
+// The control: the same station with the receiver started in AM. Without it a fake server nobody can hear looks like the fault of the mode change
+static void testSpyStartedInAm() {
+    FakeSpy srv;
+    srv.hfPlus = true;
+    srv.stationHz = 1e6;
+    if (!srv.start()) { CHECK(false); return; }
+    std::string err;
+    CHECK(native::spyServerProbe("127.0.0.1", srv.port, 1000, err));
+    const DeviceInfo d = native::spyServerDevice("127.0.0.1", srv.port);
+    Engine e;
+    e.setStandard(57);
+    auto& g = e.general();
+    g.setMuted(true); g.setDemod(GenAm); g.setWidthHz(9000); g.setSquelch(false, false, -100);
+    TuneSettings am;
+    am.centerHz = 1e6; am.sampleRate = d.maxRateHz; am.bandwidthMhz = 0.8 * d.maxRateHz / 1e6;
+    g.setChannelOffsetHz(tuneOffsetAt(*modeTuning(57), am.sampleRate, am.bandwidthMhz * 1e6));
+    CHECK(e.start(d, am, FileOptions()));
+    GeneralTelemetry t;
+    double best = -200;
+    uint64_t seq = 0;
+    int n = 0;
+    for (int i = 0; i < 200; i++) {
+        if (g.telemetry(t, seq)) { seq = t.seq; n++; best = std::max(best, (double)t.levelDb); }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    printf("  started in AM: %d reports, rate %.0f Hz, looks %+.0f Hz from the centre, level %.1f dBFS\n", n, t.rate, t.chanOffsetHz, best);
+    CHECK(best > -30);
     e.stop();
     srv.stop();
 }
@@ -1050,6 +1096,7 @@ int main() {
     testSpyServer();
     testSpyHfPlus();
     testSpyLongWave();
+    testSpyStartedInAm();
     testSpyLiveModeChange();
     testSpyServerBytes();
     testShare();
