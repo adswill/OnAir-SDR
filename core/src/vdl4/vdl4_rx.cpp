@@ -279,14 +279,17 @@ struct Vdl4Receiver::Impl {
             // stand between noise and a frame.
             // (the bits as the data's: three samples about each centre, the last centre one sample before the tail)
             int err = 0;
-            const double th = (c.zSum.real() == 0 && c.zSum.imag() == 0) ? 0.0 : std::atan2(c.zSum.imag(), c.zSum.real());   // the carrier error per bit
-            for (int j = 0; j < kVdl4SyncBits + 4 && err <= kSyncErr; j++) {
-                const uint8_t want = j < kVdl4SyncBits ? kVdl4SyncPattern[kVdl4SyncBits - 1 - j] : 1;
-                const size_t k = (size_t)(n - 1 - half - (long)kOsr * j);
-                err += (dsp::wrapPi(sumAt(c, (long)k) - th) > 0 ? 1 : 0) != want;
+            const bool loud = chp > 2.5f * c.floor;
+            if (c.lockLeft > 0 || loud) {   // else nothing reads err: no atan2 and no search on a quiet channel
+                const double th = (c.zSum.real() == 0 && c.zSum.imag() == 0) ? 0.0 : std::atan2(c.zSum.imag(), c.zSum.real());   // the carrier error per bit
+                for (int j = 0; j < kVdl4SyncBits + 4 && err <= kSyncErr; j++) {
+                    const uint8_t want = j < kVdl4SyncBits ? kVdl4SyncPattern[kVdl4SyncBits - 1 - j] : 1;
+                    const size_t k = (size_t)(n - 1 - half - (long)kOsr * j);
+                    err += (dsp::wrapPi(sumAt(c, (long)k) - th) > 0 ? 1 : 0) != want;
+                }
+                if (c.lockLeft == 0 && err <= kSyncErr && loud) {   // squelch: noise alone must not start a lock
+                    c.lockLeft = 5 * kOsr; c.bestErr = 99; }
             }
-            if (c.lockLeft == 0 && err <= kSyncErr && chp > 2.5f * c.floor) {   // squelch: noise alone must not start a lock
-                c.lockLeft = 5 * kOsr; c.bestErr = 99; }
             if (c.lockLeft > 0) {
                 if (err < c.bestErr) { c.bestErr = err; c.bestN = n - 1 - half; }
                 if (--c.lockLeft == 0) {
@@ -306,26 +309,34 @@ struct Vdl4Receiver::Impl {
         }
     }
 
-    // One input sample: mix, integrate and dump, discriminate.
-    void demodChan(Chan& c, cf32 x, double sampPerOut) {
-        // the complex products written out: std::complex's operator* checks for NaN after every product, which was most of the cost of this
-        // loop (six channels at the full input rate). Same products and sums in the same order (no fused multiply-add across statements).
-        {
-            const double a = c.rot.real(), b = c.rot.imag(), s = c.step.real(), t = c.step.imag();
-            const double ac = a * s, bd = b * t, ad = a * t, bc = b * s;
-            c.rot = cd(ac - bd, ad + bc);
+    // Mix and integrate m samples for N channels side by side (their rotators are serial chains, which overlap here). The complex products are
+    // written out: std::complex's operator* checks for NaN after every product, which was most of the cost of this loop.
+    template <int N> static void mixRun(Chan* const* g, const cf32* x, size_t m) {
+        double rr[N], ri[N], sr[N], si[N], yr[N], yi[N];
+        for (int j = 0; j < N; j++) {
+            rr[j] = g[j]->rot.real(); ri[j] = g[j]->rot.imag(); sr[j] = g[j]->step.real(); si[j] = g[j]->step.imag();
+            yr[j] = g[j]->acc.real(); yi[j] = g[j]->acc.imag();
         }
-        if (++c.discRun > 256) { c.discRun = 0; const double nr = std::abs(c.rot); if (nr > 0) c.rot /= nr; }
-        {
-            const double a = x.real(), b = x.imag(), s = c.rot.real(), t = c.rot.imag();
-            const double ac = a * s, bd = b * t, ad = a * t, bc = b * s;
-            c.acc += cd(ac - bd, ad + bc);
+        for (size_t i = 0; i < m; i++) {
+            const double a = x[i].real(), b = x[i].imag();
+            for (int j = 0; j < N; j++) {
+                const double ac = rr[j] * sr[j], bd = ri[j] * si[j], ad = rr[j] * si[j], bc = ri[j] * sr[j];
+                rr[j] = ac - bd; ri[j] = ad + bc;
+                const double pr = a * rr[j], qr = b * ri[j], pi = a * ri[j], qi = b * rr[j];
+                yr[j] += pr - qr; yi[j] += pi + qi;
+            }
         }
-        c.accPwr += x.real() * x.real() + x.imag() * x.imag();
-        c.accN += 1;
-        c.phase += 1;
-        if (c.phase < sampPerOut) return;
-        c.phase -= sampPerOut;
+        for (int j = 0; j < N; j++) { g[j]->rot = cd(rr[j], ri[j]); g[j]->acc = cd(yr[j], yi[j]); }
+    }
+    static void mixAll(const std::vector<Chan*>& g, const cf32* x, size_t m) {
+        size_t j = 0;
+        for (; j + 6 <= g.size(); j += 6) mixRun<6>(&g[j], x, m);
+        for (; j + 2 <= g.size(); j += 2) mixRun<2>(&g[j], x, m);
+        if (j < g.size()) mixRun<1>(&g[j], x, m);
+    }
+
+    // One dump: the channel filter at 8 samples per bit, then the demodulator.
+    void dump(Chan& c) {
         cd d = c.acc / std::max(c.accN, 1.0);
         const float pwr = c.accPwr / (float)std::max(c.accN, 1.0);
         c.acc = 0; c.accPwr = 0; c.accN = 0;
@@ -340,6 +351,54 @@ struct Vdl4Receiver::Impl {
             c.chPwr += (float)((std::norm(d) - c.chPwr) * (1.0 / (kOsr * kVdl4SyncBits)));
             demodSample(c, d, pwr, c.chPwr);
         }
+    }
+
+    std::vector<Chan*> active;
+
+    // The channels in the capture are fed together, so their dump instants and renormalisations fall on the same samples: the input is
+    // taken in runs that end there.
+    void demod(const cf32* x, size_t n, double sampPerOut) {
+        active.clear();
+        for (auto& c : ch) if (c.inBand) active.push_back(&c);
+        if (active.empty()) { if (n) { nIn += n; tel.nowSec = (double)(nIn - 1) / rate; } return; }
+        Chan& lead = *active[0];
+        for (size_t i = 0; i < n;) {
+            const bool renorm = lead.discRun >= 256;
+            const size_t most = std::min(n - i, renorm ? (size_t)1 : (size_t)(256 - lead.discRun));
+            double phase = lead.phase, accN = lead.accN;
+            float accPwr = lead.accPwr;
+            size_t m = 0;
+            do {
+                const cf32 v = x[i + m];
+                accPwr += v.real() * v.real() + v.imag() * v.imag();
+                accN += 1;
+                phase += 1;
+                m++;
+            } while (m < most && phase < sampPerOut);
+            if (renorm) {                       // the rotator is rescaled between its step and the mixing of this sample
+                for (Chan* c : active) {
+                    const double a = c->rot.real(), b = c->rot.imag(), s = c->step.real(), t = c->step.imag();
+                    const double ac = a * s, bd = b * t, ad = a * t, bc = b * s;
+                    c->rot = cd(ac - bd, ad + bc);
+                    const double nr = std::abs(c->rot);
+                    if (nr > 0) c->rot /= nr;
+                    const double xa = x[i].real(), xb = x[i].imag(), u = c->rot.real(), w = c->rot.imag();
+                    const double pr = xa * u, qr = xb * w, pi = xa * w, qi = xb * u;
+                    c->acc += cd(pr - qr, pi + qi);
+                }
+            } else mixAll(active, x + i, m);
+            const int discRun = renorm ? 0 : lead.discRun + (int)m;
+            i += m;
+            nIn += m;
+            const bool due = phase >= sampPerOut;
+            if (due) phase -= sampPerOut;
+            for (Chan* c : active) { c->discRun = discRun; c->phase = phase; c->accN = accN; c->accPwr = accPwr; }
+            if (due) {
+                tel.nowSec = (double)(nIn - 1) / rate;
+                for (Chan* c : active) dump(*c);
+            }
+        }
+        if (n) tel.nowSec = (double)(nIn - 1) / rate;
     }
 };
 
@@ -372,13 +431,7 @@ void Vdl4Receiver::feed(const cf32* x, size_t n) {
         return;
     }
     const double sampPerOut = p_->rate / (kVdl4BitRate * kStageA);
-    for (size_t i = 0; i < n; i++) {
-        p_->tel.nowSec = (double)p_->nIn++ / p_->rate;
-        for (auto& c : p_->ch) {
-            if (!c.inBand) continue;
-            p_->demodChan(c, x[i], sampPerOut);
-        }
-    }
+    p_->demod(x, n, sampPerOut);
     if (p_->tel.nowSec - p_->lastGood > 30) p_->tel.state = p_->tel.blocksOk ? 1 : 0;
     for (auto& c : p_->ch) {
         if (p_->tel.nowSec - c.info.lastHeardSec > 2) c.info.active = false;
