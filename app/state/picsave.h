@@ -60,11 +60,12 @@ inline std::string uniquePath(const std::string& path, const std::function<bool(
     return path;
 }
 
-// the ending a picture file gets from its first bytes, never from the name that was sent; "" when it is not a PNG, JPEG or GIF
+// the ending a picture file gets from its first bytes, never from the name that was sent; "" when it is not a PNG, JPEG, GIF or BMP
 inline std::string pictureExt(const uint8_t* d, size_t n) {
     if (n > 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return ".png";
     if (n > 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return ".jpg";
     if (n > 6 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' && d[3] == '8') return ".gif";
+    if (n > 14 && d[0] == 'B' && d[1] == 'M' && (d[2] | d[3] << 8 | d[4] << 16 | (size_t)d[5] << 24) == n) return ".bmp";   // DAB allows it
     return "";
 }
 

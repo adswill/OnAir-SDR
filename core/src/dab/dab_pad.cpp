@@ -266,6 +266,7 @@ void DabPadDecoder::motObject(const MotObject& m) {
         return;
     }
     s.name = name;
+    s.file = std::make_shared<const std::vector<uint8_t>>(b.begin(), b.end());
     std::string cat = category;
     for (char& c : cat) c = (char)std::tolower((unsigned char)c);
     const bool catLogo = cat.find("logo") != std::string::npos;
@@ -286,11 +287,11 @@ void DabPadDecoder::motObject(const MotObject& m) {
     }
     if (catLogo) {                                                      // a logo sent through the slide show: of the service that carries it
         bool same = false;
-        for (DabLogo& l : logos_) if (l.sid == 0 && l.name == name) { same = l.rgba == s.rgba; l.w = s.w; l.h = s.h; l.rgba = s.rgba; }
+        for (DabLogo& l : logos_) if (l.sid == 0 && l.name == name) { same = l.rgba == s.rgba; l.w = s.w; l.h = s.h; l.rgba = s.rgba; l.file = s.file; }
         if (!same) {
             if (std::none_of(logos_.begin(), logos_.end(), [&](const DabLogo& l) { return l.sid == 0 && l.name == name; })) {
                 if (logos_.size() >= 64) logos_.erase(logos_.begin());
-                DabLogo l; l.sid = 0; l.name = name; l.w = s.w; l.h = s.h; l.rgba = s.rgba; logos_.push_back(std::move(l));
+                DabLogo l; l.sid = 0; l.name = name; l.w = s.w; l.h = s.h; l.rgba = s.rgba; l.file = s.file; logos_.push_back(std::move(l));
             }
             logoSeq_++;
         }
@@ -401,7 +402,7 @@ void DabPadDecoder::resolveLogos() {
         for (DabLogo& l : logos_) if (l.sid == kv.first) cur = &l;
         if (cur && cur->name == pic.name && cur->rgba == pic.rgba) continue;
         if (!cur) { if (logos_.size() >= 64) logos_.erase(logos_.begin()); logos_.emplace_back(); cur = &logos_.back(); cur->sid = kv.first; }
-        cur->type = kv.second->type; cur->name = pic.name; cur->w = pic.w; cur->h = pic.h; cur->rgba = pic.rgba;
+        cur->type = kv.second->type; cur->name = pic.name; cur->w = pic.w; cur->h = pic.h; cur->rgba = pic.rgba; cur->file = pic.file;
         changed = true;
     }
     if (changed) logoSeq_++;

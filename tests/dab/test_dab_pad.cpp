@@ -161,6 +161,7 @@ static void testForms() {
         send(pd, group(3, motHeader(png.size())), how);
         send(pd, group(4, png), how);
         CHECK(pd.seq() == 1 && sameImage(pd.slide()), "X-PAD form %d: seq %llu", how, (unsigned long long)pd.seq());
+        CHECK(pd.slide().file && *pd.slide().file == png, "X-PAD form %d: the file is not the one sent", how);
     }
     {   // a bad CRC in the body: no picture; the good one after it: the picture
         DabPadDecoder pd;

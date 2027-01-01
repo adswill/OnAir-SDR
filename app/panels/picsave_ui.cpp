@@ -12,6 +12,7 @@
 #include "dect2/engine/updater.h"
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -60,6 +61,52 @@ std::string saveCopy(const char* mode, time_t t, const std::string& pngFile) {
     if (ec) { say(picsave::failText(folder(), false), true); return ""; }
     say(picsave::savedText(path), false, path);
     return path;
+}
+
+namespace {
+struct Sent { bool loaded = false, on = true; int saved = 0; std::string error; };
+Sent& sent(const char* mode) {
+    static std::map<std::string, Sent> all;
+    Sent& s = all[mode];
+    if (!s.loaded) { s.loaded = true; s.on = plat::prefs().getB(("keepSent-" + picsave::safe(mode)).c_str(), true); }
+    return s;
+}
+}  // namespace
+
+bool keepSent(const char* mode) { return sent(mode).on && dect2::incognito::maySave(); }
+
+void saveSent(const char* mode, const std::string& station, const std::string& name, const std::vector<uint8_t>& file) {
+    if (!keepSent(mode)) return;
+    const std::string fn = picsave::sentName(name, file.data(), file.size());
+    if (fn.empty()) return;
+    Sent& s = sent(mode);
+    const std::string dir = picsave::folderFor(folder(), mode) + "/" + picsave::safe(station.empty() ? "unknown station" : station), path = dir + "/" + fn;
+    std::error_code ec;
+    if (fs::exists(P(path), ec)) return;
+    fs::create_directories(P(dir), ec);
+    dect2::SaveStream f(P(path), std::ios::binary);
+    f.write((const char*)file.data(), (std::streamsize)file.size());
+    f.close();
+    if (f) { s.saved++; s.error.clear(); return; }
+    s.error = picsave::failText(folder(), false);
+    dect2::saveRemove(P(path), ec);   // no half-written file: it would count as saved
+}
+
+void sentRow(const char* mode) {
+    Sent& s = sent(mode);
+    const std::string dir = picsave::folderFor(folder(), mode);
+    ImGui::PushID(mode);
+    if (ImGui::Checkbox(tr("Save every picture"), &s.on)) plat::prefs().setB(("keepSent-" + picsave::safe(mode)).c_str(), s.on);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once."), dir.c_str());
+    flowNext(10 * gUi);
+    if (ImGui::SmallButton(tr("Open folder##picsave"))) {
+        std::error_code ec; fs::create_directories(P(dir), ec);
+        dect2::openUrl(dir);
+    }
+    if (s.saved > 0) { flowNext(10 * gUi); ImGui::TextDisabled(tr("new pictures saved: %d"), s.saved); }
+    flowEnd();
+    if (!s.error.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(pal::warnAmber(), "%s", s.error.c_str()); ImGui::PopTextWrapPos(); }
+    ImGui::PopID();
 }
 
 void tooltipFor(const char* mode) {

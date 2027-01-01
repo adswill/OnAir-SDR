@@ -9,6 +9,7 @@
 #include "dab/played_ui.h"
 #include "panels/journaline_view.h"
 #include "panels/enhance_ui.h"
+#include "panels/picsave_ui.h"
 #include "state/results_export.h"
 #include "ui/kit/kit.h"
 #include "dect2/dab/dab_announce.h"
@@ -264,6 +265,32 @@ static void dabAnnouncementStep(App& a) {
 }
 
 // ------------------------------------------------------------------ constellation row
+// Every slide and logo of the station that plays goes to the disk (picui::saveSent), whatever is on the screen
+static void dabSavePictures(App& a) {
+    static uint64_t slideSeq = 0, logoSeq = 0;
+    if (!picui::keepSent("DAB")) { slideSeq = logoSeq = 0; return; }
+    DabAudio& au = a.engine.dabAudio();
+    const int cur = a.engine.dabSelected();
+    if (cur < 0 || a.rx.dab.audio.sub != cur) return;
+    DabSlide s;
+    const bool slide = au.slide(s, slideSeq);
+    const uint64_t seq = au.logoSeq();
+    if (!slide && seq == logoSeq) return;
+    const DabEnsemble ens = a.engine.dabEnsemble();
+    const DabService* playing = nullptr;
+    for (const auto& kv : ens.services) { const DabComponent* c = kv.second.playable(); if (c && c->subId == cur) playing = &kv.second; }
+    if (!playing) return;   // a later report knows the station
+    const auto name = [](const DabService& sv) { char b[16]; snprintf(b, sizeof b, "%04X", sv.sid); return sv.label.empty() ? std::string(b) : sv.label; };
+    if (slide) { slideSeq = s.seq; if (s.file) picui::saveSent("DAB", name(*playing), s.name, *s.file); }
+    std::vector<DabLogo> v;
+    if (seq == logoSeq || !au.logos(v, UINT64_MAX)) return;
+    logoSeq = seq;
+    for (const DabLogo& l : v) {
+        const auto it = l.sid ? ens.services.find(l.sid) : ens.services.end();
+        if (l.file) picui::saveSent("DAB", name(it != ens.services.end() ? it->second : *playing), l.name.empty() ? "logo" : l.name, *l.file);
+    }
+}
+
 void dabHistory(App& a) {
     dabPrefs(a);
     dabFollowStep(a);
@@ -277,6 +304,7 @@ void dabHistory(App& a) {
     if (a.rx.standard != 3 || a.rx.seq == lastSeq) return;
     lastSeq = a.rx.seq;
     dabAnnouncementStep(a);
+    dabSavePictures(a);
     if (a.rx.dab.state == 2 && a.rx.dab.audio.sub >= 0) {   // the played list and the broadcast.* events of the playing service (dab/played_ui.h)
         static double lastPl = 0;
         if (ImGui::GetTime() - lastPl > 2) {
@@ -492,6 +520,7 @@ void dabSlideWindow(App& a) {
 static std::string dlPlusShort(const DabService& sv);
 void dabSlidePanel(App& a, const DabEnsemble& ens, float maxH) {
     dabSlideUpdate(a);
+    picui::sentRow("DAB");
     const int cur = a.engine.dabSelected();
     std::string dls, title;
     for (const auto& kv : ens.services) {

@@ -612,6 +612,7 @@ picture:
             s.categoryId = m.categoryId; s.slideId = m.slideId;
             s.type = motContentTypeName(m.contentType, m.subtype);
             s.bytes = m.body.size();
+            s.file = std::make_shared<const std::vector<uint8_t>>(m.body.begin(), m.body.end());
             s.trigger = m.hasTrigger ? motTimeText(m.trigger) : "";
             v.slide = s;
             if (fresh_.size() >= 16) fresh_.pop_front();

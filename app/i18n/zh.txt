@@ -17232,5 +17232,6 @@ Point it at any signal: it says what the signal is and shows its bits, text and 
 Unknown signal reader, receive only: tune to a signal and set the width a little wider than it. It measures the keying (FSK, PSK, OOK), the symbol rate and the shift, says why, and shows the point picture, the bits in rows of the repeating frame, the text it can read and the frames that pass their check. Nothing is decrypted or guessed: encrypted or unknown contents stay as bits.	未知信号读取器，仅接收：调谐到一个信号，并把宽度设得比它略宽。它测量键控方式（FSK、PSK、OOK）、符号率和频移，说明理由，并显示星座点图、按重复帧分行的比特、能读出的文字以及通过校验的帧。不解密、不猜测：加密或未知的内容保持为比特。
 Identify and read any signal	识别并读取任意信号
 R&S PR100 or EB200: a monitoring receiver on the network, used over its remote control port. Receive only; not yet tried on a real unit.	R&S PR100 或 EB200：通过网络远程控制端口使用的监测接收机。仅接收；尚未在真实设备上试过。
-Album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once. Traffic and radar map tiles are not saved.	专辑封面和电台标志按发送时的原样保存在 %s 中，每个电台一个文件夹。\n重复收到的图片只保存一次。不保存交通和雷达地图的图块。
 new pictures saved: %d	已保存的新图片：%d
+Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once.	幻灯片、专辑封面和电台标志按发送时的原样保存在 %s 中，每个电台一个文件夹。\n重复收到的图片只保存一次。
+Traffic and radar map tiles are not saved.	不保存交通和雷达地图的图块。

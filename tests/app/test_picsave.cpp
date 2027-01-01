@@ -35,6 +35,8 @@ int main() {
     check(a == sentName("Cover 12.png", png, sizeof png) && a != sentName("Cover 12.png", png2, sizeof png2), "the same picture once, another one beside it");
     check(sentName("x.exe", jpg, sizeof jpg).substr(10) == ".jpg" && sentName("x", gif, sizeof gif).substr(10) == ".gif", "the ending comes from the bytes");
     check(sentName("x.png", exe, sizeof exe).empty() && sentName("x.png", png, 0).empty(), "not a picture: no name");
+    uint8_t bmp[20] = {'B', 'M', 20};
+    check(pictureExt(bmp, 20) == ".bmp" && pictureExt(bmp, 19).empty(), "a BMP says its own length");
     const std::string evil = sentName("../../..\\C:evil.png", png, sizeof png);
     check(evil.find('/') == std::string::npos && evil.find('\\') == std::string::npos && evil.find(':') == std::string::npos && evil.find("..") == std::string::npos, "a sent name cannot leave the folder");
     check(sentName("", png, sizeof png).rfind("picture-", 0) == 0 && sentName(std::string(300, 'a'), png, sizeof png).size() == 93, "no name, long name");

@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #include "dab_mot.h"
@@ -22,6 +23,7 @@ struct DabSlide {
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;       // w * h pixels, R G B A
     std::string name;                // the MOT ContentName, when sent
+    std::shared_ptr<const std::vector<uint8_t>> file;   // the picture file as it was sent
 };
 
 // A station logo: from the service information (SPI, ETSI TS 102 818) media description, or a slide show picture in the category "logo".
@@ -31,6 +33,7 @@ struct DabLogo {
     std::string name;                // the MOT ContentName of the picture
     int w = 0, h = 0;
     std::vector<uint8_t> rgba;       // w * h pixels, R G B A
+    std::shared_ptr<const std::vector<uint8_t>> file;   // the picture file as it was sent
 };
 
 class DabPadDecoder {

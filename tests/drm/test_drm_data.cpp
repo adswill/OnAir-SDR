@@ -137,6 +137,7 @@ static void checkSlides(const char* what, const Run& r) {
         CHECK(s.clickUrl == "http://example.org/" + std::to_string(i), "%s: %s url '%s'", what, n.c_str(), s.clickUrl.c_str());
         CHECK(s.trigger == (i == 1 ? "now" : i == 2 ? "2026-10-06 12:30" : ""), "%s: %s trigger '%s'", what, n.c_str(), s.trigger.c_str());
         CHECK(s.type == "image/PNG" && s.bytes > 100, "%s: %s type '%s' %zu bytes", what, n.c_str(), s.type.c_str(), s.bytes);
+        CHECK(s.file && *s.file == drmGenPng(32, 24, i), "%s: %s: the file is not the one sent", what, n.c_str());
     }
 }
 

@@ -6,6 +6,7 @@
 #include "app.h"
 #include "ui/ui_common.h"
 #include "dab/played_ui.h"
+#include "panels/picsave_ui.h"
 #include "dect2/hdr/hdr_maps.h"
 #include "../ui/typography.h"
 #include "state/results_export.h"
@@ -28,6 +29,20 @@ void fmTune(App& a, double mhz) {
     a.engine.setDecodeShiftHz(0);   // the radio goes to the station: the shift of an earlier pan no longer applies
     if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }
     savePrefs(a);
+}
+
+// A picture sent over RDS2 goes to the disk (picui::saveSent). The files have no name, so the frequency and the PI code name the folder
+static void fmSaveLogo(App& a) {
+    static std::shared_ptr<const std::vector<uint8_t>> done;
+    if (!a.engine.running() || a.rx.standard != 6 || !a.rx.fm.piCode) return;
+    if (!picui::keepSent("FM RDS2")) { done.reset(); return; }
+    for (const auto& f : a.rx.fm.sub.files) {
+        if (!f.data || f.data == done) continue;
+        done = f.data;
+        char b[48];
+        snprintf(b, sizeof b, "%.2f MHz %04X", a.freqMhz, a.rx.fm.piCode);
+        picui::saveSent("FM RDS2", b, "logo", *f.data);
+    }
 }
 
 // The station logo sent over RDS2, kept as a texture until another one comes
@@ -196,6 +211,7 @@ void fmStatus(App& a) {
 void fmHistory(App& a) {
     fmSmartTick(a);
     fmTmcTick(a);   // the TMC log takes new messages
+    fmSaveLogo(a);
     static uint64_t lastSeq = 0;
     static bool wasRunning = false;
     static float lastVol = -1;
@@ -539,6 +555,7 @@ void fmRadioPanel(App& a) {
         ImGui::EndTable();
     }
     if (live) fmLogo(fm.sub.files);
+    if (live && !fm.sub.files.empty()) picui::sentRow("FM RDS2");
     ImGui::Spacing();
     if (live) d40FmCard(a);   // 4.0: station names, DX opening alarm (app/d40)
     if (live && fm.rdsSync && (!fm.rds.afMhz.empty() || fm.rds.language >= 0 || !fm.rds.ptyn.empty() || fm.rds.clockUtc || fm.rds.ecc >= 0 || !fm.rds.eon.empty() || !fm.rds.oda.empty() || !fm.sub.apps.empty())) {

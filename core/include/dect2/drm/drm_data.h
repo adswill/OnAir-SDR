@@ -28,6 +28,7 @@ struct DrmSlide {
     std::string name, caption, category, clickUrl, altUrl, trigger, type;   // trigger: the trigger time as text ("now", date and time)
     int categoryId = -1, slideId = -1;
     size_t bytes = 0;                  // size of the picture file
+    std::shared_ptr<const std::vector<uint8_t>> file;   // the picture file as it was sent
 };
 
 struct DrmObjectInfo {

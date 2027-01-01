@@ -10,6 +10,7 @@
 #include "dect2/ease/ease.h"
 #include <memory>
 #include "panels/gallery.h"
+#include "panels/picsave_ui.h"
 #include "panels/enhance_ui.h"
 #include "panels/journaline_view.h"
 #include "codec/speech_codec_ui.h"
@@ -195,6 +196,13 @@ int drmCarrier(const App& a) {
     return 0;
 }
 
+// the station a slide came from: the service that sent it, else the first one with a name
+std::string stationOf(const DrmTelemetry& t, int shortId) {
+    for (const auto& s : t.services) if (s.shortId == shortId && !s.label.empty()) return s.label;
+    for (const auto& s : t.services) if (!s.label.empty()) return s.label;
+    return "";
+}
+
 void tick(App& a) {
     const bool run = a.engine.running();
     if (run && mdiOn()) mdiPlayer().stop();
@@ -213,6 +221,7 @@ void tick(App& a) {
             if (sl.w <= 0 || sl.h <= 0 || sl.rgba.size() < (size_t)sl.w * (size_t)sl.h * 4) continue;
             gallery::Meta gm;
             gm.detail = sl.caption.empty() ? sl.name : sl.caption;
+            if (sl.file) picui::saveSent("DRM", stationOf(S.mdiTel, sid), sl.name, *sl.file);
             gallery::publish("drm-mdi-slide-" + std::to_string(sid) + "-" + (sl.name.empty() ? std::to_string(sl.seq) : sl.name), "DRM slide show", (double)time(nullptr), sl.w, sl.h, sl.rgba.data(), gm);
         }
         mdiUpdated = mdiPlayer().telemetry(S.mdiTel, S.mdiLastSeq);
@@ -242,6 +251,7 @@ void tick(App& a) {
             if (sl.w <= 0 || sl.h <= 0 || sl.rgba.size() < (size_t)sl.w * (size_t)sl.h * 4) continue;
             gallery::Meta gm;
             gm.detail = sl.caption.empty() ? sl.name : sl.caption;
+            if (sl.file) picui::saveSent("DRM", stationOf(a.rx.drm, sid), sl.name, *sl.file);
             gallery::publish("drm-slide-" + std::to_string(sid) + "-" + (sl.name.empty() ? std::to_string(sl.seq) : sl.name), "DRM slide show", (double)time(nullptr), sl.w, sl.h, sl.rgba.data(), gm);
         }
     }
@@ -581,6 +591,7 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
             snprintf(b, sizeof b, "%llu picture%s received; every picture is saved to Decode > Recordings > Images", (unsigned long long)v.slide.seq, v.slide.seq == 1 ? "" : "s");
             ImGui::TextDisabled("%s", tr(b));
         }
+        picui::sentRow("DRM");
     } else if (v.userApp == 0x004) {
         snprintf(b, sizeof b, "%llu frames, %s in %llu data groups", (unsigned long long)v.tpegFrames, bytesText(v.tpegBytes).c_str(), (unsigned long long)v.mot.groups);
         kvText(a, "TPEG", b);
