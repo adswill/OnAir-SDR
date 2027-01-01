@@ -132,22 +132,23 @@ float freqDigitsImpl(App& a, double& mhzRef, double lo, double hi, const std::fu
     static int arrowCol = -1;            // the digit they step
     static ImRect arrowRect[2];          // where they were drawn last frame: up, down
     const bool mineArrows = arrowOwner == myId && arrowCol >= 0;
-    const bool overArrow = mineArrows && (ImGui::IsMouseHoveringRect(arrowRect[0].Min, arrowRect[0].Max, false)
+    const bool overArrow = mineArrows && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)
+                                      && (ImGui::IsMouseHoveringRect(arrowRect[0].Min, arrowRect[0].Max, false)
                                           || ImGui::IsMouseHoveringRect(arrowRect[1].Min, arrowRect[1].Max, false));
     float x = o.x;
     long long delta = 0;
     bool leading = true, edit = false;
     int hovIdx = -1;
     // a digit that changes rolls over: up when the frequency rises, down when it falls (anim_logic.h: Roll). Each readout keeps its own.
-    struct Rolls { animlogic::Roll d[kD]; long long hz = 0; float dir = 1; int frame = -1000; };
+    struct Rolls { fdigits::DigitWheel wheel; animlogic::Roll d[kD]; long long hz = 0; float dir = 1; int frame = -1000; };
     static std::map<ImGuiID, Rolls> rolls;
     Rolls& rl = rolls[myId];
     const bool freshRoll = rl.frame < anim::tick() - 2;
+    if (freshRoll) rl.wheel = {};
     if (hz != rl.hz) { rl.dir = hz > rl.hz ? 1.f : -1.f; rl.hz = hz; }
     float digitX[kD], digitTop[kD], digitBottom[kD];
     for (int i = 0; i < kD; i++) {
         digitX[i] = x;
-        const long long place = fdigits::placeOf(i);
         // the glyph's own top and bottom, so the arrows sit at the digit and not at the font's line padding
         const ImFontGlyph* glyph = digitFont->FindGlyph(buf[i]);
         digitTop[i] = o.y + std::clamp(glyph->Y0 - 1.5f * gUi, 0.f, ch * 0.25f);
@@ -160,13 +161,7 @@ float freqDigitsImpl(App& a, double& mhzRef, double lo, double hi, const std::fu
         const bool hov = onDigit || (overArrow && i == arrowCol);
         if (onDigit && ImGui::IsItemClicked(0)) edit = true;
         if (hov) hovIdx = i;
-        if (hov && ImGui::GetIO().MouseWheel != 0) {
-            // a mouse wheel notch is 1.0 (one step of this digit); a trackpad sends many small values, which add up to a step each time they reach 1
-            static float wheelAcc = 0;
-            const int steps = fdigits::wheelSteps(wheelAcc, ImGui::GetIO().MouseWheel);
-            if (steps != 0) delta = (long long)steps * place;
-            ImGui::GetIO().MouseWheel = 0;
-        }
+        if (onDigit) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
         if (hov) dl->AddRectFilled(ImVec2(x, o.y), ImVec2(x + cw, o.y + ch), IM_COL32(255, 255, 255, 18));
         if (buf[i] != '0') leading = false;
         // leading zeros stay as faint place holders (a click on one still tunes in GHz): "0.000.522.000.000" read as a number
@@ -198,6 +193,11 @@ float freqDigitsImpl(App& a, double& mhzRef, double lo, double hi, const std::fu
     ImGui::TextDisabled("%s", tr("Hz"));
     const float endX = ImGui::GetItemRectMax().x;
     ImGuiIO& io = ImGui::GetIO();
+    const int steps = rl.wheel.steps(hovIdx, io.MouseWheel);
+    if (hovIdx >= 0) {
+        io.MouseWheel = 0;
+        if (steps != 0) delta = (long long)steps * fdigits::placeOf(hovIdx);
+    }
     if (kbOwner != myId && kbIdx >= 0 && hovIdx >= 0) kbIdx = -1;   // the mouse moved to another readout
     const bool mineKb = kbIdx >= 0 && kbOwner == myId;
     gFreqHovered = hovIdx >= 0 || (mineKb && io.MousePos.x == kbMouse.x && io.MousePos.y == kbMouse.y);
@@ -240,6 +240,7 @@ float freqDigitsImpl(App& a, double& mhzRef, double lo, double hi, const std::fu
                 ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
                 ImGui::InvisibleButton("##step", r[row].GetSize());
                 const bool on = ImGui::IsItemHovered();
+                if (on) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
                 if (ImGui::IsItemClicked(0)) delta = row == 0 ? fdigits::placeOf(arrowCol) : -fdigits::placeOf(arrowCol);
                 ImDrawList* adl = ImGui::GetWindowDrawList();
                 adl->AddRectFilled(r[row].Min, r[row].Max, u32(ImVec4(kRail.x, kRail.y, kRail.z, 0.92f)), 3.f * gUi);

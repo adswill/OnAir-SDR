@@ -33,6 +33,18 @@ inline int wheelSteps(float& acc, float wheel) {
     return s;
 }
 
+// One accumulator per readout. A remainder belongs to the hovered place only.
+// A whole notch must still work after a small movement the other way.
+struct DigitWheel {
+    int digit = -1;
+    float remainder = 0;
+    int steps(int hovered, float wheel) {
+        if (hovered != digit || (remainder * wheel < 0 && (wheel >= 1 || wheel <= -1))) remainder = 0;
+        digit = hovered;
+        return hovered < 0 ? 0 : wheelSteps(remainder, wheel);
+    }
+};
+
 // the frequency after a change of delta Hz, in MHz, kept inside [loMhz, hiMhz] (a step past 0 or past the top stops there)
 inline double applyMhz(long long hz, long long delta, double loMhz, double hiMhz) { return std::min(hiMhz, std::max(loMhz, (double)(hz + delta) / 1e6)); }
 
