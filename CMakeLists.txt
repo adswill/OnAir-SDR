@@ -1320,6 +1320,8 @@ if(DECT2_BUILD_APP)
   add_test(NAME dab_txlist COMMAND test_dab_txlist)
   add_executable(test_spec_axis tests/app/test_spec_axis.cpp)
   add_test(NAME spec_axis COMMAND test_spec_axis)
+  add_executable(test_plot_view tests/app/test_plot_view.cpp)   # each receiver keeps its own spectrum zoom (app/gfx/plot_view.h)
+  add_test(NAME plot_view COMMAND test_plot_view)
   add_executable(test_wf3d tests/app/test_wf3d.cpp)   # the 3D waterfall: projection, decimation, mesh, pick, a software-rasterised picture and the CPU time
   target_link_libraries(test_wf3d PRIVATE imgui)
   add_test(NAME wf3d COMMAND test_wf3d)

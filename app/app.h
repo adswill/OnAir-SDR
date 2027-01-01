@@ -1281,6 +1281,7 @@ void ingestSpectrum(App& a);
 void ingestRx(App& a);
 std::vector<double> xs(const App& a);
 float dbmOffset(const App& a);                 // dB to add to a level in dBFS to get dBm, set for the selected radio (0 until it is)
+bool dbRangeDrag(const App& a, const char* id, float& lo, float& hi);   // plots.cpp: a dB range kept in dBFS, dragged in the unit shown
 void setDbmOffset(const App& a, float db);
 // the spectrum looks (plots.cpp, gfx/spec_look.h): set one with its trace colour, weight, fill and colour map (save: into the settings);
 // the look in use (null: OnAir); its picker (Settings: the Spectrum menu, the Display section)

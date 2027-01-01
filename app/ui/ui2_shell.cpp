@@ -119,10 +119,10 @@ void sideDisplayBody(App& a) {
     gridRow(tr("Zoom"), tr("Frequency zoom (right = narrowest view, down to about 1 kHz). The wheel over the spectrum zooms too."));
     freqZoomSlider(a);
     gridRow(tr("Spectrum dB"));
-    if (ImGui::DragFloatRange2("##specdb", &a.yMin, &a.yMax, 1, -160, 20, "%.0f", "%.0f")) a.specAutoDb = false;
+    if (dbRangeDrag(a, "##specdb", a.yMin, a.yMax)) a.specAutoDb = false;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Bottom and top of the level scale (drag)"));
     gridRow(tr("Waterfall dB"));
-    if (ImGui::DragFloatRange2("##wfdb", &a.wf.minDb, &a.wf.maxDb, 1, -160, 20, "%.0f", "%.0f")) a.wf.autoTrack = a.specAutoDb = false;
+    if (dbRangeDrag(a, "##wfdb", a.wf.minDb, a.wf.maxDb)) a.wf.autoTrack = a.specAutoDb = false;
     static const float kRates[] = {0, 30, 15, 10, 5, 2, 1, 0.5f, 0.2f, 100};
     char rc[32];
     if (a.wf.rowsPerSec <= 0) snprintf(rc, sizeof rc, "%s", tr("max")); else snprintf(rc, sizeof rc, tr("%g rows/s"), a.wf.rowsPerSec);

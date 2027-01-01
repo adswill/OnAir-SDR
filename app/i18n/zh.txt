@@ -17244,3 +17244,7 @@ Frequency, mode or any part of the text	频率、模式或文本的任意部分
 Delete every signal of this log? This cannot be undone.	删除此日志中的所有信号？此操作无法撤销。
 Every signal found while everything in view is decoded stays here, also after it went silent.	解码视野内全部信号时找到的每个信号都会保留在这里，即使它已停止发射。
 Not needed with Whole span on: every channel is decoded at the same time.	全带宽开启时不需要：所有信道会同时解码。
+Stop adding rows: the picture stays	停止添加行：画面保持不变
+Looking back works in the flat view: turn 3D view off.	回看仅在平面视图中可用：请关闭 3D 视图。
+Hold fall (dB per second)	保持线下落（每秒 dB）
+How fast the max-hold line falls and the min-hold line rises back. 0 keeps them until reset.	最大保持线下落、最小保持线回升的速度。0 表示保持到复位。
