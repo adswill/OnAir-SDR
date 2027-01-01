@@ -902,6 +902,7 @@ void fmScanTab(App& a) {
 void fmScanStep(App& a) {
     App::FmScan& s = a.fmScan;
     if (!s.running) return;
+    if (!a.fmMode) { s.running = false; return; }   // the mode changed: do not retune the new one
     if (!a.engine.running()) { s.running = false; return; }
     const double now = ImGui::GetTime();
     auto tuneTo = [&](double mhz) {
