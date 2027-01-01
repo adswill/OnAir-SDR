@@ -27,13 +27,13 @@ namespace {
 
 class SigfoxSynth : public ModeSynth {
 public:
-    SigfoxSynth(const SynthConfig& cfg, double rate) : rate_(rate), noise_(cfg.modeOpt[3] > 0 ? (uint32_t)cfg.modeOpt[3] : 1u), rng_(cfg.modeOpt[3] > 0 ? (uint64_t)cfg.modeOpt[3] : 1u) {
+    SigfoxSynth(const SynthConfig& cfg, double rate, std::vector<sigfox::TestDevice> devices = {}) : rate_(rate), noise_(cfg.modeOpt[3] > 0 ? (uint32_t)cfg.modeOpt[3] : 1u), rng_(cfg.modeOpt[3] > 0 ? (uint64_t)cfg.modeOpt[3] : 1u) {
         baud_ = cfg.modeOpt[0] == 1 ? 600 : 100;
         reps_ = cfg.modeOpt[1] == 1 ? 1 : 3;
         drift_ = cfg.modeVal[0];
         gapSec_ = cfg.modeVal[1] > 0 ? cfg.modeVal[1] : 1.0;
         dial_ = cfg.cfoHz - sigfoxTuning().tuneOffsetHz;
-        devs_ = sigfox::testDevices();
+        devs_ = devices.empty() ? sigfox::testDevices() : std::move(devices);
         amp_ = 0.3f; sigma_ = 0.f;
         if (cfg.snrDb > -100) {
             // noise per component sigma: carrier power amp^2 over the noise power in 100 Hz (2 sigma^2 * 100 / rate) is snrDb
@@ -99,6 +99,11 @@ private:
 std::unique_ptr<ModeSynth> makeSigfoxSynth(const SynthConfig& cfg, double sampleRate) {
     if (sampleRate <= 0) return nullptr;
     return std::make_unique<SigfoxSynth>(cfg, sampleRate);
+}
+
+std::unique_ptr<ModeSynth> makeSigfoxSynthOwn(const SynthConfig& cfg, double sampleRate, std::vector<sigfox::TestDevice> devices) {
+    if (sampleRate <= 0) return nullptr;
+    return std::make_unique<SigfoxSynth>(cfg, sampleRate, std::move(devices));
 }
 
 }  // namespace dect2

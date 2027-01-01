@@ -23,4 +23,6 @@ std::vector<TestDevice> testDevices();   // the messages of the test signal, in 
 
 namespace dect2 {
 std::unique_ptr<ModeSynth> makeSigfoxSynth(const SynthConfig& cfg, double sampleRate);
+// the same with these messages instead of the built-in devices (empty: the built-in ones)
+std::unique_ptr<ModeSynth> makeSigfoxSynthOwn(const SynthConfig& cfg, double sampleRate, std::vector<sigfox::TestDevice> devices);
 }
