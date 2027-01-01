@@ -6,6 +6,7 @@
 #include "../app.h"
 #include "../adsb/adsb_map.h"
 #include "../adsb/map_fit.h"
+#include "map_pick.h"
 #include "wx_overlay.h"
 #include "aprs_icon.h"
 #include "ui/kit/theme_tokens.h"
@@ -32,6 +33,7 @@ struct State {
     bool layerOn[dect2::LayerCount + 1] = {true, true, true, true, true, true, true, true};   // the last one: the receiver
     double refreshedAt = -1e9;
     dect2::AdsbTelemetry adsb; dect2::AisTelemetry ais; dect2::TetraTelemetry tetra; dect2::PacketTelemetry packet; dect2::SondeTelemetry sonde; dect2::CellTelemetry cell; dect2::DmrTelemetry dmr; dect2::VdesTelemetry vdes;
+    dect2::PacketTelemetry packetWide; dect2::DmrTelemetry dmrWide;   // of the Whole span carriers (map_pick.h)
     std::vector<dect2::MapMarker> markers;
     std::vector<dect2::SatMapPoint> sats;
     std::vector<MapCellTower> towers;
@@ -130,9 +132,14 @@ void refresh(App& a) {
     a.engine.dmr().telemetry(S.dmr, S.dmr.seq);
     a.engine.tetra().telemetry(S.tetra, S.tetra.seq);
     a.engine.vdes().telemetry(S.vdes, S.vdes.seq);
+    const bool wide = wideActive(a), running = a.engine.running();
+    mappick::keepWide(S.packetWide, wide, a.rx.standard == 25, running, a.rx.packet);
+    mappick::keepWide(S.dmrWide, wide, a.rx.standard == 10, running, a.rx.dmr);
     S.markers.clear();
     auto add = [](std::vector<dect2::MapMarker> v) { for (auto& m : v) S.markers.push_back(std::move(m)); };
-    add(dect2::markersFromAdsb(S.adsb)); add(dect2::markersFromAis(S.ais)); add(dect2::markersFromTetra(S.tetra)); add(dect2::markersFromVdes(S.vdes)); add(dect2::markersFromAprs(S.packet)); add(dect2::markersFromSonde(S.sonde)); add(dect2::markersFromDmr(S.dmr));
+    std::vector<dect2::MapMarker> aprs = dect2::markersFromAprs(S.packetWide), dmr = dect2::markersFromDmr(S.dmrWide);
+    mappick::addMissing(aprs, dect2::markersFromAprs(S.packet)); mappick::addMissing(dmr, dect2::markersFromDmr(S.dmr));
+    add(dect2::markersFromAdsb(S.adsb)); add(dect2::markersFromAis(S.ais)); add(dect2::markersFromTetra(S.tetra)); add(dect2::markersFromVdes(S.vdes)); add(std::move(aprs)); add(dect2::markersFromSonde(S.sonde)); add(std::move(dmr));
     S.towers.clear();
     cellMapTowers(S.cell, S.towers);
     S.sats.clear();

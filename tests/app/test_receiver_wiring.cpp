@@ -33,5 +33,7 @@ int main() {
     const std::string drm = source("drm/drm_ui.cpp");
     for (const char* f : {"drm().selectService(", "drm().hasJournaline(", "drm().journaline("})
         CHECK(!drm.empty() && !has(drm, f), "the DRM screen uses the single receiver, which is idle with Whole span on: %s", f);
+    const std::string map = source("map/map_ui.cpp");
+    CHECK(has(map, "markersFromAprs(S.packetWide)") && has(map, "markersFromDmr(S.dmrWide)"), "the map reads APRS or DMR from the single receiver only");
     return testSummary("receiver_wiring");
 }
