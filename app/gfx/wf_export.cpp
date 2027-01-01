@@ -104,24 +104,35 @@ void wfExportPopup(App& a) {
     (void)a;
     Export& e = st();
     static char dirBuf[1024] = "";
+    static bool loaded = false;
+    plat::Prefs& pr = plat::prefs();
+    if (!loaded) {   // the folder and the settings of the last run
+        loaded = true;
+        snprintf(dirBuf, sizeof dirBuf, "%s", pr.getS("wfxDir", "").c_str());
+        e.timelapse = pr.getB("wfxTimelapse", e.timelapse);
+        e.frameSec = std::clamp((float)pr.getD("wfxFrameSec", e.frameSec), 1.f, 30.f);
+        e.tlSec = std::clamp((float)pr.getD("wfxTlSec", e.tlSec), 1.f, 60.f);
+    }
     ImGui::Separator();
     ImGui::TextDisabled(tr("Export frames (PNG files)"));
     ImGui::BeginDisabled(e.on);
-    if (ImGui::RadioButton(tr("Frames"), !e.timelapse)) e.timelapse = false;
+    if (ImGui::RadioButton(tr("Frames"), !e.timelapse)) { e.timelapse = false; pr.setB("wfxTimelapse", false); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("A PNG of the newest rows every few seconds"));
     ImGui::SameLine(0, 6);
-    if (ImGui::RadioButton(tr("Timelapse"), e.timelapse)) e.timelapse = true;
+    if (ImGui::RadioButton(tr("Timelapse"), e.timelapse)) { e.timelapse = true; pr.setB("wfxTimelapse", true); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("One row every few seconds, 512 rows to a frame: a long span in a short video"));
     ImGui::SetNextItemWidth(170 * gUi);
     if (e.timelapse) ImGui::SliderFloat("##wfxtl", &e.tlSec, 1.f, 60.f, "one row every %.0f s");
     else ImGui::SliderFloat("##wfxfr", &e.frameSec, 1.f, 30.f, "a frame every %.0f s");
+    if (ImGui::IsItemDeactivatedAfterEdit()) pr.setD(e.timelapse ? "wfxTlSec" : "wfxFrameSec", e.timelapse ? e.tlSec : e.frameSec);
     if (ImGui::Button(tr("Choose folder..."))) {
         const std::string d = plat::openFolderDialog();
-        if (!d.empty()) snprintf(dirBuf, sizeof dirBuf, "%s", d.c_str());
+        if (!d.empty()) { snprintf(dirBuf, sizeof dirBuf, "%s", d.c_str()); pr.setS("wfxDir", dirBuf); }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The folder for the PNG files (you can also type the path below)"));
     ImGui::SetNextItemWidth(260 * gUi);
     ImGui::InputText("##wfxdir", dirBuf, sizeof dirBuf);
+    if (ImGui::IsItemDeactivatedAfterEdit()) pr.setS("wfxDir", dirBuf);
     ImGui::EndDisabled();
 
     if (!e.on) {
