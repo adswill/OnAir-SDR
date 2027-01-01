@@ -56,7 +56,13 @@ static void toolbarSource(App& a, bool vertical, bool running) {
             if (d.isRadio() && ImGui::BeginPopupContextItem(("##hide" + std::to_string(i)).c_str())) {
                 if (ImGui::MenuItem(tr("Hide this radio"))) {
                     auto h = hiddenRadios(); h.push_back(a.devices[i].name); setHiddenRadios(h);
-                    a.hiddenRadios = h; a.devIdx = 0; a.devicesDirty = true; switchRadio = running;
+                    a.hiddenRadios = h; a.devicesDirty = true;
+                    if (i == a.devIdx) {   // only hiding the selected radio moves to the test signal; stopped first, or it stays listed as in use
+                        if (running) a.engine.stop();
+                        a.devIdx = 0;
+                        a.tune.biasTee = false;
+                        switchRadio = running;
+                    }
                 }
                 ImGui::EndPopup();
             }
