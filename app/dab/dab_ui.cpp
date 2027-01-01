@@ -408,6 +408,7 @@ std::string dabSubText(const DabEnsemble& e, int sub) {
 }
 
 void dabSelectStation(App& a, int sub, bool play) {
+    a.dabScan.resumeSid = 0;   // a pick by hand replaces the station a scan would bring back
     a.dabUserSub = play ? sub : -1;
     a.dabAnnActive = false; a.dabAnnSuspended = false;
     if (play) dabPlaySub(a, sub);
@@ -968,8 +969,32 @@ static void dabCensusSection(App& a) {
 }
 
 // ------------------------------------------------------------------ scanner (Band III, one ensemble per channel)
+// A scan silences the station; its service id is kept so the sound comes back afterwards
+static void dabScanBegin(App& a) {
+    App::DabScan& s = a.dabScan;
+    uint32_t sid = s.resumeSid;   // a scan started while the station of the last one was still awaited
+    if (a.dabUserSub >= 0) for (const auto& kv : a.engine.dabEnsemble().services) for (const auto& c : kv.second.comps) if (c.subId == a.dabUserSub) sid = kv.first;
+    s.running = true; s.idx = -1; s.t0 = 0; s.results.clear(); s.savedFreq = a.freqMhz;
+    dabSelectStation(a, -1, false);
+    s.resumeSid = sid; s.resumeT = 0;
+}
+
+// after the scan, back on the old channel: play the station again once the ensemble is there
+static void dabScanResume(App& a) {
+    App::DabScan& s = a.dabScan;
+    if (!s.resumeSid) return;
+    const double now = ImGui::GetTime();
+    if (s.resumeT == 0) s.resumeT = now;
+    if (!a.engine.running() || std::fabs(a.freqMhz - s.savedFreq) > 1e-6 || now - s.resumeT > 15) { s.resumeSid = 0; return; }   // stopped, tuned away or not found
+    if (now - s.resumeT < 0.5) return;   // what was received before the retune is gone by then
+    const DabEnsemble ens = a.engine.dabEnsemble();
+    const auto it = ens.services.find(s.resumeSid);
+    if (!ens.valid || it == ens.services.end()) return;
+    if (const DabComponent* c = it->second.playable()) dabSelectStation(a, c->subId, true);
+}
+
 // First start: what the Scan button does (docs/EASE-3.8.md)
-void dabAutoScan(App& a) { App::DabScan& s = a.dabScan; s.running = true; s.idx = -1; s.t0 = 0; s.results.clear(); s.savedFreq = a.freqMhz; dabSelectStation(a, -1, false); }
+void dabAutoScan(App& a) { dabScanBegin(a); }
 
 void dabScanTab(App& a) {
     App::DabScan& s = a.dabScan;
@@ -981,8 +1006,7 @@ void dabScanTab(App& a) {
     if (!s.running) {
         ImGui::BeginDisabled(!run);
         if (iconButton(Ic::Scan, "Scan Band III", pal::remap(IM_COL32(32, 96, 140, 255)), pal::remap(IM_COL32(44, 124, 178, 255)))) {
-            s.running = true; s.idx = -1; s.t0 = 0; s.results.clear(); s.savedFreq = a.freqMhz;
-            dabSelectStation(a, -1, false);
+            dabScanBegin(a);
         }
         ImGui::EndDisabled();
         if (!run) { ImGui::SameLine(); ImGui::TextDisabled(tr("start the receiver first")); }
@@ -1014,6 +1038,7 @@ void dabScanTab(App& a) {
             if (ImGui::Selectable(r.name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns)) {
                 dabTuneMhz(a, r.mhz);
                 s.running = false;
+                s.resumeSid = 0;
             }
             ImGui::PopID();
             ImGui::TableNextColumn(); ImGui::Text("%.3f", r.mhz);
@@ -1030,7 +1055,8 @@ void dabScanTab(App& a) {
 void dabScanStep(App& a) {
     App::DabScan& s = a.dabScan;
     dabTiiCollect(a);
-    if (!s.running) return;
+    if (!a.dabMode) { s.running = false; s.resumeSid = 0; return; }   // the mode changed: do not retune the new one
+    if (!s.running) { dabScanResume(a); return; }
     if (!a.engine.running()) { s.running = false; return; }
     const double now = ImGui::GetTime();
     auto tuneTo = [&](int idx) {

@@ -169,6 +169,7 @@ void firstStartTick(App& a) {
     switch (S.step) {
         case Step::FmScan:
             if (!a.fmScan.running) {
+                if (!a.fmMode) { finish(); break; }   // the mode changed: the scan stopped, tune nothing
                 std::vector<float> snr; std::vector<int> idx;
                 for (int i = 0; i < (int)a.fmScan.results.size(); i++) if (a.fmScan.results[i].found) { snr.push_back(a.fmScan.results[i].snr); idx.push_back(i); }
                 const int b = ease::strongestIdx(snr);
@@ -183,6 +184,7 @@ void firstStartTick(App& a) {
             break;
         case Step::DabScan:
             if (!a.dabScan.running) {
+                if (!a.dabMode) { finish(); break; }
                 std::vector<float> snr; std::vector<int> idx;
                 for (int i = 0; i < (int)a.dabScan.results.size(); i++) if (a.dabScan.results[i].found) { snr.push_back(a.dabScan.results[i].snr); idx.push_back(i); }
                 const int b = ease::strongestIdx(snr);
