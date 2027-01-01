@@ -510,6 +510,12 @@ void drawEditor(App& a) {
     if (ImGui::Button(tr("Cancel"))) S.editing = false;
 }
 
+// a job is shown by its name; the id only when the job is gone
+std::string jobName(const std::vector<sd::Job>& jobs, const std::string& id) {
+    for (const sd::Job& j : jobs) if (j.id == id) return j.name;
+    return id;
+}
+
 void drawJobs(App& a) {
     const int64_t now = nowUtc();
     if (now != S.nextAt && now - S.nextAt >= 15) {   // the next-run column is recomputed every 15 s (the pass search is not cheap)
@@ -519,7 +525,7 @@ void drawJobs(App& a) {
     if (ImGui::Button(tr("New job"))) beginEdit(nullptr);
     ImGui::SameLine();
     if (S.sc.active()) {
-        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.4f, 1), tr("Running: %s until %s"), S.sc.activeJobId().c_str(), localText(S.sc.activeEnd(), true).c_str());
+        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.4f, 1), tr("Running: %s until %s"), jobName(S.sc.jobs, S.sc.activeJobId()).c_str(), localText(S.sc.activeEnd(), true).c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton(tr("Stop now"))) { S.sc.stopActive(now, S.host); save(); }
     } else ImGui::TextDisabled("%s", "Idle");
@@ -587,8 +593,7 @@ void drawUpcoming() {
         ImGui::TableSetupColumn(tr("Starts")); ImGui::TableSetupColumn(tr("Ends")); ImGui::TableSetupColumn(tr("Job"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(tr("Note"));
         tablew::headersRow();
         for (const sd::PlannedRun& r : S.upcoming) {
-            std::string nm = r.jobId;
-            for (const sd::Job& j : S.sc.jobs) if (j.id == r.jobId) nm = j.name;
+            const std::string nm = jobName(S.sc.jobs, r.jobId);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(localText(r.start).c_str());
             ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(localText(r.end).c_str());
@@ -709,8 +714,7 @@ void drawServer(App& a, dect2::OnAirClient& rc) {
     if (ImGui::Button(tr("New job"))) beginEdit(nullptr);
     ImGui::SameLine();
     if (!SV.active.empty()) {
-        std::string nm = SV.active;
-        for (const sd::Job& j : SV.jobs) if (j.id == SV.active) nm = j.name;
+        const std::string nm = jobName(SV.jobs, SV.active);
         ImGui::TextColored(pal::badRed(), tr("Running on the server: %s until %s"), nm.c_str(), localText(SV.activeEnd, true).c_str());
         ImGui::SameLine();
         if (ImGui::SmallButton(tr("Stop now"))) rc.jobPost("stop", "{}");
