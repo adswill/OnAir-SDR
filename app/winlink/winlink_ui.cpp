@@ -377,7 +377,9 @@ void mailList(Folder f) {
     if (f == Folder::Inbox && ImGui::Button(tr("Reply"))) {
         snprintf(d.to, sizeof d.to, "%s", m.from().c_str());
         snprintf(d.subject, sizeof d.subject, "Re: %s", m.subject().c_str());
-        d.body[0] = 0;
+        d.body[0] = d.cc[0] = 0;
+        d.attach.clear();
+        d.composeNote.clear();
         d.view = 3;
     }
     ImGui::SameLine();
@@ -392,11 +394,15 @@ void mailList(Folder f) {
         if (ImGui::SmallButton(b)) {
             std::string nm = fl.name;
             for (auto& c : nm) if (c == '/' || c == '\\' || c == ':') c = '_';
-            const std::string p = plat::dataDir() + "/winlink/files/" + nm;
             std::error_code ec;
+            std::string p = plat::dataDir() + "/winlink/files/" + nm;
+            const size_t dot = nm.rfind('.') == std::string::npos || nm.rfind('.') == 0 ? nm.size() : nm.rfind('.');
+            for (int k = 2; std::filesystem::exists(p, ec); k++)   // an older file of that name stays
+                p = plat::dataDir() + "/winlink/files/" + nm.substr(0, dot) + " (" + std::to_string(k) + ")" + nm.substr(dot);
             std::filesystem::create_directories(plat::dataDir() + "/winlink/files", ec);
             dect2::SaveStream o(p, std::ios::binary);
             o.write((const char*)fl.data.data(), (std::streamsize)fl.data.size());
+            o.close();
             addLog(o ? "saved " + p : "could not save " + p);
         }
     }

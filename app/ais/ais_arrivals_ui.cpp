@@ -6,6 +6,7 @@
 #include "app.h"
 #include "ais/ais_seen_ui.h"
 #include "dect2/ais/ais_arrivals.h"
+#include "dect2/common/time_fmt.h"
 #include "i18n/i18n.h"
 #include <cstdio>
 #include <ctime>
@@ -20,15 +21,13 @@ Arr R;
 void save() { plat::prefs().setS("aisArrivalsPort", dect2::aisPortToText(R.port)); }
 std::string when(int64_t t, int64_t now) {
     if (!t) return "-";
-    const time_t tt = (time_t)t;
-    struct tm l = *localtime(&tt);
-    char b[40];
-    std::strftime(b, sizeof b, "%a %d.%m %H:%M", &l);
+    const std::string s = dect2::timefmt::format(t, dect2::timefmt::zone(), dect2::timefmt::Style::DateClockMin, false);
+    const char* b = s.c_str();
     const double h = (double)(t - now) / 3600.0;
     char o[64];
     if (h < -0.1) std::snprintf(o, sizeof o, "%s (%.0f h late)", b, -h);
     else if (h < 48) std::snprintf(o, sizeof o, "%s (in %.1f h)", b, h);
-    else std::snprintf(o, sizeof o, "%s", b);
+    else return s;
     return o;
 }
 }  // namespace
@@ -70,7 +69,7 @@ void aisArrivalsView(App& a) {
     ImGui::TextDisabled(tr("%zu vessels heading for %s"), rows.size(), R.port.name.empty() ? R.port.locode.c_str() : R.port.name.c_str());
     if (!ImGui::BeginTable("##aisarr", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr("ETA (declared)")); ImGui::TableSetupColumn(tr("ETA (speed)")); ImGui::TableSetupColumn(tr("Distance")); ImGui::TableSetupColumn(tr("Speed"));
+    ImGui::TableSetupColumn((std::string(tr("ETA (declared)")) + ", " + dect2::timefmt::headZone()).c_str()); ImGui::TableSetupColumn((std::string(tr("ETA (speed)")) + ", " + dect2::timefmt::headZone()).c_str()); ImGui::TableSetupColumn(tr("Distance")); ImGui::TableSetupColumn(tr("Speed"));
     ImGui::TableSetupColumn(tr("Name")); ImGui::TableSetupColumn(tr("Type")); ImGui::TableSetupColumn(tr("Draught")); ImGui::TableSetupColumn(tr("Destination as sent"), ImGuiTableColumnFlags_WidthStretch);
     tablew::headersRow();
     for (const auto& r : rows) {

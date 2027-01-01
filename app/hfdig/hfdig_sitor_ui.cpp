@@ -69,7 +69,8 @@ void tab(App& a) {
     }
     ImGui::Spacing();
     feedHistory(a);
-    if (ImGui::SmallButton(tr("Clear"))) gHist.clear();
+    static std::string saveNote;
+    if (ImGui::SmallButton(tr("Clear"))) { gHist.clear(); saveNote.clear(); }
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Save..."))) {
         const std::string path = saveFileDialog("sitor.txt");
@@ -77,7 +78,14 @@ void tab(App& a) {
             dect2::SaveStream o(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary);
             o << gHist.text;
             if (!t.arqText.empty()) o << "\n--- SITOR-A ---\n" << t.arqText << "\n";
+            o.close();
+            saveNote = std::string(tr(o ? "saved" : "could not write")) + " " + path;
         }
+    }
+    if (!saveNote.empty()) {
+        ImGui::SameLine();
+        if (saveNote.rfind(tr("could not write"), 0) == 0) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "%s", saveNote.c_str());
+        else ImGui::TextDisabled("%s", saveNote.c_str());
     }
     ImGui::BeginChild("sitortext", ImVec2(0, 0), ImGuiChildFlags_Borders);
     ImGui::PushTextWrapPos(0);
