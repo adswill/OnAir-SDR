@@ -31,6 +31,7 @@
 #include <memory>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <mutex>
 #include <thread>
@@ -227,6 +228,10 @@ bool start(App& a, const std::vector<FreqRange>& rs, int target, double bwKhz) {
     S.hopsPerSec = huntSetup(r, *huntTarget(S.cfg.target), S.bwKhz * 1e3, S.radio).hopsPerSec;
     S.note.clear(); S.haveLock = false;
     S.ho = Handoff(); S.ho.start();
+    {   // the priority channel set in the Lists tab, also when that tab was not opened since the start
+        const double mhz = std::atof(plat::prefs().getS("huntPrioMhz", "").c_str()), sec = std::atof(plat::prefs().getS("huntPrioSec", "5").c_str());
+        huntrun::setPriority(mhz > 0 ? mhz * 1e6 : 0, sec, 12.5);
+    }
     S.active = true;
     begin(a);
     return true;

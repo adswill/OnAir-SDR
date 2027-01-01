@@ -84,6 +84,12 @@ void itemTable(const std::vector<ListItem>& items) {
 }
 
 void priorityRow() {
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        snprintf(U.prioMhz, sizeof U.prioMhz, "%s", plat::prefs().getS("huntPrioMhz", "").c_str());
+        snprintf(U.prioSec, sizeof U.prioSec, "%s", plat::prefs().getS("huntPrioSec", "5").c_str());
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(tr("Priority MHz"));
     ImGui::SameLine(); ImGui::SetNextItemWidth(110 * gUi);
@@ -92,6 +98,7 @@ void priorityRow() {
     ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi);
     ch |= ImGui::InputText("##priosec", U.prioSec, sizeof U.prioSec);
     if (ch) {
+        plat::prefs().setS("huntPrioMhz", U.prioMhz); plat::prefs().setS("huntPrioSec", U.prioSec);
         const double mhz = std::atof(U.prioMhz), sec = std::atof(U.prioSec);
         huntrun::setPriority(mhz > 0 ? mhz * 1e6 : 0, sec, 12.5);
     }

@@ -17,6 +17,7 @@
 #include "dect2/scan/radio_pool.h"
 #include "imgui.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -34,6 +35,37 @@ struct Ui {
 } U;
 
 const float kWidthKhz[] = {0, 6.25f, 12.5f, 25.f};
+
+// the ranges, "Look for" and "Width" are kept: read once, written when one of them changes
+std::string uiState() {
+    std::string s;
+    for (const FreqRange& r : U.ranges) { char b[64]; snprintf(b, sizeof b, "%.0f-%.0f;", r.loHz, r.hiHz); s += b; }
+    return s;
+}
+void keepUi() {
+    plat::Prefs& p = plat::prefs();
+    static bool loaded = false;
+    static std::string ranges;
+    static int target = 0, widthSel = 0;
+    if (!loaded) {
+        loaded = true;
+        if (p.has("huntRanges")) {
+            const std::string s = p.getS("huntRanges", "");
+            U.ranges.clear();
+            for (size_t at = 0, end; (end = s.find(';', at)) != std::string::npos; at = end + 1) {
+                FreqRange r;
+                if (sscanf(s.c_str() + at, "%lf-%lf", &r.loHz, &r.hiHz) == 2 && r.loHz > 0 && r.hiHz > r.loHz) U.ranges.push_back(r);
+            }
+        }
+        U.target = std::max(0, std::min((int)huntChoices().size() - 1, (int)p.getI("huntTarget", 0)));
+        U.widthSel = std::max(0, std::min(3, (int)p.getI("huntWidth", 0)));
+    } else {
+        if (uiState() != ranges) p.setS("huntRanges", uiState());
+        if (U.target != target) p.setI("huntTarget", U.target);
+        if (U.widthSel != widthSel) p.setI("huntWidth", U.widthSel);
+    }
+    ranges = uiState(); target = U.target; widthSel = U.widthSel;
+}
 ImU32 col(const ImVec4& c, float a = 1.f) { ImVec4 x = c; x.w *= a; return kit::u32(x); }
 
 std::string modeName(const std::string& id) {
@@ -409,6 +441,7 @@ void keys(App& a, const huntrun::HuntView& v, const huntvm::CatchCard& cc) {
 
 void huntTab(App& a) {
     const kit::Tokens& k = kit::tokens();
+    keepUi();
     huntrun::tick(a);
     const huntrun::HuntView v = huntrun::view(a);
     const huntvm::CatchCard cc = huntvm::catchCard(v.state, v.hasRadio, v.held, glfwGetTime(), v.hangEnd, v.hangSec);
