@@ -878,8 +878,6 @@ Spectrum line thickness
 How thick the spectrum line is drawn.
 Spectrum averaging (seconds)
 Time constant of the averaged trace. 0 shows the raw frames.
-Max-hold fall (dB per second)
-How fast the max-hold line falls. 0 keeps it until reset.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.
 Automatic|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed

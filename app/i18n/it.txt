@@ -3734,8 +3734,6 @@ Spectrum line thickness	Spessore della linea dello spettro
 How thick the spectrum line is drawn.	Quanto spessa viene disegnata la linea dello spettro.
 Spectrum averaging (seconds)	Media dello spettro (secondi)
 Time constant of the averaged trace. 0 shows the raw frames.	Costante di tempo della traccia mediata. 0 mostra i fotogrammi grezzi.
-Max-hold fall (dB per second)	Discesa del max-hold (dB al secondo)
-How fast the max-hold line falls. 0 keeps it until reset.	Quanto velocemente scende la linea del max-hold. 0 la mantiene finché non viene resettata.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Bin dello spettro. Automatico sceglie da 8192 a 32768 in base alla frequenza di campionamento; più bin mostrano più dettaglio e costano più CPU.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatico|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Velocità della cascata

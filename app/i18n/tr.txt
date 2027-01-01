@@ -4111,8 +4111,6 @@ Spectrum line thickness	Spektrum çizgisi kalınlığı
 How thick the spectrum line is drawn.	Spektrum çizgisinin ne kadar kalın çizileceği.
 Spectrum averaging (seconds)	Spektrum ortalaması (saniye)
 Time constant of the averaged trace. 0 shows the raw frames.	Ortalaması alınmış izin zaman sabiti. 0 ham kareleri gösterir.
-Max-hold fall (dB per second)	Maksimum tutma düşüşü (dB/saniye)
-How fast the max-hold line falls. 0 keeps it until reset.	Maksimum tutma çizgisinin ne kadar hızlı düştüğü. 0, sıfırlanana kadar tutar.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Spektrumun bin sayısı. Otomatik, örnekleme hızına göre 8192 ile 32768 arasını seçer; daha fazla bin daha ince ayrıntı verir ama daha çok işlemci harcar.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Otomatik|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Şelale hızı

@@ -3750,8 +3750,6 @@ Spectrum line thickness	Grubość linii widma
 How thick the spectrum line is drawn.	Jak gruba jest linia widma.
 Spectrum averaging (seconds)	Uśrednianie widma (sekundy)
 Time constant of the averaged trace. 0 shows the raw frames.	Stała czasowa uśrednionego śladu. 0 pokazuje surowe ramki.
-Max-hold fall (dB per second)	Spadek linii maksimum (dB na sekundę)
-How fast the max-hold line falls. 0 keeps it until reset.	Jak szybko spada linia maksimum. 0 trzyma ją do resetu.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Kanały widma. Automatycznie wybiera 8192 do 32768 z częstotliwości próbkowania; więcej kanałów pokazuje drobniejsze szczegóły i zużywa więcej procesora.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatycznie|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Szybkość wodospadu

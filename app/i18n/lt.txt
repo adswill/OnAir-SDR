@@ -3761,8 +3761,6 @@ Spectrum line thickness	Spektro linijos storis
 How thick the spectrum line is drawn.	Kaip storai piešiama spektro linija.
 Spectrum averaging (seconds)	Spektro vidurkinimas (sekundės)
 Time constant of the averaged trace. 0 shows the raw frames.	Vidurkinės linijos laiko konstanta. 0 rodo neapdorotus kadrus.
-Max-hold fall (dB per second)	Maksimalaus laikymo kritimas (dB per sekundę)
-How fast the max-hold line falls. 0 keeps it until reset.	Kaip greitai krinta maksimalaus laikymo linija. 0 ją palieka, kol nebus atstatyta.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Spektro dažnių juostelės. Automatinis parenka 8192–32768 pagal mėginių dažnį; daugiau juostelių rodo smulkesnes detales, bet naudoja daugiau CPU.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatinis|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Vandenkričio greitis

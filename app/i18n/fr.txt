@@ -3748,8 +3748,6 @@ Spectrum line thickness	Épaisseur de la courbe du spectre
 How thick the spectrum line is drawn.	Épaisseur du tracé du spectre.
 Spectrum averaging (seconds)	Moyenne du spectre (secondes)
 Time constant of the averaged trace. 0 shows the raw frames.	Constante de temps de la courbe moyennée. 0 montre les trames brutes.
-Max-hold fall (dB per second)	Descente du maintien de crête (dB par seconde)
-How fast the max-hold line falls. 0 keeps it until reset.	Vitesse de descente de la courbe de maintien de crête. 0 la garde jusqu'à la remise à zéro.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Cases du spectre. Automatique choisit 8192 à 32768 selon le débit ; plus de cases montrent plus de détails et coûtent plus de processeur.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatique|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Vitesse de la cascade

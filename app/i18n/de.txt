@@ -5300,8 +5300,6 @@ Show the level and frequency under the mouse pointer.	Pegel und Frequenz unter d
 How thick the spectrum line is drawn.	Wie dick die Spektrumslinie gezeichnet wird.
 Spectrum averaging (seconds)	Spektrummittelung (Sekunden)
 Time constant of the averaged trace. 0 shows the raw frames.	Zeitkonstante der gemittelten Kurve. 0 zeigt die Rohrahmen.
-Max-hold fall (dB per second)	Abfall der Max-Hold-Linie (dB pro Sekunde)
-How fast the max-hold line falls. 0 keeps it until reset.	Wie schnell die Max-Hold-Linie fällt. 0 hält sie, bis sie zurückgesetzt wird.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatisch|4096|8192|16384|32768|65536|131072|262144
 Every frame|60 rows/s|10 rows/s|5 rows/s|2 rows/s|1 row/s|1 row per 10 s|1 row per minute	Jeder Rahmen|60 Zeilen/s|10 Zeilen/s|5 Zeilen/s|2 Zeilen/s|1 Zeile/s|1 Zeile pro 10 s|1 Zeile pro Minute
 Soft white|Amber|Green|Cyan|Yellow|Orange (CB safe)|Sky blue (CB safe)|Pink|Light blue|Pale cyan|Pale steel	Sanftweiß|Bernstein|Grün|Cyan|Gelb|Orange (CB-sicher)|Himmelblau (CB-sicher)|Rosa|Hellblau|Blasses Cyan|Blasses Stahlblau

@@ -3732,8 +3732,6 @@ Spectrum line thickness	Толщина линии спектра
 How thick the spectrum line is drawn.	Толщина линии спектра.
 Spectrum averaging (seconds)	Усреднение спектра (секунды)
 Time constant of the averaged trace. 0 shows the raw frames.	Постоянная времени усреднённой кривой. 0 показывает сырые кадры.
-Max-hold fall (dB per second)	Спад максимума (дБ в секунду)
-How fast the max-hold line falls. 0 keeps it until reset.	Как быстро падает линия максимума. 0 - держать до сброса.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Отсчёты спектра. Автоматически выбирает 8192-32768 по частоте дискретизации; больше отсчётов - точнее, но больше нагрузка на процессор.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Автоматически|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Скорость водопада

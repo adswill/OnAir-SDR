@@ -3748,8 +3748,6 @@ Spectrum line thickness	Dikte van de spectrumlijn
 How thick the spectrum line is drawn.	Hoe dik de spectrumlijn wordt getekend.
 Spectrum averaging (seconds)	Spectrummiddeling (seconden)
 Time constant of the averaged trace. 0 shows the raw frames.	Tijdconstante van het gemiddelde spoor. 0 toont de ruwe frames.
-Max-hold fall (dB per second)	Max-hold-daling (dB per seconde)
-How fast the max-hold line falls. 0 keeps it until reset.	Hoe snel de max-hold-lijn daalt. 0 houdt hem vast tot hij wordt gereset.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	Bins van het spectrum. Automatisch kiest 8192 tot 32768 op basis van de samplefrequentie; meer bins geven fijnere details maar kosten meer CPU.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatisch|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Watervalsnelheid

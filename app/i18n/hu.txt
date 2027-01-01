@@ -3720,8 +3720,6 @@ Spectrum line thickness	Spektrumvonal vastagsága
 How thick the spectrum line is drawn.	A spektrumvonal rajzolt vastagsága.
 Spectrum averaging (seconds)	Spektrum-átlagolás (másodperc)
 Time constant of the averaged trace. 0 shows the raw frames.	Az átlagolt görbe időállandója. A 0 a nyers képkockákat mutatja.
-Max-hold fall (dB per second)	Max-tartás csökkenése (dB másodpercenként)
-How fast the max-hold line falls. 0 keeps it until reset.	Milyen gyorsan esik a max-tartás vonala. A 0 visszaállításig tartja.
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	A spektrum bin-jei. Az automatikus a mintavételi sebességből 8192 és 32768 közül választ; több bin finomabb részletet és több processzort jelent.
 Automatic|4096|8192|16384|32768|65536|131072|262144	Automatikus|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	Vízesés sebessége

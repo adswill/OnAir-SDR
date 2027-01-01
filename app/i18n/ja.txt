@@ -3744,8 +3744,6 @@ Spectrum line thickness	スペクトラム線の太さ
 How thick the spectrum line is drawn.	スペクトラム線を描く太さ。
 Spectrum averaging (seconds)	スペクトラムの平均 (秒)
 Time constant of the averaged trace. 0 shows the raw frames.	平均化した軌跡の時定数。0 は生のフレームを表示します。
-Max-hold fall (dB per second)	最大ホールドの減衰 (dB/秒)
-How fast the max-hold line falls. 0 keeps it until reset.	最大ホールド線が下がる速さ。0 はリセットまで保持します。
 Bins of the spectrum. Automatic picks 8192 to 32768 from the sample rate; more bins show finer detail and cost more CPU.	スペクトラムのビン数。自動はサンプルレートから 8192 〜 32768 を選びます。多いほど細かく見えますが、CPU を多く使います。
 Automatic|4096|8192|16384|32768|65536|131072|262144	自動|4096|8192|16384|32768|65536|131072|262144
 Waterfall speed	ウォーターフォールの速度

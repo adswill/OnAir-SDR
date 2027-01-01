@@ -6247,7 +6247,6 @@ Hours:	小时：
 Hover a line for the file names, the folder and the official source.	悬停某行查看文件名、文件夹和官方来源。
 How far a crackle must stand over the noise floor to count. Lower finds weaker (more distant) strikes but also counts noise.	噼啪声需高出噪声底多少才计数。越低能发现越弱（越远）的雷击，但也会计入噪声。
 How far under the noise floor the colours start: more lifts the noise into brighter colours (the floor is followed over about 2 s; double click: the look's value)	颜色起点低于噪声底多少：越多，噪声颜色越亮（噪声底按约 2 s 跟踪；双击：恢复该外观的值）
-How fast the max-hold line falls. 0 keeps it until reset.	最大保持线下落速度。0 表示保持到复位。
 How long each blank lasts after a click: as short as removes the click	每次点击噪声后的消隐时长：能消除噪声即可，越短越好
 How long the .ts file is. One minute for a still picture unless you change it; the file's own length for a video. A stream has no length: it runs until you press Stop.	.ts 文件时长。静止图片默认一分钟，除非更改；视频则为文件自身时长。流没有时长：运行到按停止为止。
 How many audio tracks, each at the audio bitrate below.	音轨数量，每路按下方音频码率。
@@ -6739,7 +6738,6 @@ Match speed	匹配速度
 Matched to the channels by their tvg-id. The playlist often names its own guide; it is filled in for you.	按 tvg-id 匹配到频道。播放列表常指明自带的节目指南；已为您填入。
 Max Mbit/s	最大 Mbit/s
 Max gain	最大增益
-Max-hold fall (dB per second)	最大保持下落（每秒 dB）
 Maximal-ratio (adds both)	最大比合并（两路相加）
 Maximal-ratio adds the two signals in phase so the noise partly cancels: up to 3 dB better with two equal radios. Selection simply uses the better radio and is the safe choice when the two do not hear the same signal.	最大比合并将两路信号同相相加，使噪声部分抵消：两台相同电台最多改善 3 dB。选择合并仅使用较好的电台，当两台收到的不是同一信号时更稳妥。
 Meaning	含义
