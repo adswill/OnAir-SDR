@@ -48,18 +48,17 @@ const dect2::exitstop::AtExit gStop([] { S.sr.cancel = true; if (S.sr.th.joinabl
 
 std::string key(int fam, const char* f) { return "vi." + std::to_string(fam) + "." + f; }
 
-void load(int fam) {
+VoiceInversionSettings load(int fam) {
     auto& pr = plat::prefs();
     VoiceInversionSettings d, s = d;
     s.on = pr.getB(key(fam, "on").c_str(), false);
     s.mode = pr.getI(key(fam, "mode").c_str(), 0) == 1 ? VoiceInvMode::Split : VoiceInvMode::Simple;
     s.carrierHz = (float)pr.getD(key(fam, "car").c_str(), d.carrierHz); s.splitHz = (float)pr.getD(key(fam, "spl").c_str(), d.splitHz);
     s.loHz = (float)pr.getD(key(fam, "lo").c_str(), d.loHz); s.hiHz = (float)pr.getD(key(fam, "hi").c_str(), d.hiHz);
-    S.s = s;
+    return s;
 }
-void save(int fam) {
+void save(int fam, const VoiceInversionSettings& s) {
     auto& pr = plat::prefs();
-    const VoiceInversionSettings& s = S.s;
     pr.setB(key(fam, "on").c_str(), s.on); pr.setI(key(fam, "mode").c_str(), s.mode == VoiceInvMode::Split ? 1 : 0);
     pr.setD(key(fam, "car").c_str(), s.carrierHz); pr.setD(key(fam, "spl").c_str(), s.splitHz);
     pr.setD(key(fam, "lo").c_str(), s.loHz); pr.setD(key(fam, "hi").c_str(), s.hiHz);
@@ -104,17 +103,19 @@ void pollSearch() {
 }  // namespace
 
 // 1..5: the audio profiles of the cleanup UI that are analog voice (generic, AM / airband, NFM, WFM, SSB)
+static bool analogVoice(const App& a) { const int prof = audioCleanupProfileOf(a); return prof >= 1 && prof <= 5; }
+
 void voiceInversionTick(App& a) {
-    const int prof = audioCleanupProfileOf(a);
-    const bool analog = prof >= 1 && prof <= 5;
+    if (&a != receiverHeard()) return;   // one descrambler for the sound: the heard receiver's mode decides
+    const bool analog = analogVoice(a);
     if (!S.loaded || a.family != S.family || analog != S.analog) {
         S.loaded = true; S.family = a.family; S.analog = analog;
-        load(a.family);
+        S.s = load(a.family);
         apply();
     }
 }
 
-bool voiceInversionOffered(App& a) { voiceInversionTick(a); return S.analog; }
+bool voiceInversionOffered(App& a) { voiceInversionTick(a); return analogVoice(a); }
 bool voiceInversionOn() { return S.analog && S.s.on && accepted(); }
 
 bool voiceInversionBody(App& a) {
@@ -122,7 +123,10 @@ bool voiceInversionBody(App& a) {
     ImGui::PushID("voiceinv");
     bool changed = false;
     {
-        VoiceInversionSettings& s = S.s;
+        const bool live = a.family == S.family;   // else another receiver is heard: the settings of this mode are edited and saved, its sound is left alone
+        VoiceInversionSettings other;
+        if (!live) other = load(a.family);
+        VoiceInversionSettings& s = live ? S.s : other;
         if (!accepted()) {
             ImGui::PushTextWrapPos(360 * gUi);
             ImGui::TextWrapped("%s", tr("Frequency inversion only mirrors the sound of a voice; it is not encryption. In many countries it may be illegal to listen to private communications. You are responsible for what you listen to and for following the law where you are. Encrypted traffic is never touched."));
@@ -167,8 +171,8 @@ bool voiceInversionBody(App& a) {
             c |= numField("##vihi", s.hiHz, 1500.f, 4000.f, 80);
         }
         ImGui::EndDisabled();
+        if (live) {   // the search listens to the sound that plays
         ImGui::Separator();
-        // search
         Searcher& sr = S.sr;
         pollSearch();
         const int st = sr.state.load();
@@ -191,11 +195,12 @@ bool voiceInversionBody(App& a) {
             } else snprintf(S.msg, sizeof S.msg, "%s", tr("Nothing speech-like found. Try again while someone is talking."));
             sr.state = 0;
         }
+        }
         ImGui::PushTextWrapPos(360 * gUi);
         if (S.msg[0]) ImGui::TextDisabled("%s", S.msg);
         ImGui::TextDisabled("%s", tr("Not encryption: it only mirrors the sound. Encrypted traffic is never touched."));
         ImGui::PopTextWrapPos();
-        if (c) { save(a.family); apply(); changed = true; }
+        if (c) { save(a.family, s); if (live) apply(); changed = true; }
     }
     ImGui::PopID();
     return changed;

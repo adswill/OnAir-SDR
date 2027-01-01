@@ -6,6 +6,8 @@
 // renamed copy of the program with its own data and settings folders. Prints one line per check; the exit code is the number of failures.
 #include "memory_options.h"
 #include "mode_bookmark.h"
+#include "dect2/audio/audio_cleanup.h"
+#include "dect2/audio/voice_inversion.h"
 #include "../state/state_internal.h"
 #include <cmath>
 #include <cstdio>
@@ -47,6 +49,19 @@ void receiversSelfTest(App& a) {
     check(p.getI("uiTextScale", 100) == 150 && p.getI("lightUi", 0) == 1 && p.getD("audioBoostDb", 9) == 12, "receiver 1 saves them");
     a.uiTextScale = 1; a.lightUi = false; a.perfOverlay = false; a.audioBoostDb = 9;
     savePrefs(a);
+
+    // the sound follows the receiver that is heard (RX 1, FM), not the one ticked last (RX 2, pagers)
+    const int fam = a.family;
+    a.family = 55; audioCleanupTick(a); voiceInversionTick(a);
+    p.setB("vi.accepted", true); p.setB("vi.5.on", true);
+    a.family = 5; audioCleanupTick(a); voiceInversionTick(a);
+    const float level = dect2::AudioCleanupConfig::global().get().levelTargetDb;
+    check(audioCleanupProfileOf(a) != audioCleanupProfileOf(b) && level == dect2::audioCleanupPreset(dect2::AudioProfile::WFM).levelTargetDb, "the cleanup settings of the heard mode");
+    audioCleanupTick(b); voiceInversionTick(b);
+    check(dect2::AudioCleanupConfig::global().get().levelTargetDb == level, "RX 2 does not change the cleanup of RX 1's sound");
+    check(dect2::VoiceInversionConfig::global().get().on, "nor its voice inversion");
+    p.setB("vi.accepted", false); p.setB("vi.5.on", false);
+    a.family = fam;
 }
 }  // namespace
 

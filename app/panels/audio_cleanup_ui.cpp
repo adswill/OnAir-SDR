@@ -27,7 +27,7 @@ const char* const kProfileNames[kProfiles] = {N_("Data (off)"), N_("Generic"), N
 struct State {
     AudioCleanupSettings s[kProfiles];
     bool loaded = false, advanced = false;
-    int cur = -1;                 // the profile the chain follows now
+    int cur = -1;                 // the profile the chain follows now: that of the receiver that is heard
     std::string famKey;           // pref key of the override for the mode
 };
 State S;
@@ -144,18 +144,19 @@ void audioCleanupNeural(int p, float strength) {
 
 void audioCleanupTick(App& a) {
     load();
+    if (&a != receiverHeard()) return;   // one chain for the sound: the heard receiver's mode decides
     const int p = profileFor(a);
     if (p != S.cur) { S.cur = p; apply(); }
 }
 
 bool audioCleanupBody(App& a) {
     load();
-    if (S.cur < 0) audioCleanupTick(a);
-    AudioCleanupSettings& s = S.s[S.cur];
+    audioCleanupTick(a);
+    const int cur = profileFor(a);   // of this receiver, heard or not
+    AudioCleanupSettings& s = S.s[cur];
     bool changed = false;
     ImGui::PushID("audioclean");
     {
-        const int cur = S.cur;
         if (pillButton(tr("Basic"), !S.advanced)) { S.advanced = false; plat::prefs().setB("ac.adv", false); }
         ImGui::SameLine(0, 4 * gUi);
         if (pillButton(tr("Advanced"), S.advanced)) { S.advanced = true; plat::prefs().setB("ac.adv", true); }
@@ -169,13 +170,13 @@ bool audioCleanupBody(App& a) {
             char lbl[96];
             if (isAuto) snprintf(lbl, sizeof lbl, tr("Automatic (%s)"), tr(kProfileNames[cur])); else snprintf(lbl, sizeof lbl, "%s", tr(kProfileNames[cur]));
             if (ImGui::BeginCombo("##acprof", lbl)) {
-                if (ImGui::Selectable(tr("Automatic"), isAuto)) { plat::prefs().setI(overrideKey(a.family).c_str(), -1); S.cur = (int)autoProfile(a.family); apply(); }
+                if (ImGui::Selectable(tr("Automatic"), isAuto)) { plat::prefs().setI(overrideKey(a.family).c_str(), -1); }
                 for (int p = 0; p < kProfiles; p++)
-                    if (ImGui::Selectable(tr(kProfileNames[p]), !isAuto && p == cur)) { plat::prefs().setI(overrideKey(a.family).c_str(), p); S.cur = p; apply(); }
+                    if (ImGui::Selectable(tr(kProfileNames[p]), !isAuto && p == cur)) { plat::prefs().setI(overrideKey(a.family).c_str(), p); }
                 ImGui::EndCombo();
             }
         }
-        if (S.cur != cur) { ImGui::PopID(); return false; }
+        if (profileFor(a) != cur) { audioCleanupTick(a); ImGui::PopID(); return false; }
         if (cur == (int)AudioProfile::Off) {
             ImGui::TextWrapped("%s", tr("A data mode: its sound is left as it is. Pick another kind above to clean it up anyway."));
         }
@@ -267,7 +268,7 @@ bool audioCleanupBody(App& a) {
             if (s.recCleaned) { ImGui::Indent(18 * gUi); c |= sw(tr("Skip silence in the recording"), s.skipSilence, tr("Nothing is recorded while the silence gate holds the sound off.")); ImGui::Unindent(18 * gUi); }
             if (ImGui::SmallButton(tr("Reset to the preset"))) { const bool m = s.master; S.s[cur] = dect2::audioCleanupPreset((AudioProfile)cur); S.s[cur].master = m; c = true; }
         }
-        if (c) { saveProfile(cur); apply(); changed = true; }
+        if (c) { saveProfile(cur); if (cur == S.cur) apply(); changed = true; }
     }
     ImGui::PopID();
     return changed;
