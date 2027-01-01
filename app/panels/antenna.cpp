@@ -81,7 +81,7 @@ void antennaTab(App& a) {
         const char* names[3] = {"Directional (Yagi, log-periodic, panel)", "Dipole / rabbit ears / loop (picks up two opposite directions)", "Omnidirectional (same in all directions)"};
         for (int i = 0; i < 3; i++) {   // a narrow pane: the part in brackets goes (shown on hover)
             const std::string lab = fitCaption(names[i], ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x);
-            if (ImGui::RadioButton((lab + "##ant" + std::to_string(i)).c_str(), a.antKind == i)) a.antKind = i;
+            if (ImGui::RadioButton((lab + "##ant" + std::to_string(i)).c_str(), a.antKind == i)) { a.antKind = i; plat::prefs().setI("antKind", i); }
             if (lab != names[i] && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", names[i]);
         }
         ImGui::Spacing();

@@ -603,7 +603,7 @@ Recipe newScript() {
     Recipe r;
     r.kind = Recipe::KindScript;
     r.script.name = "New script";
-    r.script.events = {"adsb.aircraft"};
+    r.script.events = {"adsb.*"};
     r.script.code = "function on_event(e)\n  if e.squawk == 7700 then\n    notify('Emergency', (e.callsign or e.hex) .. ' squawks 7700')\n  end\nend\n";
     return r;
 }

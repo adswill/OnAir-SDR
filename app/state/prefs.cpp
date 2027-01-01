@@ -504,6 +504,7 @@ void loadPrefs(App& a) {
     loadKeys(d, a, true);   // the Hamlib picker, the frequency and the gains
     a.recFormat = fixRecFormat((int)d.getI("recFormat", 0));
     a.recSigmf = d.getB("recSigmf", true);
+    a.antKind = std::max(0, std::min(2, (int)d.getI("antKind", 0)));
     a.dtmbAuto = d.getB("dtmbAuto", true);
     a.audioRecFmt = std::max(0, std::min(2, (int)d.getI("audioRecFmt", d.getB("genMp3", false) ? 2 : d.getB("genFlac", false) ? 1 : 0)));
     a.audioRecGate = d.getB("audioRecGate", false); a.audioRecSplit = d.getB("audioRecSplit", false); a.audioRecKeep = d.getB("audioRecKeep", false);

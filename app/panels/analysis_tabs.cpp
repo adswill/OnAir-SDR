@@ -985,12 +985,25 @@ void logPanel(App& a) {
         ImGui::SetClipboardText(all.c_str());
     }
     ImGui::SameLine();
+    static std::string saveNote;
+    static bool saveBad = false;
     if (ImGui::SmallButton(tr("Save log..."))) {   // the lines shown below, as a text file to send with a bug report
         const std::string path = saveFileDialog("onair-log.txt");
-        if (!path.empty()) if (FILE* f = dect2::saveFopen(path.c_str(), "wb")) { for (const auto& l : lines) { fputs(l.c_str(), f); fputc('\n', f); } fclose(f); }
+        if (!path.empty()) {
+            FILE* f = dect2::saveFopen(path.c_str(), "wb");
+            bool ok = f != nullptr;
+            if (f) {
+                for (const auto& l : lines) { fputs(l.c_str(), f); fputc('\n', f); }
+                ok = !ferror(f);
+                if (fclose(f) != 0) ok = false;
+            }
+            saveBad = !ok;
+            saveNote = std::string(ok ? tr("saved") : tr("could not write")) + " " + path;
+        }
     }
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Clear"))) a.engine.clearLog();
+    if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextColored(saveBad ? pal::warnAmber() : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), "%s", saveNote.c_str()); }
     ImGui::BeginChild("logtext", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PushFont(a.mono, 0);
     for (auto& l : lines) ImGui::TextUnformatted(tr(l.c_str()));

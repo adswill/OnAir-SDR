@@ -301,7 +301,16 @@ void audioControlTick(App& a) {
 
 bool audioControlButton(App& a) {
     if (!S.loaded || S.curFamily != a.family) { if (&a == receiverHeard()) audioControlTick(a); }
-    AudioControlSettings& s = S.s;
+    // a receiver that is not heard, in another mode: its own settings are shown and saved, the sound playing is left alone
+    const bool live = S.loaded && S.curFamily == a.family;
+    AudioControlSettings other;
+    if (!live) {
+        const AudioControlSettings d = audioControlDefaults(audioCleanupProfileOf(a));
+        const std::string str = plat::prefs().getS(keyFor(a.family).c_str(), "");
+        other = str.empty() ? d : audioControlFromString(str, d);
+        if (str.empty()) { other.volume = a.volume; other.muted = a.muted; newModeDefaults(other); }
+    }
+    AudioControlSettings& s = live ? S.s : other;
     bool open = false;
     ImGui::PushID("audioctl");
     if (iconFlat(Ic::Sliders, tr("Sound settings (Alt+Up / Alt+Down: volume, Alt+M: mute)"), s.on || audioCleanupOn() || voiceInversionOn(), true)) ImGui::OpenPopup("##acpop2");
@@ -471,7 +480,12 @@ bool audioControlButton(App& a) {
             s = audioControlDefaults(audioCleanupProfileOf(a)); s.volume = v; s.muted = m; s.device = dev;
             c = true;
         }
-        if (c) { S.s.volume = a.volume; S.s.muted = a.muted; savePrefs(a.family); applyConfig(); changed = true; }
+        if (c) {
+            if (&a == receiverHeard()) { s.volume = a.volume; s.muted = a.muted; }
+            plat::prefs().setS(keyFor(a.family).c_str(), audioControlToString(s));
+            if (live) applyConfig();
+            changed = true;
+        }
         ImGui::EndPopup();
     }
     AudioControlConfig::global().afWanted.store(open);

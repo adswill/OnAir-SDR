@@ -296,7 +296,8 @@ void restorePrefSets(State& s, std::vector<bk::PrefItem>& allow, std::vector<bk:
     if (s.unlocked) bk::classifyRestorePrefs(s.secretPrefs, true, allow, confirm, refused);
 }
 
-std::string doRestore(State& s, bool dryRun) {
+std::string doRestore(State& s, bool dryRun, bool* bad = nullptr) {
+    if (bad) *bad = true;   // until it gets to the end
     bool needSecrets = false;
     std::vector<bk::PlanOp> plan = makePlan(s, needSecrets);
     const bool wantSettings = s.rtick["settings"], wantKeys = s.rtick["voicekeys"];
@@ -332,6 +333,7 @@ std::string doRestore(State& s, bool dryRun) {
         bk::ExtractReport r = bk::extractTo(dataRoot(), src, plan, true);
         std::string o = std::to_string(r.written) + " " + tr("files would be written") + ", " + std::to_string(r.skipped) + " " + tr("kept as they are") + ", " + std::to_string(prefs.size()) + " " + tr("settings would be set") + ". " + prefNote;
         for (const auto& e : r.errors) o += "\n" + e;
+        if (bad) *bad = !r.errors.empty();
         return o;
     }
     // safety backup of the current state first (no secrets), kept in the backups folder
@@ -376,11 +378,12 @@ std::string doRestore(State& s, bool dryRun) {
     std::string o = std::to_string(r.written) + " " + tr("files restored") + ", " + std::to_string(nPref) + " " + tr("settings set") + ". " + prefNote + " " +
                     tr("Close OnAir SDR and start it again now, without changing anything first: a running OnAir SDR would write its old settings over the restored ones.");
     for (const auto& e : r.errors) o += "\n" + e;
+    if (bad) *bad = !r.errors.empty();
     return o;
 }
 
 // Decode > Data and backup > Backup and restore > Export this session: one zip for forum posts and logs (docs/SESSION-BUNDLE.md).
-std::string exportSession(App& a, bool withRec, bool withSet, bool withLoc) {
+std::string exportSession(App& a, bool withRec, bool withSet, bool withLoc, bool& bad) {
     sessionbundle::Input in;
     in.version = ONAIR_VERSION;
     const double now = (double)std::time(nullptr);
@@ -416,7 +419,8 @@ std::string exportSession(App& a, bool withRec, bool withSet, bool withLoc) {
     }
     const std::string path = plat::saveFileDialog(sessionbundle::fileName((int64_t)now).c_str());
     if (path.empty()) return "";
-    return bk::writeFileAtomic(path, sessionbundle::build(in)) ? std::string(tr("Saved")) + " " + path : std::string(tr("Could not write the file.")) + " " + path;
+    bad = !bk::writeFileAtomic(path, sessionbundle::build(in));
+    return !bad ? std::string(tr("Saved")) + " " + path : std::string(tr("Could not write the file.")) + " " + path;
 }
 
 void helpText(const char* t) { if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(t)); }
@@ -527,7 +531,7 @@ void backupWindow(App& a) {
         const bool replace = s.mode == 1;
         if (ImGui::Button(replace && !s.confirmReplace ? tr("Restore ... (overwrites)") : tr("Restore now"))) {
             if (replace && !s.confirmReplace) s.confirmReplace = true;
-            else { s.msg = doRestore(s, false); s.msgBad = false; s.confirmReplace = false; }
+            else { bool bad = false; s.msg = doRestore(s, false, &bad); s.msgBad = bad; s.confirmReplace = false; }
         }
         helpText("A safety backup of the current state (without secrets) is saved in the backups folder first.");
         if (s.confirmReplace) ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.25f, 1), "%s", tr("Click Restore now again to overwrite. A safety backup is made first."));
@@ -542,7 +546,7 @@ void backupWindow(App& a) {
     ImGui::Checkbox(tr("Recordings list"), &exRec);
     ImGui::Checkbox(tr("Settings"), &exSet);
     ImGui::Checkbox(tr("My location"), &exLoc);
-    if (ImGui::Button(tr("Export this session..."))) { const std::string r = exportSession(a, exRec, exSet, exLoc); if (!r.empty()) { s.msg = r; s.msgBad = false; } }
+    if (ImGui::Button(tr("Export this session..."))) { bool bad = false; const std::string r = exportSession(a, exRec, exSet, exLoc, bad); if (!r.empty()) { s.msg = r; s.msgBad = bad; } }
     if (!s.msg.empty()) {
         ImGui::Spacing();
         if (s.msgBad) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.45f, 0.40f, 1));

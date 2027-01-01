@@ -124,6 +124,7 @@ mdb::Filter filter() {
 void refresh() {
     mdb::Db& db = mdb::global();
     const mdb::Filter f = filter();
+    const long long keep = S.sel >= 0 && S.sel < (int)S.rows.size() ? (long long)S.rows[(size_t)S.sel].id : -1;
     S.rows = db.query(f);
     S.oneLine = true;
     for (const mdb::Record& r : S.rows) if (r.text.find('\n') != std::string::npos || r.mode.find('\n') != std::string::npos || r.ident.find('\n') != std::string::npos) { S.oneLine = false; break; }
@@ -131,7 +132,8 @@ void refresh() {
     S.stats = db.stats();
     S.modes = db.modes();
     if (S.modeSel > (int)S.modes.size()) S.modeSel = 0;
-    S.sel = -1;
+    S.sel = -1;   // the selected message stays selected while it is on the page
+    for (size_t i = 0; i < S.rows.size(); i++) if ((long long)S.rows[i].id == keep) { S.sel = (int)i; break; }
     S.dirty = false;
 }
 
@@ -229,7 +231,7 @@ void windowPanel(App& a) {
     const float h = ImGui::GetContentRegionAvail().y - 136 * gUi;
     if (ImGui::BeginTable("msgs", 5, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(120.f * gUi, h)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn(tr("Time (UTC)"), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
+        ImGui::TableSetupColumn(tr(dect2::timefmt::headTime()), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
         ImGui::TableSetupColumn(tr("Mode"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
         ImGui::TableSetupColumn(tr("Identity"), ImGuiTableColumnFlags_WidthFixed, 110 * gUi);
         ImGui::TableSetupColumn(tr("MHz"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
