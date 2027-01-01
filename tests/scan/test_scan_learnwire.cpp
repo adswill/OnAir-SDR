@@ -166,6 +166,22 @@ int main() {
         }
     }
 
+    {   // permanent lockouts survive a restart; timed ones are not kept
+        scan::ScanLearn a, b;
+        a.locks.lockPerm(145500000);
+        a.locks.lockTimed(146000000, 0, 60);
+        CHECK(a.saveLocks("."), "the lockouts could not be saved");
+        b.loadLocks(".");
+        CHECK(b.locks.kind(145500000, 0) == scan::LockKind::Perm, "a permanent lockout was lost");
+        CHECK(b.locks.record(146000000) == nullptr, "a timed lockout was saved as permanent");
+        a.locks.unlock(145500000);
+        scan::ScanLearn c;
+        CHECK(a.saveLocks("."), "the lockouts could not be saved again");
+        c.loadLocks(".");
+        CHECK(c.locks.records().empty(), "an unlocked frequency came back");
+        std::remove("lockouts.txt");
+    }
+
     if (failures == 0) std::printf("test_scan_learnwire: all checks passed\n");
     return failures == 0 ? 0 : 1;
 }

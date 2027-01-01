@@ -23,6 +23,9 @@ struct ScanLearn {
     bool save(const std::string& dir, const std::string& location, const std::string& serial) const;
     // true when the learn file was read for this location and serial; a missing or foreign file leaves the state as it was.
     bool load(const std::string& dir, const std::string& location, const std::string& serial);
+    // The permanent lockouts, one file (lockouts.txt) for all radios and places. save: false when it cannot be written; load adds to locks.
+    bool saveLocks(const std::string& dir) const;
+    void loadLocks(const std::string& dir);
 };
 
 // The file key of the learned state for this place: the receiver position (rounded to about 1 km) when it is set, else the region setting.

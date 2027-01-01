@@ -40,5 +40,20 @@ bool ScanLearn::load(const std::string& dir, const std::string& location, const 
     return ok;
 }
 
+bool ScanLearn::saveLocks(const std::string& dir) const {
+    dect2::SaveStream f(at(dir, "lockouts.txt"));
+    if (!f) return false;
+    for (const auto& r : locks.records())
+        if (locks.kind(r.first, 0) == LockKind::Perm) f << (long long)r.first << '\n';
+    f.close();
+    return !f.fail();
+}
+
+void ScanLearn::loadLocks(const std::string& dir) {
+    std::ifstream f(at(dir, "lockouts.txt"));
+    long long hz = 0;
+    while (f >> hz) locks.lockPerm(hz);
+}
+
 }  // namespace scan
 }  // namespace dect2

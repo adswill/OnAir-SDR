@@ -83,6 +83,22 @@ std::string learnLocation() {
     return dect2::scan::learnLocationKey(receiverLocationSet(), lat, lon, plat::prefs().getI("setupRegion", 0));
 }
 
+// the permanent lockouts: read once before the first use, so that a save never writes over the saved ones
+void loadLocksOnce() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    std::lock_guard<std::mutex> g(S.learnMu);
+    S.learn.loadLocks(plat::dataDir());
+}
+void saveLocks() {
+    bool ok;
+    { std::lock_guard<std::mutex> g(S.learnMu); ok = S.learn.saveLocks(plat::dataDir()); }
+    if (ok) return;
+    char b[160]; std::snprintf(b, sizeof b, tr("could not write %s"), "lockouts.txt");
+    S.note = b;
+}
+
 void join() { if (S.th.joinable() && !S.working.load()) S.th.join(); }
 
 int64_t unixMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -204,6 +220,7 @@ bool start(App& a, const std::vector<FreqRange>& rs, int target, double bwKhz) {
             if (std::fabs(x.freqHz - u.freqHz) < std::max(4000.0, (x.bwHz + u.bwHz) * 0.5)) { if (u.snrDb > x.snrDb) x = u; return; }
         S.unknowns.push_back(u);
     };
+    loadLocksOnce();
     S.cfg.learn = &S.learn; S.cfg.learnMu = &S.learnMu; S.cfg.epochS = (double)std::time(nullptr);
     { std::lock_guard<std::mutex> g(S.learnMu); S.locKey = learnLocation(); S.learn.learn.clear(); S.learn.spurs.clear(); S.learn.load(plat::dataDir(), S.locKey, radioKeyOf(S.dev)); }
     S.ranges = rs; S.cur = 0; S.held = S.skip = false; S.passes = 0; S.learned = 0; S.startedAt = glfwGetTime();
@@ -243,9 +260,11 @@ bool start(App& a, const std::vector<FreqRange>& ranges, int target, double bwKh
 void hold(bool on) { S.held = on; }
 void skip() { S.skip = true; S.held = false; }
 void lockOutCurrent() {
+    loadLocksOnce();
     const double f = S.ho.freqHz();
     if (f <= 0) return;
     { std::lock_guard<std::mutex> g(S.learnMu); S.learn.locks.lockPerm((int64_t)f); }
+    saveLocks();
     if (huntvm::Row* r = S.book.find(f)) r->locked = true;
     skip();
 }
@@ -254,14 +273,20 @@ void setPriority(double freqHz, double everySec, double bwKhz) {
     S.prio.configure(freqHz > 0 ? everySec : 0, glfwGetTime());
     S.prioRange = {freqHz - std::max(bwKhz, 25.0) * 500, freqHz + std::max(bwKhz, 25.0) * 500};
 }
-const dect2::scan::LockoutBook& lockBook() { return S.learn.locks; }   // the book the sweep reads (#772)
+const dect2::scan::LockoutBook& lockBook() { loadLocksOnce(); return S.learn.locks; }   // the book the sweep reads (#772)
 void unlock(double freqHz) {
+    loadLocksOnce();
     { std::lock_guard<std::mutex> g(S.learnMu); S.learn.locks.unlock((int64_t)freqHz); }
+    saveLocks();
     if (huntvm::Row* r = S.book.find(freqHz)) r->locked = false;
 }
 void lockOut(double freqHz) {
+    loadLocksOnce();
+    huntvm::Row* r = S.book.find(freqHz);
+    if (r && r->locked) { unlock(freqHz); return; }
     { std::lock_guard<std::mutex> g(S.learnMu); S.learn.locks.lockPerm((int64_t)freqHz); }
-    if (huntvm::Row* r = S.book.find(freqHz)) r->locked = !r->locked;
+    saveLocks();
+    if (r) r->locked = true;
 }
 
 bool running() { return S.active.load(); }
