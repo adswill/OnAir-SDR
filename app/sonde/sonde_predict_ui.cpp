@@ -7,6 +7,7 @@
 // still climbs: the burst at the assumed height, then the landing. Nothing goes on the network when "Download terrain and wind forecasts"
 // is off (on by default) or Offline mode is on; terrain tiles already on disk (the propagation tool's folder) are used either way.
 #include "dect2/common/incognito.h"
+#include "dect2/common/time_fmt.h"
 #include "app.h"
 #include "../adsb/adsb_map.h"
 #include "ui/theme.h"
@@ -78,6 +79,7 @@ Opts& O() {
         o.tawhiri = p.getS("sondePredTawhiri", ""); o.feed = p.getB("sondePredFeed", false);
         // 5.4: "sondePredWind" (0 Open-Meteo, 1 none); the older "sondePredSource" had the SondeHub prediction as 1 and none as 2
         o.source = p.getI("sondePredWind", -1) >= 0 ? std::min(1, (int)p.getI("sondePredWind", 0)) : (p.getI("sondePredSource", 0) == 2 ? 1 : 0);
+        if (!p.has("sondePredBurstKm") && p.has("sondeBurstKm")) p.setD("sondePredBurstKm", p.getD("sondeBurstKm", 30.0));   // the sounding view's old own value
         o.burstKm = (float)std::max(15.0, std::min(40.0, p.getD("sondePredBurstKm", 30.0)));
         o.descent = (float)std::max(2.0, std::min(12.0, p.getD("sondePredDescent", 5.0)));
         o.members = std::max(0, std::min(1000, (int)p.getI("sondePredMembers", 200)));
@@ -317,6 +319,8 @@ double distKm(double a, double b, double c, double d) {
 }  // namespace
 
 bool sondePredict40On() { return O().on; }
+float& sondeBurstKm() { return O().burstKm; }   // one assumed burst height for the prediction and the sounding view
+void sondeBurstKmSave() { save(); plat::prefs().flush(); }
 
 const dect2::SondePrediction* sondePredict40(const dect2::SondeInfo& s, bool selected) {
     const Opts& o = O();
@@ -507,8 +511,8 @@ void sondePredict40Draw(ImDrawList* dl, const dect2::SondePrediction& p) {
         const ImVec2 b = adsbmap::project(p.burstLat, p.burstLon);
         const ImU32 amber = ImGui::ColorConvertFloat4ToU32(pal::warnAmber());
         dl->AddCircle(b, 6 * gUi, amber, 16, 1.8f * gUi);
-        struct tm bl; const time_t bt = (time_t)p.burstUnix; bl = *localtime(&bt);
-        char bb[96]; std::snprintf(bb, sizeof bb, "burst %02d:%02d at %.1f km (assumed)", bl.tm_hour, bl.tm_min, p.burstAltM / 1000.0);
+        const std::string bt = dect2::timefmt::format((int64_t)p.burstUnix, dect2::timefmt::zone(), dect2::timefmt::Style::ClockShort, false);
+        char bb[96]; std::snprintf(bb, sizeof bb, "burst %s%s at %.1f km (assumed)", bt.c_str(), dect2::timefmt::sfx(), p.burstAltM / 1000.0);
         adsbmap::mapLabel(dl, ImVec2(b.x + 8 * gUi, b.y - 7 * gUi), amber, bb);
     }
     const ImVec2 e = at(0, 0);

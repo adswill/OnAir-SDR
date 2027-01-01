@@ -12,7 +12,7 @@ import collections, glob, re, sys
 ALONE = {
     # old names, read once to take the value over
     "wsRegion": "first version of the Wi-SUN region", "hlRegion": "first version of the HaLow region", "hfdlHop": "before hfdlHopMode",
-    "genMp3": "before audioRecFmt", "genFlac": "before audioRecFmt", "airNr": "before the audio control", "airNrStr": "before the audio control",
+    "genMp3": "before audioRecFmt", "genFlac": "before audioRecFmt", "sondeBurstKm": "before sondePredBurstKm", "airNr": "before the audio control", "airNrStr": "before the audio control",
     "genAfHp": "before the audio control", "genAfLp": "before the audio control", "genAfNotch": "before the audio control",
     # hidden settings without a control: only in the settings file
     "galleryGeoLoop": "docs/GEO-LOOP-3.9.md", "insight.on": "hidden switch", "hfdlLiveUrl": "hidden: another server", "hfdlHintKm": "hidden",

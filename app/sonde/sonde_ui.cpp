@@ -40,6 +40,8 @@ bool sondePredictedCourse(const dect2::SondeInfo& s, std::vector<dect2::sondecou
 // sonde_predict_ui.cpp: the landing prediction 4.0
 const dect2::SondePrediction* sondePredict40(const dect2::SondeInfo& s, bool selected);
 bool sondePredict40On();
+float& sondeBurstKm();
+void sondeBurstKmSave();
 void sondePredict40Draw(ImDrawList* dl, const dect2::SondePrediction& p);
 void sondePredict40Advanced();
 void sondePredict40Popup();
@@ -126,9 +128,9 @@ void soundingView(App& a) {
     if (snd.hasFreezing) { ImGui::SameLine(0, 16 * gUi); ImGui::Text("%s %.0f m", tr("freezing level"), snd.freezingM); }
     if (snd.burst) { ImGui::SameLine(0, 16 * gUi); ImGui::Text("%s %.0f m", tr("burst"), snd.burstM); }
     if (!snd.burst) {
-        static float burstKm = (float)plat::prefs().getD("sondeBurstKm", 30.0);
+        float& burstKm = sondeBurstKm();
         ImGui::SetNextItemWidth(120 * gUi);
-        if (ImGui::SliderFloat(tr("assumed burst (km)"), &burstKm, 15, 40, "%.1f")) { plat::prefs().setD("sondeBurstKm", burstKm); plat::prefs().flush(); }
+        if (ImGui::SliderFloat(tr("assumed burst (km)"), &burstKm, 15, 40, "%.1f")) sondeBurstKmSave();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The burst height is not measured before it happens: 30 km suits a 600-800 g balloon. The landing point below moves with it."));
         const dect2::SondeEarlyLanding e = dect2::predictSondeLandingAscent(s->track, s->lat, s->lon, s->altM, burstKm * 1000.0);
         if (e.ok) ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.30f, 1), "%s %.4f %.4f: %s", tr("early landing estimate"), e.lat, e.lon, e.text.c_str());
