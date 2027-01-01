@@ -4729,3 +4729,26 @@ Stop the recording first.
 Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.
 Found by its frequency in the airport table. The signal does not send a position.
 Ships, aircraft, radiosondes, stations and radios that were heard, on one map
+Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.
+The scheduler is off in incognito.
+Permanently delete %d file(s) from the trash? This cannot be undone.
+Auto roles marks the fastest radio as the scanner on this screen. The Hunt sweeps with the radio you click Scan on; until then it uses the receiver's radio.
+Watched by a range in the watch list. Edit the list to stop watching it.
+Clear the call log, the MDC-1200 list and the channel activity counts
+No entries read from the file.
+Delete every hit of this log? This cannot be undone.
+Set the transmitter above to a station you can receive: its place, power, height, frequency and bandwidth. Tune to it and press the button. The difference between what you measure and what the model says is your antenna, cable and local noise.
+Set your location first.
+The transmitter stands at your own place: move it to the station you receive.
+Start the receiver on that station first.
+The receiver is tuned to another frequency than the transmitter above.
+This mode shows no signal to noise ratio right now.
+Measure this station
+Too weak to measure: below 3 dB it is mostly noise.
+Too strong to measure: above 45 dB the receiver itself is the limit. Take a more distant station.
+More than 50 dB from the model: check the station's place, power and frequency.
+measured now: %.1f dB
+The receiver is my station: use the measurements
+For coverage of your own receiver. Leave it off when the receiver is somebody else's.
+Near %.4g MHz: %+.1f dB against the model, give or take %.0f dB (%d measured)
+Nothing measured near %.4g MHz yet.

@@ -3,6 +3,7 @@
 
 // Propagation scenario layer: presets, power units, radio noise figures, input checks, the Simple-mode verdict, the link-budget table,
 // sweeps and CSV.
+#include "dect2/prop/site_cal.h"
 #include "dect2/prop/prop_scenario.h"
 #include <cmath>
 #include <cstdio>
@@ -178,6 +179,30 @@ int main() {
         for (size_t i = 0; i < d.muf.size(); i++) { mx = std::max(mx, d.muf[i]); mn = std::min(mn, d.muf[i]); CHECK(d.fot[i] < d.muf[i]); if (d.luf[i] > 0) CHECK(d.luf[i] <= d.muf[i]); }
         CHECK(mx > mn * 1.5);   // the MUF has a day and a night
         CHECK(hfDayCsv(d).find("utc_hour,muf_mhz") == 0);
+    }
+    {   // the receiving station, measured
+        CHECK(readingFault(20, 2) == ReadingFault::TooWeak && readingFault(20, 60) == ReadingFault::TooStrong);
+        CHECK(readingFault(-30, 25) == ReadingFault::BeyondModel && readingFault(30, 20) == ReadingFault::None);
+        std::vector<SiteReading> v;
+        CHECK(!fitSite(v, 100).any());
+        auto add = [&](double f, double off) { SiteReading r; r.fMHz = f; r.predictedDb = 25; r.measuredDb = 25 + off; r.km = 12.5; r.bearing = 90; r.unixSec = 1800000000; r.label = "a|b\nc"; v.push_back(r); };
+        add(100, -9);
+        const SiteFit one = fitSite(v, 100);
+        CHECK(one.used == 1 && one.correctionDb < -5 && one.correctionDb > -9 && one.spreadDb == 8);   // one reading: part of the way
+        add(101, -10); add(99, -8); add(102, -9); add(98, 18);                                          // the last one is odd
+        const SiteFit five = fitSite(v, 100);
+        CHECK(five.used == 5 && std::fabs(five.correctionDb + 8.3) < 1.2 && five.spreadDb < 4);
+        CHECK(!fitSite(v, 1090).any());                                                                 // says nothing about 1 GHz
+        add(430, -20); add(435, -20); add(440, -20);
+        CHECK(fitSite(v, 435).correctionDb < -14 && fitSite(v, 100).correctionDb > -11);                // each band its own
+        const auto back = readingsFromText(readingsToText(v) + "junk|1;2|");
+        CHECK(back.size() == v.size() && back[0].label == "a b c" && back[0].unixSec == 1800000000 && std::fabs(back[0].measuredDb - 16) < 0.01);
+        Scenario s; s.siteDb = -7; s.siteOn = true;
+        const Point a = evaluate(toParams(s), 10, 0);
+        CHECK(budget(toParams(s), a).size() == budget([&] { Scenario n = s; n.siteOn = false; return toParams(n); }(), a).size() + 1);
+        s.siteOn = false;
+        const Point b = evaluate(toParams(s), 10, 0);
+        CHECK(std::fabs(a.snrDb - b.snrDb + 7) < 1e-9 && a.fieldDbuvm == b.fieldDbuvm);
     }
     if (fails) { printf("%d failures\n", fails); return 1; }
     printf("prop_scenario: ok\n");

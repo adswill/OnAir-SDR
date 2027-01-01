@@ -42,6 +42,8 @@ struct Scenario {
     bool hfLegacy = false;                                 // HF: the 3.9 estimate instead of P.533
     double r12 = -1;                                       // HF sunspot number (< 0: from the SFI)
     std::string decodeMode;                                // an OnAir mode id (mode_snr.h): its measured threshold sets SNR and bandwidth
+    bool siteOn = false;                                   // use the measured correction of the receiving station (site_cal.h)
+    double siteDb = 0;                                     // that correction, filled in by the window
     int decodeCondition = 1;                               // 0 white noise, 1 real-world impairments, 2 fading
 };
 

@@ -17260,3 +17260,26 @@ Stop the recording first.	请先停止录制。
 Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.	以该信号自己的模式调谐到它。接收机将离开全频段列表：按“解码视野内全部”即可返回。
 Found by its frequency in the airport table. The signal does not send a position.	根据频率在机场表中找到。该信号不发送位置。
 Ships, aircraft, radiosondes, stations and radios that were heard, on one map	在一张地图上显示收到的船舶、飞机、探空仪、电台和对讲机
+Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	在旋转器上扫描 ±10°，选取最强的 DVB-S/S2 锁定（Ku 或 L 波段）或频谱载波，再将偏移设到所选卫星。请先调到信号附近。
+The scheduler is off in incognito.	无痕模式下计划任务已关闭。
+Permanently delete %d file(s) from the trash? This cannot be undone.	从回收站永久删除 %d 个文件？此操作无法撤销。
+Auto roles marks the fastest radio as the scanner on this screen. The Hunt sweeps with the radio you click Scan on; until then it uses the receiver's radio.	“自动分配角色”会在此页面将最快的电台标记为扫描电台。搜寻使用你点击了“扫描”的电台进行扫频；在此之前使用接收机的电台。
+Watched by a range in the watch list. Edit the list to stop watching it.	由关注列表中的范围关注。要停止关注，请编辑列表。
+Clear the call log, the MDC-1200 list and the channel activity counts	清除呼叫记录、MDC-1200 列表和信道活动计数
+No entries read from the file.	未能从文件中读取任何条目。
+Delete every hit of this log? This cannot be undone.	删除此日志中的所有命中记录？此操作无法撤销。
+Set the transmitter above to a station you can receive: its place, power, height, frequency and bandwidth. Tune to it and press the button. The difference between what you measure and what the model says is your antenna, cable and local noise.	将上方的发射机设为你能接收到的电台：其位置、功率、高度、频率和带宽。调谐到该电台并按下按钮。你的测量值与模型之间的差异即为你的天线、电缆和本地噪声。
+Set your location first.	请先设置你的位置。
+The transmitter stands at your own place: move it to the station you receive.	发射机位于你自己的位置：请将其移到你接收的电台处。
+Start the receiver on that station first.	请先在该电台上启动接收机。
+The receiver is tuned to another frequency than the transmitter above.	接收机调谐的频率与上方发射机不同。
+This mode shows no signal to noise ratio right now.	此模式目前不显示信噪比。
+Measure this station	测量此电台
+Too weak to measure: below 3 dB it is mostly noise.	太弱，无法测量：低于 3 dB 时大部分是噪声。
+Too strong to measure: above 45 dB the receiver itself is the limit. Take a more distant station.	太强，无法测量：高于 45 dB 时受接收机自身限制。请选择更远的电台。
+More than 50 dB from the model: check the station's place, power and frequency.	与模型相差超过 50 dB：请检查电台的位置、功率和频率。
+measured now: %.1f dB	当前测量值：%.1f dB
+The receiver is my station: use the measurements	接收机是我的电台：使用测量结果
+For coverage of your own receiver. Leave it off when the receiver is somebody else's.	用于计算你自己接收机的覆盖范围。如果接收机属于他人，请勿勾选。
+Near %.4g MHz: %+.1f dB against the model, give or take %.0f dB (%d measured)	%.4g MHz 附近：相对模型 %+.1f dB，误差约 %.0f dB（已测 %d 次）
+Nothing measured near %.4g MHz yet.	%.4g MHz 附近尚无测量结果。

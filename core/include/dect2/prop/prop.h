@@ -75,6 +75,7 @@ struct Params {
     double deltaN = 45, n0 = 325;            // refractivity lapse rate (N/km) and sea-level refractivity (P.453 maps; 45 / 325 typical)
     double seaFraction = -1;                 // fraction of the path over water (< 0: 1 for Ground::Sea, else 0)
     bool hfLegacy = false;                   // HF skywave: the 3.9 one-layer estimate instead of P.533 / P.1239
+    double siteDb = 0;                       // the receiving station, measured: added to the received level (site_cal.h)
     double r12 = -1;                         // HF: 12-month smoothed sunspot number (< 0: from the SFI, ITU-R P.371)
 };
 double eirpDbw(const Params& p);             // txPowerDbw + txGainDbi - txFeederDb (the pattern peak)

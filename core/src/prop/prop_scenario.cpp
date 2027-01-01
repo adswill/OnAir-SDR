@@ -124,6 +124,7 @@ Params toParams(const Scenario& s, const Terrain* terrain, const AntennaPattern*
     p.timePct = clampd(s.timePct, 1, 50); p.locPct = clampd(s.locPct, 1, 99); p.sigmaLocDb = std::max(0.0, s.sigmaLocDb);
     p.deltaN = clampd(s.deltaN, 0, 150); p.n0 = clampd(s.n0, 250, 450);
     p.hfLegacy = s.hfLegacy; p.r12 = s.r12;
+    p.siteDb = s.siteOn ? clampd(s.siteDb, -50, 50) : 0;
     if (!s.decodeMode.empty()) {   // "will mode X decode here?": the measured threshold and its bandwidth replace the typed values
         if (const ModeSnr* m = findModeThreshold(s.decodeMode)) { p.bandwidthHz = m->bwHz; p.requiredSnrDb = modeRequiredSnrDb(*m, s.decodeCondition); }
     }
@@ -297,6 +298,7 @@ std::vector<BudgetRow> budget(const Params& p, const Point& q) {
     v.push_back({"Polarisation mismatch", -q.polDb, "dB", "Crossed linear antennas lose about 20 dB, linear to circular 3 dB. On HF the ionosphere mixes polarisation (in the excess loss)."});
     v.push_back({"Total path loss", -q.pathLossDb, "dB", "The sum of the losses above (basic transmission loss).", true});
     v.push_back({"RX antenna gain", p.rxGainDbi, "dBi", "Gain of the receive antenna toward the transmitter."});
+    if (p.siteDb != 0) v.push_back({"Your station, measured", p.siteDb, "dB", "How much better or worse your station receives than the model says, from the stations you measured (Receiver and radio)."});
     v.push_back({"Received power (antenna)", q.rxDbm, "dBm", fmt("EIRP - path loss + RX gain, at the antenna terminals: %.3g uV into 50 ohms.", dbmToUv50(q.rxDbm)), true});
     v.push_back({"Field strength", q.fieldDbuvm, "dBuV/m", "E = Pr - Gr + 20 log10 f(MHz) + 77.2 (the usual broadcast planning unit)."});
     v.push_back({"External noise Fa", q.faDb, "dB", "Man-made (by environment), galactic and atmospheric noise in dB above kTB (ITU-R P.372, simplified); 0 dB = 290 K."});

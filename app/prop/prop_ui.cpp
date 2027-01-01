@@ -98,6 +98,7 @@ template <class F> void visit(pr::Scenario& s, F&& f) {
     f("now", s.useNow); f("y", s.year); f("mo", s.month); f("d", s.day); f("h", s.hour); f("mi", s.minute);
     f("tpct", s.timePct); f("lpct", s.locPct); f("sigl", s.sigmaLocDb); f("dn", s.deltaN); f("n0", s.n0);   // 4.0
     f("hfleg", s.hfLegacy); f("r12", s.r12); f("dmode", s.decodeMode); f("dcond", s.decodeCondition);
+    f("siteon", s.siteOn);
 }
 
 std::string keyOf(pr::Scenario s) {
@@ -210,6 +211,7 @@ void load(App&) {
     S.resolution = std::clamp((int)pf.getI("prop_res", 1), 0, 2);
     S.hfChartKm = pf.getD("prop_hfkm", 1000);
     S.budgetKm = pf.getD("prop_bkm", 10);
+    S.site = pr::readingsFromText(pf.getS("prop_site", ""));
     const std::string tf = pf.getS("prop_terrain", "");
     for (size_t a = 0; a < tf.size();) {
         size_t b = tf.find('\n', a);
@@ -297,8 +299,8 @@ std::string jobKey() {
     std::string k = keyOf(S.sc[0]);
     if (cmp) k += "#" + keyOf(S.sc[1]);
     char b[200];
-    snprintf(b, sizeof b, "#%d%d%d%p%p%p%.6g,%.6g", S.advanced, cmp, S.resolution, (const void*)S.terrain.get(), (const void*)S.pattern[0].get(),
-             (const void*)S.pattern[1].get(), S.hfChartKm, S.budgetKm);
+    snprintf(b, sizeof b, "#%d%d%d%p%p%p%.6g,%.6g,%.2f,%.2f", S.advanced, cmp, S.resolution, (const void*)S.terrain.get(), (const void*)S.pattern[0].get(),
+             (const void*)S.pattern[1].get(), S.hfChartKm, S.budgetKm, S.sc[0].siteDb, S.sc[1].siteDb);
     k += b;
     double la, lo; std::string lab;
     if (receiverPoint(la, lo, lab)) { snprintf(b, sizeof b, "#%.5f,%.5f", la, lo); k += b; }   // the sweeps point toward it; HF ranges by bearing
@@ -337,6 +339,7 @@ void startJob() {
 void schedule() {
     State& S = st();
     const int count = S.advanced && S.compare ? 2 : 1;
+    for (pr::Scenario& s : S.sc) s.siteDb = S.advanced && s.siteOn ? pr::fitSite(S.site, s.fMHz).correctionDb : 0;
     for (int i = 0; i < count; i++) if (pr::hasErrors(pr::validate(S.sc[i]))) return;   // nothing to compute until the inputs make sense
     const std::string k = jobKey();
     if (k == S.lastKey) return;
@@ -598,6 +601,7 @@ void mapView(App&, float reserveBelow) {
     ImGui::Dummy(ImVec2(0, 0));
 }
 
+void saveSite() { plat::prefs().setS("prop_site", pr::readingsToText(st().site)); plat::prefs().flush(); }
 void loadPatternFor(int i) { loadPattern(i); }
 void reloadTerrain() { loadTerrainFiles(); }
 void placeRowUi() { placeRow(); }

@@ -557,7 +557,8 @@ Point evalPath(const Params& p, double distKm, double brg, double rxLat, double 
     }
     o.eirpDbw = p.txPowerDbw + o.txGainDbi - p.txFeederDb;
     o.rxDbm = p.txPowerDbw + 30.0 + rxRel + p.rxGainDbi;
-    o.fieldDbuvm = fieldDbuvm(o.rxDbm, f, p.rxGainDbi);
+    o.fieldDbuvm = fieldDbuvm(o.rxDbm, f, p.rxGainDbi);   // the field is the model's: the correction belongs to the station in it
+    o.rxDbm += p.siteDb;
     double fa = std::pow(10.0, manMadeFa(f, p.env) / 10) + std::pow(10.0, galacticFa(f) / 10);
     if (p.atmosphericNoise) fa += std::pow(10.0, atmosphericFa(f, rxLat, rxLon, p.year, p.month, p.day, p.utcHour) / 10);
     o.faDb = std::max(0.0, 10 * std::log10(fa));   // never below 290 K: the antenna also sees the warm ground

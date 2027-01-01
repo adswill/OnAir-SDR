@@ -10,6 +10,8 @@
 #include "prop_internal.h"
 #include "../gfx/plot.h"
 #include "../platform/platform.h"
+#include "../ui/ui2_internal.h"
+#include "dect2/common/time_fmt.h"
 #include "dect2/common/u8file.h"
 #include "dect2/prop/sat_link.h"
 #include <algorithm>
@@ -24,7 +26,7 @@ namespace {
 
 const char* kPol = "vertical\0horizontal\0circular (right)\0circular (left)\0";
 
-void section(const char* title, bool open, void (*body)(State&, pr::Scenario&)) {
+template <class F> void section(const char* title, bool open, F&& body) {
     if (typo::collapsingHeader(title, open ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
         ImGui::PushID(title);
         body(st(), cur());
@@ -207,6 +209,70 @@ void rxSection(State& S, pr::Scenario& s) {
     ImGui::TextDisabled(tr("Chain noise figure %.1f dB. Radio alone: noise %.1f dBm, sensitivity %.1f dBm (%.3g uV) for %.0f dB SNR."), nf, floorR,
                         floorR + s.requiredSnrDb, pr::dbmToUv50(floorR + s.requiredSnrDb), s.requiredSnrDb);
     helpMark("Sensitivity = kTB + noise figure + required SNR, before the outside noise. The link budget adds the man-made, galactic and atmospheric noise at the antenna.");
+}
+
+// Receive a station whose place and power are known: what the receiver measures against what the model says is the error of everything at this end.
+void siteSection(App& a, State& S, pr::Scenario& s) {
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextDisabled("%s", tr("Set the transmitter above to a station you can receive: its place, power, height, frequency and bandwidth. Tune to it and press the button. "
+                                 "The difference between what you measure and what the model says is your antenna, cable and local noise."));
+    ImGui::PopTextWrapPos();
+    double la = 0, lo = 0;
+    float snr = 0;
+    receiverLocation(la, lo);
+    const double off = std::fabs(a.freqMhz - s.fMHz);
+    const char* why = nullptr;
+    if (!receiverLocationSet()) why = N_("Set your location first.");
+    else if (pr::greatCircleKm(s.txLat, s.txLon, la, lo) < 0.1) why = N_("The transmitter stands at your own place: move it to the station you receive.");
+    else if (!a.engine.running()) why = N_("Start the receiver on that station first.");
+    else if (off > std::max(0.02 * std::min(1.0, s.fMHz / 50), s.bandwidthHz / 1e6)) why = N_("The receiver is tuned to another frequency than the transmitter above.");
+    else if (!signalSnr(a, snr)) why = N_("This mode shows no signal to noise ratio right now.");
+    ImGui::BeginDisabled(why != nullptr);
+    if (ImGui::Button(tr("Measure this station"))) {
+        pr::Scenario plain = s;
+        plain.siteOn = false;
+        const pr::Params p = pr::toParams(plain, S.terrain.get(), S.pattern[S.editing].get());
+        pr::SiteReading r;
+        r.fMHz = s.fMHz; r.measuredDb = snr; r.predictedDb = pr::evaluateAt(p, la, lo).snrDb;
+        r.km = pr::greatCircleKm(s.txLat, s.txLon, la, lo); r.bearing = pr::bearingDeg(la, lo, s.txLat, s.txLon);
+        r.unixSec = (long long)std::time(nullptr);
+        switch (pr::readingFault(r.predictedDb, r.measuredDb)) {
+            case pr::ReadingFault::None: S.site.push_back(r); saveSite(); s.siteOn = true; S.siteMsg.clear(); break;
+            case pr::ReadingFault::TooWeak: S.siteMsg = N_("Too weak to measure: below 3 dB it is mostly noise."); break;
+            case pr::ReadingFault::TooStrong: S.siteMsg = N_("Too strong to measure: above 45 dB the receiver itself is the limit. Take a more distant station."); break;
+            case pr::ReadingFault::BeyondModel: S.siteMsg = N_("More than 50 dB from the model: check the station's place, power and frequency."); break;
+        }
+    }
+    ImGui::EndDisabled();
+    if (why) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(why)); }
+    else { ImGui::SameLine(); ImGui::TextDisabled(tr("measured now: %.1f dB"), snr); }
+    if (!S.siteMsg.empty()) ImGui::TextColored(pal::warnAmber(), "%s", tr(S.siteMsg.c_str()));
+    if (S.site.empty()) return;
+    ImGui::Checkbox(tr("The receiver is my station: use the measurements"), &s.siteOn);
+    ImGui::SetItemTooltip("%s", tr("For coverage of your own receiver. Leave it off when the receiver is somebody else's."));
+    const pr::SiteFit f = pr::fitSite(S.site, s.fMHz);
+    if (f.any()) ImGui::Text(tr("Near %.4g MHz: %+.1f dB against the model, give or take %.0f dB (%d measured)"), s.fMHz, f.correctionDb, f.spreadDb, f.used);
+    else ImGui::TextDisabled(tr("Nothing measured near %.4g MHz yet."), s.fMHz);
+    if (ImGui::BeginTable("##propsite", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn("km"); ImGui::TableSetupColumn(tr("Model")); ImGui::TableSetupColumn(tr("Measured"));
+        ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn("##del");
+        ImGui::TableHeadersRow();
+        int del = -1;
+        for (int i = 0; i < (int)S.site.size(); i++) {
+            const pr::SiteReading& r = S.site[(size_t)i];
+            ImGui::PushID(i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::Text("%.4f", r.fMHz);
+            ImGui::TableNextColumn(); ImGui::Text("%.1f", r.km);
+            ImGui::TableNextColumn(); ImGui::Text("%.1f dB", r.predictedDb);
+            ImGui::TableNextColumn(); ImGui::Text("%.1f dB", r.measuredDb);
+            ImGui::TableNextColumn(); ImGui::TextDisabled("%s", dect2::timefmt::format(r.unixSec, dect2::timefmt::zone(), dect2::timefmt::Style::DateClockMin, false).c_str());
+            ImGui::TableNextColumn(); if (ImGui::SmallButton(tr("Delete"))) del = i;
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        if (del >= 0) { S.site.erase(S.site.begin() + del); saveSite(); }
+    }
 }
 
 void pathSection(State& S, pr::Scenario& s) {
@@ -707,7 +773,7 @@ void modelsTab(const Result& r) {
 
 } // namespace
 
-void advancedInputs(App&) {
+void advancedInputs(App& a) {
     State& S = st();
     if (S.compare) {
         for (int i = 0; i < 2; i++) {
@@ -733,6 +799,7 @@ void advancedInputs(App&) {
     section("Transmitter", true, txSection);
     section("Signal", true, signalSection);
     section("Receiver and radio", true, rxSection);
+    section("Your station, measured", false, [&](State& st2, pr::Scenario& s) { siteSection(a, st2, s); });
     section("Path and surroundings", false, pathSection);
     section("Statistics and climate (30 MHz and up)", false, statsSection);
     section("Ionosphere and time (HF)", cur().fMHz < 30, ionoSection);

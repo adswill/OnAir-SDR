@@ -8,6 +8,7 @@
 #include "dect2/prop/prop.h"
 #include "dect2/prop/prop_scenario.h"
 #include "dect2/prop/prop_terrain.h"
+#include "dect2/prop/site_cal.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -67,6 +68,8 @@ struct State {
     bool havePoint = false; double pLat = 0, pLon = 0;   // the receiver / probe point (a map click)
     bool placingTx = false;                  // the next map click moves the transmitter
     char coordBuf[96] = "";
+    std::vector<pr::SiteReading> site;       // real stations measured with this receiver (Advanced > Your station, measured)
+    std::string siteMsg;
     std::string msg;
     std::string csvMsg;
     float labelCol = 0;                      // numField / enumCombo: x of the input after the label (0: right after it)
@@ -98,6 +101,7 @@ void mapView(App& a, float reserveBelow);    // the shared map with the coverage
 void issuesUi(const pr::Scenario& s);        // the input checks of a scenario, red / amber / grey
 void loadPatternFor(int i);                  // (re)read scenario i's antenna pattern file
 void reloadTerrain();                        // (re)read S.terrainFiles
+void saveSite();                             // keeps S.site
 void placeRowUi();                           // the transmitter position row (my location, place on the map, typed position)
 
 // prop_adv.cpp
