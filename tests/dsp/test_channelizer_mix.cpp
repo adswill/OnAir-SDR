@@ -64,7 +64,7 @@ int main() {
     {   // table mixer against a double phasor
         const double shift = 300000 + 37.5;
         Channelizer ch; ch.configure(rate, 48e3, shift, 12500);
-        RationalResampler ref; ref.configure(rate, 48e3, nullptr, 12500);
+        Channelizer ref; ref.configure(rate, 48e3, 0, 12500);   // shift 0: its mixer does nothing, the same filters
         std::vector<cf32> o1, o2, mix(x.size());
         const std::complex<double> st = std::polar(1.0, -2 * M_PI * shift / rate);
         std::complex<double> p(1, 0);
@@ -95,6 +95,44 @@ int main() {
         const double edge = gainDb(4000);
         printf("      channel filter at %.2f Msps: %.2f dB at the channel edge, at most %.0f dB outside\n", fs / 1e6, edge, worst);
         check(edge > -0.5 && worst < -55, "Channelizer: a flat channel, and nothing from outside in it");
+    }
+    // A narrow channel out of a wide capture goes down in two steps: the same samples at the same times as the one steep filter gives, nothing folded in
+    // from anywhere in the capture, whatever the block size
+    for (double fs : {2.4e6, 2.048e6, 1e6, 10e6}) for (double out : {12e3, 48e3}) {
+        const double occ = out == 12e3 ? 10e3 : 12.5e3;
+        std::mt19937 rng(9);
+        std::normal_distribution<float> nd(0.f, 0.1f);
+        std::vector<cf32> v((size_t)(fs * 0.1)), a, b, c;
+        for (size_t i = 0; i < v.size(); i++) {                             // three tones inside the channel
+            std::complex<double> q = 0;
+            for (double hz : {-0.45 * occ, 0.1 * occ, 0.4 * occ}) q += std::polar(0.2, 2 * M_PI * hz * (double)i / fs);
+            v[i] = cf32(q);
+        }
+        Channelizer two; two.configure(fs, out, 0, occ); two.process(v.data(), v.size(), a);
+        RationalResampler one; one.configure(fs, out, nullptr, occ); one.process(v.data(), v.size(), b);
+        Channelizer odd; odd.configure(fs, out, 0, occ);
+        for (size_t i = 0; i < v.size();) { const size_t n = std::min<size_t>(v.size() - i, 1 + rng() % 700); odd.process(v.data() + i, n, c); i += n; }
+        double e = 0, pw = 0;
+        const size_t m = std::min(a.size(), b.size());
+        for (size_t i = m / 4; i < m * 3 / 4; i++) { e += std::norm(a[i] - b[i]); pw += std::norm(b[i]); }
+        const double errDb = 10 * std::log10(e / pw + 1e-20);
+        bool same = a.size() >= c.size() && a.size() - c.size() < 50;
+        for (size_t i = 0; same && i < c.size(); i++) same = std::abs(a[i] - c[i]) < 1e-6f;
+        double worst = -200, at = 0;
+        for (int t = 0; t < 400; t++) {                                     // (every eighth of them on an edge of the first step's folds)
+            double hz = (rng() % 2 ? 1 : -1) * (out - 0.5 * occ + (0.5 * fs - out) * (rng() % 100000) / 1e5);
+            if (t % 8 == 0) hz = std::round(hz / out) * out + 0.5 * occ;
+            if (std::abs(hz) < out - 0.5 * occ || std::abs(hz) > 0.5 * fs) continue;
+            std::vector<cf32> y, x1((size_t)(fs * 0.012));
+            for (size_t i = 0; i < x1.size(); i++) x1[i] = cf32(std::polar(1.0, 2 * M_PI * std::fmod(hz * (double)i / fs, 1.0)));
+            Channelizer ch; ch.configure(fs, out, 0, occ); ch.process(x1.data(), x1.size(), y);
+            double p = 0; size_t n = 0;
+            for (size_t i = y.size() * 2 / 5; i < y.size() * 3 / 5; i++, n++) p += std::norm(y[i]);
+            const double g = 10 * std::log10(p / (double)std::max<size_t>(1, n) + 1e-20);
+            if (g > worst) { worst = g; at = hz; }
+        }
+        printf("      %.3f Msps to %.0f kHz: %.1f dB from the one-step filter, at most %.1f dB from outside (%.0f Hz)\n", fs / 1e6, out / 1e3, errDb, worst, at);
+        check(errDb < -55 && m > 0 && same && worst < -60, "Channelizer: two steps give what one gave");
     }
     {   // the finder in odd block sizes
         CarrierCfg cfg; cfg.stepHz = 12500; cfg.debounceSec = 0.05;

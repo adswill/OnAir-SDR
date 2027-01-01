@@ -139,6 +139,15 @@ private:
     double phRe_ = 1, phIm_ = 0, stepRe_ = 1, stepIm_ = 0;
     size_t pos_ = 0;
     void fillTable();   // the mixer's steps for shift_
+    // A narrow carrier out of a wide capture: first down to a rate a few times the carrier's with a short filter, then the exact ratio with the steep
+    // one. In one step the steep filter ran at the capture's rate: 9,550 taps for a 10 kHz carrier at 2.4 Msps. 1 = one step.
+    int preD_ = 1;
+    size_t preAt_ = 0;                                     // the first input sample of the next output in preRe_ / preIm_
+    std::vector<float> preH_, preRe_, preIm_, preOr_, preOi_;
+    std::vector<cf32> pre_;
+    void planPre(double occupiedHz);
+    void resetPre();
+    void decimatePre(size_t n);                            // mix_ -> pre_
 };
 
 } // namespace dect2

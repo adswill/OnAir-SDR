@@ -4,6 +4,8 @@
 // Carrier finder and channelizer: see carrierfind.h.
 #include "dect2/dsp/carrierfind.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/dsp_compat.h"
+#include "dect2/common/window.h"
 #include <algorithm>
 #include <cmath>
 
@@ -257,7 +259,67 @@ bool Channelizer::configure(double inRate, double outRate, double shiftHz, doubl
     inRate_ = inRate; outRate_ = outRate; shift_ = shiftHz;
     fillTable();
     phRe_ = 1; phIm_ = 0; pos_ = 0;
-    return rs_.configure(inRate, outRate, nullptr, occupiedHz);
+    if (!rs_.configure(inRate, outRate, nullptr, occupiedHz)) { preD_ = 1; return false; }
+    planPre(occupiedHz);
+    return preD_ == 1 || rs_.configure(inRate / preD_, outRate, nullptr, occupiedHz);
+}
+
+// The split with the fewest multiplications, when it saves a third or more. The first step divides the M of the ratio L / M, so the second keeps its L
+// phases and the output rate is the same to the last digit.
+void Channelizer::planPre(double occupiedHz) {
+    preD_ = 1;
+    if (!(occupiedHz > 0 && occupiedHz < outRate_ && outRate_ < inRate_)) return;
+    constexpr double kAtten = 80.0;                        // dB, of what the first step folds: 15 below what the second lets through
+    auto steep = [&](double rate) { return (65.0 - 7.95) / (14.36 * (outRate_ - occupiedHz) / rate) + 1; };   // as RationalResampler::configure
+    auto first = [&](int d) { return (kAtten - 7.95) / (14.36 * (inRate_ / d - occupiedHz) / inRate_) + 1; };
+    double best = 0.67 * steep(inRate_) * outRate_;
+    for (int d = 2; d <= rs_.M() / 2; d++) {
+        const double rate = inRate_ / d;
+        if (rs_.M() % d || rate < 1.5 * outRate_) continue;
+        const double cost = first(d) * rate + std::max(16.0, steep(rate)) * outRate_;
+        if (cost < best) { best = cost; preD_ = d; }
+    }
+    if (preD_ == 1) return;
+    const int n = std::max(9, ((int)std::ceil(first(preD_)) + 8) / 8 * 8 + 1), m = n / 2;   // odd: a centre tap, so the output keeps the input's time
+    const double fc = 0.5 / preD_, beta = 0.1102 * (kAtten - 8.7), i0 = window::besselI0(beta);      // cycles per input sample: midway between the edges
+    preH_.resize((size_t)n);
+    double sum = 0;
+    for (int i = 0; i < n; i++) {
+        const double x = i - m, r = x / (m + 1);
+        const double h = (i == m ? 2 * fc : std::sin(2 * M_PI * fc * x) / (M_PI * x)) * window::besselI0(beta * std::sqrt(1 - r * r)) / i0;
+        preH_[(size_t)i] = (float)h; sum += h;
+    }
+    for (auto& v : preH_) v = (float)(v / sum);
+    resetPre();
+}
+
+void Channelizer::resetPre() {
+    preRe_.assign(preD_ > 1 ? preH_.size() / 2 : 0, 0.f);  // the first output sits on the first sample, as the resampler's does
+    preIm_ = preRe_;
+    preAt_ = 0;
+}
+
+void Channelizer::decimatePre(size_t n) {
+    if (preAt_ > 0) {                                      // (a large decimation with small blocks: the next output may lie beyond what is here)
+        const size_t k = std::min(preAt_, preRe_.size());
+        preRe_.erase(preRe_.begin(), preRe_.begin() + (std::ptrdiff_t)k);
+        preIm_.erase(preIm_.begin(), preIm_.begin() + (std::ptrdiff_t)k);
+        preAt_ -= k;
+    }
+    const size_t old = preRe_.size(), nt = preH_.size();
+    preRe_.resize(old + n); preIm_.resize(old + n);
+    float* __restrict r = preRe_.data() + old;
+    float* __restrict i = preIm_.data() + old;
+    const float* __restrict in = reinterpret_cast<const float*>(mix_.data());
+    for (size_t k = 0; k < n; k++) { r[k] = in[2 * k]; i[k] = in[2 * k + 1]; }
+    pre_.clear();
+    if (preRe_.size() < preAt_ + nt) return;
+    const size_t m = (preRe_.size() - preAt_ - nt) / (size_t)preD_ + 1;
+    preOr_.resize(m); preOi_.resize(m); pre_.resize(m);
+    desamp(preRe_.data() + preAt_, preD_, preH_.data(), preOr_.data(), (int)m, (int)nt);
+    desamp(preIm_.data() + preAt_, preD_, preH_.data(), preOi_.data(), (int)m, (int)nt);
+    for (size_t k = 0; k < m; k++) pre_[k] = cf32(preOr_[k], preOi_[k]);
+    preAt_ += m * (size_t)preD_;
 }
 
 void Channelizer::setShift(double hz) {
@@ -271,7 +333,7 @@ void Channelizer::setShift(double hz) {
     fillTable();
 }
 
-void Channelizer::reset() { rs_.reset(); phRe_ = 1; phIm_ = 0; pos_ = 0; }
+void Channelizer::reset() { rs_.reset(); resetPre(); phRe_ = 1; phIm_ = 0; pos_ = 0; }
 
 void Channelizer::process(const cf32* x, size_t n, std::vector<cf32>& out) {
     if (!n) return;
@@ -301,7 +363,9 @@ void Channelizer::process(const cf32* x, size_t n, std::vector<cf32>& out) {
             }
         }
     }
-    rs_.process(mix_.data(), n, out);
+    if (preD_ == 1) { rs_.process(mix_.data(), n, out); return; }
+    decimatePre(n);
+    rs_.process(pre_.data(), pre_.size(), out);
 }
 
 } // namespace dect2
