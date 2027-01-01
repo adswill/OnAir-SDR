@@ -4,6 +4,7 @@
 // Presets: serialisation round trip, forward-compatible unknown fields, secrets and location left out, validation, radio-compatible
 // apply, the store (names, rename, delete, favourites, recents, default), the file and the built-ins.
 #include "dect2/presets/preset.h"
+#include "../../app/state/preset_mode.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -148,6 +149,17 @@ int main() {
         }
         CHECK(suggestedFileName(sample()) == "My FM.onairpreset");
         Preset w; w.name = "a/b:c"; CHECK(suggestedFileName(w) == "a_b_c.onairpreset");
+    }
+    {   // which mode a preset is for: Recent and Favourites switch to it
+        using presetsapp::presetFits; using presetsapp::plainModeKey;
+        CHECK(presetFits("adsb", "adsb", "") && !presetFits("adsb", "fm", ""));
+        CHECK(presetFits("ft8", "hfdig", "ft8") && !presetFits("ft8", "hfdig", "wspr"));   // a starter preset of a protocol entry
+        CHECK(presetFits("hfdig", "hfdig", "wspr") && presetFits("srs41", "sonde", ""));
+        int fam = -1, st = 0;
+        CHECK(plainModeKey("dvbt", fam, st) && fam == 0 && st == 2);
+        CHECK(plainModeKey("dvbt2", fam, st) && fam == 0 && st == 1);
+        CHECK(plainModeKey("dab", fam, st) && fam == 2 && st == -1);
+        CHECK(!plainModeKey("adsb", fam, st));
     }
     std::printf(fails ? "%d FAILED\n" : "presets: all passed\n", fails);
     return fails ? 1 : 0;

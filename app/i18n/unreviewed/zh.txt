@@ -4710,3 +4710,4 @@ Delete every signal of this log? This cannot be undone.
 Every signal found while everything in view is decoded stays here, also after it went silent.
 Not needed with Whole span on: every channel is decoded at the same time.
  (test protocol)	 (测试协议)
+The preset's mode could not be opened (a recording keeps the mode)
