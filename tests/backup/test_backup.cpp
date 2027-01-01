@@ -326,6 +326,10 @@ static void testRestorePrefs() {
     // View > Controls, every key save() of app/ui/input_map.cpp writes: harmless, restored together
     for (const char* k : {"ctlKeys", "ctlModeKeys", "ctlWhSpec", "ctlWhWf", "ctlStep", "ctlKnobStep", "ctlNotch"}) CHECK(prefRestorePolicy(k, 'I', false) == PrefPolicy::Allow);
     CHECK(prefRestorePolicy("channel", 'C', false) == PrefPolicy::Allow);
+    // a setting of RX 2-4 is judged like receiver 1's
+    for (const char* k : {"rx2_wfMin", "rx3_specMax", "rx4_genGain"}) CHECK(prefRestorePolicy(k, 'D', false) == PrefPolicy::Allow);
+    for (const char* k : {"rx2_apiOn", "rx9_wfMin", "rx2_a_brand_new_key", "rx2_"}) CHECK(prefRestorePolicy(k, 'S', false) == PrefPolicy::Confirm);
+    CHECK(prefRestorePolicy("rx2_apiToken", 'S', false) == PrefPolicy::Never);
     // the passphrase block never applies silently, even for a harmless name
     CHECK(prefRestorePolicy("wfMin", 'D', true) == PrefPolicy::Confirm && prefRestorePolicy("ham.up.qrzKey", 'S', true) == PrefPolicy::Confirm);
     std::vector<PrefItem> in = {{"wfMin", 'D', "1"}, {"apiOn", 'B', "1"}, {"apiToken", 'S', "x"}, {"mapServer", 'S', "http://evil"}, {"channel", 'C', "1|1|a|b|0|0|0"}};
