@@ -43,6 +43,13 @@ int main() {
     CHECK(csv.rfind("talkgroup,private,frequency_mhz,slot", 0) == 0);
     CHECK(csv.find("\n9,0,445.98750,1,2,5.0,2,1000,1012\n") != std::string::npos);
     CHECK(csv.find("\n77,0,445.98750,2,1,1.0,1,1000,1001\n") != std::string::npos);
+    // Clear: the calls still in the log do not return, a later one counts as usual
+    L.clear();
+    L.add(log, centre, 1200);
+    L.add(l2, centre, 1200);
+    CHECK(L.size() == 0);
+    L.add({call(1, -12500, 1, 20.0, 21.0, 100, 9)}, centre, 1201);
+    CHECK(L.size() == 1 && L.rows()[0]->calls == 1);
     if (fails) { printf("test_dmr_tgfreq: %d failure(s)\n", fails); return 1; }
     printf("test_dmr_tgfreq: all checks passed\n");
     return 0;
