@@ -775,6 +775,7 @@ void DmrReceiver::setSilent(bool s) { p_->silent = s; }
 void DmrReceiver::setChannelHz(double hz) { p_->channel.set(hz); }
 void DmrReceiver::setVoiceMonitor(voice::Monitor* m) { p_->monSet = m; }
 void DmrReceiver::setVoiceFilter(std::function<bool(const voice::CallInfo&)> cb) { p_->filter = std::move(cb); }
+int DmrReceiver::listenSlot() const { return p_->listenSlot; }
 void DmrReceiver::setListenSlot(int s) { p_->listenSlot = s == 1 || s == 2 ? s : 0; }
 uint64_t DmrReceiver::encryptedBurstsSkipped() const { return p_->encryptedSkipped; }
 void DmrReceiver::setAudioTap(std::function<void(const float*, const float*, size_t)> cb) { std::lock_guard<std::mutex> lk(p_->cbMu); p_->tap = std::move(cb); }

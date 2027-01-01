@@ -5,6 +5,8 @@
 // engine's bank. All signals are simulated (drm_gen): no wide recording of real DRM on hand.
 #include "../data/drm/testkit.h"
 #include "dect2/drm/drm_find.h"
+#include "dect2/drm/drm_gen.h"
+#include "dect2/drm/drm_rx.h"
 #include "dect2/engine/wide_bank.h"
 #include "dect2/engine/wide_modes.h"
 #include "dect2/t2/t2rx.h"
@@ -100,6 +102,36 @@ int main() {
         CHECK(w.telemetry(11, t, seq), "telemetry");
         int locked = 0; for (const auto& r : t.wide) { printf("carrier %+.0f state %d %s\n", r.hz - 7000000, r.state, r.info.c_str()); if (r.state == 2) locked++; }
         CHECK(locked == 2, "both locked: %d", locked);
+    }
+    {   // one station with two audio services and Journaline: the screen's choices reach its receiver in the bank
+        DrmTxConfig tc; tc.occupancy = 5;   // 20 kHz: room for everything
+        tc.label = "FIRST"; tc.audio2.on = true; tc.audio2.label = "SECOND";
+        tc.dataApp = 0x44A; tc.dataPackets = 2; tc.dataSource = makeDrmJournalineSource("News\n# First page\nSome text\n");
+        SynthConfig sc; sc.mode = 12; sc.snrDb = 60;
+        std::shared_ptr<ModeSynth> syn = makeDrmSynth(tc, sc, rate);
+        CHECK(syn != nullptr && tc.dataSource != nullptr, "the two-service station");
+        if (!syn) return testSummary("drm_find");
+        std::vector<Emitter> em; em.push_back({[syn](cf32* o, size_t n) { syn->generate(o, n); }, -60000, 0.1});
+        WideModes w; w.setCenterHz(7000000); w.configure(11, rate, 0);
+        w.setDrmChannelFilterHz(12000);
+        WideTuning tun; tun.cpuBudget = 0; w.setTuning(tun);
+        const auto x = span(em, rate, 30, 0.0015, 6);
+        uint64_t seq = 0; RxTelemetry t;
+        const auto shown = [&] { w.telemetry(11, t, seq); for (const auto& c : t.wide) if (c.selected) return c.id; return 0; };
+        size_t i = 0;
+        const auto play = [&](double until) { for (; i < x.size() && (double)i < until * rate; i += 32768) w.feed(11, x.data() + i, std::min<size_t>(32768, x.size() - i)); };
+        play(18);
+        int carrier = shown();
+        CHECK(carrier > 0 && w.carrierSettings(11, carrier) == "filter 12000 Hz", "the channel filter of the carrier %d: %s", carrier, w.carrierSettings(11, carrier).c_str());
+        int second = -1;
+        for (const auto& s : t.drm.services) { printf("service %d %s\n", s.shortId, s.label.c_str()); if (s.audio && s.label == "SECOND") second = s.shortId; }
+        CHECK(second > 0 && t.drm.serviceAudioSelected == 0, "the first service plays by itself: %d (the second is %d)", t.drm.serviceAudioSelected, second);
+        bool pages = false;
+        w.withDrmCarrier(carrier, [&](DrmReceiver& r) { pages = r.hasJournaline() && r.journaline().stats().groups > 0; r.selectService(second); return true; });
+        CHECK(pages, "the station's Journaline pages are in its own receiver");
+        play(30);
+        carrier = shown();
+        CHECK(t.drm.serviceAudioSelected == second, "the picked service plays: %d, want %d", t.drm.serviceAudioSelected, second);
     }
     return testSummary("drm_find");
 }

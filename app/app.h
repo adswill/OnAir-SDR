@@ -86,6 +86,19 @@ using namespace dect2;
 #include "gfx/density.h"
 #include "gfx/zoom_detail.h"
 #include "vfo/vfo_state.h"
+#include "state/wide_sync.h"
+#include "drm/drm_service_pick.h"
+#include <climits>
+#include <cstdint>
+
+// What the FM screen last sent to its receiver's own engine (fmHistory)
+struct FmSent {
+    uint64_t seq = 0;
+    bool running = false, mute = false, scan = false;
+    float vol = -1;
+    int de = 0, width = -1, stereo = -1, bw = -1, sq = -1, tone = INT_MIN;
+    long region = -1;
+};
 
 extern std::string gForceTab;
 extern bool gSpectrumInShell;   // the Unified layout draws the spectrum and waterfall itself: a mode's tab must not draw a second one
@@ -364,6 +377,9 @@ struct App {
     uint64_t wideFamMaskHi[2] = {0, 0};   // the same for families 64-127 and 128-191 (wideFamOn / setWideFam read and write all three)
     dect2::WideTuning wideTuning;         // the whole-span detector's settings (the carriers table's settings button)
     bool wideTuningDirty = true;          // sent to the engine at the next frame
+    FmSent fmSent;            // what this receiver's engine was last told (fmHistory)
+    WideSyncState wideSent;   // what this receiver's engine was last told (wideSync)
+    drmpick::Receiver drmPick;   // the DRM services picked on this receiver
     int wideSel = 0;          // the carrier the sound and the detail follow (0: the best locked one)
     bool mtvOn = false;       // TV "Whole span" (saved as mtvOn, once "Multi-channel"): decode every channel (DVB-T2 / DVB-T) or transponder (DVB-S/S2) of a wide capture
     int mtvMax = 0;           // receivers at once (0: 2 on a laptop, 3 on a desktop)
@@ -932,6 +948,7 @@ void mapSetOwnWindow(bool out);
 bool decoderInOwnWindow();           // the decoder's column (its status, tabs and list): the main window keeps the spectrum and waterfall then (#1052)
 void decoderSetOwnWindow(bool out);
 void decoderWindowBody();            // ui2.cpp: that column for the receiver the main window shows
+void mapKeepHeard(App& a);          // map_ui.cpp: every frame, for every receiver: what the Whole span carriers heard, kept for the Map
 void mapPanelBody(App& a);           // map_ui.cpp: the Map's content, for a window of either kind
 void ownWindowsReset();              // View > Reset layout: every panel back into the main window, saved places forgotten
 void ownWindowFrame(App& a);         // inside the main ImGui frame: opens/closes the window and builds its interface (switches context and back)

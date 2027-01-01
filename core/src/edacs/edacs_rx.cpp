@@ -614,6 +614,7 @@ void EdacsReceiver::setLcnTable(const std::vector<double>& f) {
     if (p_->fft) p_->resizeChannels();
     p_->tel.seq++;
 }
+edacs::Layout EdacsReceiver::layout() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->layout; }
 void EdacsReceiver::setLayout(const edacs::Layout& l) { std::lock_guard<std::mutex> lk(p_->mu); p_->layout = l; }
 void EdacsReceiver::setFollow(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->follow = on; if (!on) p_->followLcn = 0; p_->tel.follow = on; p_->tel.seq++; }
 void EdacsReceiver::setFollowActivity(bool on) { std::lock_guard<std::mutex> lk(p_->mu); p_->followAct = on; p_->tel.followActivity = on; p_->tel.seq++; }

@@ -930,6 +930,7 @@ void P25Receiver::feed(const cf32* x, size_t n) {
     m.nPower += (int64_t)n;
 }
 
+P25Receiver::Demod P25Receiver::demodulator() const { return (Demod)p_->demodSet.load(); }
 void P25Receiver::setDemodulator(Demod d) { p_->demodSet = (int)d; }
 
 void P25Receiver::clearResults() {

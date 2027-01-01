@@ -4708,3 +4708,4 @@ Transmissions: %llu
 Frequency, mode or any part of the text
 Delete every signal of this log? This cannot be undone.
 Every signal found while everything in view is decoded stays here, also after it went silent.
+Not needed with Whole span on: every channel is decoded at the same time.

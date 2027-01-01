@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Map layers: result lists to markers, satellite footprint and ground track, circle geometry
+#include "../../app/map/map_pick.h"
 #include "dect2/geo/maplayers.h"
 #include "dect2/geo/maidenhead.h"
 #include <cmath>
@@ -29,6 +30,36 @@ int main() {
         auto m = markersFromAprs(t);
         CHECK(m.size() == 3 && m[0].icon == AprsIconDigipeater && m[0].overlay == 'J', "overlay digipeater marker");
         CHECK(m[1].icon == AprsIconCar && m[1].overlay == 0 && m[2].icon == AprsIconNone, "car marker, no symbol");
+    }
+    {   // Whole span: the stations of all carriers are on the map, though the single receiver has not heard them
+        PacketStation s; s.call = "N0CALL-9"; s.hasPos = true; s.lat = 10; s.lon = 20;
+        PacketStation old = s; old.call = "N0CALL-1";
+        PacketTelemetry single, list, wide;
+        list.stations = {s};
+        single.stations = {old, s};   // the single receiver's: kept from before
+        const auto shown = [&] { auto m = markersFromAprs(wide); mappick::addMissing(m, markersFromAprs(single)); return m; };
+        mappick::keepWide(wide, true, true, true, list);
+        CHECK(markersFromAprs(wide).size() == 1 && shown().size() == 2 && shown()[0].id != shown()[1].id, "the carrier's station and the older one, each once: %zu", shown().size());
+        mappick::keepWide(wide, false, false, true, PacketTelemetry());
+        CHECK(markersFromAprs(wide).size() == 1, "another mode: the stations stay");
+        mappick::keepWide(wide, false, true, false, PacketTelemetry());
+        CHECK(markersFromAprs(wide).empty(), "cleared on the stopped screen: gone from the map too");
+        mappick::keepWide(wide, true, true, true, list);
+        mappick::keepWide(wide, false, true, true, list);
+        CHECK(markersFromAprs(wide).empty(), "Whole span off: the single receiver's list alone");
+        DmrTelemetry dl, dk; DmrLocation l; l.hasFix = true; l.src = 7; l.lat = 1; l.lon = 2; dl.locations = {l};
+        mappick::keepWide(dk, true, true, true, dl);
+        CHECK(markersFromDmr(dk).size() == 1, "a DMR radio of a Whole span carrier is missing");
+        // heard with the Map closed, then another mode chosen, then the Map opened. Standard 25 is family 24 (APRS), 10 is family 9 (DMR)
+        mappick::Heard h;
+        h.tick(1, true, 25, 24, true, list, DmrTelemetry());
+        h.tick(3, false, 25, 2, true, PacketTelemetry(), DmrTelemetry());   // just changed: the list is still the old mode's
+        CHECK(markersFromAprs(h.packet).size() == 1, "a change of mode threw the stations away");
+        h.tick(5, false, 3, 2, true, PacketTelemetry(), DmrTelemetry());
+        h.tick(7, true, 10, 9, true, PacketTelemetry(), dl);
+        CHECK(markersFromAprs(h.packet).size() == 1 && markersFromDmr(h.dmr).size() == 1, "stations gone after other modes");
+        h.tick(9, false, 25, 24, true, list, DmrTelemetry());
+        CHECK(markersFromAprs(h.packet).empty(), "Whole span off: the single receiver's list alone");
     }
     {   // ADS-B: only aircraft with a position; callsign or address as label
         AdsbTelemetry t;

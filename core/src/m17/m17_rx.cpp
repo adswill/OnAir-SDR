@@ -578,6 +578,7 @@ bool M17Receiver::telemetry(M17Telemetry& out, uint64_t lastSeq) {
     return true;
 }
 void M17Receiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
+int M17Receiver::canFilter() const { return p_->canFilter; }
 void M17Receiver::setCanFilter(int can) { p_->canFilter = can < 0 ? -1 : std::min(15, can); }
 void M17Receiver::setVolume(float v) { p_->volume = std::max(0.f, std::min(1.f, v)); }
 void M17Receiver::setMuted(bool m) { p_->muted = m; }

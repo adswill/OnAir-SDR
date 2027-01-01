@@ -54,6 +54,8 @@ static void tickReceiver(App& a) {
     drmMdiLeave(a);
     syncAdsbReference(a);
     wideSync(a);
+    mapKeepHeard(a);   // Whole span stations are kept for the Map, drawn or not
+    soundSync(a);   // every frame: the sound moves between receivers, and the touch controls and the remote API only set a.volume and a.muted
     a.engine.monitor().setMasterVolume(a.volume);
     a.engine.monitor().setMuted(a.muted);   // every frame: the Source panel that configures the monitor is not always drawn
     if (const auto rc = a.engine.remote()) rc->setAudio(!a.muted, a.volume);   // an OnAir server's sound is played by the client itself: the same two controls

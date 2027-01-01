@@ -49,6 +49,7 @@ public:
     bool loadResults(const std::string& blob);           // false: not this build's format, nothing changes
     void setLogCallback(std::function<void(const std::string&)> cb);
 
+    int canFilter() const;
     void setCanFilter(int can);          // play only this channel access number (-1: every one)
     void setVolume(float v);
     void setMuted(bool m);

@@ -57,14 +57,10 @@ struct WebTex {
 };
 
 struct State {
-    bool wasRunning = false;
     float pushedVol = -1;
     bool pushedMute = false;
-    int sel = -1;                     // short id the user picked, -1: the first audio service
-    int pushedSel = -2;
     int chanFilter = -1;              // 0 off, 1 10 kHz channel, 2 20 kHz channel (pref drmChanFilter); -1: not loaded yet
     int chanPushed = -1;
-    int dataSel = -1;                 // short id of the data service shown instead of the audio one, -1 none
     gfx::Image* img = nullptr;        // the slide show picture of that service
     uint64_t imgSeq = 0;
     int imgShort = -1, imgCarrier = 0;
@@ -94,6 +90,7 @@ struct State {
     float mdiPushedVol = -1;
     bool mdiPushedMute = false;
     int mdiPushedSel = -2;
+    int mdiSel = -1, mdiDataSel = -1;   // the picks in the file played; a receiver's own are in App::drmPick
 };
 State S;
 
@@ -101,6 +98,8 @@ dect2::drm::MdiPlayer& mdiPlayer() { return dect2::drm::MdiPlayer::instance(); }
 bool mdiOn() { return mdiPlayer().active(); }
 bool live(const App& a) { return mdiOn() || a.rx.standard == kStd; }
 const DrmTelemetry& activeTel(const App& a) { return mdiOn() ? S.mdiTel : a.rx.drm; }
+int& selOf(App& a) { return mdiOn() ? S.mdiSel : a.drmPick.sel; }
+int& dataSelOf(App& a) { return mdiOn() ? S.mdiDataSel : a.drmPick.dataSel; }
 const dect2::exitstop::AtExit gStopMdi([] {
     dect2::drm::MdiPlayer::instance().stop();
     dect2::drm::MdiRecorder::instance().stop();
@@ -191,10 +190,11 @@ int blockLamp(double okAt, double badAt, double window, double now) {
 // ---------------------------------------------------------------- tick
 
 // Use the carrier from the displayed service list, including automatic selection.
-int drmCarrier(const App& a) {
-    for (const auto& c : a.rx.wide) if (c.selected) return c.id;
-    return 0;
+const dect2::WideCarrier* shownCarrier(const App& a) {
+    for (const auto& c : a.rx.wide) if (c.selected) return &c;
+    return nullptr;
 }
+int drmCarrier(const App& a) { const auto* c = shownCarrier(a); return c ? c->id : 0; }
 
 // the station a slide came from: the service that sent it, else the first one with a name
 std::string stationOf(const DrmTelemetry& t, int shortId) {
@@ -214,7 +214,7 @@ void tick(App& a) {
             mdiPlayer().setMuted(a.muted);
             S.mdiPushedVol = a.volume; S.mdiPushedMute = a.muted;
         }
-        if (S.sel != S.mdiPushedSel) { mdiPlayer().selectService(S.sel); S.mdiPushedSel = S.sel; }
+        if (S.mdiSel != S.mdiPushedSel) { mdiPlayer().selectService(S.mdiSel); S.mdiPushedSel = S.mdiSel; }
         int sid = 0;
         dect2::DrmSlide sl;
         while (mdiPlayer().takeSlide(sid, sl)) {
@@ -230,19 +230,23 @@ void tick(App& a) {
         S.mdiPushedVol = -1; S.mdiPushedSel = -2;
     }
     if (!mdi && run && a.rx.standard == kStd) {
-        if (!S.wasRunning || a.volume != S.pushedVol || a.muted != S.pushedMute) {   // the sound controls are shared with the other modes
+        if (!a.drmPick.running || a.volume != S.pushedVol || a.muted != S.pushedMute) {   // the sound controls are shared with the other modes
             a.engine.drm().setVolume(a.volume);
             a.engine.drm().setMuted(a.muted);
             S.pushedVol = a.volume; S.pushedMute = a.muted;
         }
     }
     if (S.chanFilter < 0) S.chanFilter = std::max(0, std::min(2, (int)plat::prefs().getI("drmChanFilter", 0)));
-    if (!mdi && run && (!S.wasRunning || S.chanFilter != S.chanPushed)) {
+    if (!mdi && run && (!a.drmPick.running || S.chanFilter != S.chanPushed)) {
         a.engine.drm().setChannelFilterHz(drmfilter::passHz(S.chanFilter));
         S.chanPushed = S.chanFilter;
     }
-    if (!mdi && run && (!S.wasRunning || S.sel != S.pushedSel)) { a.engine.drm().selectService(S.sel); S.pushedSel = S.sel; }
-    S.wasRunning = run;
+    {
+        const auto* shown = shownCarrier(a);
+        const int carrier = shown ? shown->id : 0;
+        a.drmPick.frame(!mdi && run, carrier, shown ? radioCenterMhz(a) * 1e6 + shown->hz : 0.0,
+                        [&](int sel) { return a.engine.withDrmReceiver(carrier, [&](dect2::DrmReceiver& rx) { rx.selectService(sel); return true; }); });
+    }
     if (!mdi && run && a.rx.standard == kStd) {   // slide show pictures go to the gallery (Decode > Recordings > Images), every one that completes
         int sid = 0;
         dect2::DrmSlide sl;
@@ -298,7 +302,7 @@ void slideImage(const dect2::DrmDataView& v, int carrier) {
 
 // The services of the multiplex as buttons: the list of them is in a pane of its own that is folded or far away in some layouts, and a signal
 // with two programmes then looked as if it had one. Nothing is drawn for a single service.
-void serviceButtons(const DrmTelemetry& t) {
+void serviceButtons(App& a, const DrmTelemetry& t) {
     if (t.services.size() < 2) return;
     const DrmService* cur = playing(t);
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
@@ -308,10 +312,10 @@ void serviceButtons(const DrmTelemetry& t) {
         const float bw = ImGui::CalcTextSize(name.c_str()).x + 2 * ImGui::GetStyle().FramePadding.x;
         if (!first && ImGui::GetItemRectMax().x + 4 * gUi + bw <= right) ImGui::SameLine(0, 4 * gUi);
         first = false;
-        const bool on = s.audio ? (cur && cur->shortId == s.shortId && S.dataSel < 0) : S.dataSel == s.shortId;
+        const bool on = s.audio ? (cur && cur->shortId == s.shortId && dataSelOf(a) < 0) : dataSelOf(a) == s.shortId;
         ImGui::PushID(s.shortId);
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::SmallButton((name + "##svcb").c_str())) { if (s.audio) { S.sel = s.shortId; S.dataSel = -1; } else S.dataSel = s.shortId; }
+        if (ImGui::SmallButton((name + "##svcb").c_str())) { if (s.audio) { selOf(a) = s.shortId; dataSelOf(a) = -1; } else dataSelOf(a) = s.shortId; }
         if (on) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", serviceFacts(s).c_str());
         ImGui::PopID();
@@ -548,7 +552,7 @@ void dataPanel(App& a, float w, float h, const DrmService& s) {
     const bool have = mdiOn() ? mdiPlayer().dataView(s.shortId, v)
                               : a.engine.withDrmReceiver(carrier, [&](DrmReceiver& rx) { return rx.dataView(s.shortId, v); });
     ImGui::BeginChild("##drm_data", ImVec2(w, h), ImGuiChildFlags_Borders);
-    serviceButtons(activeTel(a));
+    serviceButtons(a, activeTel(a));
     ImGui::PushFont(a.ui, 26.f);
     ImGui::TextColored(pal::accent(), "%s", serviceName(s).c_str());
     ImGui::PopFont();
@@ -718,8 +722,8 @@ static void mdiPlaybackBar(App& a) {
             S.mdiErr.clear();
             S.mdiTel = DrmTelemetry();
             S.mdiLastSeq = 0;
-            S.dataSel = -1;
-            S.sel = -1;
+            S.mdiDataSel = -1;
+            S.mdiSel = -1;
             S.mdiRx = a.rxId;
             if (!mp.start(p, S.mdiErr)) a.engine.log("DRM MDI playback: " + S.mdiErr);
         }
@@ -732,7 +736,7 @@ static void mdiPlaybackBar(App& a) {
         ImGui::SameLine();
         if (ImGui::Button(st.paused ? tr("Resume##mdi") : tr("Pause##mdi"))) mp.setPaused(!st.paused);
         ImGui::SameLine();
-        if (ImGui::Button(tr("Stop##mdiplay"))) { mp.stop(); S.mdiTel = DrmTelemetry(); S.mdiLastSeq = 0; S.dataSel = -1; }
+        if (ImGui::Button(tr("Stop##mdiplay"))) { mp.stop(); S.mdiTel = DrmTelemetry(); S.mdiLastSeq = 0; S.mdiDataSel = -1; }
         ImGui::SameLine();
         const std::string base = utf8Filename(st.path);
         if (st.loading) {
@@ -830,8 +834,8 @@ void nowPlaying(App& a, float w, float h) {
     const DrmTelemetry& t = activeTel(a);
     const bool on = live(a);
     const DrmService* s = on ? playing(t) : nullptr;
-    if (on && S.dataSel >= 0) {
-        for (const auto& d : t.services) if (d.shortId == S.dataSel && !d.audio) { dataPanel(a, w, h, d); return; }
+    if (on && dataSelOf(a) >= 0) {
+        for (const auto& d : t.services) if (d.shortId == dataSelOf(a) && !d.audio) { dataPanel(a, w, h, d); return; }
     }
     ImGui::BeginChild("##drm_now", ImVec2(w, h), ImGuiChildFlags_Borders);
     if (!on || !s) {
@@ -842,7 +846,7 @@ void nowPlaying(App& a, float w, float h) {
         ImGui::EndChild();
         return;
     }
-    serviceButtons(t);
+    serviceButtons(a, t);
     ImGui::PushFont(a.ui, 26.f);
     ImGui::TextColored(pal::accent(), "%s", serviceName(*s).c_str());
     ImGui::PopFont();
@@ -1297,8 +1301,8 @@ void list(App& a) {
         const bool isCur = cur && cur->shortId == s.shortId;
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float lh = ImGui::GetTextLineHeightWithSpacing();
-        const bool shown = s.audio ? (isCur && S.dataSel < 0) : S.dataSel == s.shortId;
-        if (ImGui::Selectable("##svc", shown, 0, ImVec2(0, lh * 2 + 2 * gUi))) { if (s.audio) { S.sel = s.shortId; S.dataSel = -1; } else S.dataSel = s.shortId; }
+        const bool shown = s.audio ? (isCur && dataSelOf(a) < 0) : dataSelOf(a) == s.shortId;
+        if (ImGui::Selectable("##svc", shown, 0, ImVec2(0, lh * 2 + 2 * gUi))) { if (s.audio) { selOf(a) = s.shortId; dataSelOf(a) = -1; } else dataSelOf(a) = s.shortId; }
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddText(ImVec2(p.x + 4 * gUi, p.y + 1), ImGui::GetColorU32(ImGuiCol_Text), serviceName(s).c_str());
         dl->AddText(ImVec2(p.x + 4 * gUi, p.y + lh + 1), ImGui::GetColorU32(ImGuiCol_TextDisabled), serviceFacts(s).c_str());
@@ -1577,10 +1581,17 @@ void receiver(App& a) {
         if (s.alarm) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kBad, tr("ALARM")); }
         if (!s.text.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("    %s", s.text.c_str()); ImGui::PopTextWrapPos(); }
     }
-    if (mdiOn() ? mdiPlayer().hasJournaline() : a.engine.drm().hasJournaline()) {
+    const auto pages = [](dect2::JournalineDecoder& jl, int station) {
         static JlViewState jv;
+        static int from = 0;
+        if (station != from) { from = station; jv = JlViewState(); }   // another station: its pages use the same numbers
         sectionHeader(Ic::Doc, "Journaline");
-        journalineView("drmjl", mdiOn() ? mdiPlayer().journaline() : a.engine.drm().journaline(), jv, -1);
+        journalineView("drmjl", jl, jv, -1);
+    };
+    if (mdiOn()) { if (mdiPlayer().hasJournaline()) pages(mdiPlayer().journaline(), -1); }
+    else {
+        const int carrier = drmCarrier(a);
+        a.engine.withDrmReceiver(carrier, [&](dect2::DrmReceiver& rx) { if (rx.hasJournaline()) pages(rx.journaline(), carrier); return true; });
     }
     sectionHeader(Ic::Warning, "Not supported");
     ImGui::PushTextWrapPos(0);

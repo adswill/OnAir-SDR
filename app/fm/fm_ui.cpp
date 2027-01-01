@@ -212,42 +212,34 @@ void fmHistory(App& a) {
     fmSmartTick(a);
     fmTmcTick(a);   // the TMC log takes new messages
     fmSaveLogo(a);
-    static uint64_t lastSeq = 0;
-    static bool wasRunning = false;
-    static float lastVol = -1;
-    static bool lastMute = false;
-    static int lastDe = 0, lastW = -1;
-    static bool lastScan = false;
+    FmSent& last = a.fmSent;
     if (a.fmMode && a.engine.running()) {   // the sound controls are shared with the other modes: push them to the receiver when they change or it starts
-        if (!wasRunning || a.volume != lastVol || a.muted != lastMute || a.fmScan.running != lastScan) {
+        if (!last.running || a.volume != last.vol || a.muted != last.mute || a.fmScan.running != last.scan) {
             a.engine.fm().setVolume(a.volume);
             a.engine.fm().setMuted(a.muted || a.fmScan.running);
-            lastVol = a.volume; lastMute = a.muted; lastScan = a.fmScan.running;
+            last.vol = a.volume; last.mute = a.muted; last.scan = a.fmScan.running;
         }
     }
     {   // the stereo choice (an old saved Mono reads as mode 1), the audio bandwidth and the squelch (issue #213)
-        static int lastStereo = -1, lastBw = -1, lastSq = -1;
         const int sm = a.fmStereo ? a.fmStereo : a.fmMono ? 1 : 0;
-        const bool push = a.engine.running() && !wasRunning;
-        if (a.fmMode && (sm != lastStereo || push)) { a.engine.fm().setStereoMode(sm); lastStereo = sm; }
-        if (a.fmMode && (a.fmAudioBw != lastBw || push)) { a.engine.fm().setAudioBandwidth(a.fmAudioBw); lastBw = a.fmAudioBw; }
-        if (a.fmMode && (a.fmSquelch != lastSq || push)) { a.engine.fm().setSquelch((float)a.fmSquelch); lastSq = a.fmSquelch; }
+        const bool push = a.engine.running() && !last.running;
+        if (a.fmMode && (sm != last.stereo || push)) { a.engine.fm().setStereoMode(sm); last.stereo = sm; }
+        if (a.fmMode && (a.fmAudioBw != last.bw || push)) { a.engine.fm().setAudioBandwidth(a.fmAudioBw); last.bw = a.fmAudioBw; }
+        if (a.fmMode && (a.fmSquelch != last.sq || push)) { a.engine.fm().setSquelch((float)a.fmSquelch); last.sq = a.fmSquelch; }
     }
-    if (a.fmMode && (a.fmDeemph != lastDe || (a.engine.running() && !wasRunning))) { a.engine.fm().setDeemphasis(a.fmDeemph); lastDe = a.fmDeemph; }
+    if (a.fmMode && (a.fmDeemph != last.de || (a.engine.running() && !last.running))) { a.engine.fm().setDeemphasis(a.fmDeemph); last.de = a.fmDeemph; }
     {   // the tone control: pushed when a control changes (the key is unique for the values in range)
-        static int lastTone = INT_MIN;
         const int key = ((a.fmBass * 16) + a.fmTreble) * 2 + (a.fmWarm ? 1 : 0);
-        if (a.fmMode && (key != lastTone || (a.engine.running() && !wasRunning))) { a.engine.fm().setTone(a.fmBass, a.fmTreble, a.fmWarm); lastTone = key; }
+        if (a.fmMode && (key != last.tone || (a.engine.running() && !last.running))) { a.engine.fm().setTone(a.fmBass, a.fmTreble, a.fmWarm); last.tone = key; }
     }
     {   // the RDS / RBDS choice follows the tuned frequency under Auto: pushed when the setting or the tenth of a MHz changes
-        static long lastRegion = -1;
         const long key = a.fmRegion * 100000L + std::lround(a.freqMhz * 10);
-        if (a.fmMode && (key != lastRegion || (a.engine.running() && !wasRunning))) { a.engine.fm().setRdsRegion(a.fmRegion, a.freqMhz); lastRegion = key; }
+        if (a.fmMode && (key != last.region || (a.engine.running() && !last.running))) { a.engine.fm().setRdsRegion(a.fmRegion, a.freqMhz); last.region = key; }
     }
-    if (a.fmChanKhz != lastW) { a.engine.fm().setChannelWidth(a.fmChanKhz * 1e3); lastW = a.fmChanKhz; }   // the receiver keeps it between starts
-    wasRunning = a.fmMode && a.engine.running();
-    if (a.rx.standard != 6 || a.rx.seq == lastSeq) return;
-    lastSeq = a.rx.seq;
+    if (a.fmChanKhz != last.width) { a.engine.fm().setChannelWidth(a.fmChanKhz * 1e3); last.width = a.fmChanKhz; }   // the receiver keeps it between starts
+    last.running = a.fmMode && a.engine.running();
+    if (a.rx.standard != 6 || a.rx.seq == last.seq) return;
+    last.seq = a.rx.seq;
     auto push = [](std::deque<float>& dq, float v) { dq.push_back(v); if (dq.size() > 600) dq.pop_front(); };
     const FmTelemetry& fm = a.rx.fm;
     if (fm.carrier) { push(a.fmSnrH, fm.snrDb); push(a.fmPilotH, fm.pilotPct); push(a.fmRdsH, fm.rdsBlockOkPct); }
