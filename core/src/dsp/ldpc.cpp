@@ -440,7 +440,8 @@ int LdpcCode::failedLayer(const float* llr) const {
     neg.resize((size_t)n_);
     {
         uint8_t* const o = neg.data();
-        for (int i = 0; i < n_; i++) o[i] = llr[i] < 0;
+        const int n = n_;                                 // (a byte written could be n_ itself, for all the compiler knows)
+        for (int i = 0; i < n; i++) o[i] = llr[i] < 0;
     }
     for (int g = 0; g < groups_; g++) {
         uint64_t w[W] = {};
@@ -453,8 +454,9 @@ int LdpcCode::failedLayer(const float* llr) const {
         ldpcDouble360(w, inf + (size_t)g * gw);
     }
     for (int m = 0; m < Z; m++) {
-        const uint8_t* p = neg.data() + k_ + (size_t)m * q_;
-        for (int r = 0; r < q_; r++) par[(size_t)r * W + (size_t)(m >> 6)] |= (uint64_t)p[r] << (m & 63);
+        const int q = q_;
+        const uint8_t* p = neg.data() + k_ + (size_t)m * q;
+        for (int r = 0; r < q; r++) par[(size_t)r * W + (size_t)(m >> 6)] |= (uint64_t)p[r] << (m & 63);
     }
     return failedLayerPacked(inf, par);
 }
@@ -489,8 +491,11 @@ DECT2_SIMD_MEMBER_BODY bool LdpcCode::decodeQ8Body(const std::vector<float>& llr
     // correction: 7 failed frames of 80 at 26/32 like the float decoder, 18 at 28/32). The float fallback keeps the caller's alpha.
     const int k32 = std::max(16, std::min(26, (int)std::lround(alpha * 32.f)));
     // the scale: the mean magnitude of the input becomes about 8 (the min-sum decoder does not care about the scale, only about the resolution)
-    float sum = 0;
-    for (int i = 0; i < n_; i++) sum += std::fabs(llr[(size_t)i]);
+    float part[16] = {}, sum = 0;       // sixteen sums side by side: one alone waits for itself at every step
+    int at16 = 0;
+    for (; at16 + 16 <= n_; at16 += 16) for (int l = 0; l < 16; l++) part[l] += std::fabs(llr[(size_t)(at16 + l)]);
+    for (; at16 < n_; at16++) sum += std::fabs(llr[(size_t)at16]);
+    for (float p : part) sum += p;
     const float scale = sum > 0 ? 16.f * (float)n_ / sum : 1.f;
     uint8_t thr[256];
     const int steps = boxCorr ? q8BoxThresholds(scale, thr) : 0;

@@ -19,12 +19,14 @@
 #include <utility>
 #include <vector>
 #include "dect2/common/threadpool.h"
+#include "../dvbs/dvbs_s2hard.h"
 
 namespace dect2 {
 
 namespace {
 // The LDPC codewords of a frame: on the shared background pool (common/threadpool.h, started once and reused; before, every frame created its own threads).
 // The calling thread (the PlpDecoder loop, itself background priority) takes part. threads <= 1 or DECT2_THREADS=0: in order on the caller.
+const float kDmin[4] = {1.4142f, 0.6325f, 0.3086f, 0.1534f};   // between neighbouring levels, per modulation
 template <class F>
 void parallelFor(int n, int threads, F fn) {
     if (threads <= 1 || n <= 1) { for (int i = 0; i < n; i++) fn(i); return; }
@@ -110,13 +112,29 @@ PlpResult PlpDecoder::decodeNow(const PlpJob& job, int threads, bool useGpu, con
             qamDemapBlockToCodeword(job.fec, c, nn, cells, llr.data());
             dm.stop();
             DECT2_STAGE("t2.ldpc");
-            t2LdpcDecode(ldpc, llr, 50, hard, &o.iters);
+            // 8-bit values first: 16 or 32 checks per vector instead of 4 or 8. The LLRs of the most significant bits run to hundreds of times those
+            // of the least significant ones, where the errors are, so for it no bit counts more than four times what a cell on a level says about
+            // its nearest neighbour. A block that stays open is for the float decoder, which gains the last 0.1 dB at the threshold.
+            float part[8] = {}, w = 0;   // (the cells of a block: a multiple of 8)
+            for (int k = 0; k + 8 <= cells; k += 8) for (int l = 0; l < 8; l++) part[l] += 1 / std::max(1e-9f, 2 * nn[k + l]);
+            for (float v : part) w += v;
+            const float top = 4 * kDmin[job.fec.mod] * kDmin[job.fec.mod] * w / (float)cells;
+            static thread_local std::vector<float> even;
+            even.resize(llr.size());
+            for (size_t i = 0; i < llr.size(); i++) even[i] = std::min(top, std::max(-top, llr[i]));
+            int it8 = 0;
+            if (!ldpc.decodeFast8(even, 30, hard, &it8, 0.78f, false, false)) t2LdpcDecode(ldpc, llr, 50, hard, &o.iters);
+            o.iters += it8;
         }
         DECT2_STAGE_VAR(bc, "t2.bch");
         // hard decisions before LDPC, for the pre-FEC bit error rate
         long pre = 0;
         std::vector<uint8_t> bb(hard.begin(), hard.begin() + d.kLdpc);
-        int corr = bch.decode(bb);
+        // nearly every word is clean, which takes a remainder on packed bits to see: the BCH codes are those of DVB-S2 at the same code rate
+        static thread_local dvbs::S2HardFrame packed;
+        packed.pack(bb.data(), d.kLdpc);
+        const int s2Rate = job.fec.rate < 6 ? job.fec.rate + 3 : job.fec.rate - 5;
+        int corr = packed.bchClean(s2Rate, job.fec.shortFrame) ? 0 : bch.decode(bb);
         // second chance for blocks that did not converge: more iterations and other min-sum normalisations
         // The retries are what a marginal signal costs the most time (up to 3 x 150 iterations per failed block), and a frame that takes
         // longer than its own duration makes the decoder fall behind and drop whole frames, which is far worse than a block that stays
@@ -166,7 +184,6 @@ PlpResult PlpDecoder::decodeNow(const PlpJob& job, int threads, bool useGpu, con
         qamMapBlock(job.fec, lab, ideal);
         const size_t step = std::max<size_t>(1, (size_t)cells / 600);
         // display points: the derotated observation (I of this cell, Q of the next) against the unrotated transmitted point
-        static const float kDmin[4] = {1.4142f, 0.6325f, 0.3086f, 0.1534f};
         float cr = 1.f, sr = 0.f;
         if (job.fec.rotation) { static const double deg[4] = {29.0, 16.8, 8.6, 3.576}; double ang = deg[job.fec.mod] * M_PI / 180.0; cr = (float)std::cos(ang); sr = (float)std::sin(ang); }
         for (int k = 0; k < cells; k++) {
