@@ -355,7 +355,6 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
             return true;
         }
         sessions_.setPasswordHash(h);
-        sessions_.logoutAll();
         json(out, 200, "{\"ok\":true,\"loggedOut\":true}");
         out.headers = Sessions::clearCookie(secureCookie(r));
         return true;
@@ -554,6 +553,7 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
         const std::string dec = onair_web::urlDecodeStrict(tok, ok);
         if (!ok || !sessions_.csrfOk(w, dec)) { ws.sendText(errMsg("csrf", "missing or wrong csrf")); ws.close(4003, "csrf"); return; }
     }
+    const std::string token = w.loggedIn ? cookieValue(r.header("cookie"), "onair_session") : "";
     const bool viewer = w.role == Role::Viewer;
     if (viewer) {
         const int cap = sessions_.config().publicMax;
@@ -574,6 +574,11 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
         std::string msg;
         const int k = ws.recv(msg, 20);
         if (k < 0) break;
+        // recv wakes for incoming controls and on idle ticks before streaming data.
+        if (!sessions_.socketAuthorized(w, token, r.loopback, onair_web::wallSeconds())) {
+            ws.close(4001, "access revoked");
+            break;
+        }
         if (k > 0) {
             std::map<std::string, JsonVal> j;
             if (!dect2::parseFlatJson(msg, j)) { ws.sendText(errMsg("bad", "not a flat JSON object")); continue; }
