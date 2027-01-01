@@ -35,6 +35,18 @@ void receiversSelfTest(App& a) {
     savePrefsSoon(b); savePrefsFlush();   // the deferred save runs outside RX 2's turn
     check(p.getI("fmDeemph", 0) == 75 && p.getD("specAvg", 0) == 1.5 && p.getD("wfMin", 0) == -90 && p.getD("freqMhz", 0) == 100.1, "saving RX 2 leaves RX 1's settings alone");
     check(p.getI("rx2_fmDeemph", 0) == 50 && p.getD("rx2_wfMin", 0) == -120 && p.getD("rx2_freqMhz", 0) == 153.35, "RX 2 keeps its own");
+
+    // the settings of the whole program, changed in a menu of RX 2
+    windowPrefsCopy(a, b);
+    b.uiTextScale = 1.5f; b.lightUi = true; b.perfOverlay = true; b.audioBoostDb = 12;
+    savePrefs(b);
+    check(p.getD("audioBoostDb", 9) != 12 && !p.has("rx2_audioBoostDb"), "RX 2 does not save them itself");
+    check(windowPrefsCopy(b, a) && a.uiTextScale == 1.5f && a.lightUi && a.perfOverlay && a.audioBoostDb == 12, "they reach receiver 1");
+    check(!windowPrefsCopy(b, a) && a.freqMhz == 100.1 && a.fmDeemph == 75, "and nothing else does");
+    savePrefs(a);
+    check(p.getI("uiTextScale", 100) == 150 && p.getI("lightUi", 0) == 1 && p.getD("audioBoostDb", 9) == 12, "receiver 1 saves them");
+    a.uiTextScale = 1; a.lightUi = false; a.perfOverlay = false; a.audioBoostDb = 9;
+    savePrefs(a);
 }
 }  // namespace
 

@@ -1229,6 +1229,7 @@ void gpuModeTick(App& a, const char* mode);
 bool gulogic_allowed(const App& a, const char* mode);   // global tick + the mode's override
 void gpuSettingsRow(App& a);   // the per-mode tick (drawn in the mode's own compute row)
 void syncNetRadios(App& a);         // takes the shared list of added network radios (saved by any receiver) into this receiver, keeping its own changes
+bool windowPrefsCopy(const App& from, App& to);   // state/prefs.cpp: the settings of the whole program (look, text size, power, mode lists ...); true: something differed
 void savePrefsSoon(const App& a);   // a tuning event: the save follows 0.6 s after the last one, not on the UI thread's mouse path
 void savePrefsTick();               // each frame
 void savePrefsFlush();              // at exit
