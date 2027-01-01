@@ -63,6 +63,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build-dir", required=True)
     ap.add_argument("--targets", default="dect2", help="the targets whose precompiled headers are wanted")
+    ap.add_argument("--need", action="store_true", help="stop when there is no precompiled header: the job would compile everything the slow way")
     a = ap.parse_args()
     r = subprocess.run(["ninja", "-C", a.build_dir, "-t", "commands"] + a.targets.split(), capture_output=True, text=True)
     if r.returncode != 0:
@@ -84,7 +85,10 @@ def main():
             f.write(hashlib.sha256(p.stdout).hexdigest() + "\n")
         print("ci_pch_sum: %s (%.1f MB of headers)" % (name, len(p.stdout) / 1e6))
     if not seen:
-        print("ci_pch_sum: no precompiled headers in " + a.targets)
+        msg = "ci_pch_sum: no precompiled headers in " + a.targets
+        if a.need:
+            sys.exit(msg + " (is CCACHE_PCH_EXTSUM set before the configure?)")
+        print(msg)
 
 if __name__ == "__main__":
     main()

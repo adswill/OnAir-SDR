@@ -328,6 +328,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_COMPRESS: "true"
       CCACHE_SLOPPINESS: "time_macros,pch_defines,include_file_mtime,include_file_ctime"
+      CCACHE_PCH_EXTSUM: "1"   # as in ccache-warm.yml and ci.yml: without it this job had no precompiled headers and found nothing of main's cache
       CCACHE_COMMENTS: "true"   # a precompiled header from before a change of comments does not match the header any more
     steps:
       - uses: actions/checkout@v7
@@ -366,7 +367,7 @@ jobs:
         env: { TESTS: "${{ env.TESTS_N }}", EXTRA: "${{ inputs.targets }}", EXTRA_CMAKE: "${{ inputs.cmake_args }}" }
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_FLAGS=-g0 "-DCMAKE_CXX_FLAGS=-g0 -D_GLIBCXX_ASSERTIONS" -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld $EXTRA_CMAKE
-          python3 tools/ci_pch_sum.py --build-dir build --targets all
+          python3 tools/ci_pch_sum.py --build-dir build --targets all --need
           ALL=$(ninja -C build -t targets all | cut -d: -f1)
           # the named tests' programs (also tests whose program has another name, e.g. custom_bandwidth_all_3 -> test_custom_bandwidth_all)
           SEL=""; if [ -n "$TESTS" ]; then python tools/ci_select.py --build-dir build --only "$TESTS" --out sel > /dev/null && SEL=$(tr -d "\r" < sel/targets.txt | tr '\n' ' '); fi
