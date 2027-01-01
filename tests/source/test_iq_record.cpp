@@ -63,7 +63,11 @@ static uint64_t record(const fs::path& dir, FileFormat fmt, std::string& path, d
     wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     st = e.recordingStats();
     CHECK(!st.active, "the recording is stopped");
+    CHECK(!st.endedWithRadio, "a recording the user stopped is not marked as ended by the radio");
+    // a radio stop while recording is marked, so the app can say why a restart ended it
+    CHECK(e.startRecording((dir / (std::string("radio_") + e.recordingName(fmt))).string(), fmt, err), "second recording started");
     e.stop();
+    CHECK(!e.recordingStats().active && e.recordingStats().endedWithRadio, "stopping the radio ends the recording and marks it");
     return fs::exists(path) ? (uint64_t)fs::file_size(path) : 0;
 }
 

@@ -4,6 +4,7 @@
 // The touch interface's pickers and sheets: the numeric keypad for the frequency, the tuning step picker, the full-screen mode picker
 // (a grid of big tiles in the mode list's group colours, searchable) and the menu sheet that replaces the menu bar.
 #include "touch.h"
+#include "../state/listen_freq.h"
 #include "../app.h"
 #include "view_switch_ui.h"
 #include "ui2_internal.h"
@@ -89,7 +90,7 @@ void keypadSheet(App& a) {
     if (gOpenKeypad) { ImGui::OpenPopup("tsheet_keypad"); gOpenKeypad = false; }
     if (!beginSheet("keypad", tr("Frequency"))) return;
     const float d = dpi();
-    ImGui::TextDisabled(tr("now %s MHz"), mhzText(a.freqMhz).c_str());
+    ImGui::TextDisabled(tr("now %s MHz"), mhzText(listenMhz(a)).c_str());
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 2.4f);
     char big[64]; snprintf(big, sizeof big, "%s %s", gKp.shown().c_str(), unitName(gKp.unit));
     ImGui::TextColored(gKp.empty() ? pal::grey() : pal::accent(), "%s", big);
@@ -117,7 +118,7 @@ void keypadSheet(App& a) {
     if (bigButton(tr("Cancel"), ImVec2(hw, 0))) closeSheet();
     ImGui::SameLine();
     ImGui::BeginDisabled(gKp.empty());
-    if (bigButton(tr("OK"), ImVec2(hw, 0), true)) { tuneFreq(a, gKp.hz() / 1e6); closeSheet(); }
+    if (bigButton(tr("OK"), ImVec2(hw, 0), true)) { tuneListen(a, gKp.hz() / 1e6); closeSheet(); }
     ImGui::EndDisabled();
     (void)d;
     endSheet();
@@ -166,7 +167,7 @@ void modePickerSheet(App& a, ImVec2 disp) {
     ImGui::SetNextItemWidth(kb > 0 ? -kb : -FLT_MIN);
     ImGui::InputTextWithHint("##tmodeq", tr("search (FT8, LoRa, APRS...)"), q, sizeof q);
     if (kb > 0) { ImGui::SameLine(); if (ImGui::Button(tr("Keyboard"), ImVec2(0, target()))) showSystemKeyboard(); }
-    if (a.engine.running()) ImGui::TextColored(pal::warnAmber(), "%s", tr("Stop the receiver to change the mode."));
+    if (a.engine.recordingStats().active) ImGui::TextColored(pal::warnAmber(), "%s", tr("Stop the recording to change the mode."));
     ImGui::BeginChild("##tmodes", ImVec2(0, 0), 0);
     const float w = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize, sp = ImGui::GetStyle().ItemSpacing.x;
     const int cols = std::max(2, (int)(w / (165 * dpi())));
@@ -182,7 +183,11 @@ void modePickerSheet(App& a, ImVec2 disp) {
             if (i++ % cols) ImGui::SameLine();
             ImGui::PushID(&m);
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            if (ImGui::InvisibleButton("##tile", ImVec2(tw, th))) { selectMode(a, m.family, m.subId); if (!a.engine.running()) closeSheet(); }
+            if (ImGui::InvisibleButton("##tile", ImVec2(tw, th))) {
+                const bool refused = a.engine.running() && a.engine.recordingStats().active;   // selectMode keeps the mode while recording
+                selectMode(a, m.family, m.subId);
+                if (!refused) closeSheet();
+            }
             uidrive::tagMode((int)(&m - kModes));
             const bool sel = modeSelected(a, m), held = ImGui::IsItemActive();
             dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), shade(m.col, sel ? 0.55f : held ? 0.45f : 0.28f), 8.f * dpi());

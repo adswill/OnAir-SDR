@@ -261,6 +261,7 @@ void IqRecorder::resetCounters() {
 bool IqRecorder::start(const std::string& path, FileFormat fmt, double rateHz, std::string& err) {
     if (!dect2::incognito::maySave()) { err = dect2::incognito::kNoSave; return false; }
     stop();
+    endedWithRadio_ = false;
     capHit_ = false;   // a new recording has not reached the cap (the BLUE branch below returns early, so this is first)
     if (fmt != FileFormat::CS8 && fmt != FileFormat::CF32 && fmt != FileFormat::CI16) { DIAG_ERROR(198861, "The IQ recording format is not 8-bit, 16-bit or float, so the recording does not start."); err = "only 8-bit, 16-bit and float files can be recorded"; return false; }
     if (rateHz <= 0) { DIAG_ERROR(590239, "The radio has no sample rate yet, so the IQ recording does not start."); err = "the radio has no sample rate yet"; return false; }
@@ -359,8 +360,9 @@ void IqRecorder::writerLoop() {
     active_ = false;
 }
 
-void IqRecorder::stop() {
+void IqRecorder::stop(bool withRadio) {
     if (!th_.joinable() && !file_ && !blue_) return;
+    if (withRadio && active_) endedWithRadio_ = true;
     {
         std::lock_guard<std::mutex> lk(mu_);
         stopReq_ = true;
@@ -385,6 +387,7 @@ RecordingStats IqRecorder::stats() const {
     s.error = error_;
     s.segment = seg_;
     s.currentPath = curPath_;
+    s.endedWithRadio = endedWithRadio_.load();
     return s;
 }
 

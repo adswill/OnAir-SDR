@@ -17244,3 +17244,6 @@ Frequency, mode or any part of the text	频率、模式或文本的任意部分
 Delete every signal of this log? This cannot be undone.	删除此日志中的所有信号？此操作无法撤销。
 Every signal found while everything in view is decoded stays here, also after it went silent.	解码视野内全部信号时找到的每个信号都会保留在这里，即使它已停止发射。
 Not needed with Whole span on: every channel is decoded at the same time.	全带宽开启时不需要：所有信道会同时解码。
+IQ recording ended: the radio was restarted	IQ 录制已结束：无线电已重启
+Stop the recording to change the mode.	请先停止录制再切换模式。
+No such channel in this region	此地区没有该频道

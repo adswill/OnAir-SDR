@@ -15,6 +15,7 @@
 #include "dect2/audio/mp3_enc.h"
 #include "dect2/source/iq_record.h"
 #include "../app.h"
+#include "automation_internal.h"
 #include "../transcribe/transcribe_app.h"
 #include "../clips/clips_ui.h"
 #include "dect2/source/converter.h"
@@ -579,6 +580,9 @@ void recordTick(App& a) {
             if (rs.segment > 1) a.engine.log("the recording continued in " + std::to_string(rs.segment) + " files (the last is " + rs.currentPath + ")");
             if (!rs.error.empty()) a.engine.log("recording stopped: " + rs.error);
             if (rs.droppedSamples) a.engine.log("the disk was too slow: some samples are missing from the recording");
+            // running again already: a setting restarted the radio, which the user did not ask to end the recording (a plain Stop says nothing)
+            if (rs.endedWithRadio && a.engine.running())
+                automationapp::alertNow(a, "OnAir SDR", std::string(tr("IQ recording ended: the radio was restarted")) + " (" + rs.path + ")", false);
         }
     }
     if (a.audioRecWasActive) {   // a recording this receiver started; the ones of the scheduler, the scanner and the automation end by their own rules

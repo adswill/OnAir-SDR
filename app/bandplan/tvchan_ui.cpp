@@ -134,9 +134,14 @@ bool tvChannelCombo(App& a) {
         }
         static char typed[24] = "";
         ImGui::SetNextItemWidth(110 * gUi);
-        if (ImGui::InputTextWithHint("##typed", tr("type a channel"), typed, sizeof typed, ImGuiInputTextFlags_EnterReturnsTrue)) {
-            if (const tp::Channel* c = plan->byLabel(typed)) { pick(a, *c, m); changed = true; typed[0] = 0; ImGui::CloseCurrentPopup(); }
+        static const tp::Plan* noSuch = nullptr;   // the plan the typed channel was not found in
+        const bool enter = ImGui::InputTextWithHint("##typed", tr("type a channel"), typed, sizeof typed, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (ImGui::IsItemEdited()) noSuch = nullptr;
+        if (enter && typed[0]) {
+            if (const tp::Channel* c = plan->byLabel(typed)) { pick(a, *c, m); changed = true; typed[0] = 0; noSuch = nullptr; ImGui::CloseCurrentPopup(); }
+            else noSuch = plan;
         }
+        if (noSuch == plan) ImGui::TextColored(pal::warnAmber(), "%s", tr("No such channel in this region"));
         bool sl = showLegacy();
         if (ImGui::Checkbox(tr("Show reallocated channels"), &sl)) setShowLegacy(sl);
         ImGui::Separator();
