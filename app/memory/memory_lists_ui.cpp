@@ -131,7 +131,8 @@ void exportAs(MemoryBank& b) {
         if (!p.empty()) {
             std::vector<Memory> v;
             for (size_t i : s.lists.visible(b)) v.push_back(b.all()[i]);   // what the lists show, in the lists' order
-            say(spit(p, dect2::writeList(v, f)) ? std::string(tr("Exported to ")) + p : std::string(tr("Could not write ")) + p, false);
+            const bool ok = spit(p, dect2::writeList(v, f));
+            say(std::string(ok ? tr("Exported to ") : tr("Could not write ")) + p, !ok);
         }
     }
     if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Writes the memories of the lists that are switched on. CHIRP and SDR# files keep repeater offsets, tones and the demodulator; OnAir SDR files keep everything."));

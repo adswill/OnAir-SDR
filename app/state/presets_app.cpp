@@ -224,7 +224,8 @@ void toolbarButton(App& a) {
                 const std::string path = plat::dataDir() + "/" + suggestedFileName(*p);
                 dect2::SaveStream f(path, std::ios::binary);
                 f << exportText(*p);
-                say(std::string(tr("Saved ")) + path);
+                f.flush();
+                say(std::string(f ? tr("Saved ") : tr("Could not write ")) + path);
             }
             if (!p->builtin && ImGui::MenuItem(tr("Delete"))) { const std::string id = p->id; ImGui::EndMenu(); s.remove(id); save(); break; }
             ImGui::EndMenu();
