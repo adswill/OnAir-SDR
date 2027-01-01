@@ -13,6 +13,8 @@ What it replaces: the 3.8 "OnAir Web" page (six demodulators and twelve decoders
 ```
 onair-server                                      # the browser app is on, http://127.0.0.1:8073/app/
 onair-server --app-password "a long password"     # sets the owner's password (stored hashed), then runs as usual
+onair-server --consume-app-password               # the same from the file app-password.pending beside the settings file, which is then
+                                                  # deleted (Raspberry Pi image: the password stays out of the process list)
 ```
 
 The first time you open the page from the same computer or your own network you are the owner and are asked to set a password (or press
@@ -94,7 +96,7 @@ Three kinds of people:
 How it is built (server/app/webapp_auth.cpp, checked by tests/server/test_webapp.cpp):
 
 * **Password**: PBKDF2-HMAC-SHA256, 60 000 iterations, a random salt, stored as `app_password_hash`; the plain password is on no disk.
-  8 characters or more. Set with `--app-password`, by the first owner on the LAN from the page, or changed in Settings.
+  8 to 128 characters. Set with `--app-password` or `--consume-app-password`, by the first owner on the LAN from the page, or changed in Settings.
 * **Sessions**: a random 256-bit token in a cookie `onair_session` that is `HttpOnly`, `SameSite=Strict`, `Secure` on https, with
   `Max-Age` = Settings > "Stay logged in for" (a week by default). At most 256 sessions; the oldest goes.
 * **CSRF**: every POST must carry the session's CSRF token in the `X-OnAir-CSRF` header (GET /app/v1/session gives it; `lan` for an owner

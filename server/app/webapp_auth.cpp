@@ -83,8 +83,23 @@ void Sessions::logout(const std::string& cookieHeader) {
     std::lock_guard<std::mutex> g(mu_);
     s_.erase(cookieValue(cookieHeader, "onair_session"));
 }
-void Sessions::logoutAll() { std::lock_guard<std::mutex> g(mu_); s_.clear(); }
-void Sessions::setPasswordHash(const std::string& hash) { std::lock_guard<std::mutex> g(mu_); cfg_.passwordHash = hash; }
+void Sessions::setPasswordHash(const std::string& hash) {
+    std::lock_guard<std::mutex> g(mu_);
+    cfg_.passwordHash = hash;
+    s_.clear();
+}
+
+// Revalidate the original grant. Never let a revoked login fall back to address or public access on the same socket.
+bool Sessions::socketAuthorized(const Who& admitted, const std::string& token, bool loopback, double now) const {
+    std::lock_guard<std::mutex> g(mu_);
+    if (admitted.loggedIn) {
+        const auto it = s_.find(token);
+        return it != s_.end() && it->second.csrf == admitted.csrf && now - it->second.created <= cfg_.sessionHours * 3600;
+    }
+    if (admitted.implicit) return loopback || cfg_.lanIsOwner;
+    if (admitted.role == Role::Viewer) return cfg_.publicView;
+    return admitted.role == Role::Remote && admitted.csrf == passCsrf_;   // limited listener secret
+}
 
 bool Sessions::csrfOk(const Who& w, const std::string& header) const {
     if (w.role == Role::None || w.csrf.empty() || header.empty()) return false;

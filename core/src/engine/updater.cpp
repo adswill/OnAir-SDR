@@ -279,6 +279,9 @@ bool endsWith(const std::string& s, const char* suf) { const size_t n = strlen(s
 bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
 
 bool wantedAsset(const std::string& n, InstallKind kind, const std::string& arch) {
+    // Asset names are checksum keys, never paths (including Windows drives or streams).
+    if (n.find_first_of("/\\:") != std::string::npos) return false;
+    for (unsigned char c : n) if (c < 32 || c == 127) return false;
     const bool arm = arch == "arm64" || arch == "aarch64";
     switch (kind) {
     case InstallKind::MacApp: return has(n, "macos") && has(n, arm ? "arm64" : "x86_64") && endsWith(n, ".dmg");
@@ -965,7 +968,29 @@ void Updater::runCheck(bool pre) {
     st_.error.clear();
 }
 
-std::string Updater::workDir() const { return tempRoot() + (tempRoot().back() == '/' || tempRoot().back() == '\\' ? "" : "/") + "onair-update-" + std::to_string(pidNow()); }
+// Reserve a new staging directory for each attempt. Never reuse an existing directory or link.
+static std::string newDownloadPath(InstallKind kind) {
+    const char* name = nullptr;
+    switch (kind) {
+    case InstallKind::MacApp: name = "OnAir.dmg"; break;
+    case InstallKind::WindowsInstall: name = "OnAir-setup.exe"; break;
+    case InstallKind::LinuxPortable: name = "onair.tar.gz"; break;
+    case InstallKind::LinuxAppImage: name = "OnAir.AppImage"; break;
+    case InstallKind::LinuxDeb: name = "onair.deb"; break;
+    default: return {};
+    }
+    std::string dir = tempRoot();
+    if (dir.empty()) return {};
+#if defined(_WIN32)
+    dir += "\\onair-update-" + std::to_string(pidNow()) + "-" + std::to_string(GetTickCount64());
+    if (!CreateDirectoryA(dir.c_str(), nullptr)) return {};
+    return dir + "\\" + name;
+#else
+    dir += "/onair-update-XXXXXX";
+    if (!mkdtemp(dir.data())) return {};   // mode 0700 even in a shared temporary directory
+    return dir + "/" + name;
+#endif
+}
 
 void Updater::download(bool confirmMirrorOnly) {
     {
@@ -985,15 +1010,16 @@ void Updater::runDownload() {
     { std::lock_guard<std::mutex> lk(mu_); r = st_.release; st_.done = 0; st_.total = r.size; }
     if (r.assetUrl.empty()) { DIAG(303459, "The update release %s has no package for this computer, so nothing is downloaded.", r.version.c_str()); setPhase(Phase::Failed, "this release has no package for this computer"); return; }
     if (r.sha256.size() != 64 && api_.compare(0, 7, "file://") != 0) { DIAG(844116, "The update release %s lists no checksum for its package, so the package is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "no checksum is listed for the package: not installing it"); return; }
-    const std::string dir = workDir();
-#if defined(_WIN32)
-    CreateDirectoryA(dir.c_str(), nullptr);   // not through cmd: that would open a console window
-#else
-    runCommand("mkdir -p " + shq(dir));
-#endif
-    file_ = dir + "/" + r.assetName;
     if (r.fromMirror && !r.officialVerified && !confirmed_) { DIAG(953471, "Only the mirror vouches for the update package %s and the user has not confirmed it, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "only the mirror vouches for this package: it needs your confirmation"); return; }
     if (r.fromMirror && r.size == 0) { DIAG(729712, "The mirror list gives no size for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "the mirror's list gives no size for the package: not installing it"); return; }
+    file_ = newDownloadPath(kind_);
+    if (file_.empty()) { DIAG(650067, "No folder could be made in the temporary directory for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "cannot create the update directory"); return; }
+    // a failed or cancelled attempt takes its folder with it
+    struct Cleanup {
+        Updater& u;
+        std::string dir;
+        ~Cleanup() { if (u.status().phase != Phase::Failed) return; std::error_code ec; dect2::saveRemoveAll(std::filesystem::path(dir), ec); }
+    } cleanup{*this, dirOf(file_)};
     // the size of the file is watched while curl runs; a package is never larger than 1.5 GB
     bool dlMirror = false;
     const uint64_t cap = r.size ? r.size + 4096 : (1536ull << 20);
@@ -1021,7 +1047,7 @@ void Updater::runDownload() {
 }
 
 bool Updater::prepare(const std::string& file, std::string& err) {
-    const std::string dir = workDir();
+    const std::string dir = dirOf(file);
     switch (kind_) {
     case InstallKind::MacApp: {
         // the new app is copied from the disk image next to the installed one, on the same volume, so that swapping them is a rename
@@ -1088,7 +1114,7 @@ bool Updater::apply(bool restart, std::string* err) {
         if (st_.phase != Phase::Ready) { if (err) *err = "no update is ready"; return false; }
         if (st_.applying) return true;   // #1124: a second helper would replace the same files at the same time
     }
-    const std::string dir = workDir();
+    const std::string dir = dirOf(file_);
     const std::string pid = std::to_string(waitPid_ ? waitPid_ : pidNow());
 #if defined(_WIN32)
     if (kind_ == InstallKind::WindowsInstall) {

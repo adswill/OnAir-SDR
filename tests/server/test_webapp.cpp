@@ -199,14 +199,23 @@ int main() {
         CHECK(w.role == Role::Owner && ss.mayTransmit(w), "direct: the owner transmits");
         w = ss.identify("onair_session=" + tok, "127.0.0.1", false, true, t + 1, true);
         CHECK(w.role == Role::Remote && ss.mayControl(w) && !ss.mayTransmit(w) && !ss.maySettings(w) && !ss.mayRecord(w), "limited listener: tune only");
+        const Who secret = ss.identify("", "127.0.0.1", true, false, t + 1, true, true);
+        CHECK(secret.role == Role::Remote && ss.socketAuthorized(secret, "", false, t + 169 * 3600), "a limited listener's socket, admitted by the secret, stays open");
         w = ss.identify("", "127.0.0.1", true, false, t + 1, true);
         CHECK(w.role == Role::None, "limited listener without a login: nobody, even from loopback");
         w = ss.identify("other=1; onair_session=" + tok + "; x=2", "203.0.113.5", false, true, t + 1);
         CHECK(w.loggedIn, "cookie parsing among other cookies");
+        CHECK(ss.socketAuthorized(w, tok, false, t + 1), "live session authorizes a socket");
+        CHECK(!ss.socketAuthorized(w, tok, false, t + 169 * 3600), "socket expires without waiting for prune");
         CHECK(cookieValue("a=1; onair_session=abc; b=2", "onair_session") == "abc" && cookieValue("a=1", "onair_session").empty(), "cookieValue");
         w = ss.identify("onair_session=" + tok, "203.0.113.5", false, true, t + 169 * 3600);
         CHECK(w.role == Role::Viewer, "the session expires after app_session_hours");
         CHECK(ss.login("correct horse", "203.0.113.5", t, tok, why), "login again");
+        const Who admitted = ss.identify("onair_session=" + tok, "127.0.0.1", true, false, t);
+        CHECK(admitted.loggedIn, "a cookie takes precedence over loopback");
+        ss.setPasswordHash(a.passwordHash);
+        CHECK(!ss.socketAuthorized(admitted, tok, true, t), "password reset invalidates the socket even on loopback");
+        CHECK(ss.login("correct horse", "203.0.113.5", t, tok, why), "login for logout");
         ss.logout("onair_session=" + tok);
         w = ss.identify("onair_session=" + tok, "203.0.113.5", false, true, t);
         CHECK(!w.loggedIn, "logout");
@@ -769,7 +778,15 @@ int main() {
         const std::string head = onair_web::relayRewriteHead("GET / HTTP/1.1\r\nX-Forwarded-For: \r\n\r\n", "203.0.113.5");
         CHECK(has(head, "X-Forwarded-For: 203.0.113.5\r\n") && !has(head, "X-Forwarded-For: \r\n"), "the relay replaces a visitor's own header");
     }
+    Ws loggedIn;
+    CHECK(loggedIn.open(port, net.csrf, net.cookie, "203.0.113.5"), "socket before logout");
+    std::vector<std::string> loginText, loginData;
+    loggedIn.collect(300, loginText, loginData);
+    CHECK(countOf(loginText, "\"type\":\"hello\"") == 1, "session admitted before logout");
     r = net.post("logout", "{}");
+    loggedIn.collect(1500, loginText, loginData);
+    CHECK(loggedIn.closeCode == 4001, "logout closes an idle socket (%d)", loggedIn.closeCode);
+    loggedIn.close();
     CHECK(r.status == 200 && has(r.head, "Max-Age=0"), "logout clears the cookie");
     r = net.get("status");
     CHECK(r.status == 401, "logged out");
@@ -817,12 +834,30 @@ int main() {
     CHECK(r.status == 403 && has(r.body, "private"), "a visitor cannot switch to DMR (voice, not on the allow-list): %d %s", r.status, r.body.c_str());
     r = vis.post("tx/start", "{}");
     CHECK(r.status == 403, "still no transmit");
-    // the owner switches to DMR: the visitor's panel goes private
+    // The viewer is already listening when the owner switches to a private mode.
+    Ws listener;
+    CHECK(listener.open(port, "public", "", vis.forwardedFor), "public audio socket");
+    listener.send("{\"type\":\"sub\",\"panel\":false,\"status\":false,\"audio\":true}");
+    std::vector<std::string> audioText, audioFrames;
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(!audioFrames.empty(), "public audio arrives before the switch");
     r = lan.post("mode", "{\"family\":9,\"sub\":\"\"}");
     CHECK(r.status == 200, "owner -> DMR");
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(countOf(audioText, "\"code\":\"private\"") == 1, "private mode ends an existing subscription");
+    audioFrames.clear();
+    listener.collect(300, audioText, audioFrames);
+    CHECK(audioFrames.empty(), "no audio after the private notification");
     r = vis.get("panel");
     CHECK(has(r.body, "\"private\":true"), "the visitor sees no DMR data: %s", r.body.c_str());
     lan.post("mode", "{\"id\":\"fm\"}");
+    listener.collect(300, audioText, audioFrames);
+    CHECK(audioFrames.empty(), "returning to FM does not replay a private queue");
+    listener.send("{\"type\":\"sub\",\"audio\":true}");
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(!audioFrames.empty(), "the viewer can subscribe again in FM");
+    listener.close();
+    for (int i = 0; i < 50 && !has(lan.get("viewers").body, "\"viewers\":0"); i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // the place is free again
     // the visitor cap (3 after the settings change): the 4th WebSocket gets busy
     {
         Ws a, b, c, d;
@@ -837,11 +872,13 @@ int main() {
         CHECK(d.closeCode == 4029 || countOf(t, "\"code\":\"busy\"") == 1, "the 4th visitor is told busy (%d)", d.closeCode);
         r = lan.get("viewers");
         CHECK(has(r.body, "\"viewers\":3"), "3 viewers counted: %s", r.body.c_str());
+        CHECK(lan.post("settings", "{\"app_public\":false,\"app_public_tune\":false}").status == 200, "public access disabled");
+        a.collect(1500, t, bn);
+        CHECK(a.closeCode == 4001, "public access disabled closes viewer sockets (%d)", a.closeCode);
         a.close(); b.close(); c.close(); d.close();
         for (int i = 0; i < 30; i++) { r = lan.get("viewers"); if (has(r.body, "\"viewers\":0")) break; std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
         CHECK(has(r.body, "\"viewers\":0"), "viewers counted away: %s", r.body.c_str());
     }
-    r = lan.post("settings", "{\"app_public\":false,\"app_public_tune\":false}");
     r = vis.get("status");
     CHECK(r.status == 401, "public off: the visitor is out again");
     // recording on the server (owner): starts and stops, the file appears

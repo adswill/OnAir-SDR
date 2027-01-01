@@ -172,6 +172,7 @@ object UpdateLogic {
         for (a in assets) {
             val m = a as? Map<*, *> ?: continue
             val name = m["name"] as? String ?: ""
+            if (name.any { it.isISOControl() || it in "/\\:" }) continue
             if (!name.endsWith(".apk") || name.contains("unsigned", true) || !name.contains("android", true)) continue
             val url = m["browser_download_url"] as? String ?: ""
             if (!url.startsWith("https://github.com/adswill/OnAir-SDR/releases/download/")) continue   // only the project's own files
@@ -197,6 +198,9 @@ object UpdateLogic {
 
     /** The package may replace the installed app only when it is signed with exactly the installed app's certificates (SHA-256 fingerprints). */
     fun sameSigner(installed: Set<String>, candidate: Set<String>): Boolean = candidate.isNotEmpty() && installed == candidate
+
+    /** Removes what earlier downloads left in the update folder; [keep] (the checked APK) stays. */
+    fun cleanDir(dir: File, keep: File?) { dir.listFiles()?.forEach { if (it != keep) it.delete() } }
 
     fun sha256Hex(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")

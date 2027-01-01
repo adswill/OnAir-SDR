@@ -60,7 +60,8 @@ class UpdateManager(private val app: Application, private val settings: Settings
     private var job: Job? = null
     @Volatile private var cancelled = false
     private var startChecked = false
-    @Volatile private var verifiedSha = ""   // the SHA-256 of the file that passed every check
+    private data class VerifiedApk(val file: File, val sha: String)
+    @Volatile private var verified: VerifiedApk? = null
 
     private fun set(s: UpdateState) { _state.value = s }
 
@@ -177,7 +178,6 @@ class UpdateManager(private val app: Application, private val settings: Settings
         if (!UpdateLogic.mirrorEnabled(cfg.source, cfg.fallback, cfg.template)) throw (gh ?: IOException("no source to ask"))
         val m = UpdateLogic.mirrorUrl(cfg.template, url)
         if (m.isEmpty()) throw IOException("the mirror address is not usable")
-        out.delete()
         getFile(m, out, max, onProgress)
         return true
     }
@@ -208,9 +208,9 @@ class UpdateManager(private val app: Application, private val settings: Settings
 
     private suspend fun runDownload(r: ReleaseInfo, confirmMirrorOnly: Boolean) {
         cancelled = false
-        val dir = updateDir()
-        dir.listFiles()?.forEach { it.delete() }
+        var partial: File? = null
         try {
+            UpdateLogic.cleanDir(updateDir(), verified?.file)   // old APKs, also those of earlier runs of the app
             val cfg = cfgOf(settings.data.first())
             // the checksum: the release's SHA256SUMS from github.com; only when GitHub cannot be reached, from the mirror (then the user confirms)
             set(UpdateState(UpdatePhase.DOWNLOADING, release = r))
@@ -229,19 +229,25 @@ class UpdateManager(private val app: Application, private val settings: Settings
             if (expected.isEmpty()) { fail(r, "no checksum is listed for the package: not installing it"); return }
             if (sumsFromMirror && !confirmMirrorOnly) { set(UpdateState(UpdatePhase.AVAILABLE, release = r, viaMirror = true, needConfirm = true)); return }
 
-            val apk = File(dir, r.apkName)
+            // The remote name is only a checksum key. Keep the actual File through installation.
+            val apk = File.createTempFile("onair-", ".apk", updateDir())
+            partial = apk
             val cap = if (r.size > 0) r.size + (1 shl 20) else 400L shl 20
             val viaMirror = fileWithFallback(r.apkUrl, cfg, apk, cap) { d, t -> set(UpdateState(UpdatePhase.DOWNLOADING, release = r, done = d, total = t, viaMirror = false)) }
-            if (r.size > 0 && apk.length() != r.size) { apk.delete(); fail(r, "the downloaded file has another size than the release lists"); return }
-            if (UpdateLogic.sha256Hex(apk) != expected) { apk.delete(); fail(r, "the downloaded file does not match its checksum: not installing it"); return }
+            if (r.size > 0 && apk.length() != r.size) { fail(r, "the downloaded file has another size than the release lists"); return }
+            if (UpdateLogic.sha256Hex(apk) != expected) { fail(r, "the downloaded file does not match its checksum: not installing it"); return }
             val why = checkPackage(apk)
-            if (why != null) { apk.delete(); fail(r, why); return }
-            verifiedSha = expected
+            if (why != null) { fail(r, why); return }
+            verified?.file?.delete()
+            verified = VerifiedApk(apk, expected)
+            partial = null
             AppLog.i("update", "${r.apkName} verified (SHA-256 and signature)")
             set(UpdateState(UpdatePhase.READY, release = r, done = apk.length(), total = apk.length(), viaMirror = viaMirror || sumsFromMirror))
         } catch (e: Exception) {
             AppLog.w("update", "download failed", e)
             fail(r, if (cancelled) "cancelled" else e.message ?: e.javaClass.simpleName)
+        } finally {
+            partial?.delete()
         }
     }
 
@@ -283,12 +289,13 @@ class UpdateManager(private val app: Application, private val settings: Settings
             try { ctx.startActivity(i) } catch (e: Exception) { AppLog.w("update", "install permission screen", e) }
             return
         }
-        val apk = File(updateDir(), r.apkName)
-        if (!apk.isFile) { fail(r, "the downloaded file is gone"); return }
+        val checked = verified
+        if (checked == null || !checked.file.isFile) { fail(r, "the downloaded file is gone"); return }
+        val apk = checked.file
         scope.launch {
             try {
                 // checked again right before the hand-over: the file sat in the cache
-                if (UpdateLogic.sha256Hex(apk) != verifiedSha) { fail(r, "the downloaded file changed after it was checked"); return@launch }
+                if (UpdateLogic.sha256Hex(apk) != checked.sha) { fail(r, "the downloaded file changed after it was checked"); return@launch }
                 val inst = app.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)

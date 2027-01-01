@@ -162,7 +162,6 @@ private:
     void runCheck(bool pre);
     void runDownload();
     bool prepare(const std::string& file, std::string& err);
-    std::string workDir() const;
     std::string current_, api_, exe_;
     MirrorConfig mirror_;
     bool insecure_ = false, confirmed_ = false;

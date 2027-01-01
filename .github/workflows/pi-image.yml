@@ -4,6 +4,7 @@ run-name: Raspberry Pi image ${{ inputs.version || inputs.deb_run_id || 'latest 
 # The ready Raspberry Pi image (docs/RASPBERRY-PI.md): the official Raspberry Pi OS Lite arm64 image with the OnAir arm64 .deb installed,
 # the headless server and its web page switched on, onair.local through avahi, and onair-config.txt on the boot drive.
 # It only produces an artifact (OnAir-<version>-raspberrypi-arm64.img.xz + .sha256): nothing is attached to a release here.
+# The .deb must know --consume-app-password (the launcher in packaging/pi-image uses it): 6.0 or later, older ones fail the image test.
 # Where the .deb comes from: deb_run_id (the linux-arm64 artifact of a Release run), else version (a published release, e.g. 4.7), else the latest release.
 on:
   workflow_dispatch:

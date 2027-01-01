@@ -142,6 +142,11 @@ static void testDigits() {
     CHECK(got == 2 && acc > 0.4f && acc < 0.6f, "trackpad: 25 x 0.1 gives 2 steps, %.2f kept", acc);
     acc = 0;
     CHECK(wheelSteps(acc, -2.f) == -2, "two notches down");
+    DigitWheel rxWheel, txWheel;
+    CHECK(rxWheel.steps(3, 0.75f) == 0 && rxWheel.steps(4, 0.25f) == 0, "moving to a new digit drops the fraction");
+    CHECK(txWheel.steps(4, 0.75f) == 0 && rxWheel.steps(4, 0.75f) == 1, "only the same readout accumulates");
+    CHECK(txWheel.steps(4, -1.f) == -1, "a full reverse notch still steps");
+    CHECK(rxWheel.steps(4, -0.75f) == 0 && rxWheel.steps(-1, 1.f) == 0 && rxWheel.steps(4, -0.25f) == 0, "leaving clears the fraction");
     // the tuning step shown beside the readout
     CHECK(stepText(12500) == "12.5 kHz" && stepText(15000) == "15 kHz" && stepText(100) == "100 Hz" && stepText(1e6) == "1 MHz" && stepText(6250) == "6.25 kHz", "step text: %s", stepText(15000).c_str());
     // carry: 145.999 MHz + 1 kHz -> 146.000 MHz; down past zero stops at the low limit; past the top at the high limit

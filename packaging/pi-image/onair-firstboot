@@ -53,7 +53,13 @@ fi
 
 # password of the web page: applied once per value (a change made inside the page is not undone at the next start)
 pw=$(get password)
-if [ -n "$pw" ] && [ "${#pw}" -lt 8 ]; then log "password in onair-config.txt is shorter than 8 characters: ignored"; pw=""; fi
+# the server's own rules (8 to 128 bytes, no control characters): a password it refuses would stop it at every start
+if [ -n "$pw" ]; then
+    n=$(printf '%s' "$pw" | wc -c)
+    if [ "$n" -lt 8 ]; then log "password in onair-config.txt is shorter than 8 characters: ignored"; pw=""
+    elif [ "$n" -gt 128 ]; then log "password in onair-config.txt is longer than 128 characters: ignored"; pw=""
+    elif [ "$(printf '%s' "$pw" | LC_ALL=C tr -d '\000-\037\177' | wc -c)" -ne "$n" ]; then log "password in onair-config.txt has a control character (a tab?): ignored"; pw=""; fi
+fi
 mark="$STATE/password.applied"
 if [ -n "$pw" ]; then
     sum=$(printf '%s' "$pw" | sha256sum | cut -d' ' -f1)

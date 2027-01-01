@@ -17,9 +17,10 @@ function keypair() {
   const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(12);
   return { priv: privateKey, pub, pubHex: pub.toString('hex') };
 }
-function wsEncode(op, payload) {   // client frames are masked
+function wsEncode(op, payload, fin = true) {   // client frames are masked
   const p = Buffer.from(payload), m = crypto.randomBytes(4);
   const h = p.length < 126 ? Buffer.from([128 | op, 128 | p.length]) : (() => { const b = Buffer.alloc(4); b[0] = 128 | op; b[1] = 128 | 126; b.writeUInt16BE(p.length, 2); return b; })();
+  if (!fin) h[0] &= 0x7f;
   const x = Buffer.from(p); for (let i = 0; i < x.length; i++) x[i] ^= m[i & 3];
   return Buffer.concat([h, m, x]);
 }
@@ -49,7 +50,8 @@ function fakeHost(port, kp, opts = {}) {
             const canon = `OnAir-Relay-v1\nid=${id}\npub=${kp.pubHex}\nts=${ts}\nnonce=${m.nonce}\n`;
             let sig = crypto.sign(null, Buffer.from(canon), kp.priv).toString('hex');
             if (opts.tamper) sig = (sig[0] === '0' ? '1' : '0') + sig.slice(1);
-            s.write(wsEncode(1, JSON.stringify({ type: 'hello', v: 1, id, pub: kp.pubHex, ts, nonce: m.nonce, name: opts.name || 'Roof antenna', max_conns: opts.maxConns || 64, client: 'test', public: !!opts.public, sig })));
+            const hello = JSON.stringify({ type: 'hello', v: 1, id, pub: kp.pubHex, ts, nonce: m.nonce, name: opts.name || 'Roof antenna', max_conns: opts.maxConns || 64, client: 'test', public: !!opts.public, sig });
+            s.write(opts.helloFrames ? opts.helloFrames(hello) : wsEncode(1, hello));
           } else if (m.type === 'ready') { h.ready = m; resolve(h); } else if (m.type === 'error') { h.error = m; }
         } else if (op === 2) {
           const f = { type: p[0], id: p.readUInt32BE(1), payload: Buffer.from(p.subarray(5)) }; h.frames.push(f);
@@ -80,6 +82,29 @@ async function setup(opts) {
   const port = await r.listen(0, '127.0.0.1');
   return { r, port };
 }
+
+test('host message budgets include continuations, exclude ping and reset on completion', { timeout: 5000 }, async () => {
+  const { r, port } = await setup();
+  try {
+    const good = await fakeHost(port, keypair(), { helloFrames: hello => Buffer.concat([
+      wsEncode(1, hello.slice(0, 10), false), wsEncode(9, 'ping'), wsEncode(0, hello.padEnd(4096).slice(10)),
+    ]) });
+    assert.ok(good.ready);
+    good.send(2, 1, Buffer.alloc(5000));   // ready hosts have a separate, larger budget
+    for (const helloFrames of [
+      hello => Buffer.concat([wsEncode(1, hello, false), wsEncode(0, ' '.repeat(4097 - hello.length))]),
+      hello => Buffer.concat([wsEncode(1, hello, false), ...Array(1023).fill(wsEncode(0, '', false)), wsEncode(0, '')]),
+      hello => wsEncode(0, hello),
+      hello => Buffer.concat([wsEncode(1, '', false), wsEncode(1, hello)]),
+    ]) {
+      const bad = await fakeHost(port, keypair(), { helloFrames });
+      assert.ok(bad.closed && !bad.ready);
+    }
+    assert.strictEqual(r.rooms.size, 1);
+    assert.ok(!good.closed);
+    good.destroy();
+  } finally { r.close(); }
+});
 
 test('registration, signed hello, routing, real client address, close', async () => {
   const { r, port } = await setup();

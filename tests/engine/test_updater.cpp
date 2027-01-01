@@ -67,6 +67,10 @@ int main() {
       {"tag_name":"v0.1.3","name":"OnAir 0.1.3","draft":false,"prerelease":false,"assets":[]},
       {"tag_name":"v0.9.0","name":"draft","draft":true,"prerelease":false,"assets":[]}])";
     {
+        for (const char* prefix : {"../", "/tmp/", "sub/", "C:", R"(dir\\)", R"(bad\u0000)"}) {
+            const std::string unsafe = std::string(R"([{"tag_name":"v2","assets":[{"name":")") + prefix + R"(macos-arm64.dmg"}]}])";
+            CHECK(pickRelease(unsafe, "1", false, InstallKind::MacApp, "arm64").assetName.empty(), "reject a path as an asset name: %s", prefix);
+        }
         auto r = pickRelease(json, "0.1.3", true, InstallKind::MacApp, "arm64");
         CHECK(r.valid && r.version == "0.1.4" && r.assetName == "OnAir-0.1.4-macos-arm64.dmg" && r.sha256 == "aa" && r.size == 10 && r.prerelease, "mac arm64 package");
         CHECK(r.notes == "New: a \xc3\xa9 test\nline two" && r.pageUrl == "https://example.org/r/0.1.4", "notes and page decoded");
@@ -174,6 +178,12 @@ int main() {
         const auto p = waitFor(u, Updater::Phase::Ready, 20);
         CHECK(p == Updater::Phase::Failed && u.status().error.find("checksum") != std::string::npos, "a wrong checksum is refused");
         CHECK(slurp(inst + "/bin/onair") == "OLD BINARY\n", "the installation is untouched");
+#if !defined(_WIN32)
+        // TMPDIR is this test's folder: the two refused downloads above left nothing in it (removed as the download thread ends)
+        auto leftOver = [&] { for (const auto& e : fs::directory_iterator(base)) if (e.path().filename().string().rfind("onair-update-", 0) == 0 && e.is_directory()) return true; return false; };
+        for (int i = 0; i < 100 && leftOver(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(!leftOver(), "failed downloads leave no folder behind");
+#endif
     }
     // the right one goes through, and the helper swaps the installation once the program it waits for has ended
     {
@@ -235,7 +245,7 @@ int main() {
         u.download();
         CHECK(waitFor(u, Updater::Phase::Ready, 20) == Updater::Phase::Ready, "deb: downloaded and checked: %s", u.status().error.c_str());
         const std::string cmd = u.status().manualCommand;
-        CHECK(cmd.compare(0, 19, "sudo apt install '/") == 0 && has(cmd, wantDeb + "'"), "deb: the command: %s", cmd.c_str());
+        CHECK(cmd.compare(0, 19, "sudo apt install '/") == 0 && has(cmd, "/onair.deb'") && !has(cmd, wantDeb), "deb: the command: %s", cmd.c_str());
         std::string err;
         CHECK(!u.apply(true, &err) && has(err, "sudo apt install"), "deb: apply runs nothing and names the command: %s", err.c_str());
         CHECK(debInstallCommand("/tmp/it's a.deb") == "sudo apt install '/tmp/it'\\''s a.deb'", "deb: quoting: %s", debInstallCommand("/tmp/it's a.deb").c_str());

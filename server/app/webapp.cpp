@@ -81,9 +81,9 @@ Who WebApp::who(const AppRequest& r) { return sessions_.identify(r.header("cooki
 
 void WebApp::tick(double now) { sessions_.prune(now); }
 
-bool WebApp::viewerMayWatch(std::string& why) {
+bool WebApp::viewerMayWatch(std::string& why, uint64_t* generation) {
     if (!opt_.publicModeAllowed) return true;
-    const std::string id = host_.modeId();
+    const std::string id = host_.modeId(generation);
     if (opt_.publicModeAllowed(id)) return true;
     why = "this mode is private on this server";
     return false;
@@ -355,7 +355,6 @@ bool WebApp::api(const AppRequest& r, AppReply& out) {
             return true;
         }
         sessions_.setPasswordHash(h);
-        sessions_.logoutAll();
         json(out, 200, "{\"ok\":true,\"loggedOut\":true}");
         out.headers = Sessions::clearCookie(secureCookie(r));
         return true;
@@ -554,6 +553,7 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
         const std::string dec = onair_web::urlDecodeStrict(tok, ok);
         if (!ok || !sessions_.csrfOk(w, dec)) { ws.sendText(errMsg("csrf", "missing or wrong csrf")); ws.close(4003, "csrf"); return; }
     }
+    const std::string token = w.loggedIn ? cookieValue(r.header("cookie"), "onair_session") : "";
     const bool viewer = w.role == Role::Viewer;
     if (viewer) {
         const int cap = sessions_.config().publicMax;
@@ -568,12 +568,17 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
     int bins = 1024, fps = 10, panelMs = 500, audioRate = 16000, audioId = -1;
     double zoom = 1, zoomHz = 0;   // waterfall zoom: 1 the whole capture; zoomHz the centre of the part shown (0: the capture's centre)
     double nextSpec = 0, nextPanel = 0, nextStatus = 0, nextAudio = 0;
-    uint64_t specSeq = 0, panelSeq = 0;
+    uint64_t specSeq = 0, panelSeq = 0, audioGeneration = 0;
     std::string lastStatus;
     while (true) {
         std::string msg;
         const int k = ws.recv(msg, 20);
         if (k < 0) break;
+        // recv wakes for incoming controls and on idle ticks before streaming data.
+        if (!sessions_.socketAuthorized(w, token, r.loopback, onair_web::wallSeconds())) {
+            ws.close(4001, "access revoked");
+            break;
+        }
         if (k > 0) {
             std::map<std::string, JsonVal> j;
             if (!dect2::parseFlatJson(msg, j)) { ws.sendText(errMsg("bad", "not a flat JSON object")); continue; }
@@ -594,7 +599,8 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
                 if (numArg(j, "rate", v)) { audioRate = 8000; for (int x : {8000, 12000, 16000, 24000, 48000}) if (x <= v) audioRate = x; }   // the host's rates
                 if (j.count("audio") && asBool(j.at("audio"), b)) {
                     std::string why;
-                    if (b && viewer && !viewerMayWatch(why)) { ws.sendText(errMsg("private", why)); b = false; }
+                    // A repeated subscription must not relabel an existing queue with the new mode.
+                    if (b && viewer && !viewerMayWatch(why, audioId < 0 ? &audioGeneration : nullptr)) { ws.sendText(errMsg("private", why)); b = false; }
                     if (b && audioId < 0) { audioId = host_.audioOpen(audioRate); if (audioId < 0) ws.sendText(errMsg("audio", "no audio: too many listeners")); }
                     if (!b && audioId >= 0) { host_.audioClose(audioId); audioId = -1; }
                     subAudio = b && audioId >= 0;
@@ -662,7 +668,24 @@ void WebApp::webSocket(onair_web::AppWs& ws) {
             nextAudio = now + 0.04;
             std::string pcm;
             if (!host_.audioRead(audioId, pcm)) { subAudio = false; audioId = -1; ws.sendText(errMsg("audio", "the audio stopped")); }
-            else if (!pcm.empty()) {
+            else {
+                // Check after reading so a concurrent mode change cannot put private samples in an allowed frame.
+                if (viewer) {
+                    uint64_t generation = 0;
+                    std::string why;
+                    const bool allowed = viewerMayWatch(why, &generation);
+                    if (!allowed || generation != audioGeneration) {
+                        host_.audioClose(audioId);   // discard the queue and any partial downsampling state
+                        audioGeneration = generation;
+                        audioId = allowed ? host_.audioOpen(audioRate) : -1;
+                        subAudio = audioId >= 0;
+                        if (!allowed) ok = ws.sendText(errMsg("private", why));
+                        else if (!subAudio) ok = ws.sendText(errMsg("audio", "no audio: too many listeners"));
+                        if (!ok) break;
+                        continue;
+                    }
+                }
+                if (pcm.empty()) continue;
                 std::string f;
                 f.push_back('\x02');
                 putU32(f, (uint32_t)audioRate);

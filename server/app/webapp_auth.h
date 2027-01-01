@@ -55,12 +55,12 @@ public:
     // false: why says "wrong password", "too many attempts, wait a minute" or "no password set"
     bool login(const std::string& password, const std::string& peer, double now, std::string& token, std::string& why);
     void logout(const std::string& cookieHeader);
+    bool socketAuthorized(const Who& admitted, const std::string& token, bool loopback, double now) const;
     bool csrfOk(const Who& w, const std::string& header) const;
     bool rateOk(const std::string& peer, double now);          // the API's per-address limit (30 a second, burst 100)
     size_t count() const;
     void prune(double now);
-    void setPasswordHash(const std::string& hash);             // after a password change every session but none is kept (the caller may logout all)
-    void logoutAll();
+    void setPasswordHash(const std::string& hash);             // invalidates all login sessions
 
     bool mayControl(const Who& w) const;    // tune, mode, gain, rate start / stop (owner and the limited role)
     bool mayTransmit(const Who& w) const;   // the owner only

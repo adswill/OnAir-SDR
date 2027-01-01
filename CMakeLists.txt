@@ -3437,6 +3437,10 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_webshare_core tests/webshare/test_webshare_core.cpp app/webshare/webshare_core.cpp app/webshare/qr.cpp server/server_config.cpp)   # OnAir Web setup: settings, plan, decoders, step 2 state machine, QR
   target_link_libraries(test_webshare_core PRIVATE onair_web)
   add_test(NAME webshare_core COMMAND test_webshare_core)
+  if(UNIX AND TARGET onair-server)
+    add_test(NAME pi_password COMMAND sh ${CMAKE_SOURCE_DIR}/tools/package/test_pi_password.sh $<TARGET_FILE:onair-server>)
+    set_tests_properties(pi_password PROPERTIES TIMEOUT 60)
+  endif()
   find_program(ONAIR_NODE node)
   if(ONAIR_NODE)   # relay + the real directory Worker + onair-server + guests (and Chrome when ONAIR_E2E_PLAYWRIGHT is set); skipped without wrangler
     add_test(NAME webonair_e2e COMMAND ${ONAIR_NODE} ${CMAKE_SOURCE_DIR}/tests/web/webonair_e2e.js $<TARGET_FILE:onair-server>)
@@ -3475,6 +3479,7 @@ if(DECT2_BUILD_TESTS)
   if(ONAIR_NODE)
     add_test(NAME web_client COMMAND ${ONAIR_NODE} ${CMAKE_SOURCE_DIR}/tests/web/run.js)
     add_test(NAME web_app_client COMMAND ${ONAIR_NODE} ${CMAKE_SOURCE_DIR}/tests/web/app.test.js)   # OnAir Web 3.9 page: frames, search, the panel model, the audio ring
+    add_test(NAME relay_service COMMAND ${ONAIR_NODE} ${CMAKE_SOURCE_DIR}/relay/test/relay.test.js)   # the standalone relay (relay/relay.js)
     # a headless Chromium (Playwright, pinned in the script) drives the real page against onair-server: opt-in with ONAIR_PLAYWRIGHT=1, else skipped
     add_test(NAME web_app_smoke COMMAND ${ONAIR_NODE} ${CMAKE_SOURCE_DIR}/tests/web/app_smoke.mjs $<TARGET_FILE:onair-server> WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     set_tests_properties(web_app_smoke PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)

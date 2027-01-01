@@ -65,7 +65,7 @@ private:
     static bool remoteMayGet(const std::string& endpoint);    // Role::Remote: the only reads (besides info / session)
     static bool remoteMayPost(const std::string& endpoint);   // Role::Remote: the only state-changing endpoints (besides login / logout)
     bool control(const std::string& what, const std::map<std::string, dect2::JsonVal>& body, std::string& json, int& status, bool visitor = false);
-    bool viewerMayWatch(std::string& why);
+    bool viewerMayWatch(std::string& why, uint64_t* generation = nullptr);
     static void json(onair_web::AppReply& out, int status, const std::string& body) { out.status = status; out.body = body; out.type = "application/json"; }
     static void err(onair_web::AppReply& out, int status, const std::string& msg);
 };

@@ -365,6 +365,14 @@
     if (action === "agc") return { type: "rx", agc: value ? "slow" : "off" };
     return null;
   }
-  return { barMessage, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions,
+  // The server closed the socket because the login or access behind it was withdrawn (code 4001). After a working connection the
+  // page asks who it is now: with a role it connects again, without one loadSession has shown the login window.
+  function recoverRevoked(worked, loadSession, connect, failed) {
+    if (worked) loadSession().then((s) => { if (s.role !== "none") connect(); }, failed);
+  }
+  // the errors after which the server no longer sends this page any audio
+  function endsListening(code) { return code === "private" || code === "audio"; }
+
+  return { recoverRevoked, endsListening, barMessage, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions,
            zoomStep, zoomCentre, zoomAbout, zoomFollow, ZOOM_MAX, buildOptions, optionValue, maskToggle };
 });

@@ -71,6 +71,23 @@ class UpdateLogicTest {
     private fun asset(name: String, url: String = "https://github.com/adswill/OnAir-SDR/releases/download/v3.8.0/$name", digest: String = "") =
         """{"name":"$name","browser_download_url":"$url","size":12345678${if (digest.isEmpty()) "" else ",\"digest\":\"$digest\""}}"""
 
+    @Test fun rejectsPathsInPackageNames() {
+        for (prefix in listOf("../", "/tmp/", "sub/", "C:", "dir\\\\", "bad\\u0000")) {
+            assertNull(UpdateLogic.parseLatest(releaseJson(asset("${prefix}android.apk"))))
+        }
+    }
+
+    @Test fun removesOldPackagesButNotTheCheckedOne() {
+        val dir = java.nio.file.Files.createTempDirectory("update").toFile()
+        val old = java.io.File(dir, "onair-1.apk").apply { writeText("x") }
+        val kept = java.io.File(dir, "onair-2.apk").apply { writeText("y") }
+        UpdateLogic.cleanDir(dir, kept)
+        assertTrue(!old.exists() && kept.exists())
+        UpdateLogic.cleanDir(dir, null)
+        assertTrue(!kept.exists())
+        dir.delete()
+    }
+
     @Test fun parsesTheAndroidPackage() {
         val d = "sha256:" + "d".repeat(64)
         val json = releaseJson(listOf(asset("OnAir-3.8.0-windows-x64.zip"), asset("OnAir-3.8.0-android-unsigned.apk"), asset("OnAir-3.8.0-android.apk", digest = d)).joinToString(","))

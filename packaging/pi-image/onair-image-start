@@ -6,9 +6,8 @@ STATE=/var/lib/onair
 ONAIR_PORT=8073
 [ -r "$STATE/image.env" ] && . "$STATE/image.env"
 set -- --config "$STATE/server.conf" --web --web-lan --web-port "$ONAIR_PORT" --autostart
-if [ -r "$STATE/app-password.pending" ]; then
-    pw=$(cat "$STATE/app-password.pending")
-    rm -f "$STATE/app-password.pending"
-    set -- "$@" --app-password "$pw"
+# The server reads the protected file itself and removes it after saving the hash.
+if [ -e "$STATE/app-password.pending" ]; then
+    set -- "$@" --consume-app-password
 fi
 exec /usr/bin/onair-server "$@"
