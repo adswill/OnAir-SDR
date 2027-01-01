@@ -86,6 +86,14 @@ void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
     S.deint = (int)plat::prefs().getI("atvDeint", 0) == 1 ? 1 : 0;
+    S.sysHint = (int)std::clamp(plat::prefs().getI("atvSys", -1), -1L, (long)kAtvSysCount - 1);
+    S.colHint = (int)std::clamp(plat::prefs().getI("atvColSys", -1), -1L, 3L);
+    S.colourOn = plat::prefs().getB("atvColour", true);
+    S.comb3d = plat::prefs().getB("atvComb3d", false);
+    S.detector = plat::prefs().getB("atvEnvelope", false) ? 1 : 0;
+    S.saturation = (float)std::clamp(plat::prefs().getD("atvSat", 1.0), 0.0, 2.0);
+    S.hue = (float)std::clamp(plat::prefs().getD("atvTint", 0.0), -30.0, 30.0);
+    S.soundSys = (int)std::clamp(plat::prefs().getI("atvSoundSys", 0), 0L, 1L);
     S.snow = plat::prefs().getI("atvSnow", 0) != 0;
     S.palplus = plat::prefs().getI("atvPalPlus", 1) != 0;
     S.vLevel = (int)std::clamp(plat::prefs().getI("atvVEnh", 1), 0L, 2L);
@@ -831,8 +839,8 @@ void tuner(App& a, bool& retune) {
     ImGui::TextDisabled(tr("System")); ImGui::SameLine(0, 5 * gUi);
     ImGui::SetNextItemWidth(fit(84));
     if (ImGui::BeginCombo("##atvsys", S.sysHint < 0 ? "automatic" : kSysNames[S.sysHint])) {
-        if (ImGui::Selectable(tr("automatic"), S.sysHint < 0)) S.sysHint = -1;
-        for (int i = 0; i < kAtvSysCount; i++) if (ImGui::Selectable(kSysNames[i], S.sysHint == i)) S.sysHint = i;
+        if (ImGui::Selectable(tr("automatic"), S.sysHint < 0)) { S.sysHint = -1; plat::prefs().setI("atvSys", -1); }
+        for (int i = 0; i < kAtvSysCount; i++) if (ImGui::Selectable(kSysNames[i], S.sysHint == i)) { S.sysHint = i; plat::prefs().setI("atvSys", i); }
         ImGui::EndCombo();
         const bool wide = S.sysHint == kAtvE;
         if (wide != a.atvWide) {   // system E: 20 Msps for its 14 MHz channel
@@ -845,26 +853,27 @@ void tuner(App& a, bool& retune) {
     ImGui::TextDisabled(tr("Colour")); ImGui::SameLine(0, 5 * gUi);
     ImGui::SetNextItemWidth(fit(84));
     if (ImGui::BeginCombo("##atvcol", S.colHint < 0 ? "automatic" : kColNames[S.colHint])) {
-        if (ImGui::Selectable(tr("automatic"), S.colHint < 0)) S.colHint = -1;
-        for (int i = 0; i < 4; i++) if (ImGui::Selectable(kColNames[i], S.colHint == i)) S.colHint = i;
+        if (ImGui::Selectable(tr("automatic"), S.colHint < 0)) { S.colHint = -1; plat::prefs().setI("atvColSys", -1); }
+        for (int i = 0; i < 4; i++) if (ImGui::Selectable(kColNames[i], S.colHint == i)) { S.colHint = i; plat::prefs().setI("atvColSys", i); }
         ImGui::EndCombo();
     }
 }
 
 void decoder(App& a, bool&) {
     loadState();
-    ImGui::Checkbox(tr("Colour"), &S.colourOn);
-    ImGui::Checkbox(tr("3-D comb (still pictures)"), &S.comb3d);
+    if (ImGui::Checkbox(tr("Colour"), &S.colourOn)) plat::prefs().setB("atvColour", S.colourOn);
+    if (ImGui::Checkbox(tr("3-D comb (still pictures)"), &S.comb3d)) plat::prefs().setB("atvComb3d", S.comb3d);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Takes colour from the frame before where the picture is still, so it is cut cleanly. Moving parts keep the normal comb. Off by default."));
     nextIf(120);
     if (ImGui::Checkbox(tr("PALplus"), &S.palplus)) plat::prefs().setI("atvPalPlus", S.palplus ? 1 : 0);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Widescreen PAL: the picture's missing lines are taken from the black bars, so a PALplus station shows in 16:9 with all its lines. Off: the letterbox an ordinary set shows."));
     nextIf(120);
     bool env = S.detector == 1;
-    if (ImGui::Checkbox(tr("Envelope detector"), &env)) S.detector = env ? 1 : 0;
+    if (ImGui::Checkbox(tr("Envelope detector"), &env)) { S.detector = env ? 1 : 0; plat::prefs().setB("atvEnvelope", env); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Always use the envelope detector. The default locks to the carrier (synchronous detection), which\nsurvives ghosts and overmodulation better, and falls back to the envelope detector by itself."));
     ImGui::TextDisabled(tr("Saturation")); ImGui::SameLine(0, 5 * gUi); ImGui::SetNextItemWidth(fit(90));
     ImGui::SliderFloat("##atvsat", &S.saturation, 0.f, 2.f, "%.2f");
+    if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("atvSat", S.saturation);
     nextIf(240);
     if (S.adjust.controls("atv", fit(90))) S.frameSeq = 0;   // the newest frame again, so a still picture changes at once
     {
@@ -901,8 +910,8 @@ void decoder(App& a, bool&) {
     }
     ImGui::TextDisabled(tr("Sound")); ImGui::SameLine(0, 5 * gUi); ImGui::SetNextItemWidth(fit(130));
     if (ImGui::BeginCombo("##atvsnd", S.soundSys == 0 ? "Automatic" : "FM / AM carrier only")) {
-        if (ImGui::Selectable(tr("Automatic"), S.soundSys == 0)) S.soundSys = 0;
-        if (ImGui::Selectable(tr("FM / AM carrier only"), S.soundSys == 1)) S.soundSys = 1;
+        if (ImGui::Selectable(tr("Automatic"), S.soundSys == 0)) { S.soundSys = 0; plat::prefs().setI("atvSoundSys", 0); }
+        if (ImGui::Selectable(tr("FM / AM carrier only"), S.soundSys == 1)) { S.soundSys = 1; plat::prefs().setI("atvSoundSys", 1); }
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Automatic: NICAM-728 digital sound or A2 two-carrier sound (stereo, two languages) when the channel has it, else the FM or AM sound."));
@@ -928,6 +937,7 @@ void decoder(App& a, bool&) {
     nextIf(240);
     ImGui::TextDisabled(tr("Tint")); ImGui::SameLine(0, 5 * gUi); ImGui::SetNextItemWidth(fit(90));
     ImGui::SliderFloat("##atvhue", &S.hue, -30.f, 30.f, "%.0f deg");
+    if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("atvTint", S.hue);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Hue adjustment, used by NTSC only (PAL and SECAM correct themselves)."));
 }
 

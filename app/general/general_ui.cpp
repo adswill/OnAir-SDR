@@ -1406,6 +1406,8 @@ const bool gGenOptions = [] {
     auto is = [](const App& a) { return isGeneralFamily(a.family); };
     MemoryOptionReg r1({"genDemod", is, [](const App& a) { const RxTurn turn(a); load(); return std::to_string(S().demod); },
                         [](App& a, const std::string& v) { const RxTurn turn(a); load(); setDemod(std::clamp((int)numV(v, S().demod), 0, (int)dect2::GenDemodCount - 1)); S().wasFm = S().wasAm = true; save(); }});
+    MemoryOptionReg r1a({"genAmDet", is, [](const App& a) { const RxTurn turn(a); load(); return std::to_string(S().amDet); },
+                         [](App& a, const std::string& v) { const RxTurn turn(a); load(); S().amDet = std::clamp((int)numV(v, S().amDet), 0, 3); save(); }});
     MemoryOptionReg r2({"genWidthHz", is, [](const App& a) { const RxTurn turn(a); load(); return numS(S().width[S().demod]); },
                         [](App& a, const std::string& v) { const RxTurn turn(a); load(); S().width[S().demod] = dect2::generalClampWidth(S().demod, numV(v, S().width[S().demod])); save(); }});
     MemoryOptionReg r3({"genSquelch", is, [](const App& a) { const RxTurn turn(a); load(); return std::string(S().sqTone ? "tone" : S().sqOn ? (S().sqAuto ? "auto" : "level") : "off"); },

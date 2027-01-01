@@ -38,6 +38,7 @@ namespace {
 struct State {
     bool wasRunning = false;
     int listenSlot = 0;              // 0 first heard, 1, 2
+    bool slotLoaded = false;
     int view = 0;                    // 0 calls, 1 map, 2 table
     uint64_t lastSeq = 0;
     std::deque<float> snr, ber;      // a point per report (about four a second)
@@ -50,7 +51,14 @@ bool live(const App& a) { return a.rx.standard == 10; }
 
 const ImVec4 kDim(0.62f, 0.65f, 0.68f, 1);
 
+void loadSlot() {
+    if (S.slotLoaded) return;
+    S.slotLoaded = true;
+    S.listenSlot = (int)std::clamp(plat::prefs().getI("dmrListenSlot", 0), 0L, 2L);
+}
+
 void tick(App& a) {
+    loadSlot();
     watchui::tick(a);
     const bool run = a.engine.running();
     radioidui::tick(dect2::RadioIdKind::Dmr);
@@ -498,8 +506,9 @@ void callsView(App& a) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(130 * gUi);
         const char* ls[3] = {"first heard", "slot 1", "slot 2"};
+        loadSlot();
         if (ImGui::BeginCombo("##dmrlisten", ls[S.listenSlot])) {
-            for (int i = 0; i < 3; i++) if (ImGui::Selectable(ls[i], S.listenSlot == i)) S.listenSlot = i;
+            for (int i = 0; i < 3; i++) if (ImGui::Selectable(ls[i], S.listenSlot == i)) { S.listenSlot = i; plat::prefs().setI("dmrListenSlot", i); plat::prefs().flush(); }
             ImGui::EndCombo();
         }
         if (t.audioSlot && on) { ImGui::SameLine(); ImGui::TextDisabled(tr("playing slot %d"), t.audioSlot); }

@@ -119,6 +119,55 @@ void loadAutoPrefs() {
     snprintf(S.autoDir, sizeof S.autoDir, "%s", p.getS("specanAutoDir", defaultDir()).c_str());
 }
 
+// the sweep, display and dish settings, as one text to see when they change
+std::string viewKey() {
+    char t[256];
+    snprintf(t, sizeof t, "%g %g %d %g %d %d%d%d%d%d%d %g %g %.6f %.6f %g", S.loMhz, S.hiMhz, S.preset, S.rbwHz, S.avgN, S.showLive, S.showPeak,
+             S.showAvg, S.persist, S.bands, S.spurs, S.refDb, S.rangeDb, S.latMine, S.lonMine, S.lonSat);
+    return t;
+}
+std::string gViewSaved;
+
+void loadViewPrefs() {
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    auto& p = plat::prefs();
+    int np = 0;
+    dect2::saPresets(np);
+    S.loMhz = (float)std::clamp(p.getD("specanLoMhz", S.loMhz), 0.0, 100000.0);
+    S.hiMhz = (float)std::clamp(p.getD("specanHiMhz", S.hiMhz), S.loMhz + 0.1, 100000.1);
+    S.preset = (int)std::clamp(p.getI("specanPreset", S.preset), -1L, (long)np - 1);
+    S.rbwHz = std::clamp(p.getD("specanRbwHz", S.rbwHz), 1.0, 100e6);
+    S.avgN = (int)std::clamp(p.getI("specanAvg", S.avgN), 1L, 64L);
+    S.showLive = p.getB("specanLive", S.showLive);
+    S.showPeak = p.getB("specanPeak", S.showPeak);
+    S.showAvg = p.getB("specanAverage", S.showAvg);
+    S.persist = p.getB("specanPersist", S.persist);
+    S.bands = p.getB("specanBands", S.bands);
+    S.spurs = p.getB("specanSpurs", S.spurs);
+    S.refDb = (float)std::clamp(p.getD("specanRefDb", S.refDb), -100.0, 30.0);
+    S.rangeDb = (float)std::clamp(p.getD("specanRangeDb", S.rangeDb), 10.0, 200.0);
+    double lat = 0, lon = 0;
+    if (receiverLocationSet()) receiverLocation(lat, lon);   // the dish starts where the receiver is
+    S.latMine = std::clamp(p.getD("specanLat", lat), -90.0, 90.0);
+    S.lonMine = std::clamp(p.getD("specanLon", lon), -180.0, 180.0);
+    S.lonSat = std::clamp(p.getD("specanLonSat", S.lonSat), -180.0, 180.0);
+    gViewSaved = viewKey();
+}
+
+void saveViewPrefs() {
+    const std::string k = viewKey();
+    if (k == gViewSaved) return;
+    gViewSaved = k;
+    auto& p = plat::prefs();
+    p.setD("specanLoMhz", S.loMhz); p.setD("specanHiMhz", S.hiMhz); p.setI("specanPreset", S.preset); p.setD("specanRbwHz", S.rbwHz); p.setI("specanAvg", S.avgN);
+    p.setB("specanLive", S.showLive); p.setB("specanPeak", S.showPeak); p.setB("specanAverage", S.showAvg); p.setB("specanPersist", S.persist);
+    p.setB("specanBands", S.bands); p.setB("specanSpurs", S.spurs); p.setD("specanRefDb", S.refDb); p.setD("specanRangeDb", S.rangeDb);
+    p.setD("specanLat", S.latMine); p.setD("specanLon", S.lonMine); p.setD("specanLonSat", S.lonSat);
+    p.flush();
+}
+
 void saveAutoPrefs() {
     auto& p = plat::prefs();
     p.setI("specanAutoSecs", S.autoSecs); p.setI("specanAutoKeep", S.autoKeep); p.setS("specanAutoDir", S.autoDir);
@@ -403,14 +452,6 @@ void controls(App& a) {
         if (S.autoCount || S.autoOn) { ImGui::SameLine(); ImGui::TextDisabled(tr("%d saved, last %s"), S.autoCount, S.autoLast.empty() ? "-" : S.autoLast.c_str()); }
     }
     flowEnd();
-    if (S.autoOn && live(a) && !S.autoBusy.load() && nowS() >= S.autoNext) {
-        S.autoNext = nowS() + S.autoSecs;
-        autoSave(a);
-    }
-    if (S.autoKeep > 0 && !S.autoBusy.load()) {   // trim the oldest of the files this run wrote
-        std::lock_guard<std::mutex> lk(autoMu());
-        while ((int)S.autoFiles.size() > S.autoKeep) { std::error_code ec; dect2::saveRemove(S.autoFiles.front(), ec); S.autoFiles.erase(S.autoFiles.begin()); }
-    }
     if (range || other || !S.applied) { if (S.hiMhz < S.loMhz + 0.1f) S.hiMhz = S.loMhz + 0.1f; pushSettings(a, range); S.applied = true; }
 }
 
@@ -637,7 +678,24 @@ void dish(App& a) {
     if (la.elevationDeg < 0) ImGui::TextDisabled(tr("The satellite is below your horizon."));
 }
 
+// every frame, whichever tab is shown
+void tick(App& a) {
+    loadViewPrefs();
+    if (!S.applied) { pushSettings(a, false); S.applied = true; }
+    loadAutoPrefs();
+    if (S.autoOn && live(a) && !S.autoBusy.load() && nowS() >= S.autoNext) {
+        S.autoNext = nowS() + S.autoSecs;
+        autoSave(a);
+    }
+    if (S.autoKeep > 0 && !S.autoBusy.load()) {   // trim the oldest of the files this run wrote
+        std::lock_guard<std::mutex> lk(autoMu());
+        while ((int)S.autoFiles.size() > S.autoKeep) { std::error_code ec; dect2::saveRemove(S.autoFiles.front(), ec); S.autoFiles.erase(S.autoFiles.begin()); }
+    }
+    if (!ImGui::IsAnyItemActive()) saveViewPrefs();   // not at every step of a drag
+}
+
 void tab(App& a) {
+    loadViewPrefs();
     ingest(a);
     if (gGfx && !S.wf.empty()) {
         if (!S.wfImg) S.wfImg = gGfx->createImage(State::kCols, State::kRows, 0xFF000000u);
@@ -708,4 +766,5 @@ const ModeUi kSpecanUi = {
     .list = list,
     .status = status,
     .summary = summary,
+    .tick = tick,
 };

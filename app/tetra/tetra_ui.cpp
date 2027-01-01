@@ -4,6 +4,7 @@
 // TETRA screens: the base station table (frequency, network code, location area, colour code, encryption, last heard), the details of
 // the selected carrier, its neighbour cells, the carriers seen in the spectrum, a scan over a span, and the log. Only what base stations
 // broadcast in the clear to every terminal is shown: nothing is decrypted, no voice, no short data, no subscriber identities.
+#include "dect2/common/time_fmt.h"
 #include "../memory/memory_options.h"
 #include "../d40/d40_ui.h"
 #include "tetra_map.h"
@@ -392,7 +393,18 @@ void helpButton() {
     }
 }
 
+void loadScanRange() {
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    auto& p = plat::prefs();
+    S.span = (int)std::clamp(p.getI("tetraScanSpan", S.span), 0L, 4L);
+    S.lo = std::clamp(p.getD("tetraScanLo", S.lo), 0.0, 10000.0);
+    S.hi = std::clamp(p.getD("tetraScanHi", S.hi), 0.0, 10000.0);
+}
+
 void scanBar(App& a) {
+    loadScanRange();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(tr("Span"));
     flowNext(16 * gUi);
@@ -401,12 +413,14 @@ void scanBar(App& a) {
     float spanW = 0;
     for (const char* sp : spans) spanW = std::max(spanW, ImGui::CalcTextSize(sp).x);
     ImGui::SetNextItemWidth(std::min(std::max(80 * gUi, ImGui::GetContentRegionAvail().x), spanW + ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().FramePadding.x));
-    ImGui::Combo("##tspan", &S.span, spans, 5);
+    if (ImGui::Combo("##tspan", &S.span, spans, 5)) { plat::prefs().setI("tetraScanSpan", S.span); plat::prefs().flush(); }
     if (S.span == 3) {
         flowNext(10 * gUi);
         ImGui::SetNextItemWidth(80 * gUi); ImGui::InputDouble("##tlo", &S.lo, 0, 0, "%.3f");
+        if (ImGui::IsItemDeactivatedAfterEdit()) { plat::prefs().setD("tetraScanLo", S.lo); plat::prefs().flush(); }
         ImGui::SameLine(); ImGui::TextDisabled(tr("to")); ImGui::SameLine();
         ImGui::SetNextItemWidth(80 * gUi); ImGui::InputDouble("MHz##thi", &S.hi, 0, 0, "%.3f");
+        if (ImGui::IsItemDeactivatedAfterEdit()) { plat::prefs().setD("tetraScanHi", S.hi); plat::prefs().flush(); }
     }
     flowNext(10 * gUi);
     if (!S.scanning) {
@@ -558,7 +572,7 @@ void messageView(App& a) {
     if (t.sds.empty()) { ImGui::TextDisabled("%s", tr("no clear messages heard")); return; }
     if (ImGui::BeginTable("##tsds", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Borders, ImVec2(0, ImGui::GetContentRegionAvail().y))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn(tr("Time"), ImGuiTableColumnFlags_WidthFixed, 66 * gUi);
+        ImGui::TableSetupColumn(dect2::timefmt::headTime(), ImGuiTableColumnFlags_WidthFixed, 86 * gUi);
         ImGui::TableSetupColumn(tr("From"), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
         ImGui::TableSetupColumn(tr("To"), ImGuiTableColumnFlags_WidthFixed, 150 * gUi);
         ImGui::TableSetupColumn(tr("Kind"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
@@ -566,14 +580,7 @@ void messageView(App& a) {
         tablew::headersRow();
         for (const auto& r : t.sds) {
             ImGui::TableNextRow();
-            char tb[16]; const time_t tt = (time_t)r.wallTime; struct tm tmv; 
-#ifdef _WIN32
-            gmtime_s(&tmv, &tt);
-#else
-            gmtime_r(&tt, &tmv);
-#endif
-            strftime(tb, sizeof tb, "%H:%M:%S", &tmv);
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(tr(tb));
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(dect2::timefmt::clock((int64_t)r.wallTime).c_str());
             ImGui::TableNextColumn(); if (r.fromIssi >= 0) ImGui::TextUnformatted(tetranames::withName(dect2::TetraIdKind::Issi, (uint32_t)r.fromIssi).c_str()); else ImGui::TextDisabled("-");
             ImGui::TableNextColumn();   // the address is a terminal (ISSI) or a group (GSSI): a name of either is shown
             if (r.toAddr >= 0) { std::string nm = tetranames::nameOf(dect2::TetraIdKind::Issi, (uint32_t)r.toAddr); if (nm.empty()) nm = tetranames::nameOf(dect2::TetraIdKind::Gssi, (uint32_t)r.toAddr); ImGui::Text("%d%s%s", r.toAddr, nm.empty() ? "" : "  ", nm.c_str()); } else ImGui::TextDisabled("-");
@@ -640,16 +647,7 @@ void tgCollect(const App& a) {
     if (gTgDirty && now - gTgSavedAt > 15) { gTgSavedAt = now; tgSave(); }
 }
 
-std::string tgTime(int64_t t) {
-    if (t <= 0) return "-";
-    const time_t tt = (time_t)t; struct tm g;
-#ifdef _WIN32
-    gmtime_s(&g, &tt);
-#else
-    gmtime_r(&tt, &g);
-#endif
-    char b[32]; strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &g); return b;
-}
+std::string tgTime(int64_t t, dect2::timefmt::Zone z) { return dect2::timefmt::format(t, z, dect2::timefmt::Style::DateClock, false); }
 
 // the name of a talkgroup: the TETRA name book first (any network), else the shared talkgroup directory
 std::string gssiName(uint32_t gssi) {
@@ -665,7 +663,7 @@ void talkgroupView(App& a) {
     static std::string note;
     resexp::Table t; t.cols = {"gssi", "name", "first_heard_utc", "last_heard_utc", "calls_seen", "frequency_hz", "slot"};
     for (const auto& kv : gTg)
-        t.add({std::to_string(kv.first), gssiName(kv.first), tgTime(kv.second.first), tgTime(kv.second.last), std::to_string(kv.second.count),
+        t.add({std::to_string(kv.first), gssiName(kv.first), tgTime(kv.second.first, dect2::timefmt::Zone::Utc), tgTime(kv.second.last, dect2::timefmt::Zone::Utc), std::to_string(kv.second.count),
                std::to_string((long long)kv.second.hz), std::to_string(kv.second.slot)}, (double)kv.second.last);
     resexp::saveButton(t, "tetra_talkgroups", note, "svtetratg");
     ImGui::SameLine();
@@ -680,15 +678,15 @@ void talkgroupView(App& a) {
     ImGui::TextDisabled("%zu %s", gTg.size(), tr("talkgroups"));
     if (!ImGui::BeginTable("##tetratg", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr("GSSI")); ImGui::TableSetupColumn(tr("Name")); ImGui::TableSetupColumn(tr("First heard"));
-    ImGui::TableSetupColumn(tr("Last heard")); ImGui::TableSetupColumn(tr("Calls")); ImGui::TableSetupColumn(tr("Frequency"));
+    ImGui::TableSetupColumn(tr("GSSI")); ImGui::TableSetupColumn(tr("Name")); ImGui::TableSetupColumn((std::string(tr("First heard")) + dect2::timefmt::sfx()).c_str());
+    ImGui::TableSetupColumn((std::string(tr("Last heard")) + dect2::timefmt::sfx()).c_str()); ImGui::TableSetupColumn(tr("Calls")); ImGui::TableSetupColumn(tr("Frequency"));
     tablew::headersRow();
     for (const auto& kv : gTg) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn(); ImGui::PushFont(a.mono, 0); ImGui::Text("%u", kv.first); ImGui::PopFont();
         ImGui::TableNextColumn(); ImGui::TextUnformatted(gssiName(kv.first).c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(tgTime(kv.second.first).c_str());
-        ImGui::TableNextColumn(); ImGui::TextUnformatted(tgTime(kv.second.last).c_str());
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(tgTime(kv.second.first, dect2::timefmt::zone()).c_str());
+        ImGui::TableNextColumn(); ImGui::TextUnformatted(tgTime(kv.second.last, dect2::timefmt::zone()).c_str());
         ImGui::TableNextColumn(); ImGui::Text("%u", kv.second.count);
         ImGui::TableNextColumn(); ImGui::Text(tr("%.4f MHz, slot %d"), kv.second.hz / 1e6, kv.second.slot);
     }
@@ -701,6 +699,7 @@ void logView(App& a) {
 }
 
 void tick(App& a) {
+    loadScanRange();
     watchui::tick(a);
     tetranames::tick();
     tgCollect(a);
