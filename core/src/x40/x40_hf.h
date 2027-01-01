@@ -59,6 +59,27 @@ inline double tonePower(const cf32* x, size_t len, double f, double rate) {
     return (double)sr * sr + (double)si * si;
 }
 
+// tonePower of n frequencies over the same samples. The recurrence of one tone waits on itself; 16 side by side fill the vector units.
+inline void tonePowers(const cf32* x, size_t len, const double* f, int n, double rate, double* out) {
+    constexpr int W = 16;
+    for (int b = 0; b < n; b += W) {
+        const int m = std::min(W, n - b);
+        float cs[W], sn[W], pr[W], pi[W], sr[W], si[W];
+        for (int t = 0; t < W; t++) {
+            const double a = -2 * kPi * f[b + std::min(t, m - 1)] / rate;
+            cs[t] = (float)std::cos(a); sn[t] = (float)std::sin(a); pr[t] = 1; pi[t] = sr[t] = si[t] = 0;
+        }
+        for (size_t i = 0; i < len; i++) {
+            const float xr = x[i].real(), xi = x[i].imag();
+            for (int t = 0; t < W; t++) {
+                sr[t] += xr * pr[t] - xi * pi[t]; si[t] += xr * pi[t] + xi * pr[t];
+                const float u = pr[t] * cs[t] - pi[t] * sn[t]; pi[t] = pr[t] * sn[t] + pi[t] * cs[t]; pr[t] = u;
+            }
+        }
+        for (int t = 0; t < m; t++) out[b + t] = (double)sr[t] * sr[t] + (double)si[t] * si[t];
+    }
+}
+
 struct Sym {
     int tone;        // index in the receiver's comb
     float q;         // strongest tone over the median of all of them
@@ -144,16 +165,15 @@ private:
             double start = p0 + j * len_ / (2 * phases_);
             while (start >= len_) start -= len_;
             if (start < 0) start = 0;
-            for (int d = -4; d <= 4; d++) {
-                const double df = d * spacing_ / 8;
-                double sum = 0, p = start;
-                for (size_t i = 0; i < syms.size() && (size_t)p + L <= n; i++, p += len_) {
-                    double top = 0;
-                    for (int t = syms[i].tone - 1; t <= syms[i].tone + 1; t++) top = std::max(top, tonePower(&buf_[(size_t)p], L, f0_ + df + t * spacing_, rate_));
-                    sum += top;
-                }
-                if (sum > best) { best = sum; bestDf = df; bestP = start; }
+            double sum[9] = {}, f[27], e[27], p = start;
+            for (size_t i = 0; i < syms.size() && (size_t)p + L <= n; i++, p += len_) {
+                // three tones at each of the nine offsets, all over this one symbol
+                for (int d = -4; d <= 4; d++)
+                    for (int t = -1; t <= 1; t++) f[3 * (d + 4) + t + 1] = f0_ + d * spacing_ / 8 + (syms[i].tone + t) * spacing_;
+                tonePowers(&buf_[(size_t)p], L, f, 27, rate_, e);
+                for (int d = 0; d < 9; d++) sum[d] += std::max({0.0, e[3 * d], e[3 * d + 1], e[3 * d + 2]});
             }
+            for (int d = -4; d <= 4; d++) if (sum[d + 4] > best) { best = sum[d + 4]; bestDf = d * spacing_ / 8; bestP = start; }
         }
         f0_ += bestDf;
         syms.clear();
@@ -163,8 +183,9 @@ private:
     }
     Sym decide(size_t a) {
         const size_t L = (size_t)std::lround(len_);
-        pw_.resize((size_t)k_);
-        for (int i = 0; i < k_; i++) pw_[(size_t)i] = tonePower(&buf_[a], L, f0_ + i * spacing_, rate_);
+        pw_.resize((size_t)k_); fq_.resize((size_t)k_);
+        for (int i = 0; i < k_; i++) fq_[(size_t)i] = f0_ + i * spacing_;
+        tonePowers(&buf_[a], L, fq_.data(), k_, rate_, pw_.data());
         const int w = (int)(std::max_element(pw_.begin(), pw_.end()) - pw_.begin());
         const double top = pw_[(size_t)w];
         std::nth_element(pw_.begin(), pw_.begin() + k_ / 2, pw_.end());
@@ -173,7 +194,7 @@ private:
         return {w, (float)(top / med), (float)std::max(0.0, (top - med) / noise3k)};
     }
     std::vector<cf32> buf_;
-    std::vector<double> pw_;
+    std::vector<double> pw_, fq_;
     double rate_ = 8000, len_ = 800, spacing_ = 40, lo_ = 0, hi_ = 0, f0_ = 0, pos_ = 0;
     int k_ = 2, phases_ = 8;
     size_t keep_ = 0, fresh_ = 0;
