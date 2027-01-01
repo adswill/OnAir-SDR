@@ -195,7 +195,10 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         fileCentreHz_ = file.centreHz > 0 ? file.centreHz : tune.centerHz;
         const double lim = 0.45 * rate_.load();
         decodeShiftHz_ = std::min(lim, std::max(-lim, tune.centerHz - fileCentreHz_.load()));
-    } else fileCentreHz_ = 0;
+    } else {
+        if (fileCentreHz_.load() > 0) decodeShiftHz_ = 0;   // the shift was the last recording's tune box: a radio starts on its dial
+        fileCentreHz_ = 0;
+    }
     drmSearch_ = dev.kind == DeviceInfo::File && std::fabs(decodeShiftHz_.load()) <= 600;   // drmSearchFile(): only while the box is on the centre
     drmSearchFind_.reset();
     autoVfoHz_ = 0;

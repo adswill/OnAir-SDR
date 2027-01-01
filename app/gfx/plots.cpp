@@ -2933,6 +2933,17 @@ int dragTuneSelfTest(App& a) {
             a.specWheelAction = wheelAction;
         }
         a.specDrag = dragtune::Tune;
+        // a click moved only the decode, then Stop and Start: the radio opens on the clicked frequency, so the shift must not be added again
+        for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[i].kind == DeviceInfo::Synthetic) {
+            const int was = a.devIdx;
+            a.devIdx = i;
+            a.engine.setDecodeShiftHz(200e3);
+            startReceiver(a);
+            check(a.engine.running() && a.engine.decodeShiftHz() == 0, "start: the radio is on the clicked frequency, without the click's shift");
+            a.engine.stop();
+            a.devIdx = was;
+            break;
+        }
         printf("drag selftest: %d failed\n", fails);
         return fails;
     }
