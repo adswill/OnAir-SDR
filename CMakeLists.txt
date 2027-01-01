@@ -1245,6 +1245,9 @@ if(DECT2_BUILD_APP)
   add_executable(test_fm_panel_rows tests/app/test_fm_panel_rows.cpp)   # #853: no row that comes and goes sits above the FM controls
   target_compile_definitions(test_fm_panel_rows PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
   add_test(NAME fm_panel_rows COMMAND test_fm_panel_rows)
+  add_executable(test_receiver_wiring tests/app/test_receiver_wiring.cpp)   # what runs for every receiver keeps its memory per receiver and pushes the sound (source check)
+  target_compile_definitions(test_receiver_wiring PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+  add_test(NAME receiver_wiring COMMAND test_receiver_wiring)
   add_executable(test_airband_name_cell tests/app/test_airband_name_cell.cpp)   # #844: rename and remove from the channel table's Name cell
   target_link_libraries(test_airband_name_cell PRIVATE imgui)
   add_test(NAME airband_name_cell COMMAND test_airband_name_cell)
@@ -1776,6 +1779,8 @@ if(DECT2_BUILD_TESTS)
   add_test(NAME feat40c_tones COMMAND test_feat40c_tones)
   add_executable(test_per_receiver tests/state/test_per_receiver.cpp)
   add_test(NAME per_receiver COMMAND test_per_receiver)
+  add_executable(test_wide_sync tests/state/test_wide_sync.cpp)   # two receivers: Whole span, volume and mute of each reach its own engine (app/state/wide_sync.h)
+  add_test(NAME wide_sync COMMAND test_wide_sync)
   add_executable(test_rx_width tests/state/test_rx_width.cpp)
   target_link_libraries(test_rx_width PRIVATE dect2core)   # rx_width.h takes the radio limits of the core
   add_test(NAME rx_width COMMAND test_rx_width)

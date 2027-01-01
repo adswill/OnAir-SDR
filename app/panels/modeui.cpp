@@ -495,6 +495,7 @@ void secondModeTabs(App& a) {
 #include <cctype>
 #include "../platform/platform.h"
 #include "../memory/memory_options.h"
+#include "../state/per_receiver.h"
 #include "../ui/theme.h"
 static std::set<int>& wideFamilies() {
     // DMR, M17, D-STAR, NXDN, dPMR, P25, pagers, APRS / packet, MPT1327, Yaesu Fusion, LTR, EDACS: one decoder per carrier (core/wide_modes.h)
@@ -530,24 +531,11 @@ bool wideActive(const App& a) {
 }
 
 void wideSync(App& a) {
-    static int lastFam = -1; static bool lastOn = false, lastMuted = false; static int lastSel = -1;
-    if (a.family != lastFam) {   // the switch is kept per mode
-        lastFam = a.family;
-        a.wideDecode = wideFamOn(a, a.family);
-        a.wideSel = 0; lastSel = -1;
-        if (a.wideFollow) { a.wideFollow = false; a.engine.setWideFollow(false, {}); }   // the follower belongs to the mode that was left
-    }
-    const bool on = (a.wideDecode || a.wideFollow) && wideHere(a) && !onlyTunedHere(a) && Engine::wideSupported(a.family + 1);
-    if (a.wideTuningDirty) { a.engine.setWideTuning(a.wideTuning); a.wideTuningDirty = false; }
-    if (on != lastOn) { a.engine.setWideVoice(on); lastOn = on; a.wideSel = 0; lastSel = -1; }
-    if (!on) return;
-    if (a.wideSel != lastSel) { a.engine.setWideSelected(a.wideSel); lastSel = a.wideSel; }
-    if (a.muted != lastMuted) { a.engine.setWideMuted(a.muted); lastMuted = a.muted; }
+    if (!wideSyncStep(a, wideFamOn(a, a.family), wideHere(a) && !onlyTunedHere(a) && Engine::wideSupported(a.family + 1))) return;
     {   // the band plan's channels around the radio: known channels for the detector (the frequency database's are added in core)
-        static std::string lastKey;
         const double c = radioCenterMhz(a) * 1e6;
         char key[128]; snprintf(key, sizeof key, "%d|%s|%.0f", a.family, a.bandPlan.c_str(), std::round(c / 1e5));
-        if (lastKey != key) { lastKey = key; a.engine.setWideExtraPriors(bandPlanChannels(a, c - 10e6, c + 10e6)); }
+        if (a.wideSent.priorKey != key) { a.wideSent.priorKey = key; a.engine.setWideExtraPriors(bandPlanChannels(a, c - 10e6, c + 10e6)); }
     }
 }
 
@@ -629,7 +617,7 @@ void wideCarriersTable(App& a, float h) {
     if (!wideActive(a)) return;
     static char filter[48] = "";
     static bool onlyLocked = false, onlyOnAir = false;
-    static std::map<int, std::string> recording;   // carrier id -> file
+    auto& recording = perReceiver<std::map<int, std::string>, kMaxReceivers>(a.rxId);   // carrier id -> file
     const dect2::WideStatus& st = a.rx.wideStatus;
     // the header line: the floor, the load, the cap; the settings
     ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("Carriers in the span (click: listen and show; double click or Tune: tune to it)")); ImGui::PopTextWrapPos();
