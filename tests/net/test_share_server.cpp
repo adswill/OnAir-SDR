@@ -157,12 +157,50 @@ static void testToken(ShareServer& sh) {
     }
 }
 
+// Every offered sample reaches a client that keeps up, in order, or is counted as dropped; nothing is lost because the server thread was busy.
+// A client that starts reading late (a backlog of several MB) gets its bytes in order too.
+static void testNothingLost(ShareServer& sh, int lateMs) {
+    ShareConfig off; sh.configure(off);
+    ShareConfig c; c.on = true; c.port = 0;
+    sh.configure(c);
+    sock_t s = dial("127.0.0.1", sh.config().port);
+    unsigned char hello[12];
+    size_t h = 0;
+    while (h < sizeof hello) { const long long k = gotWithin(s, hello + h, sizeof hello - h, 2000); if (k <= 0) break; h += (size_t)k; }
+    CHECK(h == sizeof hello, "greeted (%d)", (int)h);
+    constexpr size_t kBlock = 8192, kBlocks = 600, kTotal = 2 * kBlock * kBlocks;   // about 10 MB
+    size_t got = 0, wrong = 0;
+    std::thread reader([&] {
+        sleepMs(lateMs);
+        std::vector<unsigned char> b(1 << 16);
+        while (got < kTotal) {
+            const long long k = gotWithin(s, b.data(), b.size(), 1500);
+            if (k <= 0) break;   // nothing more for 1.5 s
+            for (long long j = 0; j < k; j++, got++) wrong += b[(size_t)j] != (unsigned char)(got % 251);
+        }
+    });
+    std::vector<cf32> iq(kBlock);
+    for (size_t n = 0, i = 0; i < kBlocks; i++) {
+        auto v = [&] { return ((float)(n++ % 251) - 127.4f) / 128.f; };   // shareToU8 gives n % 251 back
+        for (cf32& x : iq) { const float re = v(); x = cf32(re, v()); }
+        sh.offer(iq.data(), iq.size());
+        if (i % 2) sleepMs(1);
+    }
+    reader.join();
+    const uint64_t dropped = sh.status().droppedBytes;
+    CHECK(got + dropped == kTotal, "late %d ms: %llu received + %llu dropped of %llu bytes", lateMs, (unsigned long long)got, (unsigned long long)dropped, (unsigned long long)kTotal);
+    if (!dropped) CHECK(wrong == 0, "late %d ms: %llu bytes out of order", lateMs, (unsigned long long)wrong);
+    sockClose(s);
+}
+
 int main() {
     netInit();
     ShareServer& sh = ShareServer::get();
     testClientCap(sh);
     testHighDescriptor(sh);
     testToken(sh);
+    testNothingLost(sh, 0);
+    testNothingLost(sh, 300);
     ShareConfig off; sh.configure(off);
     return testSummary("share_server");
 }

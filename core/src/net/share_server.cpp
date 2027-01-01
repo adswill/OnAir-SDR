@@ -76,7 +76,11 @@ struct ShareServer::Impl {
     std::vector<Client> clients;
     std::vector<ShareCommand> cmds;
     ShareStatus st;
-    std::vector<unsigned char> scratch;
+    // the engine's side: offer() only takes stageMu, which the server thread holds just to swap the buffer out
+    std::mutex stageMu;
+    std::vector<unsigned char> stage, block, taken;   // stage: under stageMu; block: offer()'s; taken: the server thread's
+    std::atomic<int> listeners{0};                    // clients that get samples
+    std::atomic<uint64_t> stageDropped{0};
     std::thread th;
     std::atomic<bool> quit{false};
 
@@ -87,12 +91,25 @@ struct ShareServer::Impl {
         std::lock_guard<std::mutex> lk(mu);
         for (Client& c : clients) sockClose(c.s);
         clients.clear();
+        listeners = 0;
+        { std::lock_guard<std::mutex> sl(stageMu); stage.clear(); }
         st.listening = false;
         st.clients.clear();
     }
     void publishClients() {   // under mu
         st.clients.clear();
         for (const Client& c : clients) st.clients.push_back(c.name);
+    }
+    void distribute() {   // under mu: the samples offer() staged go to every client
+        taken.clear();
+        { std::lock_guard<std::mutex> sl(stageMu); taken.swap(stage); }
+        st.droppedBytes += stageDropped.exchange(0);
+        if (taken.empty()) return;
+        for (Client& c : clients) {
+            if (!c.authed) continue;
+            if (c.pending.size() + taken.size() > kMaxPending) { st.droppedBytes += taken.size(); continue; }
+            c.pending.append((const char*)taken.data(), taken.size());
+        }
     }
     void run(ShareConfig c) {
         netInit();
@@ -125,6 +142,7 @@ struct ShareServer::Impl {
             bool anyClient = false;
             {
                 std::lock_guard<std::mutex> lk(mu);
+                distribute();
                 anyClient = !clients.empty();
                 for (const Client& cl : clients) fds.push_back({cl.s, (short)(POLLIN | (cl.pending.empty() ? 0 : POLLOUT)), 0});
             }
@@ -197,6 +215,9 @@ struct ShareServer::Impl {
                 else i++;
             }
             if (changed) publishClients();
+            int n = 0;
+            for (const Client& cl : clients) n += cl.authed;
+            listeners = n;
         }
         sockClose(ls);
     }
@@ -243,14 +264,11 @@ ShareConfig ShareServer::config() const {
 void ShareServer::offer(const cf32* x, size_t n) {
     if (!active_.load(std::memory_order_relaxed) || n == 0) return;
     Impl& p = *p_;
-    std::unique_lock<std::mutex> lk(p.mu, std::try_to_lock);
-    if (!lk.owns_lock() || p.clients.empty()) return;   // the engine never waits for the network
-    shareToU8(x, n, p.scratch);
-    for (Impl::Client& c : p.clients) {
-        if (!c.authed) continue;
-        if (c.pending.size() + p.scratch.size() > kMaxPending) { p.st.droppedBytes += p.scratch.size(); continue; }
-        c.pending.append((const char*)p.scratch.data(), p.scratch.size());
-    }
+    if (p.listeners.load() == 0) return;
+    shareToU8(x, n, p.block);   // the engine never waits for the network: no lock here that is held across a socket call
+    std::lock_guard<std::mutex> lk(p.stageMu);
+    if (p.stage.size() + p.block.size() > kMaxPending) { p.stageDropped += p.block.size(); return; }
+    p.stage.insert(p.stage.end(), p.block.begin(), p.block.end());
 }
 
 std::vector<ShareCommand> ShareServer::takeCommands() {
