@@ -82,6 +82,7 @@ struct Packet {
     double toneSpacingHz = 0;
     int channel = 0;
     int64_t wallTime = 0;         // receive time (Unix seconds)
+    bool hasFix() const { return lat != 0 || lon != 0; }   // 0, 0 is what a packet without a position carries
 };
 
 // Binary payload of n (22 or 32) bytes with a good CRC -> packet. False when the CRC fails. A tracker without a fix may send filler: an

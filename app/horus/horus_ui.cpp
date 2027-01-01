@@ -208,8 +208,8 @@ void payloadTable(App& a, bool compact) {
             if (!compact) { ImGui::TableNextColumn(); ImGui::TextUnformatted(kindName(k.kind)); }
             ImGui::TableNextColumn(); ImGui::Text("%.0f", k.altM);
             if (!compact) {
-                ImGui::TableNextColumn(); ImGui::Text("%.5f", k.lat);
-                ImGui::TableNextColumn(); ImGui::Text("%.5f", k.lon);
+                ImGui::TableNextColumn(); if (k.hasFix()) ImGui::Text("%.5f", k.lat); else ImGui::TextUnformatted("-");
+                ImGui::TableNextColumn(); if (k.hasFix()) ImGui::Text("%.5f", k.lon); else ImGui::TextUnformatted("-");
                 ImGui::TableNextColumn(); if (p.hasAscent) ImGui::Text("%+.1f", p.ascentMs); else ImGui::TextUnformatted("-");
                 ImGui::TableNextColumn(); if (k.kind != 0) ImGui::Text("%d", k.tempC); else ImGui::TextUnformatted("-");
                 ImGui::TableNextColumn(); if (k.kind != 0) ImGui::Text("%.2f", k.battV); else ImGui::TextUnformatted("-");
@@ -248,7 +248,8 @@ void detailCard(const App& a) {
     if (k.payloadId >= 0) kv(tr("payload ID"), std::to_string(k.payloadId));
     if (k.timeKnown) snprintf(b, sizeof b, "%u at %02d:%02d:%02d UTC", k.seq, k.hour, k.minute, k.second); else snprintf(b, sizeof b, "%u", k.seq);
     kv(tr("packet"), b);
-    snprintf(b, sizeof b, "%.5f, %.5f", k.lat, k.lon); kv(tr("position"), b);
+    if (k.hasFix()) snprintf(b, sizeof b, "%.5f, %.5f", k.lat, k.lon); else snprintf(b, sizeof b, "unknown");
+    kv(tr("position"), b);
     snprintf(b, sizeof b, "%.0f m (highest %.0f m)", k.altM, sp->maxAltM); kv(tr("altitude"), b);
     if (sp->hasAscent) { snprintf(b, sizeof b, "%+.1f m/s", sp->ascentMs); kv(tr("climb"), b); }
     if (k.kind != 0) {
@@ -258,7 +259,7 @@ void detailCard(const App& a) {
         snprintf(b, sizeof b, "%.2f V", k.battV); kv(tr("battery"), b);
     }
     for (const auto& c : k.custom) kv(c.first.c_str(), c.second);
-    if (receiverLocationSet() && !(k.lat == 0 && k.lon == 0)) {
+    if (receiverLocationSet() && k.hasFix()) {
         double mla, mlo, km, br;
         receiverLocation(mla, mlo);
         dect2::greatCircle(mla, mlo, k.lat, k.lon, km, br);
@@ -271,7 +272,9 @@ void detailCard(const App& a) {
     ImGui::PushFont(a.mono, 0); ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(k.sentence.c_str()); ImGui::PopTextWrapPos(); ImGui::PopFont();
     if (ImGui::SmallButton(tr("copy sentence"))) ImGui::SetClipboardText(k.sentence.c_str());
     ImGui::SameLine();
+    ImGui::BeginDisabled(!k.hasFix());
     if (ImGui::SmallButton(tr("copy position"))) { snprintf(b, sizeof b, "%.6f, %.6f", k.lat, k.lon); ImGui::SetClipboardText(b); }
+    ImGui::EndDisabled();
 }
 
 void packetLog(App& a) {

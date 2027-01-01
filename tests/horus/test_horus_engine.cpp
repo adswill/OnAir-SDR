@@ -42,7 +42,22 @@ static void snapshot(Engine& e, size_t payloads) {
     CHECK(rx.horus.payloads.size() == payloads, "telemetry member");
 }
 
+// a payload without a fix has no position in the telemetry JSON (not 0, 0)
+static void noFixJson() {
+    RxTelemetry rx;
+    rx.standard = horus::kActiveStandard;
+    rx.horus.payloads.resize(1);
+    json::Value root;
+    std::string error;
+    CHECK(json::parse(rxTelemetryJson(rx), root, error), "telemetry JSON: %s", error.c_str());
+    const auto* d = root.get("details");
+    const auto* rows = d ? d->get("payloads") : nullptr;
+    const auto* lat = rows && rows->a.size() == 1 ? rows->a[0].get("latitude") : nullptr;
+    CHECK(lat && lat->type == json::Value::Null, "latitude without a fix");
+}
+
 int main() {
+    noFixJson();
     const auto tu = horusTuning();
     const auto* byId = modeTuningById("horus");
     CHECK(byId && byId == modeTuning(tu.stdMode) && byId->defMhz == tu.defMhz, "registry resolves horus by id and standard");

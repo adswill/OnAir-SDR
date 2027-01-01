@@ -5,6 +5,7 @@
 // horusdemodlib wiki ("5 Customising a Horus Binary v2 Packet"), the custom field worked example from the same page, Golay
 // correction, the layer 2 frame round trip with bit errors, the tables and the RTTY sentence parser.
 #include "dect2/horus/horus_proto.h"
+#include "dect2/horus/horus_tel.h"
 #include "../common/test_util.h"
 #include <cstring>
 #include <random>
@@ -138,6 +139,13 @@ int main() {
         CHECK(parseBinary(noTime.data(), (int)noTime.size(), t, r) && r.seq == 55 && !r.timeKnown && r.hour == 0 && r.odd && std::fabs(r.lat - 54.5) < 1e-6, "v%d filler time", v);
         const auto noPos = with(6, {0x00, 0x00, 0x7A, 0x44, 0x00, 0x00, 0x7A, 0x44});   // 1000.0, 1000.0
         CHECK(parseBinary(noPos.data(), (int)noPos.size(), t, r) && r.seq == 55 && r.timeKnown && r.hour == 12 && r.odd && r.lat == 0 && r.lon == 0 && r.altM == 1200, "v%d filler position", v);
+        CHECK(!r.hasFix(), "v%d filler position is no fix", v);
+        dect2::HorusTelemetry tel;
+        tel.state = 1;
+        tel.payloads.resize(1);
+        tel.payloads[0].callsign = "X";
+        tel.payloads[0].last = r;
+        CHECK(dect2::horusSummary(tel) == "Horus X #55 position unknown 1200 m", "summary without a fix: %s", dect2::horusSummary(tel).c_str());
     }
 
     // RTTY sentences
