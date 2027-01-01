@@ -363,7 +363,7 @@ target_sources(dect2core PRIVATE core/src/fingerprint/rf_fingerprint.cpp)   # RF
 target_sources(dect2core PRIVATE core/src/airports/airports.cpp core/src/common/radioid_db.cpp core/src/common/tg_dir.cpp)   # radioid_db: the DMR / NXDN radio ID name list (user-downloaded CSV)
 target_link_libraries(dect2core PUBLIC dect2_diag)   # diagnostic codes, [E######] messages (docs/DIAGNOSTICS.md)
 target_sources(dect2core PRIVATE core/src/common/seen_store.cpp core/src/common/records.cpp core/src/image/gif_loop.cpp)   # heard over days and years (ADS-B, AIS): docs/SEEN-STORE-3.9.md
-target_sources(dect2core PRIVATE core/src/station/station.cpp core/src/station/heard.cpp core/src/station/fun.cpp core/src/engine/wide_placed.cpp)   # My station: radios, antennas, which mode can use what (docs/STATION-3.8.md)
+target_sources(dect2core PRIVATE core/src/station/station.cpp core/src/station/heard.cpp core/src/station/fun.cpp core/src/engine/wide_placed.cpp core/src/engine/signal_log.cpp)   # My station: radios, antennas, which mode can use what (docs/STATION-3.8.md)
 target_sources(dect2core PRIVATE core/src/sweep/station_health.cpp core/src/source/agc.cpp)   # station and antenna health report (docs/STATION_HEALTH.md)
 target_sources(dect2core PRIVATE core/src/source/autogain.cpp core/src/source/autogain_radio.cpp core/src/source/autogain_measure.cpp core/src/source/autogain_v2.cpp core/src/source/gain_meter.cpp core/src/source/gain_cal.cpp core/src/dsp/spur_notch.cpp core/src/dsp/notch_bank.cpp core/src/dsp/tuned_channel.cpp core/src/engine/only_tuned.cpp)   # automatic gain for every radio and mode (docs/AUTOGAIN.md)
 target_sources(dect2core PRIVATE core/src/source/margin.cpp core/src/source/optimise.cpp)   # signal margin meter and one-click Optimise search logic
@@ -1435,7 +1435,7 @@ if(DECT2_BUILD_APP)
   elseif(WIN32)
     target_link_libraries(dect2 PRIVATE winmm)
   endif()
-  target_sources(dect2 PRIVATE app/panels/wide_all_ui.cpp)   # Everything in view: wide multi-signal decode window
+  target_sources(dect2 PRIVATE app/panels/wide_all_ui.cpp app/panels/signal_log_ui.cpp)   # Everything in view: wide multi-signal decode window
   target_link_libraries(dect2 PRIVATE dect2core imgui onair_web)
   if(EMSCRIPTEN)
     target_sources(dect2 PRIVATE app/web/ui_web.cpp)   # browser window: canvas, clipboard, keys, cursor
@@ -4099,6 +4099,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_wide_placed tests/engine/test_wide_placed.cpp)   # several modes at once on one capture (issue #384), simulated signals
   target_link_libraries(test_wide_placed PRIVATE dect2core)
   add_test(NAME wide_placed COMMAND test_wide_placed)
+  add_executable(test_signal_log tests/engine/test_signal_log.cpp)   # the log of the whole-band list: signals stay in it after they went silent
+  target_link_libraries(test_signal_log PRIVATE dect2core)
+  add_test(NAME signal_log COMMAND test_signal_log)
   add_executable(test_wide_session_tv tests/engine/test_wide_session_tv.cpp)   # the same with a DVB-T2 and a DVB-T channel in the capture
   target_link_libraries(test_wide_session_tv PRIVATE dect2core)
   add_test(NAME wide_session_tv COMMAND test_wide_session_tv)

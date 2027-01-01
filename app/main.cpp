@@ -337,6 +337,7 @@ static void shutdownApp(App& app, gfx::Backend* gfxBackend, GLFWwindow* window) 
     savePrefsFlush();
     plat::prefs().flush();   // anything set since the last write (a retry of a refused write, a key set without a save)
     layoutSaveNow();
+    signalLogShutdown();
     workspaceSessionEnd(app);   // the last-session file is marked clean first: the state is the one at exit
 #ifndef __EMSCRIPTEN__
     delete gDiscord;   // clears the status and joins its thread

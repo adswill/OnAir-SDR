@@ -29,7 +29,7 @@ const std::vector<ItemDef>& catalog() {
         {"scheduler", "Scheduler jobs, automations and history", false, {"automations/", "tv/schedule.json"}},
         {"logbook", "Ham logbook (ADIF)", false, {"onair_ham.adi", "onair_ham_upload.tsv"}},
         {"layouts", "Saved layouts and last session", false, {"layouts/", "last-session.txt"}},
-        {"scans", "DAB, TV, FM and scanner results", false, {"results/app-dab-scan.bin", "results/app-tv-scan.bin", "results/app-fm-scan.bin", "results/app-scanner.bin"}},
+        {"scans", "DAB, TV, FM and scanner results", false, {"results/app-dab-scan.bin", "results/app-tv-scan.bin", "results/app-fm-scan.bin", "results/app-scanner.bin", "signals/"}},
         {"stations", "Custom station lists", false, {"stations.txt", "dab-transmitters.csv", "trunk_talkgroups.csv", "ship_names.tsv", "satellite_beacon.csv"}},
         {"codecs", "Plug-in codecs (names only, not the codec files)", false, {}},
         {"voicekeys", "Voice keys (needs a passphrase)", true, {"voicekeys/keys.oavk"}},

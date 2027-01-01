@@ -4701,3 +4701,10 @@ R&S PR100 or EB200: a monitoring receiver on the network, used over its remote c
 Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once.
 Traffic and radar map tiles are not saved.
 new pictures saved: %d
+In view
+Time on air
+%d of %d signals
+Transmissions: %llu
+Frequency, mode or any part of the text
+Delete every signal of this log? This cannot be undone.
+Every signal found while everything in view is decoded stays here, also after it went silent.

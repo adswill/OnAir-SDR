@@ -17235,3 +17235,10 @@ R&S PR100 or EB200: a monitoring receiver on the network, used over its remote c
 new pictures saved: %d	已保存的新图片：%d
 Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once.	幻灯片、专辑封面和电台标志按发送时的原样保存在 %s 中，每个电台一个文件夹。\n重复收到的图片只保存一次。
 Traffic and radar map tiles are not saved.	不保存交通和雷达地图的图块。
+In view	当前可见
+Time on air	发射时长
+%d of %d signals	%d / %d 个信号
+Transmissions: %llu	发射次数：%llu
+Frequency, mode or any part of the text	频率、模式或文本的任意部分
+Delete every signal of this log? This cannot be undone.	删除此日志中的所有信号？此操作无法撤销。
+Every signal found while everything in view is decoded stays here, also after it went silent.	解码视野内全部信号时找到的每个信号都会保留在这里，即使它已停止发射。

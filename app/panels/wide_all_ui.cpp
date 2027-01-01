@@ -242,6 +242,7 @@ void wideAllButton(App& a) {
 
 void wideAllWindow(App& a) {
     placedTick(a);
+    signalLogTick(a);
     midClickPopup(a);
     if (!a.wideAllOpen) return;
     if (!toolTabBegin(a, &App::wideAllOpen)) { ImGui::End(); return; }
@@ -290,8 +291,11 @@ void wideAllWindow(App& a) {
     }
     ImGui::Separator();
 
-    const std::vector<WsEntry> es = ws.entries();
-    if (!on) ImGui::TextDisabled("%s", tr("Off. Press the button to decode everything in the capture."));
+    if (!ImGui::BeginTabBar("##wideall_tabs")) { ImGui::End(); return; }
+    const bool inView = ImGui::BeginTabItem(tr("In view##wideall"));
+    const std::vector<WsEntry> es = inView ? ws.entries() : std::vector<WsEntry>();
+    if (!inView) {}
+    else if (!on) ImGui::TextDisabled("%s", tr("Off. Press the button to decode everything in the capture."));
     else if (es.empty()) ImGui::TextDisabled("%s", tr("Looking for signals..."));
     else if (ImGui::BeginTable("##wideall_tbl", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerV)) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -353,6 +357,9 @@ void wideAllWindow(App& a) {
         }
         ImGui::EndTable();
     }
+    if (inView) ImGui::EndTabItem();
+    if (ImGui::BeginTabItem(tr("Heard##wideall"))) { signalLogPanel(a); ImGui::EndTabItem(); }
+    ImGui::EndTabBar();
     ImGui::End();
 }
 
