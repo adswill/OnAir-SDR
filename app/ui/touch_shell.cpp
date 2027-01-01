@@ -137,7 +137,7 @@ void volumeSheet(App& a) {
     if (!beginSheet("vol", tr("Volume"))) return;
     int pct = (int)std::lround(a.volume * 100);
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::SliderInt("##tvol", &pct, 0, 200, "%d%%")) a.volume = pct / 100.f;
+    if (ImGui::SliderInt("##tvol", &pct, 0, 100, "%d%%")) a.volume = pct / 100.f;
     ImGui::Checkbox(tr("Mute"), &a.muted);
     ImGui::SameLine(0, 16 * gUi);
     bool hear = a.monOn;
