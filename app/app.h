@@ -66,6 +66,7 @@
 #include "ui/scale.h"
 #include "platform/platform.h"
 #include "state/mode_settings.h"
+#include "panels/rewind_edge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -642,6 +643,7 @@ struct App {
     std::string rateRefusal;    // the driver's own words when it refused a rate or width the user chose (the previous setting is back); shown beside the control
     std::string biasCtx;        // the mode / radio the antenna power was last loaded for (biasContext)
     std::string rateCtx;        // mode / radio / channel width applyBandwidth() last ran for (the control refreshes Auto when it changes)
+    RewindEdge rewind;     // panels/timemachine_ui.cpp
     mutable struct ServerLink {   // the OnAir server this receiver uses as its radio (remoteSync in state/app_state.cpp)
         dect2::RadioInfo info;   // what it told about its radio
         uint64_t epoch = 0, radioSeq = 0, panelEpoch = 0, panelSeq = 0;

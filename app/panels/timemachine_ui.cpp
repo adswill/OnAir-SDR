@@ -27,8 +27,6 @@ struct Settings {
     bool loaded = false;
 };
 Settings S;
-bool gWasSaving = false, gSquelchWas = false;
-double gLastTrigger = -100;
 std::string gMsg;
 
 void persist() {
@@ -53,7 +51,7 @@ bool saveNow(App& a, double post, std::string& note) {
     if (!S.on) { note = "the rewind memory is off"; return false; }
     const std::string path = recordingsDir() + "/" + a.engine.timeMachineName();
     if (!a.engine.timeMachineSaveTo(path, S.pre, post, note)) return false;
-    gLastTrigger = ImGui::GetTime();
+    a.rewind.lastTrigger = ImGui::GetTime();
     note = "saving " + timeText(S.pre) + " before and " + timeText(post) + " after now";
     return true;
 }
@@ -79,7 +77,7 @@ bool timeMachineSaveNow(App& a, double postSeconds, std::string& note) { return 
 void timeMachineTick(App& a) {
     if (!S.loaded) return;
     const dect2::TimeMachineStats st = a.engine.timeMachineStats();
-    if (gWasSaving && !st.saving) {
+    if (a.rewind.saveEnded(st.saving)) {
         if (!st.error.empty()) a.engine.log("rewind save failed: " + st.error);
         else {
             char b[96];
@@ -88,13 +86,11 @@ void timeMachineTick(App& a) {
             if (st.lastMissing) a.engine.log("rewind: the disk was too slow, part of the window had been overwritten");
         }
     }
-    gWasSaving = st.saving;
     const bool open = a.engine.running() && a.rx.general.state == 2 && a.rx.general.squelchOpen;
-    if (S.squelch && S.on && open && !gSquelchWas && !st.saving && ImGui::GetTime() - gLastTrigger > S.post + 5) {
+    if (a.rewind.squelchOpened(open, S.squelch && S.on, st.saving, ImGui::GetTime(), S.post)) {
         std::string note;
         if (saveNow(a, S.post, note)) a.engine.log("rewind: squelch opened, " + note);
     }
-    gSquelchWas = open;
 }
 
 void timeMachineUi(App& a) {

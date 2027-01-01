@@ -7,6 +7,7 @@
 // and the engine's live path keeps receiving the built-in FM signal while the ring runs.
 #include "dect2/engine/engine.h"
 #include "dect2/source/time_machine.h"
+#include "../../app/panels/rewind_edge.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -153,6 +154,21 @@ int main() {
         CHECK(path.find("rewind-fm") != std::string::npos && std::abs(guessSampleRate(path) - kRate) < 1, "the name has the mode and the rate");
         e.stop();
         CHECK(!e.timeMachineStats().enabled, "stopped with the radio");
+    }
+    {   // two receivers ticked in turn: RX 1 saves and its squelch stays open, RX 2 does neither
+        RewindEdge rx1, rx2;
+        int end1 = 0, end2 = 0, open1 = 0, open2 = 0;
+        for (int i = 0; i < 600; i++) {   // 60 s
+            const double now = i * 0.1;
+            const bool saving = now >= 1 && now < 11;   // the save the squelch started at 1 s
+            end1 += rx1.saveEnded(saving);
+            if (rx1.squelchOpened(now >= 1, true, saving && now > 1, now, 10)) { open1++; rx1.lastTrigger = now; }
+            end2 += rx2.saveEnded(false);
+            open2 += rx2.squelchOpened(false, true, false, now, 10);
+        }
+        CHECK(end1 == 1 && end2 == 0, "the end of a save is told once, by the receiver that saved");
+        CHECK(open1 == 1 && open2 == 0, "a squelch that stays open starts one save");
+        CHECK(rx1.squelchOpened(false, true, false, 61, 10) == false && rx1.squelchOpened(true, true, false, 62, 10), "and the next opening another");
     }
     fs::remove_all(dir);
     printf(fails ? "time machine: FAILED\n" : "time machine: ok\n");
