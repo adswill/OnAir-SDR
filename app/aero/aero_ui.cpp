@@ -224,8 +224,9 @@ void messageView(App& a) {
     filterRow();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "aes_address", "registration", "flight", "label", "label_text", "text"};
-        for (const auto& m : t.messages) x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", aes(m.aesId), m.registration, m.flight, m.label, m.labelText, m.text}, (double)m.wallTime);
+        resexp::Table x; x.cols = {"time", "aes_address", "registration", "flight", "label", "label_text", "text", "crc"};
+        for (const auto& m : t.messages)   // the same messages as the table shows
+            if (passes(m)) x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", aes(m.aesId), m.registration, m.flight, m.label, m.labelText, m.text, m.crcOk ? "ok" : "failed"}, (double)m.wallTime);
         resexp::saveButton(x, "aero_messages", note, "svaero");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
