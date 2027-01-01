@@ -1539,6 +1539,62 @@ static void fobosChecks(const char* dir, const char* ext) {
 }
 // ---- end fobos
 
+// A handle that is kept open (Windows; DECT2_AIRSPY_KEEP / DECT2_AIRSPYHF_KEEP here) dies for good when its radio is unplugged: the driver has to
+// give it up and open the radio afresh, both when the stream ends and at the next Start.
+static void keptHandleChecks(const char* dir, const char* ext, const std::vector<DeviceInfo>& list) {
+    printf("kept handles:\n");
+    struct Radio { const char* board; const char* env; const char* gone; const char* opens; double rate, freq; };
+    const Radio radios[] = {{"airspy", "DECT2_AIRSPY_KEEP", "airspy.gone", "airspy.opens", 10e6, 522e6},
+                            {"airspyhf", "DECT2_AIRSPYHF_KEEP", "airspyhf.unplug", "airspyhf.opens", 768e3, 7e6}};
+    for (const Radio& r : radios) {
+        const DeviceInfo* dev = nullptr;
+        for (const auto& d : list) if (d.board == r.board && !dev) dev = &d;
+        void* h = dlopen((std::string(dir) + "/lib" + r.board + ext).c_str(), RTLD_NOW | RTLD_NOLOAD);
+        auto set = h ? (void (*)(const char*, double))dlsym(h, "fake_set") : nullptr;
+        fakeState = h ? (double (*)(const char*))dlsym(h, "fake_state") : nullptr;
+        CHECK(dev && set && fakeState, "%s: the fake is not there", r.board);
+        if (!dev || !set || !fakeState) continue;
+        setenv(r.env, "1", 1);
+        TuneSettings t;
+        t.centerHz = r.freq; t.sampleRate = r.rate; t.gainDb = 30; t.bandwidthMhz = 0.2;
+        IqRing ring(1 << 22);
+        std::complex<float> mean(0, 0);
+        std::vector<cf32> sink(1 << 16);
+        std::string e;
+        const double before = std::max(0.0, st(r.opens));
+        if (auto src = makeSource(*dev)) {
+            const bool ok = src->start(t, ring, e);
+            CHECK(ok, "%s: start failed: %s", r.board, e.c_str());
+            if (ok) {
+                drain(ring, 100, mean);
+                set(r.gone, 1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                set(r.gone, 0);
+                while (ring.read(sink.data(), sink.size())) {}
+                const auto t0 = std::chrono::steady_clock::now();
+                while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(8) && ring.available() == 0) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                const size_t back = drain(ring, 300, mean);
+                CHECK(back > 4000, "%s: no samples after the radio came back (%zu)", r.board, back);
+                CHECK(st(r.opens) == before + 2, "%s: %.0f opens, a second one of the radio was wanted", r.board, st(r.opens) - before);
+                src->stop();
+            }
+        }
+        // unplugged and plugged in again while stopped: the next Start meets the dead handle
+        set(r.gone, 1);
+        set(r.gone, 0);
+        if (auto src = makeSource(*dev)) {
+            while (ring.read(sink.data(), sink.size())) {}
+            const bool ok = src->start(t, ring, e);
+            CHECK(ok, "%s: Start after a replug failed: %s", r.board, e.c_str());
+            if (ok) CHECK(drain(ring, 300, mean) > 4000, "%s: no samples after a Start", r.board);
+            src->stop();
+        }
+        unsetenv(r.env);
+        if (auto src = makeSource(*dev)) { if (src->start(t, ring, e)) src->stop(); }   // closes the handle that was kept
+    }
+    fakeState = nullptr;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { printf("usage: test_native <fake library>\n"); return 2; }
     const std::string fake = argv[1];
@@ -1975,6 +2031,7 @@ int main(int argc, char** argv) {
     biasTeeChecks(dir, ext);   // ---- bias-tee
     radioSettingsChecks(dir, ext);   // ---- radio settings
     nativeRobustChecks(dir, ext, list);   // ---- native-robust
+    keptHandleChecks(dir, ext, list);   // after the others: the handles given up here stay claimed until the program ends
     // with the feature switched off nothing is listed
     setenv("DECT2_NO_NATIVE", "1", 1);
     (void)listNativeDevices(err);   // (the libraries are already loaded, the switch is read when they are first touched)

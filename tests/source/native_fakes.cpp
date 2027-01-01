@@ -36,7 +36,9 @@ static void pace() { std::this_thread::sleep_for(std::chrono::milliseconds(2)); 
 
 // ---- native-robust: the test sets state through this. "rtl.gone" = 1: the RTL-SDR is unplugged (the stream ends, opens fail with
 // LIBUSB_ERROR_NO_DEVICE); "rtl.busyOpens" = n: the next n opens fail with LIBUSB_ERROR_BUSY; "rtl.opens" counts the opens
-EXPORT void fake_set(const char* k, double v) { rec(k, v); }
+// a radio that is unplugged ("airspy.gone" / "airspyhf.unplug" = 1): the handles open at that moment stay dead after it comes back
+static void killHandles(const char* k);
+EXPORT void fake_set(const char* k, double v) { rec(k, v); if (v == 1) killHandles(k); }
 static int rtlOpenRefusal() {
     rec("rtl.opens", std::max(0.0, fake_state("rtl.opens")) + 1);
     if (fake_state("rtl.gone") == 1) return -4;
@@ -96,34 +98,37 @@ EXPORT int rtlsdr_read_sync(rtl_dev*, void* buf, int len, int* n) {
 
 // ------------------------------------------------------------------ Airspy
 struct airspy_transfer_t { void* device; void* ctx; void* samples; int sample_count; uint64_t dropped_samples; int sample_type; };
-struct as_dev { std::atomic<bool> run{false}; std::thread th; };
+struct as_dev { std::atomic<bool> run{false}; std::thread th; std::atomic<bool> dead{false}; };
+static std::set<as_dev*> asLive;   // (under gMu)
 EXPORT int airspy_init(void) { return 0; }
 EXPORT int airspy_exit(void) { return 0; }
 EXPORT int airspy_list_devices(uint64_t* s, int) { s[0] = 0x1234567890ABCDEFull; return 1; }
-EXPORT int airspy_open_sn(as_dev** d, uint64_t sn) { rec("airspy.serial", (double)(sn & 0xFFFFFFFF)); if (fake_state("airspy.gone") == 1) return -1000; *d = new as_dev; return 0; }   // airspy.gone = unplugged
-EXPORT int airspy_open(as_dev** d) { *d = new as_dev; return 0; }
-EXPORT int airspy_close(as_dev* d) { if (d->run) { d->run = false; if (d->th.joinable()) d->th.join(); } delete d; return 0; }
+EXPORT int airspy_open_sn(as_dev** d, uint64_t sn) { rec("airspy.serial", (double)(sn & 0xFFFFFFFF)); if (fake_state("airspy.gone") == 1) return -1000; rec("airspy.opens", std::max(0.0, fake_state("airspy.opens")) + 1); *d = new as_dev; std::lock_guard<std::mutex> lk(gMu); asLive.insert(*d); return 0; }   // airspy.gone = unplugged
+EXPORT int airspy_open(as_dev** d) { *d = new as_dev; std::lock_guard<std::mutex> lk(gMu); asLive.insert(*d); return 0; }
+EXPORT int airspy_close(as_dev* d) { if (d->run) { d->run = false; if (d->th.joinable()) d->th.join(); } { std::lock_guard<std::mutex> lk(gMu); asLive.erase(d); } delete d; return 0; }
 EXPORT int airspy_get_samplerates(as_dev*, uint32_t* b, uint32_t len) {   // airspy.mini: a Mini (6 / 3 Msps)
     const bool mini = fake_state("airspy.mini") == 1;
     if (len == 0) { b[0] = 2; return 0; }
     b[0] = mini ? 6000000 : 10000000; if (len > 1) b[1] = mini ? 3000000 : 2500000; return 0;
 }
-EXPORT int airspy_version_string_read(as_dev*, char* v, uint8_t len) { snprintf(v, len, "%s", fake_state("airspy.mini") == 1 ? "AirSpy MINI v1.0.0-rc10-6-g4008185 2020-05-08" : "AirSpy NOS v1.0.0-rc10-6-g4008185 2020-05-08"); return 0; }
+EXPORT int airspy_version_string_read(as_dev* d, char* v, uint8_t len) { if (d->dead) return -1000; snprintf(v, len, "%s", fake_state("airspy.mini") == 1 ? "AirSpy MINI v1.0.0-rc10-6-g4008185 2020-05-08" : "AirSpy NOS v1.0.0-rc10-6-g4008185 2020-05-08"); return 0; }
 // airspy.refuse10 = 1: the firmware does not take the unlisted 10 Msps of a Mini; airspy.refuseAll = 1: it takes no rate (-2 = AIRSPY_ERROR_INVALID_PARAM)
-EXPORT int airspy_set_samplerate(as_dev*, uint32_t r) {
+EXPORT int airspy_set_samplerate(as_dev* d, uint32_t r) {
+    if (d->dead) return -1000;
     rec("airspy.rateCalls", std::max(0.0, fake_state("airspy.rateCalls")) + 1);
     if (fake_state("airspy.refuseAll") == 1 || (fake_state("airspy.refuse10") == 1 && r == 10000000)) return -2;
     rec("airspy.rate", r); return 0;
 }
 EXPORT const char* airspy_error_name(int e) { return e == -2 ? "AIRSPY_ERROR_INVALID_PARAM" : "AIRSPY_ERROR_OTHER"; }
 EXPORT int airspy_set_sample_type(as_dev*, int t) { rec("airspy.type", t); return 0; }
-EXPORT int airspy_set_freq(as_dev*, uint32_t f) { rec("airspy.freq", f); return 0; }
+EXPORT int airspy_set_freq(as_dev* d, uint32_t f) { if (d->dead) return -1000; rec("airspy.freq", f); return 0; }
 EXPORT int airspy_set_linearity_gain(as_dev*, uint8_t g) { rec("airspy.gain", g); rec("airspy.table", 0); return 0; }
 EXPORT int airspy_set_sensitivity_gain(as_dev*, uint8_t g) { rec("airspy.gain", g); rec("airspy.table", 1); return 0; }
 EXPORT int airspy_set_lna_gain(as_dev*, uint8_t g) { rec("airspy.lna", g); return 0; }
 EXPORT int airspy_set_mixer_gain(as_dev*, uint8_t g) { rec("airspy.mixer", g); return 0; }
 EXPORT int airspy_set_vga_gain(as_dev*, uint8_t g) { rec("airspy.vga", g); return 0; }   // ---- radio settings
 EXPORT int airspy_start_rx(as_dev* d, int (*cb)(airspy_transfer_t*), void* ctx) {
+    if (d->dead) return -1000;
     d->run = true;
     d->th = std::thread([d, cb, ctx] {
         std::vector<float> s(16384 * 2);
@@ -134,7 +139,7 @@ EXPORT int airspy_start_rx(as_dev* d, int (*cb)(airspy_transfer_t*), void* ctx) 
     return 0;
 }
 EXPORT int airspy_stop_rx(as_dev* d) { d->run = false; if (d->th.joinable()) d->th.join(); return 0; }
-EXPORT int airspy_is_streaming(as_dev* d) { return d->run && fake_state("airspy.gone") != 1 ? 1 : 0; }
+EXPORT int airspy_is_streaming(as_dev* d) { return d->run && !d->dead && fake_state("airspy.gone") != 1 ? 1 : 0; }
 
 // ------------------------------------------------------------------ bladeRF
 struct bladerf_devinfo_t { int backend; char serial[33]; uint8_t usb_bus, usb_addr; unsigned int instance; char manufacturer[33]; char product[33]; };
@@ -705,11 +710,12 @@ static void ahfCount(const char* k) { const double v = fake_state(k); rec(k, v <
 //   -> airspyhf.openTwice (WinUSB refuses it); a listing (it opens every HF+ on the bus) while one is open -> airspyhf.listWhileOpen
 // - airspyhf_set_freq() goes to the radio only when the frequency changes: setting the same one again does not collect the transfers
 // - "airspyhf.unplug" = 1: the stream ends as when the radio is pulled out, and every control transfer fails at once
-struct ahf_dev { std::atomic<bool> run{false}; std::thread th; uint32_t rate = 768000; int inFlight = 0; bool started = false; uint32_t freq = 0; };
+struct ahf_dev { std::atomic<bool> run{false}; std::thread th; uint32_t rate = 768000; int inFlight = 0; bool started = false; uint32_t freq = 0; std::atomic<bool> dead{false}; };
 static std::mutex ahfMu;
 static std::set<ahf_dev*> ahfLive;
 static std::atomic<int> ahfInside{0};
 static bool ahfUnplugged() { return fake_state("airspyhf.unplug") == 1; }
+static bool ahfDead(ahf_dev* d) { return ahfUnplugged() || d->dead; }   // (only after AhfCall said the handle exists)
 struct AhfCall {   // one entry into the library
     bool ok;
     explicit AhfCall(ahf_dev* d, bool control = true) {
@@ -756,16 +762,16 @@ EXPORT int airspyhf_get_samplerates(ahf_dev*, uint32_t* b, uint32_t len) {
     for (uint32_t i = 0; i < len && i < 6; i++) b[i] = v[i];
     return 0;
 }
-EXPORT int airspyhf_set_samplerate(ahf_dev* d, uint32_t r) { AhfCall c(d); if (!c.ok || ahfUnplugged()) return -1; if (d->run) rec("airspyhf.rateWhileStreaming", 1); d->rate = r; rec("airspyhf.rate", r); return 0; }
+EXPORT int airspyhf_set_samplerate(ahf_dev* d, uint32_t r) { AhfCall c(d); if (!c.ok || ahfDead(d)) return -1; if (d->run) rec("airspyhf.rateWhileStreaming", 1); d->rate = r; rec("airspyhf.rate", r); return 0; }
 EXPORT int airspyhf_set_freq(ahf_dev* d, uint32_t f) {
     AhfCall c(d, false);
-    if (!c.ok || ahfUnplugged()) return -1;
+    if (!c.ok || ahfDead(d)) return -1;
     if (f != d->freq) { d->inFlight = 0; d->freq = f; }   // (to the radio only when it changes)
     rec("airspyhf.freq", f);
     return 0;
 }
 EXPORT int airspyhf_set_hf_agc(ahf_dev*, uint8_t f) { rec("airspyhf.agc", f); return 0; }
-EXPORT int airspyhf_set_hf_att(ahf_dev* d, uint8_t v) { AhfCall c(d); if (!c.ok || ahfUnplugged()) return -1; rec("airspyhf.att", v); return 0; }
+EXPORT int airspyhf_set_hf_att(ahf_dev* d, uint8_t v) { AhfCall c(d); if (!c.ok || ahfDead(d)) return -1; rec("airspyhf.att", v); return 0; }
 EXPORT int airspyhf_set_hf_lna(ahf_dev*, uint8_t f) { rec("airspyhf.lna", f); return 0; }
 EXPORT int airspyhf_set_lib_dsp(ahf_dev*, uint8_t f) { rec("airspyhf.dsp", f); return 0; }
 // ---- radio settings: the AGC threshold, the calibration (a factory value of 1234 ppb), antenna power on radios that have it (airspyhf.biasCount)
@@ -773,7 +779,7 @@ EXPORT int airspyhf_set_hf_agc_threshold(ahf_dev*, uint8_t f) { rec("airspyhf.ag
 EXPORT int airspyhf_get_calibration(ahf_dev*, int32_t* ppb) { *ppb = 1234; return 0; }
 EXPORT int airspyhf_set_calibration(ahf_dev*, int32_t ppb) { rec("airspyhf.cal", ppb); ahfCount("airspyhf.calCalls"); return 0; }
 EXPORT int airspyhf_get_bias_tee_count(ahf_dev*, int32_t* n) { *n = fake_state("airspyhf.biasCount") > 0 ? (int32_t)fake_state("airspyhf.biasCount") : 0; return 0; }
-EXPORT int airspyhf_set_bias_tee(ahf_dev* d, int8_t v) { AhfCall c(d); if (!c.ok || ahfUnplugged()) return -1; rec("airspyhf.bias", v); return 0; }
+EXPORT int airspyhf_set_bias_tee(ahf_dev* d, int8_t v) { AhfCall c(d); if (!c.ok || ahfDead(d)) return -1; rec("airspyhf.bias", v); return 0; }
 EXPORT int airspyhf_is_streaming(ahf_dev* d) {
     { std::lock_guard<std::mutex> lk(ahfMu); if (!ahfLive.count(d)) { ahfCount("airspyhf.deadCalls"); return 0; } }
     return d->run ? 1 : 0;
@@ -782,7 +788,7 @@ EXPORT int airspyhf_start(ahf_dev* d, int (*cb)(ahf_transfer_t*), void* ctx) {
     AhfCall c(d, false);
     if (!c.ok) return -1;
     d->started = true;   // (a start that fails half way may leave the library's threads running: a stop after it is right)
-    if (ahfUnplugged()) return -1;
+    if (ahfDead(d)) return -1;
     if (d->inFlight > 0) ahfCount("airspyhf.inFlight");
     if (d->th.joinable()) d->th.join();
     d->started = true;
@@ -793,7 +799,7 @@ EXPORT int airspyhf_start(ahf_dev* d, int (*cb)(ahf_transfer_t*), void* ctx) {
         std::vector<float> s(n * 2);
         ahf_transfer_t t{d, ctx, s.data(), n, 0};
         uint64_t k = 0;
-        while (d->run && !ahfUnplugged()) {
+        while (d->run && !ahfDead(d)) {
             for (int i = 0; i < n; i++, k++) { const double ph = 2 * M_PI * (double)(k % 8) / 8; s[2 * i] = (float)(0.5 * cos(ph)); s[2 * i + 1] = (float)(0.5 * sin(ph)); }
             cb(&t);
             pace();
@@ -1028,3 +1034,11 @@ EXPORT int fobos_sdr_cancel_async(fobos_dev* d) {
     return 0;
 }
 // ---- end fobos
+
+static void killHandles(const char* k) {
+    if (std::string(k) == "airspy.gone") { std::lock_guard<std::mutex> lk(gMu); for (as_dev* d : asLive) d->dead = true; }
+    if (std::string(k) == "airspyhf.unplug") {
+        { std::lock_guard<std::mutex> lk(ahfMu); for (ahf_dev* d : ahfLive) d->dead = true; }
+        rec("airspyhf.open", 0);   // the system dropped the device: a new open of the radio works, whatever the program still holds
+    }
+}
