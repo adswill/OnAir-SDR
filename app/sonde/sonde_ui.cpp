@@ -345,6 +345,8 @@ void sondeTable(App& a, bool compact) {
     if (!removeSerial.empty()) { a.engine.sonde().removeSonde(removeSerial); if (S.sel == removeSerial) S.sel.clear(); }
 }
 
+void autoStartBox();
+
 // when balloons usually go up: the rule of thumb and the optional start
 void launchInfo() {
     const dect2::ease::SondeWindow w = dect2::ease::sondeWindow((int64_t)time(nullptr));
@@ -353,6 +355,12 @@ void launchInfo() {
     else if (w.inWindow) ImGui::TextDisabled("%s", tr("Most sites launch near 11:15 and 23:15 UTC. A launch window is open now, a flight lasts about two hours."));
     else ImGui::TextDisabled(tr("Most sites launch near 11:15 and 23:15 UTC. Next window in %d h %d min."), w.secsToLaunch / 3600, (w.secsToLaunch % 3600) / 60);
     ImGui::PopTextWrapPos();
+    autoStartBox();
+}
+
+// always shown, so a start that is on can be switched off while a sonde is listed
+void autoStartBox() {
+    const dect2::ease::SondeWindow w = dect2::ease::sondeWindow((int64_t)time(nullptr));
     if (ImGui::Checkbox(tr("Start by itself at the next launch window"), &S.autoStart)) {
         plat::prefs().setB("sondeAutoStart", S.autoStart);
         if (S.autoStart && w.inWindow) { S.autoFired = w.id; plat::prefs().setD("sondeAutoFired", (double)w.id); }   // ticked inside a window: the next one
@@ -370,7 +378,7 @@ void detailCard(const App& a) {
     if (sp) ImGui::Text("%s  %s", sp->subtype.empty() ? sp->type.c_str() : sp->subtype.c_str(), sp->serial.c_str());
     else { ImGui::PushTextWrapPos(0); ImGui::TextUnformatted(on ? (t.state == 0 ? "searching" : "no sonde decoded yet") : "stopped"); ImGui::PopTextWrapPos(); }
     ImGui::PopStyleColor();
-    if (!sp) launchInfo();
+    if (!sp) launchInfo(); else autoStartBox();
     const SondeInfo e;
     const SondeInfo& s = sp ? *sp : e;
     char b[96];
