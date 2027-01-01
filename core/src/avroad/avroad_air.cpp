@@ -4,6 +4,7 @@
 #include "dect2/avroad/avroad_proto.h"
 #include "dect2/loraraw/loraraw_rx.h"
 #include "dect2/loraraw/loraraw_tel.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <cstring>
 #include <map>
 
@@ -233,9 +234,7 @@ private:
     }
     void process(Chan& c, int idx, const cf32* x, size_t n) {
         c.mix.resize(n);
-        double p = c.phase; const double d = -2 * kPi * c.hz / c.fs;
-        for (size_t i = 0; i < n; i++) { c.mix[i] = x[i] * cf32((float)std::cos(p), (float)std::sin(p)); p += d; }
-        c.phase = std::remainder(p, 2 * kPi);
+        dsp::mixBlock(x, n, c.mix.data(), c.phase, -2 * kPi * c.hz / c.fs);
         c.chain.process(c.mix.data(), n, c.y);
         for (const cf32& v : c.y) {
             const float f = std::arg(v * std::conj(c.prev)) / (float)(2 * kPi * 50e3 / (100e3 * kSps));   // +-1 at the nominal deviation

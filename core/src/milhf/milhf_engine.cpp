@@ -4,6 +4,7 @@
 // HF waveform identifier in the engine: dial to 0 Hz, two-stage decimation to about 12 kHz, real audio (upper sideband) into the analyser.
 #include "dect2/milhf/milhf_engine.h"
 #include "dect2/wb/wb_export.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +21,7 @@ constexpr size_t kKeep = 131072, kClipMax = 20 * 12500;
 struct MilhfReceiver::Impl {
     mutable std::mutex mu;
     double rate = 0, offsetHz = 0, centerHz = 0, phase = 0;
+    std::vector<std::complex<float>> mixed;
     int dec1 = 1, dec2 = 1;
     double fsMid = 0, fsA = 0;
     std::complex<float> acc{0, 0};
@@ -136,11 +138,10 @@ void MilhfReceiver::feed(const std::complex<float>* x, size_t n) {
     Impl& d = *p_;
     if (d.fsA <= 0) return;
     const double step = -2.0 * kPi * d.offsetHz / d.rate;
+    d.mixed.resize(n);
+    dsp::mixBlock(x, n, d.mixed.data(), d.phase, step);
     for (size_t i = 0; i < n; i++) {
-        d.acc += x[i] * std::complex<float>((float)std::cos(d.phase), (float)std::sin(d.phase));
-        d.phase += step;
-        if (d.phase > kPi) d.phase -= 2 * kPi;
-        if (d.phase < -kPi) d.phase += 2 * kPi;
+        d.acc += d.mixed[i];
         if (++d.accN < d.dec1) continue;
         const std::complex<float> m = d.acc / (float)d.dec1;
         d.acc = {0, 0};

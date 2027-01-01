@@ -3,6 +3,7 @@
 
 // DGPS beacons in the engine: mixes the beacon to 0 Hz, decimates to about 4.8 kHz, feeds dgps::Receiver one second at a time.
 #include "dect2/dgps/dgps_engine.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -25,6 +26,7 @@ struct DgpsReceiver::Impl {
     double offsetHz = 0;      // beacon position in the input (0 Hz is the dial)
     double centerHz = 0;
     double phase = 0;         // mixer phase, radians
+    std::vector<std::complex<float>> mixed;
     std::complex<float> acc{0, 0};
     int accN = 0;
     std::vector<std::complex<float>> block;   // one second of working samples
@@ -161,12 +163,10 @@ void DgpsReceiver::feed(const std::complex<float>* x, size_t n) {
     if (p_->fsEff <= 0) return;
     const double step = -2.0 * kPi * p_->offsetHz / p_->rate;   // mixes the beacon at offsetHz down to 0 Hz
     const size_t want = (size_t)std::llround(p_->fsEff);        // one second per block
+    p_->mixed.resize(n);
+    dsp::mixBlock(x, n, p_->mixed.data(), p_->phase, step);
     for (size_t i = 0; i < n; i++) {
-        const std::complex<float> m = x[i] * std::complex<float>((float)std::cos(p_->phase), (float)std::sin(p_->phase));
-        p_->phase += step;
-        if (p_->phase > kPi) p_->phase -= 2 * kPi;
-        if (p_->phase < -kPi) p_->phase += 2 * kPi;
-        p_->acc += m;
+        p_->acc += p_->mixed[i];
         if (++p_->accN == p_->decim) {
             p_->block.push_back(p_->acc / (float)p_->decim);
             p_->acc = {0, 0};

@@ -4,6 +4,7 @@
 // eLoran / Loran-C in the engine: mixes the carrier to 0 Hz, decimates to 250 kHz or more, low-pass filters to +-11 kHz,
 // keeps the last 2 s and runs the detector once a second.
 #include "dect2/eloran/eloran_engine.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <cmath>
 #include <cstdio>
 #include <mutex>
@@ -26,6 +27,7 @@ struct ElLoranReceiver::Impl {
     double offsetHz = 0;
     double centerHz = 0;
     double phase = 0;
+    std::vector<std::complex<float>> mixed;
     std::complex<float> acc{0, 0};
     int accN = 0;
     std::vector<float> taps;
@@ -149,12 +151,10 @@ void ElLoranReceiver::feed(const std::complex<float>* x, size_t n) {
     if (s.fs <= 0 || s.rate < elLoranTuning().minSampleRate) return;
     const double step = -2.0 * kPi * s.offsetHz / s.rate;
     const size_t hop = (size_t)std::llround(s.fs);
+    s.mixed.resize(n);
+    dsp::mixBlock(x, n, s.mixed.data(), s.phase, step);
     for (size_t i = 0; i < n; i++) {
-        const std::complex<float> m = x[i] * std::complex<float>((float)std::cos(s.phase), (float)std::sin(s.phase));
-        s.phase += step;
-        if (s.phase > kPi) s.phase -= 2 * kPi;
-        if (s.phase < -kPi) s.phase += 2 * kPi;
-        s.acc += m;
+        s.acc += s.mixed[i];
         if (++s.accN < s.decim) continue;
         const std::complex<float> d = s.acc / (float)s.decim;
         s.acc = {0, 0};

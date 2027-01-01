@@ -3,6 +3,7 @@
 
 // See x40_rx.h. The receiver moves the signal to 0 Hz and hands it to the decoder of the active mode; it keeps the list of what was decoded.
 #include "x40_int.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <deque>
 #include <mutex>
 
@@ -75,7 +76,7 @@ struct X40Receiver::Impl : Sink {
         mix.resize(n);
         double p = phase; const double dp = -2 * kPi * offsetHz / fs;
         float e = 0;
-        if (offsetHz != 0) for (size_t i = 0; i < n; i++) { mix[i] = x[i] * cf32((float)std::cos(p), (float)std::sin(p)); p += dp; if (p > kPi) p -= 2 * kPi; else if (p < -kPi) p += 2 * kPi; }
+        if (offsetHz != 0) dsp::mixBlock(x, n, mix.data(), p, dp);
         else std::copy(x, x + n, mix.begin());
         phase = p;
         for (size_t i = 0; i < n; i += 16) e += std::norm(mix[i]);

@@ -16,6 +16,7 @@
 #include "x40_dsp.h"
 #include "dect2/nxdn/nxdn_proto.h"
 #include "dect2/x40/dcr_plan.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cstring>
 #include <deque>
@@ -88,9 +89,7 @@ public:
     void feed(const cf32* x, size_t n) {
         mix_.resize(n);
         if (off_ != 0) {
-            double p = ph_; const double dp = -2 * kPi * off_ / fs_;
-            for (size_t i = 0; i < n; i++) { mix_[i] = x[i] * cf32((float)std::cos(p), (float)std::sin(p)); p += dp; if (p > kPi) p -= 2 * kPi; else if (p < -kPi) p += 2 * kPi; }
-            ph_ = p;
+            dsp::mixBlock(x, n, mix_.data(), ph_, -2 * kPi * off_ / fs_);
         } else std::copy(x, x + n, mix_.begin());
         dec_.process(mix_.data(), n, [&](cf32 a) { narrow(a); });
         poll();

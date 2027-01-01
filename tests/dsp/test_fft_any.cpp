@@ -3,6 +3,7 @@
 
 // The shared in-place FFT against the sum it stands for, both precisions, both directions, and the kept Hann table.
 #include "dect2/dsp/fft_any.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/dsp/window_table.h"
 #include <cstdio>
 #include <random>
@@ -34,6 +35,15 @@ int main() {
         const float* w = dect2::dsp::hannTable((size_t)n);
         for (int i = 0; i < n; i++) if (w[i] != (float)(0.5 - 0.5 * std::cos(2 * dect2::math::kPi * i / n))) { printf("FAIL window %d at %d\n", n, i); bad++; break; }
         if (w != dect2::dsp::hannTable((size_t)n)) { printf("FAIL the table of %d points was made twice\n", n); bad++; }
+    }
+    {   // the block mixer against a sine and a cosine per sample, over blocks of every kind of length
+        double phase = 0.3, direct = 0.3, worst = 0;
+        for (const size_t n : {1000u, 1u, 63u, 64u, 127u, 128u, 129u, 4096u}) {
+            std::vector<std::complex<float>> x(n, {0.6f, -0.8f}), y(n);
+            dect2::dsp::mixBlock(x.data(), n, y.data(), phase, -0.7312345);
+            for (size_t i = 0; i < n; i++, direct -= 0.7312345) worst = std::max(worst, std::abs(std::complex<double>(y[i]) - std::complex<double>(x[i]) * std::polar(1.0, direct)));
+        }
+        if (!(worst < 2e-6)) { printf("FAIL mixBlock differs by %.2e\n", worst); bad++; }
     }
     puts(bad ? "FAILED" : "PASS");
     return bad != 0;

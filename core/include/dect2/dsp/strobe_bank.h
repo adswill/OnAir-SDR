@@ -87,5 +87,16 @@ struct BlockMixer {
         }
     }
 };
+// x turned by e^{j(phase + step k)} into y (which may be x); phase goes on to the next block. For a front end that moves its channel to 0 Hz.
+inline void mixBlock(const cf32* x, size_t n, cf32* y, double& phase, double step) {
+    if (n < 2 * BlockMixer::kMix) {   // too short to pay for the table
+        for (size_t i = 0; i < n; i++) { y[i] = x[i] * cf32((float)std::cos(phase), (float)std::sin(phase)); phase = math::wrapPhase(phase + step); }
+        return;
+    }
+    BlockMixer m;
+    m.set(step); m.ph = phase;
+    m.mix(x, n, y);
+    phase = m.ph;
+}
 
 } // namespace dect2::dsp

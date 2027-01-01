@@ -5,6 +5,7 @@
 // aurora / sporadic-E / TEP monitors. Written for OnAir from the public descriptions listed in docs/W1B-3.9.md; no third-party code.
 #include "dect2/hamsci/hamsci_evt.h"
 #include "dect2/dsp/scalar_math.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "hamsci_int.h"
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,7 @@ struct EvtMonitor::Impl {
     // front end: mix by -offset, integrate and dump by `dec`
     int dec = 1;
     double fs = 0, nco = 0;
+    std::vector<cf> mixed;
     cf acc{0, 0};
     int accN = 0;
     bool realOnly = false;
@@ -181,16 +183,11 @@ struct EvtMonitor::Impl {
     // ---- front end
     void front(const cf* x, size_t n) {
         const double w = realOnly ? 0.0 : -2 * kPi * offsetHz / rate;
+        mixed.resize(n);
+        for (size_t i = 0; i < n; i++) mixed[i] = !std::isfinite(x[i].real()) || !std::isfinite(x[i].imag()) ? cf(0, 0) : realOnly ? cf(x[i].real(), 0.f) : x[i];
+        if (w != 0.0) dsp::mixBlock(mixed.data(), n, mixed.data(), nco, w);
         for (size_t i = 0; i < n; i++) {
-            cf v = x[i];
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf(0, 0);
-            if (realOnly) v = cf(v.real(), 0.f);
-            else if (w != 0.0) {
-                nco += w;
-                if (nco < -kPi) nco += 2 * kPi;
-                v *= cf((float)std::cos(nco), (float)std::sin(nco));
-            }
-            acc += v;
+            acc += mixed[i];
             if (++accN >= dec) { y.push_back(acc / (float)accN); acc = cf(0, 0); accN = 0; }
         }
     }

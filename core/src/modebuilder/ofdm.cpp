@@ -8,6 +8,7 @@
 #include "dect2/modebuilder/modebuilder.h"
 #include "ofdm_rx.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 
@@ -178,15 +179,8 @@ void Receiver::OfdmImpl::configure(double rate, double extra) {
 void Receiver::OfdmImpl::feed(const cf* x, size_t n) {
     const double w = -2 * kPi * (d.offsetHz + extraOff) / fsIn, step = fsIn / fsO;
     const int avgN = std::max(1, (int)std::floor(step));   // a crude anti-alias average when the input is faster than the block
-    std::vector<cf> mixed;
-    mixed.reserve(n);
-    for (size_t i = 0; i < n; i++) {
-        const cf y = x[i] * cf((float)std::cos(phase), (float)std::sin(phase));
-        phase += w;
-        if (phase > kPi) phase -= 2 * kPi;
-        if (phase < -kPi) phase += 2 * kPi;
-        mixed.push_back(y);
-    }
+    std::vector<cf> mixed(n);
+    dsp::mixBlock(x, n, mixed.data(), phase, w);
     std::lock_guard<std::mutex> lk(mu);
     // running average over avgN samples, then linear interpolation to fsO
     for (size_t i = 0; i < n; i++) {

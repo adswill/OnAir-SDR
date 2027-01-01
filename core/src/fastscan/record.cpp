@@ -10,6 +10,7 @@
 #include "dect2/common/timecompat.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/source/iq_record.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -106,12 +107,7 @@ void ChannelTap::configure(int bin, double res, double inRate, double bw, Demod 
 void ChannelTap::process(const cf32* z, size_t n, std::vector<int16_t>& audio, std::vector<cf32>& iq) {
     const size_t base = hist_.size();
     hist_.resize(base + n);
-    for (size_t i = 0; i < n; i++) {
-        const cf32 m(std::cos(ph_), std::sin(ph_));
-        hist_[base + i] = z[i] * m;
-        ph_ += step_;
-        if (ph_ < -M_PI) ph_ += 2 * M_PI;
-    }
+    dsp::mixBlock(z, n, hist_.data() + base, ph_, step_);
     const size_t N = taps_.size();
     size_t i = phase_;   // the part of the decimation stride carried over from the last block
     for (; i + N <= hist_.size(); i += (size_t)dec_) {

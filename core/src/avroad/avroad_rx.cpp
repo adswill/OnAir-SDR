@@ -4,6 +4,7 @@
 // See avroad_rx.h. The receiver moves the signal to 0 Hz and hands it to the decoder of the active mode; it keeps the list of what was decoded.
 #include "avroad_int.h"
 #include "dect2/results/results_io.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <deque>
 #include <mutex>
 
@@ -85,7 +86,7 @@ struct AvRoadReceiver::Impl : Sink {
         float e = 0;
         const cf32* in = x;      // without an offset the decoder reads the samples where they are
         if (offsetHz != 0) { mix.resize(n); in = mix.data(); }
-        if (offsetHz != 0) for (size_t i = 0; i < n; i++) { mix[i] = x[i] * cf32((float)std::cos(p), (float)std::sin(p)); p += dp; if (p > kPi) p -= 2 * kPi; else if (p < -kPi) p += 2 * kPi; }
+        if (offsetHz != 0) dsp::mixBlock(x, n, mix.data(), p, dp);
         phase = p;
         for (size_t i = 0; i < n; i += 16) e += std::norm(in[i]);
         level = toDb(e / (float)std::max<size_t>(1, n / 16));

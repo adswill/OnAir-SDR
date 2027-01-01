@@ -13,6 +13,7 @@
 #include "dect2/trunkpool/slice_ddc.h"
 #include "dect2/dsp/fm_front.h"
 #include "dect2/dsp/spectral_afc.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -47,6 +48,7 @@ struct MptReceiver::Impl {
     double offsetHz = 0;
     double centerHz = 0;
     double phase = 0;
+    std::vector<std::complex<float>> mixed;
     std::complex<float> acc{0, 0};
     int accN = 0;
     std::complex<float> lastZ{0, 0};
@@ -245,12 +247,13 @@ void MptReceiver::feed(const std::complex<float>* x, size_t n) {
         in = c.data(); m = c.size(); step = 0;
     }
     const size_t block = (size_t)std::llround(s.fsEff / 5.0);   // 0.2 s of audio per decoder call
+    if (step != 0) {
+        s.mixed.resize(m);
+        dsp::mixBlock(in, m, s.mixed.data(), s.phase, step);
+        in = s.mixed.data();
+    }
     for (size_t i = 0; i < m; i++) {
-        const std::complex<float> mx = step == 0 ? in[i] : in[i] * std::complex<float>((float)std::cos(s.phase), (float)std::sin(s.phase));
-        s.phase += step;
-        if (s.phase > kPi) s.phase -= 2 * kPi;
-        if (s.phase < -kPi) s.phase += 2 * kPi;
-        s.acc += mx;
+        s.acc += in[i];
         if (++s.accN == s.decim) {
             std::complex<float> z = s.acc / (float)s.decim;
             s.acc = {0, 0};
