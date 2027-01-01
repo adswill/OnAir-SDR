@@ -61,7 +61,7 @@ void load() {
 
 const char* const kLayerName[] = {"ADS-B aircraft", "AIS ships", "APRS stations", "Radiosondes", "Satellites", "Cell towers", "DMR and TETRA radios", "Airports (by frequency)", "Receiver"};
 ImU32 layerColour(int l, int alpha = 255) {
-    static const ImU32 c[] = {IM_COL32(255, 200, 60, 255), IM_COL32(80, 170, 255, 255), IM_COL32(120, 230, 120, 255), IM_COL32(255, 120, 200, 255), IM_COL32(200, 160, 255, 255), IM_COL32(240, 240, 240, 255), IM_COL32(255, 160, 70, 255), IM_COL32(180, 200, 220, 255), IM_COL32(110, 210, 230, 255)};
+    static const ImU32 c[] = {IM_COL32(255, 200, 60, 255), IM_COL32(80, 170, 255, 255), IM_COL32(120, 230, 120, 255), IM_COL32(255, 120, 200, 255), IM_COL32(200, 160, 255, 255), IM_COL32(240, 240, 240, 255), IM_COL32(255, 160, 70, 255), adsbmap::tint(0xB4C8DC, 255), IM_COL32(110, 210, 230, 255)};
     const ImU32 v = c[std::max(0, std::min((int)IM_ARRAYSIZE(c) - 1, l))];
     return (v & 0x00FFFFFF) | ((ImU32)alpha << 24);
 }

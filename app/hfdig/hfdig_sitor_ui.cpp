@@ -84,7 +84,7 @@ void tab(App& a) {
     }
     if (!saveNote.empty()) {
         ImGui::SameLine();
-        if (saveNote.rfind(tr("could not write"), 0) == 0) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "%s", saveNote.c_str());
+        if (saveNote.rfind(tr("could not write"), 0) == 0) ImGui::TextColored(pal::warnAmber(), "%s", saveNote.c_str());
         else ImGui::TextDisabled("%s", saveNote.c_str());
     }
     ImGui::BeginChild("sitortext", ImVec2(0, 0), ImGuiChildFlags_Borders);
