@@ -3133,7 +3133,7 @@ Export log	Günlüğü dışa aktar
 Export results CSV...	Sonuçları CSV olarak dışa aktar...
 Field	Alan
 File...	Dosya...
-Find every signal in the whole capture (digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once.	Tüm çekimdeki her sinyali bul (dijital ses, TETRA, çağrı cihazları, paket radyo, hava bandı, Inmarsat, TV) ve hepsini birden çöz.
+Find every signal in the whole capture (FM, DAB, AIS, ADS-B, ACARS, digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once.	Tüm çekimdeki her sinyali bul (FM, DAB, AIS, ADS-B, ACARS, dijital ses, TETRA, çağrı cihazları, paket radyo, hava bandı, Inmarsat, TV) ve hepsini birden çöz.
 First-run setup	İlk kurulum
 Flags	Bayraklar
 Fobos SDR: a wideband receiver, 100 kHz to 6 GHz. Needs the radio's own library, see the ? in Radio settings.	Fobos SDR: 100 kHz ile 6 GHz arası geniş bantlı alıcı. Radyonun kendi kitaplığı gerekir; Radyo ayarlarındaki ? işaretine bakın.

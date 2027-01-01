@@ -236,7 +236,7 @@ void wideAllButton(App& a) {
     ImGui::PushStyleColor(ImGuiCol_Button, bg);
     const bool hit = ImGui::Button(on ? tr("Everything in view: on") : tr("Decode everything in view"));
     ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Find every signal in the whole capture (digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once."));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Find every signal in the whole capture (FM, DAB, AIS, ADS-B, ACARS, digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once."));
     if (hit) {
         a.engine.setWideAll(!on);
         if (!on) a.wideAllOpen = true;

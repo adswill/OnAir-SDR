@@ -3394,7 +3394,7 @@ Export log
 Export results CSV...
 Field
 File...
-Find every signal in the whole capture (digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once.
+Find every signal in the whole capture (FM, DAB, AIS, ADS-B, ACARS, digital voice, TETRA, pagers, packet radio, air band, Inmarsat, TV) and decode all of them at once.
 First-run setup
 Flags
 Fobos SDR: a wideband receiver, 100 kHz to 6 GHz. Needs the radio's own library, see the ? in Radio settings.
