@@ -137,7 +137,8 @@ public:
     int addManual(double offsetHz, double bandwidthHz, WsKind k = WsKind::Unknown);
     void remove(int id);
     void setKind(int id, WsKind k);                 // by hand: for an unidentified carrier, or to overrule the identifier (WsKind::Unknown: back to automatic)
-    void setListen(int id);                         // the entry whose sound / detail the user follows: never dropped (0: none)
+    void setListen(int id);                         // the entry whose sound / detail the user follows: the only one heard, never dropped (0: none, the mix)
+    int listening() const;
     void setBudget(double frac);                    // 0: no limit
     void setLoadOverride(double v);                 // test hook: the load the guard sees (< 0: measure)
     void setKnownChannels(const std::vector<WsKnown>& k);

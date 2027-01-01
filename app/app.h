@@ -223,7 +223,6 @@ struct App {
     bool trunkPoolOpen = false;         // the multi-radio trunking window (Receive > Multi-radio trunking; app/trunkpool/trunkpool_ui.cpp)
     bool wideAllOpen = false;           // the Everything in view window (Decode > Signals in view; app/panels/wide_all_ui.cpp)
     double wideAllCpu = 0.8;            // its CPU limit as a share of one core (0: none)
-    int wideAllListen = 0;              // the entry whose sound is followed there
     bool heardOpen = false;             // Search everything heard (View > Search everything; app/panels/heard_ui.cpp)
     bool schedulerOpen = false;         // Decode > Recordings > Schedule: timed and satellite-pass jobs that tune, record and restore (app/panels/scheduler_ui.cpp)
     bool recmgrOpen = false;            // Decode > Recordings: the recordings manager (app/panels/recmgr_ui.cpp)

@@ -346,9 +346,10 @@ void wideAllWindow(App& a) {
             if (ImGui::Checkbox("##pin", &pin)) ws.setPinned(e.id, pin);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Pinned: never paused by the CPU limit"));
             ImGui::TableNextColumn();
-            if (ImGui::SmallButton(tr("Listen##l"))) {
-                ws.setListen(e.id); a.wideAllListen = e.id;
-            }
+            const bool heard = ws.listening() == e.id;
+            if (heard) ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.55f));
+            if (ImGui::SmallButton(tr("Listen##l"))) ws.setListen(heard ? 0 : e.id);   // a second press: everything is heard again
+            if (heard) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Follow this signal's sound; it is never paused by the CPU limit"));
             ImGui::SameLine(0, 3 * gUi);
             if (ImGui::SmallButton("x##rm")) ws.remove(e.id);
