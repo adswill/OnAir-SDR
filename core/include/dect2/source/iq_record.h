@@ -28,6 +28,7 @@ struct RecordingStats {
     std::string error;           // why a recording ended by itself (disk full, ...); empty otherwise
     int segment = 1;             // 1: the first file; 2 and up: the recording has continued in a new numbered file (the size cap of one file)
     std::string currentPath;     // the file being written now (path for segment 1)
+    bool endedWithRadio = false; // the radio was stopped or restarted while this recording ran
 };
 
 // "onair_dvb_554.000MHz_10Msps_20261009-071530.cs8": guessSampleRate() and guessFormat() read the rate and the format back from it
@@ -80,7 +81,7 @@ public:
     // A path ending .tmp / .blue / .prm is written as an X-Midas BLUE file (bluefile.h: complex int8 / float32, rate and centre in the header
     // and keywords); no SigMF files are made for it.
     bool start(const std::string& path, FileFormat fmt, double rateHz, std::string& err);
-    void stop();
+    void stop(bool withRadio = false);   // withRadio: the engine is stopping, not the user ending the recording
     bool active() const { return active_.load(std::memory_order_relaxed); }
     // Called by the analysis thread with the radio's samples; never waits for the disk.
     void push(const cf32* x, size_t n);
@@ -92,6 +93,7 @@ public:
 private:
     void writerLoop();
     std::atomic<bool> active_{false};
+    std::atomic<bool> endedWithRadio_{false};
     FileFormat fmt_ = FileFormat::CS8;
     double rate_ = 0;
     std::string path_;

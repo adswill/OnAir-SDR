@@ -231,7 +231,7 @@ void Engine::stop() {
     mtvActive_ = false; mtvSat_ = false; mtvOther_ = -1;
     { std::shared_ptr<MultiTv> m; { std::lock_guard<std::mutex> lk(mtvMu_); m.swap(mtv_); } }   // the channels' receivers stop with the radio
     mtvKeyRate_ = -1;
-    rec_.stop();   // a recording ends with the radio (the analysis thread is gone, nothing pushes any more)
+    rec_.stop(true);   // a recording ends with the radio (the analysis thread is gone, nothing pushes any more)
     tm_.off();     // the rolling memory too (the next start() sets it up again)
     {
         std::lock_guard<std::mutex> lk(specQMu_);
