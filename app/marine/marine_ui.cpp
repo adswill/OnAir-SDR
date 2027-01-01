@@ -551,7 +551,10 @@ void dscView(App& a) {
     ImGui::SetNextItemWidth(180 * gUi);
     ImGui::InputTextWithHint("##dscf", tr("search calls"), S.dscFilter, sizeof S.dscFilter);
     flowNext();
-    if (ImGui::Button(tr("Export CSV")) && !t.dsc.empty()) {
+    ImGui::BeginDisabled(t.dsc.empty());
+    const bool csv = ImGui::Button(tr("Export CSV"));
+    ImGui::EndDisabled();
+    if (csv) {
         const std::string p = saveFileDialog("dsc_calls.csv");
         if (!p.empty()) { dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary); f << dscCsv(t.dsc); { char mb[600]; snprintf(mb, sizeof mb, f ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; } }
     }
@@ -1395,12 +1398,16 @@ void mapView(App& a) {
     ImGui::SameLine();
     importUi();
     ImGui::SameLine();
-    if (ImGui::SmallButton(tr("Export KML")) && !S.fixes.empty()) {
+    ImGui::BeginDisabled(S.fixes.empty());
+    const bool kml = ImGui::SmallButton(tr("Export KML"));
+    ImGui::SameLine();
+    const bool gpx = ImGui::SmallButton(tr("Export GPX"));
+    ImGui::EndDisabled();
+    if (kml) {
         const std::string p = saveFileDialog("dsc_positions.kml");
         if (!p.empty()) { char mb[600]; snprintf(mb, sizeof mb, writeText(p, dect2::marine::dscKml(S.fixes, db)) ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; }
     }
-    ImGui::SameLine();
-    if (ImGui::SmallButton(tr("Export GPX")) && !S.fixes.empty()) {
+    if (gpx) {
         const std::string p = saveFileDialog("dsc_positions.gpx");
         if (!p.empty()) { char mb[600]; snprintf(mb, sizeof mb, writeText(p, dect2::marine::dscGpx(S.fixes, db)) ? tr("saved %s") : tr("could not write %s"), p.c_str()); S.dscMsg = mb; }
     }
