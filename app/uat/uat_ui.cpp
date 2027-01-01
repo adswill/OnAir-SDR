@@ -55,7 +55,8 @@ void tick(App& a) {
     a.engine.uat().setRawLog(S.saveRaw && live(a) ? S.rawPath : std::string());
 }
 
-void tuner(App& a, bool&) {
+void tuner(App& a, bool& retune) {
+    adsbBandRow(a, retune);
     double la = S.refLat, lo = S.refLon;
     ImGui::SetNextItemWidth(110 * gUi);
     bool ch = ImGui::InputDouble("##uatlat", &la, 0, 0, "%.4f N");

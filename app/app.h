@@ -1411,6 +1411,7 @@ enum TbPart { TbSource = 1, TbRate = 2, TbTuner = 4, TbGain = 8, TbDecoder = 16,
 void bbfSyncPrefs();   // toolbar.cpp: once, the saved baseband filters into the registry the receivers read (dsp/baseband_filter.h)
 void toolbarParts(App& a, int mask, bool vertical);   // pieces of the top bar, for the sidebar of the new interface
 void receiverGlance(App& a, float w, float h);       // analysis_tabs.cpp: a few key/value lines about the receiver
+void adsbBandRow(App& a, bool& retune);                // adsb/adsb_ui.cpp: the band list of ADS-B and UAT (1090 / 978 MHz), the same in both modes
 void tuneFreq(App& a, double mhz);                     // set the frequency now (resets the FM receiver)
 void tuneDecode(App& a, double absMhz);                // sticky LO: decode absMhz without moving the radio centre
 bool specDragTunes(const App& a);                    // plots.cpp: Settings > Radio > Drag on spectrum is Tune (gfx/drag_tune.h)
