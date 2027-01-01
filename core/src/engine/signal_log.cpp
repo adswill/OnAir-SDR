@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/engine/signal_log.h"
+#include "dect2/engine/mode_tuning.h"
+#include "dect2/general/general_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -154,12 +156,57 @@ size_t SignalLog::fromText(const std::string& s) {
     return n;
 }
 
-bool signalMatches(const SignalRecord& r, const std::string& filter) {
+static bool textMatches(double absHz, WsKind kind, const std::string& what, const std::string& text, const std::string& filter) {
+    if (filter.empty()) return true;
     char mhz[48];
-    snprintf(mhz, sizeof mhz, "%.4f", r.absHz / 1e6);
-    const std::string hay = lower(std::string(mhz) + " " + wsKindName(r.kind) + " " + r.identity + " " + r.lastText);
+    snprintf(mhz, sizeof mhz, "%.4f", absHz / 1e6);
+    const std::string hay = lower(std::string(mhz) + " " + wsKindName(kind) + " " + what + " " + text);
     std::istringstream in(lower(filter));
     for (std::string w; in >> w;) if (hay.find(w) == std::string::npos) return false;
+    return true;
+}
+bool signalMatches(const SignalRecord& r, const std::string& filter) { return textMatches(r.absHz, r.kind, r.identity, r.lastText, filter); }
+bool signalMatches(const WsEntry& e, const std::string& filter) { return textMatches(e.absHz, e.kind, e.identity, e.info, filter); }
+
+SignalGroup signalGroupOf(WsKind k) {
+    switch (k) {
+    case WsKind::Dmr: case WsKind::P25: case WsKind::Nxdn: case WsKind::Dpmr: case WsKind::Dstar: case WsKind::Fusion: case WsKind::M17:
+    case WsKind::Am: case WsKind::Nfm: case WsKind::Tetra: return SignalGroup::Voice;
+    case WsKind::DvbT: case WsKind::DvbT2: case WsKind::FmRadio: case WsKind::DabRadio: case WsKind::AmRadio: return SignalGroup::Broadcast;
+    case WsKind::Ais: case WsKind::Adsb: case WsKind::Acars: case WsKind::Vdl2: return SignalGroup::ShipsAircraft;
+    case WsKind::Pager: case WsKind::Packet: case WsKind::Inmarsat: case WsKind::Sonde: return SignalGroup::Data;
+    case WsKind::Unknown: case WsKind::NoDecoder: case WsKind::Count: break;
+    }
+    return SignalGroup::Unknown;
+}
+
+bool signalMemory(WsKind k, double absHz, double bandwidthHz, const std::string& text, Memory& out) {
+    out = Memory();
+    if (absHz <= 0) return false;
+    out.freqHz = (uint64_t)std::llround(absHz);
+    int std = 0;   // the engine standard whose mode-list id is used
+    switch (k) {
+    case WsKind::Dmr: case WsKind::P25: case WsKind::Nxdn: case WsKind::Dpmr: case WsKind::Dstar: case WsKind::Fusion: case WsKind::M17:
+    case WsKind::Packet: std = wsKindStdMode(k) + 1; break;
+    case WsKind::Pager: out.mode = lower(text).find("flex") != std::string::npos ? "flex" : "pocsag"; break;
+    case WsKind::Am: case WsKind::AmRadio: std = 57; out.options["genDemod"] = std::to_string((int)GenAm); break;
+    case WsKind::Nfm: std = 57; out.options["genDemod"] = std::to_string((int)GenNfm); break;
+    case WsKind::DvbT: case WsKind::DvbT2:
+        out.mode = "dvb";
+        out.options["dvbBw"] = bandwidthHz > 7.2e6 ? "0" : bandwidthHz > 6.2e6 ? "1" : bandwidthHz > 5.2e6 ? "2" : bandwidthHz > 3.0e6 ? "3" : bandwidthHz > 0 ? "4" : "auto";
+        break;
+    case WsKind::FmRadio: out.mode = "fm"; break;
+    case WsKind::DabRadio: out.mode = "dab"; break;
+    case WsKind::Tetra: std = 48; break;
+    case WsKind::Inmarsat: std = 210; break;
+    case WsKind::Ais: std = 16; break;
+    case WsKind::Adsb: std = 13; break;
+    case WsKind::Acars: std = 18; break;
+    case WsKind::Vdl2: std = 29; break;
+    case WsKind::Sonde: std = 15; break;
+    case WsKind::Unknown: case WsKind::NoDecoder: case WsKind::Count: return false;
+    }
+    if (std) { const ModeTuning* t = modeTuning(std); if (!t) return false; out.mode = t->id; }
     return true;
 }
 

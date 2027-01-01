@@ -4722,3 +4722,8 @@ Show Mode S-only aircraft
 priority: 
 Clear priority list
 uses the gain set in the top bar
+Radio and TV
+Ships and aircraft
+Show only these signals
+Stop the recording first.
+Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.

@@ -9,6 +9,7 @@
 #include "../ui/typography.h"
 #include "../ui/window_groups.h"
 #include "dect2/engine/rate_choice.h"
+#include "dect2/engine/signal_log.h"
 #include "dect2/engine/wide_placed.h"
 #include "dect2/engine/wide_session.h"
 #include "dect2/station/station.h"
@@ -51,6 +52,9 @@ bool byHand(const WsEntry& e) { return e.identity.rfind("set by hand", 0) == 0; 
 struct State {
     int addKind = 0;        // 0: identify automatically, else kPick[addKind - 1]
     bool wasOn = false;
+    char filter[96] = "";   // the "In view" tab: what is shown
+    int group = 0;          // SignalGroup
+    std::string note;       // why "Open" did not work
 };
 State S;
 
@@ -294,6 +298,19 @@ void wideAllWindow(App& a) {
     if (!ImGui::BeginTabBar("##wideall_tabs")) { ImGui::End(); return; }
     const bool inView = ImGui::BeginTabItem(trw("In view##wideall"));
     const std::vector<WsEntry> es = inView ? ws.entries() : std::vector<WsEntry>();
+    WsEntry open;   // "Open" pressed on this row
+    if (inView && on && !es.empty()) {
+        ImGui::SetNextItemWidth(220 * gUi);
+        ImGui::InputTextWithHint("##wideall_filter", tr("Search"), S.filter, sizeof S.filter);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Frequency, mode or any part of the text"));
+        ImGui::SameLine();
+        signalGroupCombo(S.group);
+        int shown = 0;
+        for (const WsEntry& e : es) shown += signalInGroup(e.kind, (SignalGroup)S.group) && signalMatches(e, S.filter);
+        ImGui::SameLine();
+        ImGui::TextDisabled(tr("%d of %d signals"), shown, (int)es.size());
+    }
+    if (inView && !S.note.empty()) ImGui::TextDisabled("%s", S.note.c_str());
     if (!inView) {}
     else if (!on) ImGui::TextDisabled("%s", tr("Off. Press the button to decode everything in the capture."));
     else if (es.empty()) ImGui::TextDisabled("%s", tr("Looking for signals..."));
@@ -307,9 +324,10 @@ void wideAllWindow(App& a) {
         ImGui::TableSetupColumn(tr("dB"), ImGuiTableColumnFlags_WidthFixed, 44 * gUi);
         ImGui::TableSetupColumn(tr("CPU"), ImGuiTableColumnFlags_WidthFixed, 46 * gUi);
         ImGui::TableSetupColumn(tr("Pin"), ImGuiTableColumnFlags_WidthFixed, 36 * gUi);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 74 * gUi);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 118 * gUi);
         tablew::headersRow();
         for (const WsEntry& e : es) {
+            if (!signalInGroup(e.kind, (SignalGroup)S.group) || !signalMatches(e, S.filter)) continue;
             ImGui::PushID(e.id);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -360,12 +378,17 @@ void wideAllWindow(App& a) {
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Follow this signal's sound; it is never paused by the CPU limit"));
             ImGui::SameLine(0, 3 * gUi);
+            ImGui::BeginDisabled(e.kind == WsKind::Unknown || e.kind == WsKind::NoDecoder);
+            if (signalOpenButton(tr("Open##l"))) open = e;
+            ImGui::EndDisabled();
+            ImGui::SameLine(0, 3 * gUi);
             if (ImGui::SmallButton("x##rm")) ws.remove(e.id);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Remove: a signal you added is taken away, a found one is switched off"));
             ImGui::PopID();
         }
         ImGui::EndTable();
     }
+    if (open.id) S.note = signalOpen(a, (int)open.kind, open.absHz > 0 ? open.absHz : radioCenterMhz(a) * 1e6 + open.offsetHz, open.bandwidthHz, open.identity + " " + open.info);
     if (inView) ImGui::EndTabItem();
     if (ImGui::BeginTabItem(trw("Heard##wideall"))) { signalLogPanel(a); ImGui::EndTabItem(); }
     ImGui::EndTabBar();

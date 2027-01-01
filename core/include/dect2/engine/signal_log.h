@@ -6,6 +6,7 @@
 // thing its decoder said. station/heard.h searches decoded MESSAGES by who sent them; this keeps the signals, decoded or not.
 // Pure logic, no clock and no files of its own: tests/engine/test_signal_log.cpp.
 #pragma once
+#include "dect2/channels/memory_bank.h"
 #include "dect2/engine/wide_session.h"
 #include <map>
 #include <string>
@@ -56,5 +57,15 @@ private:
 
 // Frequency, mode or any part of the texts, upper and lower case alike; several words must all be found. An empty filter takes everything.
 bool signalMatches(const SignalRecord& r, const std::string& filter);
+bool signalMatches(const WsEntry& e, const std::string& filter);
+
+// The groups the lists can be narrowed to
+enum class SignalGroup : int { All = 0, Voice, Broadcast, ShipsAircraft, Data, Unknown, Count };
+SignalGroup signalGroupOf(WsKind k);   // never All
+inline bool signalInGroup(WsKind k, SignalGroup g) { return g == SignalGroup::All || signalGroupOf(k) == g; }
+
+// "Open": what the memory recall needs to tune to this signal in its own mode. False for a signal nobody knows the mode of.
+// absHz: for the fixed-frequency services any frequency of theirs; text: what is known about it (a pager: POCSAG or FLEX)
+bool signalMemory(WsKind k, double absHz, double bandwidthHz, const std::string& text, Memory& out);
 
 } // namespace dect2

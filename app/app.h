@@ -921,7 +921,10 @@ void widePlacedPlot(App& a, int plotId);             // wide_all_ui.cpp: middle-
 void wideAllWindow(App& a);                          // wide_all_ui.cpp: every signal of the capture found, identified and decoded at once (wide_session.h)
 void passesDownloadTles();                          // passes_ui.cpp: fetch the TLE sets (CelesTrak) in the background
 void signalLogTick(App& a);                          // signal_log_ui.cpp: every signal the whole-band list found, kept on disk (every frame)
-void signalLogPanel(App& a);                         // its table, the "Heard" tab of that window
+void signalLogPanel(App& a);
+void signalGroupCombo(int& group);   // signal_log_ui.cpp: the groups the signal lists can be narrowed to (dect2::SignalGroup)
+bool signalOpenButton(const char* id);   // "Open": drawn by both lists, true when pressed
+std::string signalOpen(App& a, int wsKind, double absHz, double bandwidthHz, const std::string& text);   // tunes to it in its own mode; what went wrong, or empty                         // its table, the "Heard" tab of that window
 void signalLogShutdown();                            // writes what is not on disk yet
 void wideAllButton(App& a);                          // the one button of it (the window)
 void insightTick(App& a);                           // insight_ui.cpp: feeds the analysers behind the automation events and the mode screens, every frame

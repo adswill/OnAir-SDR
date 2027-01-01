@@ -17253,3 +17253,8 @@ Show Mode S-only aircraft	显示仅 S 模式飞机
 priority: 	优先： 
 Clear priority list	清除优先列表
 uses the gain set in the top bar	使用顶部栏设置的增益
+Radio and TV	广播和电视
+Ships and aircraft	船舶和飞机
+Show only these signals	只显示这些信号
+Stop the recording first.	请先停止录制。
+Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.	以该信号自己的模式调谐到它。接收机将离开全频段列表：按“解码视野内全部”即可返回。

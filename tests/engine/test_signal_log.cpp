@@ -14,6 +14,21 @@ static WsEntry entry(int id, double absHz, bool active, WsKind k = WsKind::Unkno
     return e;
 }
 
+static void testOpen() {
+    const struct { WsKind k; const char* mode; } want[] = {
+        {WsKind::Dmr, "dmr"}, {WsKind::P25, "p25"}, {WsKind::Nxdn, "nxdn"}, {WsKind::Dpmr, "dpmr"}, {WsKind::Dstar, "dstar"}, {WsKind::M17, "m17"},
+        {WsKind::Tetra, "tetra"}, {WsKind::Ais, "ais"}, {WsKind::Adsb, "adsb"}, {WsKind::Acars, "acars"}, {WsKind::Vdl2, "vdl2"}, {WsKind::Sonde, "sonde"},
+        {WsKind::FmRadio, "fm"}, {WsKind::DabRadio, "dab"}, {WsKind::DvbT2, "dvb"}, {WsKind::Pager, "pocsag"}, {WsKind::Nfm, "general"}, {WsKind::AmRadio, "general"}};
+    Memory m;
+    for (const auto& w : want) CHECK(signalMemory(w.k, 100e6, 12500, "", m) && m.mode == w.mode, "%s opens \"%s\", not \"%s\"", wsKindName(w.k), m.mode.c_str(), w.mode);
+    for (int k = 1; k < (int)WsKind::Count; k++) if ((WsKind)k != WsKind::NoDecoder) CHECK(signalMemory((WsKind)k, 100e6, 0, "", m) && !m.mode.empty() && m.freqHz == 100000000, "%s opens nothing", wsKindName((WsKind)k));
+    CHECK(signalMemory(WsKind::Pager, 1e8, 0, "FLEX 1600", m) && m.mode == "flex", "a FLEX pager opens %s", m.mode.c_str());
+    CHECK(!signalMemory(WsKind::Unknown, 1e8, 0, "", m) && !signalMemory(WsKind::NoDecoder, 1e8, 0, "", m) && !signalMemory(WsKind::Dmr, 0, 0, "", m), "an unknown signal opens something");
+    CHECK(signalInGroup(WsKind::Dmr, SignalGroup::All) && signalInGroup(WsKind::Dmr, SignalGroup::Voice) && !signalInGroup(WsKind::Dmr, SignalGroup::Data) && signalInGroup(WsKind::Ais, SignalGroup::ShipsAircraft), "groups");
+    const WsEntry e = entry(1, 145.5e6, true, WsKind::Dmr, "City Fire");
+    CHECK(signalMatches(e, "") && signalMatches(e, "fire 145.5") && signalMatches(e, "dmr") && !signalMatches(e, "police"), "the search over live signals");
+}
+
 static void testOnAir() {
     SignalLog l;
     double t = 1000;
@@ -85,6 +100,7 @@ static void testFull() {
 }
 
 int main() {
+    testOpen();
     testOnAir();
     testSameSignal();
     testLeftOut();

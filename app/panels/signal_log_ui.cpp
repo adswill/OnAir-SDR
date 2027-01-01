@@ -4,6 +4,7 @@
 // The "Heard" tab of the Signals in view window (wide_all_ui.cpp): every signal the whole-band list ever found, also after it went silent, kept on disk
 // per receiver (data folder, signals/). Core: dect2/engine/signal_log.h.
 #include "../app.h"
+#include "../memory/memory_options.h"
 #include "../ui/table_widths.h"
 #include "dect2/common/incognito.h"
 #include "dect2/engine/signal_log.h"
@@ -28,6 +29,7 @@ struct LogState {
     std::vector<int> rows;        // what the filter leaves, the last heard first
     bool rowsOld = true;
     char filter[96] = "";
+    int group = 0;                // SignalGroup
     std::string note;
 };
 std::map<int, LogState> gLogs;    // one per receiver
@@ -113,6 +115,30 @@ void tuneTo(App& a, double hz) {
 
 }  // namespace
 
+void signalGroupCombo(int& group) {
+    const char* const names[] = {tr("All"), tr("Voice"), tr("Radio and TV"), tr("Ships and aircraft"), tr("Data"), tr("Unknown")};   // as SignalGroup
+    static_assert(sizeof names / sizeof names[0] == (size_t)SignalGroup::Count);
+    ImGui::SetNextItemWidth(170 * gUi);
+    ImGui::Combo("##siggroup", &group, names, (int)SignalGroup::Count);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Show only these signals"));
+}
+
+bool signalOpenButton(const char* id) {
+    const bool hit = ImGui::SmallButton(id);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back."));
+    return hit;
+}
+
+std::string signalOpen(App& a, int wsKind, double absHz, double bandwidthHz, const std::string& text) {
+    Memory m;
+    std::string note;
+    if (!signalMemory((WsKind)wsKind, absHz, bandwidthHz, text, m) || memoryModeIndex(m.mode) < 0) return tr("Could not open this mode.");
+    if (a.engine.recordingStats().active) return tr("Stop the recording first.");
+    a.engine.setWideAll(false);   // one signal from here on: its own screen, its own sample rate
+    if (!memoryRecallApp(a, m, true, note)) return note.empty() ? std::string(tr("Could not open this mode.")) : note;
+    return "";
+}
+
 // every frame, also with the window closed; the work is done four times a second while the whole-band list runs
 void signalLogTick(App& a) {
     const bool radio = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[(size_t)a.devIdx].isRadio();   // a recording is not "heard now"
@@ -145,11 +171,13 @@ void signalLogPanel(App& a) {
     ImGui::SetNextItemWidth(220 * gUi);
     if (ImGui::InputTextWithHint("##siglogfilter", tr("Search"), s.filter, sizeof s.filter)) s.rowsOld = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Frequency, mode or any part of the text"));
+    ImGui::SameLine();
+    { const int was = s.group; signalGroupCombo(s.group); if (s.group != was) s.rowsOld = true; }
     const std::vector<SignalRecord>& all = s.log.records();
     if (s.rowsOld) {
         s.rowsOld = false;
         s.rows.clear();
-        for (size_t i = 0; i < all.size(); i++) if (signalMatches(all[i], s.filter)) s.rows.push_back((int)i);
+        for (size_t i = 0; i < all.size(); i++) if (signalInGroup(all[i].kind, (SignalGroup)s.group) && signalMatches(all[i], s.filter)) s.rows.push_back((int)i);
         std::stable_sort(s.rows.begin(), s.rows.end(), [&](int x, int y) { return all[(size_t)x].last > all[(size_t)y].last; });
     }
     ImGui::SameLine();
@@ -182,11 +210,12 @@ void signalLogPanel(App& a) {
     ImGui::TableSetupColumn(tr("Last heard"), ImGuiTableColumnFlags_None, 1.5f);
     ImGui::TableSetupColumn(tr("Time on air"), ImGuiTableColumnFlags_None, 1.0f);
     ImGui::TableSetupColumn("dB", ImGuiTableColumnFlags_WidthFixed, 40 * gUi);
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 60 * gUi);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 104 * gUi);
     tablew::headersRow();
     ImGuiListClipper clip;
     clip.Begin((int)s.rows.size());
     double go = 0;
+    int open = -1;
     while (clip.Step()) for (int n = clip.DisplayStart; n < clip.DisplayEnd; n++) {
         const SignalRecord& r = all[(size_t)s.rows[(size_t)n]];
         ImGui::PushID(s.rows[(size_t)n]);
@@ -214,8 +243,13 @@ void signalLogPanel(App& a) {
         ImGui::Text("%.0f", r.bestSnrDb);
         ImGui::TableNextColumn();
         if (ImGui::SmallButton(tr("Tune##siglog"))) go = r.absHz;
+        if (r.kind != WsKind::Unknown && r.kind != WsKind::NoDecoder) {
+            ImGui::SameLine(0, 3 * gUi);
+            if (signalOpenButton(tr("Open##siglog"))) open = s.rows[(size_t)n];
+        }
         ImGui::PopID();
     }
     ImGui::EndTable();
     if (go > 0) tuneTo(a, go);
+    if (open >= 0) { const SignalRecord r = all[(size_t)open]; s.note = signalOpen(a, (int)r.kind, r.absHz, r.bandwidthHz, r.identity + " " + r.lastText); }
 }
