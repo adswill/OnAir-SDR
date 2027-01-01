@@ -35,7 +35,8 @@ for st in "${STATES[@]}"; do
     pid=$!
     sleep "$SETTLE"
     if ! kill -0 $pid 2>/dev/null; then echo "| $name | $label | stopped | | | | | | |"; tail -5 "$home/out.log" >&2; rm -rf "$home"; continue; fi
-    if [ -n "${PROFILE:-}" ]; then perf record -F 499 -g -o "$home/perf.data" -p $pid -- sleep 12 > /dev/null 2>&1; fi   # before the figures: recording costs time too
+    if [ -n "${PROFILE:-}" ]; then perf record -F 499 -g -o "$home/perf.data" -p $pid -- sleep 12 > /dev/null 2>&1   # before the figures: recording costs time too
+      perf record -F 249 --call-graph dwarf,16384 -o "$home/ui.data" -t $pid -- sleep 8 > /dev/null 2>&1; fi   # the window's thread, with its callers
     threads $pid > "$home/a"; t0=$(ticks $pid); sleep "$SPAN"; t1=$(ticks $pid); threads $pid > "$home/b"
     # shellcheck disable=SC2016
     LC_ALL=C join -j 1 "$home/a" "$home/b" -o 1.2,2.2,2.3,2.4,2.5 | awk -v k="$HZ" -v s="$SPAN" '{p = ($2 - $1) * 100 / k / s; $1 = $2 = ""; sub(/^ +/, ""); sub(/ +$/, ""); if (p >= 0.5) printf "%.1f\t%s\n", p, $0}' | sort -rn > "$home/t"
@@ -47,6 +48,9 @@ for st in "${STATES[@]}"; do
       for c in $(awk -F'\t' '$2 !~ /llvmpipe|onair-src/ && $1 >= 1 {print $2}' "$home/t" | sort -u); do
         { echo; echo "$name, $label: inside $c"; perf report -i "$home/perf.data" --stdio --no-children -g none --comm "$c" --percentage relative --percent-limit 0.8 --sort dso,symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | head -40 | cut -c1-170; } >> "$busy"
       done
+    fi
+    if [ -s "$home/ui.data" ]; then   # which part of the window: each function with everything it calls (100 % = the window's thread)
+      { echo; echo "$name, $label: the window's thread, with callees"; timeout 240 perf report -i "$home/ui.data" --stdio --children -g none --percent-limit 1.2 --sort symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | grep '\[\.\]' | grep -v ' 0x0000' | head -110 | cut -c1-150; } >> "$busy"
     fi
     frames=$(grep -a '^perf:' "$home/out.log" | tail -1 | sed -E 's/^perf: ([^;]*), process.*/\1/')
     echo "| $name | $label | $(( (t1 - t0) * 100 / HZ / SPAN )) | $(( (t1 - t0) * 100 / HZ / SPAN - draw )) | $draw | $(( $(kb $pid VmRSS) / 1024 )) | $(( $(kb $pid VmHWM) / 1024 )) | $(kb $pid Threads) | $frames |"
