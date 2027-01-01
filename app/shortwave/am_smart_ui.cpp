@@ -134,8 +134,21 @@ void amSmartPanel(App& a) {
             ImGui::TextDisabled("%s", tr("No station list ships with the program. Give your own schedule file (EiBi or HFCC style). The language comes from your installed speech model."));
             ImGui::PopTextWrapPos();
             ImGui::InputText(tr("Schedule file"), path, sizeof path);
-            if (ImGui::SmallButton(tr("Load"))) { plat::prefs().setS("swSchedPath", path); std::ifstream f(path); if (f) { std::stringstream b; b << f.rdbuf(); auto e = dect2::parseEibi(b.str()); gId.addSchedule(std::move(e)); } }
+            static const char* loadMsg = nullptr;
+            if (ImGui::SmallButton(tr("Load"))) {
+                plat::prefs().setS("swSchedPath", path);
+                loadMsg = nullptr;
+                std::ifstream f(path);
+                if (!f) loadMsg = N_("Could not read the file");
+                else {
+                    std::stringstream b; b << f.rdbuf();
+                    auto e = dect2::parseEibi(b.str());
+                    if (e.empty()) loadMsg = N_("No entries read from the file.");
+                    else gId.addSchedule(std::move(e));
+                }
+            }
             ImGui::SameLine(); ImGui::TextDisabled("%zu %s", gId.scheduleSize(), tr("entries"));
+            if (loadMsg) ImGui::TextColored(pal::warnAmber(), "%s", tr(loadMsg));
             static char name[64] = "";
             ImGui::InputText(tr("Name of this interval signal"), name, sizeof name);
             ImGui::BeginDisabled(!rep || !name[0]);
