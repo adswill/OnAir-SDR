@@ -475,7 +475,7 @@ async function pageTest() {
   const window = {
     OnAirLib: L,
     SpectrumView: class { constructor() { this.wf = { width: 1024 }; this.zoom = 1; this.zoomHz = 0; } resize() {} bindPassband() {} },
-    PanelView: class {},
+    PanelView: class { clear() {} render() {} },
     AudioOut: class { async start() {} setGain() {} stop() { stops++; } },
   };
   const page = { window, WebSocket: Socket, Option: class {}, location: { protocol: "http:", host: "test" },
@@ -490,6 +490,10 @@ async function pageTest() {
   const say = (o) => sockets[sockets.length - 1].onmessage({ data: JSON.stringify(o) });
 
   say({ type: "hello" });
+  say({ type: "status", data: { recording: true, options: {} } });
+  assert.strictEqual($("recbtn").className, "on", "a recording started elsewhere is not shown");
+  say({ type: "status", data: { recording: false } });
+  assert.strictEqual($("recbtn").className, "");
   await $("listenbtn").onclick();
   assert.strictEqual($("listenbtn").textContent, "Mute");
   say({ type: "error", code: "private", message: "private" });

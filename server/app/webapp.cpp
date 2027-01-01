@@ -175,6 +175,8 @@ std::string WebApp::statusJson() {
     host_.captureInfo(c, rt);
     s += ",\"captureCentreHz\":" + dect2::jsonNum(c) + ",\"captureRateHz\":" + dect2::jsonNum(rt);
     s += ",\"audioSource\":" + jsonStr(host_.audioSource()) + ",\"options\":" + host_.optionValuesJson();
+    // whether an IQ recording runs, so any page can stop it; no path, visitors read the status too
+    s += std::string(",\"recording\":") + (host_.recordingJson().rfind("{\"recording\":true", 0) == 0 ? "true" : "false");
     s += ",\"app\":{\"viewers\":" + std::to_string(viewers_.load()) + ",\"connections\":" + std::to_string(conns_.load()) + "}";
     s += '}';
     return s;

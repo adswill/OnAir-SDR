@@ -888,9 +888,11 @@ int main() {
     CHECK(r.status == 200, "record start: %d %s", r.status, r.body.c_str());
     r = lan.post("record/start", "{\"kind\":\"iq\"}");
     CHECK(r.status == 501 && has(r.body, "running"), "a second recording is refused");
+    CHECK(has(lan.get("status").body, "\"recording\":true"), "the status says that a recording runs");
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     r = lan.post("record/stop", "{}");
     CHECK(r.status == 200, "record stop");
+    CHECK(has(lan.get("status").body, "\"recording\":false"), "the status says that the recording ended");
     {
         int files = 0;
         std::error_code ec;

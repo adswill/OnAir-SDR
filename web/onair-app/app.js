@@ -155,6 +155,7 @@
   // ---- status
   function onStatus(s) {
     S.status = s;
+    S.recording = !!s.recording; showRec();   // started elsewhere, before a reload, or ended by itself
     const row = s.row;
     setState(s.running ? "ok" : s.wanted ? "wait" : "", s.running ? "receiving" + (s.device ? " - " + s.device : "") : s.wanted ? "waiting for the radio" : "stopped");
     $("startbtn").textContent = s.running || s.wanted ? "Stop" : "Start";
@@ -406,6 +407,9 @@
       if (S.recording) { await api("record/stop", {}); S.recording = false; toast("Recording stopped"); }
       else { await api("record/start", { kind: "iq" }); S.recording = true; toast("Recording IQ on the server"); }
     } catch (e) { toast(e.message, true); }
+    showRec();
+  }
+  function showRec() {
     $("recbtn").className = $("recbtn2").className = S.recording ? "on" : "";
     $("recinfo").textContent = S.recording ? "recording on the server" : "";
   }
