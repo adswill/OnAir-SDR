@@ -172,6 +172,7 @@ object UpdateLogic {
         for (a in assets) {
             val m = a as? Map<*, *> ?: continue
             val name = m["name"] as? String ?: ""
+            if (name.any { it.isISOControl() || it in "/\\:" }) continue
             if (!name.endsWith(".apk") || name.contains("unsigned", true) || !name.contains("android", true)) continue
             val url = m["browser_download_url"] as? String ?: ""
             if (!url.startsWith("https://github.com/adswill/OnAir-SDR/releases/download/")) continue   // only the project's own files
