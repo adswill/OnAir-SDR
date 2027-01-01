@@ -217,9 +217,10 @@ bool sgbDemodBurst(const std::vector<cf32>& x, long start, double cfoHz, SgbHit&
         int preOk = 0;
         for (int j = 0; j < kSyms; j++) {
             cd aiP(0, 0), aqP(0, 0), aiE(0, 0), aiL(0, 0), aqE(0, 0), aqL(0, 0);
-            for (int k = 0; k < kChipsPerSym; k++) {
+            cd rot = std::polar(1.0, -phi);
+            const cd turn = std::polar(1.0, -omega / kChipsPerSym);
+            for (int k = 0; k < kChipsPerSym; k++, rot *= turn) {
                 const size_t c = (size_t)(j * kChipsPerSym + k);
-                const cd rot = std::polar(1.0, -(phi + omega * k / kChipsPerSym));
                 const double ai = pos + k * spc, aq = ai + spc * 0.5;
                 const double si = pr.i[c], sq = pr.q[c];
                 aiP += win(ai) * rot * si;
@@ -239,6 +240,7 @@ bool sgbDemodBurst(const std::vector<cf32>& x, long start, double cfoHz, SgbHit&
             omega += ki * e;
             const double E = std::fabs(aiE.real()) + std::fabs(aqE.imag()), L = std::fabs(aiL.real()) + std::fabs(aqL.imag());
             pos += kChipsPerSym * spc + 4.0 * gt * (L - E) / (E + L + 1e-30);
+            if (j == kSyms - 125 - 1 && preOk < 20) break;   // the preamble symbols decide: a false candidate is not tracked through the message
         }
         if (preOk < 20) continue;
         std::vector<uint8_t> bits(kSgbMsgBits);
@@ -279,6 +281,7 @@ struct SgbDetector::Impl {
     Fft fft{(int)N};
     std::vector<SgbHit> hits;   // guarded by hm
     std::vector<double> done;   // absolute start samples of decoded bursts (guarded by pm)
+    std::vector<uint64_t> failed;   // starts that did not demodulate (guarded by pm)
 
     // the search on a worker thread (setAsync): push() copies the ring and returns, the worker searches, take() collects. One look waits at most.
     bool async = false;
@@ -343,19 +346,30 @@ struct SgbDetector::Impl {
         cv.notify_one();
     }
 
+    // the preamble template's spectrum: the same at every look
+    const std::vector<cf32>& templ(bool selfTest) {
+        static std::vector<cf32> spec[2];
+        static std::once_flag once[2];
+        std::vector<cf32>& t = spec[selfTest ? 1 : 0];
+        std::call_once(once[selfTest ? 1 : 0], [&] {
+            const std::vector<cd>& pre = preamble(selfTest);
+            t.assign(N, cf32(0, 0));
+                // the differential product has a large constant part (the chips overlap): taking it out of the template keeps it from correlating with everything
+                cd dc(0, 0);
+                for (size_t n = 2; n < (size_t)kPreSamples; n++) dc += pre[n] * std::conj(pre[n - 2]);
+                dc /= (double)(kPreSamples - 2);
+                for (size_t n = 2; n < (size_t)kPreSamples; n++) { const cd v = pre[n] * std::conj(pre[n - 2]) - dc; t[n] = cf32((float)v.real(), (float)v.imag()); }
+            fft.forward(t.data());
+        });
+        return t;
+    }
+
     void search(const std::vector<cf32>& x, uint64_t base, std::vector<SgbHit>& out, size_t available = N) {
         std::vector<cf32> dr(N, cf32(0, 0));
         for (size_t n = 2; n < N; n++) dr[n] = x[n] * std::conj(x[n - 2]);
         fft.forward(dr.data());
         for (int test = 0; test < 2; test++) {
-            const std::vector<cd>& pre = preamble(test != 0);
-            std::vector<cf32> t(N, cf32(0, 0));
-            // the differential product has a large constant part (the chips overlap): taking it out of the template keeps it from correlating with everything
-            cd dc(0, 0);
-            for (size_t n = 2; n < (size_t)kPreSamples; n++) dc += pre[n] * std::conj(pre[n - 2]);
-            dc /= (double)(kPreSamples - 2);
-            for (size_t n = 2; n < (size_t)kPreSamples; n++) { const cd v = pre[n] * std::conj(pre[n - 2]) - dc; t[n] = cf32((float)v.real(), (float)v.imag()); }
-            fft.forward(t.data());
+            const std::vector<cf32>& t = templ(test != 0);
             std::vector<cf32> c(N);
             for (size_t k = 0; k < N; k++) c[k] = dr[k] * std::conj(t[k]);
             fft.inverse(c.data());
@@ -376,6 +390,7 @@ struct SgbDetector::Impl {
                 const double startAbs = (double)(base + pk);
                 bool dup = false;
                 for (double d : done) if (std::fabs(d - startAbs) < 40000) dup = true;
+                if (std::find(failed.begin(), failed.end(), base + pk) != failed.end()) dup = true;   // the same samples fail the same way at every look
                 if (dup) continue;
                 if (pk + (size_t)kBurstSamples + kDemodTail > available) continue;   // not complete yet, a later look finds it
                 SgbHit h;
@@ -384,6 +399,9 @@ struct SgbDetector::Impl {
                     out.push_back(h);
                     done.push_back(startAbs);
                     if (done.size() > 16) done.erase(done.begin());
+                } else if (pk >= 3) {   // from 3 on the timing search stays inside the window
+                    failed.push_back(base + pk);
+                    if (failed.size() > 16) failed.erase(failed.begin());
                 }
             }
         }

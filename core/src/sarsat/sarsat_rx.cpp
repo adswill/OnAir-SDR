@@ -73,7 +73,7 @@ struct Slicer {
         if (b0 < 0 || b1 > (double)n) return false;
         const size_t i0 = (size_t)std::lround(b0), im = (size_t)std::lround(bm), i1 = std::min(n, (size_t)std::lround(b1));
         const cd h1 = P[im] - P[i0], h2 = P[i1] - P[im];
-        const double m = std::abs(h1) * std::abs(h2);
+        const double m = std::sqrt(std::norm(h1) * std::norm(h2));
         if (m <= 1e-12) { d = 0; return true; }
         d = (h1 * std::conj(h2)).imag() / m;
         return true;
@@ -84,7 +84,8 @@ struct Slicer {
     // that the differential slicer forms. Scaled to a log-likelihood ratio from the burst's own spread, so that bursts of different strength add right.
     std::vector<double> coherentBits(double t0, double spb, int count, bool llr = true) const {
         constexpr int kPre = 20, kW = 10;
-        std::vector<cd> car, dif;
+        std::array<cd, kLongBits + kPre> car, dif;   // count is at most kLongBits
+        int m = 0;
         if (t0 < 0) return {};   // the message would start before the burst (a refined timing of a candidate at the start): P[] has no negative index
         int first = -kPre;
         while (first < 0 && t0 + first * spb < 0) first++;
@@ -93,10 +94,11 @@ struct Slicer {
             if (b1 > (double)n) break;
             const size_t i0 = (size_t)std::lround(b0), im = (size_t)std::lround(b0 + spb * 0.5), i1 = std::min(n, (size_t)std::lround(b1));
             const cd h1 = P[im] - P[i0], h2 = P[i1] - P[im];
-            car.push_back(h1 + h2); dif.push_back(h1 - h2);
+            car[(size_t)m] = h1 + h2; dif[(size_t)m] = h1 - h2; m++;
         }
-        const int off = -first, m = (int)car.size();
+        const int off = -first;
         std::vector<double> y;
+        y.reserve((size_t)std::max(0, m - off));
         for (int k = off; k < m; k++) {
             cd ref(0, 0);
             for (int j = std::max(0, k - kW); j <= std::min(m - 1, k + kW); j++) ref += car[(size_t)j];
@@ -123,14 +125,19 @@ struct Slicer {
     }
 };
 
+const std::vector<uint8_t>& syncRef(bool test) {
+    static const std::vector<uint8_t> normal = syncBits(false), self = syncBits(true);
+    return test ? self : normal;
+}
+
 Cand syncScore(const Slicer& s, double t0, double r) {
     Cand c;
     c.t0 = t0; c.r = r;
     const double spb = kFs / kBitRate * (1 + r);
-    const std::vector<double> d = s.bits(t0, spb, kSyncBits);
-    if (d.size() < (size_t)kSyncBits) return c;
+    std::array<double, kSyncBits> d;
+    for (int k = 0; k < kSyncBits; k++) if (!s.soft(t0 + k * spb, spb, d[(size_t)k])) return c;
     for (int test = 0; test < 2; test++) {
-        const std::vector<uint8_t> ref = syncBits(test != 0);
+        const std::vector<uint8_t>& ref = syncRef(test != 0);
         for (int inv = 0; inv < 2; inv++) {
             int m = 0;
             double conf = 0;
@@ -196,17 +203,18 @@ template <class T> bool chaseDecode(const std::vector<T>& y, const std::vector<u
     // full decode (strings, hex, protocol fields) that made the 128 patterns of every candidate timing the most of the burst search's CPU.
     std::vector<std::vector<uint8_t>> failedWords;
     auto sameWord = [&](const std::vector<uint8_t>& a, const std::vector<uint8_t>& c) { return std::equal(a.begin() + kFirst, a.begin() + kLast + 1, c.begin() + kFirst); };
+    std::vector<uint8_t> b, w;
     for (int pat = 0; pat < (1 << kL); pat++) {
-        std::vector<uint8_t> b = hard;
+        b = hard;
         for (int i = 0; i < kL; i++) if (pat >> i & 1) b[(size_t)idx[(size_t)i]] ^= 1;
-        std::vector<uint8_t> w = b;
+        w = b;
         if (bch1Correct(w) < 0) continue;                                  // decode would fail on it
         if (!bestBits.empty() && sameWord(w, bestBits)) continue;          // the same codeword again
         bool bad = false;
         for (const auto& f : failedWords) if (sameWord(w, f)) { bad = true; break; }
         if (bad) continue;
         Beacon t;
-        if (!decode(b, t) || !midInItuRange(t.mid)) { if (failedWords.size() < 32) failedWords.push_back(std::move(w)); continue; }
+        if (!decode(b, t) || !midInItuRange(t.mid)) { if (failedWords.size() < 32) failedWords.push_back(w); continue; }
         const int nb = std::min(n0, t.longMsg ? kLongBits : kShortBits);
         double dist = 0;
         for (int k = kSyncBits; k < nb; k++) if ((b[(size_t)k] & 1) != (hard[(size_t)k] & 1)) dist += std::fabs((double)y[(size_t)k]);
@@ -230,7 +238,7 @@ bool tryDecode(const Slicer& s, const Cand& c, Beacon& out, int& matches) {
     for (size_t k = 0; k < d.size(); k++) b[k] = (uint8_t)((d[k] > 0) != c.inv);
     if (!preambleOk(s, c.t0, spb)) return false;
     // the sync bits must be the ones found
-    const std::vector<uint8_t> ref = syncBits(c.test);
+    const std::vector<uint8_t>& ref = syncRef(c.test);
     matches = 0;
     for (int k = 0; k < kSyncBits; k++) matches += b[(size_t)k] == ref[(size_t)k];
     if (matches < 23) return false;
@@ -341,9 +349,16 @@ bool demodBurst2(const std::vector<cf32>& x, double carrierHz, Beacon& out, Soft
     Cand softC;               // for repeat combining: the candidate with the best sync correlation that has the bare-carrier preamble before it
     double softConf = -1;
     std::vector<std::pair<double, Cand>> softList;   // coherent: every timing that passed the sync and preamble tests, with its message quality
+    // the candidates lie 4 samples and one rate step apart, so their neighbourhoods overlap: a timing is looked at once (it cannot beat itself)
+    std::vector<uint16_t> seen(n + 16, 0);
     for (const Cand& c0 : cands) {
         for (double dt = -4; dt <= 4; dt += 1) {
             for (double dr = -0.0025; dr <= 0.0026; dr += 0.0025) {
+                const long at = std::lround(c0.t0 + dt) + 4, ri = std::lround((c0.r + dr + 0.0125) / 0.0025);
+                if (at >= 0 && (size_t)at < seen.size()) {
+                    if (seen[(size_t)at] & (1u << ri)) continue;
+                    seen[(size_t)at] |= (uint16_t)(1u << ri);
+                }
                 Cand c = syncScore(s, c0.t0 + dt, c0.r + dr);
                 if (coherent) {
                     // the sync word, polarity and test flag read from the coherent bits; the message quality (mean |projection|) picks the timing kept for combining
@@ -353,7 +368,7 @@ bool demodBurst2(const std::vector<cf32>& x, double carrierHz, Beacon& out, Soft
                     Cand cc = c;
                     cc.matches = 0; cc.conf = 0;
                     for (int test = 0; test < 2; test++) {
-                        const std::vector<uint8_t> ref = syncBits(test != 0);
+                        const std::vector<uint8_t>& ref = syncRef(test != 0);
                         for (int inv = 0; inv < 2; inv++) {
                             int m = 0;
                             double conf = 0;

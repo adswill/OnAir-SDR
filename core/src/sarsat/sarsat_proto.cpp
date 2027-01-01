@@ -27,9 +27,10 @@ void put(std::vector<uint8_t>& b, int first, int last, uint64_t v) {
 // syndrome table of a shortened BCH code: error positions (in the code word, 0 = first bit sent) for every pattern of up to t errors
 struct Bch {
     uint32_t gen; int deg, n, t;
+    std::vector<uint32_t> single;   // the syndrome of each position: the remainder is linear, so a word's is the XOR of its bits' (the Chase decoder asks millions of times)
     std::unordered_map<uint32_t, uint32_t> tab;   // syndrome -> count << 24 | p0 | p1 << 8 | p2 << 16
     Bch(uint32_t g, int d, int nn, int tt) : gen(g), deg(d), n(nn), t(tt) {
-        std::vector<uint32_t> single((size_t)n);
+        single.resize((size_t)n);
         for (int j = 0; j < n; j++) {
             std::vector<uint8_t> w((size_t)n, 0);
             w[(size_t)j] = 1;
@@ -48,7 +49,10 @@ struct Bch {
     }
     // returns the number of bits repaired, or -1 when the word cannot be repaired
     int correct(std::vector<uint8_t>& bits, int first) const {   // the code word is bits first .. first+n-1
-        const uint32_t s = bchRemainder(bits, first, first + n - 1, gen, deg);
+        uint32_t s = 0;
+        const int have = std::max(0, std::min(n, (int)bits.size() - (first - 1)));
+        const uint8_t* const w = bits.data() + (first - 1);
+        for (int j = 0; j < have; j++) s ^= single[(size_t)j] & (0u - (uint32_t)(w[j] & 1u));
         if (s == 0) return 0;
         const auto it = tab.find(s);
         if (it == tab.end()) return -1;
