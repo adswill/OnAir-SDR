@@ -12,6 +12,7 @@
 #include "../adsb/adsb_map.h"
 #include "../adsb/ac_card.h"
 #include "app.h"
+#include "imgui_internal.h"   // ClearActiveID
 #include "ui/ui_common.h"
 #include "map/pos_predict.h"
 #include "map/derived_kin.h"
@@ -190,7 +191,7 @@ void heightGrip(const char* id, float& val, const char* prefKey, float curPx, fl
                                                   ImGui::GetColorU32(act ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered));
         if (hov && !act) ImGui::SetTooltip("%s", tr("Drag to resize, double click for the automatic size"));
     }
-    if (hov && ImGui::IsMouseDoubleClicked(0)) { val = 0; plat::prefs().setD(prefKey, 0); return; }
+    if (hov && ImGui::IsMouseDoubleClicked(0)) { val = 0; plat::prefs().setD(prefKey, 0); ImGui::ClearActiveID(); return; }   // or the held button drags it to a height again
     if (act && ImGui::IsMouseDragging(0, 0)) val = std::max(minPx, std::min(std::max(minPx, maxPx), curPx + ImGui::GetIO().MouseDelta.y)) / gUi;
     if (ImGui::IsItemDeactivated()) plat::prefs().setD(prefKey, val);
 }
