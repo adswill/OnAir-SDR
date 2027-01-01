@@ -198,7 +198,7 @@ RecallResult memoryRecall(MemoryHost& h, const Memory& m, bool withMode) {
         if (!note.empty()) r.note = note;
         for (const auto& kv : m.options) h.setOption(kv.first, kv.second);
         if (m.hasGain) h.setGains(m);
-        if (m.sampleRateHz > 0) h.setSampleRate(m.sampleRateHz);
+        if (m.sampleRateHz > 0 || m.hasGain) h.setSampleRate(m.sampleRateHz);   // 0 in a captured state is Auto; an imported entry has neither
     }
     h.setFrequencyHz(m.freqHz);
     r.ok = true;
