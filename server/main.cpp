@@ -100,6 +100,7 @@ static void usage() {
            "  onair-server [--config FILE] [options]\n\n"
            "  --config FILE      settings file (default %s)\n"
            "  --port N           web / API port (default 8765)\n"
+           "  --consume-app-password  read app-password.pending beside the config, delete it after saving the hash\n"
            "  --app-password PW  set the password of the browser app (OnAir Web 3.9; stored hashed), then continue\n"
            "  --accept-codec-notice ID[,ID...]|all   accept the speech codec notice (printed) for these codec plug-ins, e.g. tetra,ysf; stored as\n"
            "                     codec_notice_<id>=1, then continue (docs/CODECS.md; OnAir SDR includes no codec)\n"
@@ -193,17 +194,32 @@ int main(int argc, char** argv) {
     bool mcpStdio = false, mcpHttp = cfg.flag("mcp_http", false), mcpLan = cfg.flag("mcp_lan", false), mcpTx = cfg.flag("mcp_tx", false);
     int mcpPort = (int)cfg.num("mcp_port", 8766);
     std::string mcpToken = cfg.get("mcp_token");
-    bool appPassword = false;   // --app-password: the settings file gets the hash
+    bool appPassword = false;
+    std::filesystem::path pendingPassword;
     bool codecNotice = false;   // --accept-codec-notice: the settings file gets the codec_notice_<id> keys
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
         if (a == "--config") next();
         else if (a == "--port") api.port = atoi(next().c_str());
-        else if (a == "--app-password") {
-            const std::string pw = next();
-            std::string why;
-            if (!onair_app::Sessions::passwordAcceptable(pw, why)) { fprintf(stderr, "--app-password: %s\n", why.c_str()); return 2; }
+        else if (a == "--app-password" || a == "--consume-app-password") {
+            if (appPassword) { fprintf(stderr, "specify only one app password\n"); return 2; }
+            std::string pw, why;
+            if (a == "--consume-app-password") {
+                pendingPassword = std::filesystem::path(path).parent_path() / "app-password.pending";
+                std::error_code ec;
+                if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(pendingPassword, ec))) {
+                    fprintf(stderr, "expected a regular pending password file\n");
+                    return 2;
+                }
+                std::ifstream in(pendingPassword, std::ios::binary);
+                // The image writes the exact password bytes without a newline. Read one extra byte to reject truncation.
+                char buf[129];
+                in.read(buf, sizeof buf);
+                if (in.bad() || (in.fail() && !in.eof())) { fprintf(stderr, "cannot read pending app password\n"); return 2; }
+                pw.assign(buf, (size_t)in.gcount());
+            } else pw = next();
+            if (!onair_app::Sessions::passwordAcceptable(pw, why)) { fprintf(stderr, "%s: %s\n", a.c_str(), why.c_str()); return 2; }
             cfg.set("app_password_hash", onair_web::hashPassword(pw));
             appPassword = true;
         }
@@ -297,7 +313,14 @@ int main(int argc, char** argv) {
     }
     if (saveCfg) {
         std::string err;
-        if (!cfg.save(path, err)) fprintf(stderr, "onair-server: %s (the settings will not be saved)\n", err.c_str());
+        if (!cfg.save(path, err)) {
+            fprintf(stderr, "onair-server: %s (the settings will not be saved)\n", err.c_str());
+            if (!pendingPassword.empty()) return 1;
+        } else if (!pendingPassword.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(pendingPassword, ec);
+            if (ec) { fprintf(stderr, "onair-server: cannot remove pending app password\n"); return 1; }
+        }
     }
 
     if (mcpStdio) {   // MCP on stdin / stdout: the protocol owns stdout, everything else goes to stderr; no web page, no API port
