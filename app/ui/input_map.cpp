@@ -26,6 +26,7 @@ Settings gS;
 bool gLoaded = false, gOpen = false;
 std::string gMsg;    // why the last key was refused
 int gCapture = -1;   // the action whose binding is being recorded (-1: none)
+int gEditorFrame = 0;   // the last frame the key editor was drawn
 int gCaptureSlot = 0;   // which of its two keys
 int gScopeFrame[(int)Scope::Count] = {-10, -10, -10, -10};   // the frame each panel scope was last shown
 char gFind[64] = "";    // the editor's search box
@@ -251,6 +252,7 @@ bool modeKeyCombo(Settings& s, int i) {
 void setFind(const std::string& q) { snprintf(gFind, sizeof gFind, "%s", q.c_str()); }
 
 void editor() {
+    gEditorFrame = ImGui::GetFrameCount();
     Settings& s = settings();
     bool changed = false;
     const int nClash = conflictCount(s);
@@ -444,7 +446,9 @@ void editor() {
 }
 
 void window() {
-    if (!gOpen) { gCapture = -1; return; }
+    // Settings draws the same editor later in the frame: give up a capture only when nobody drew it last frame
+    if (ImGui::GetFrameCount() - gEditorFrame > 1) gCapture = -1;
+    if (!gOpen) return;
     firstWindowSize(820 * gUi, 640 * gUi);
     if (!ImGui::Begin(trw("Controls"), &gOpen)) { ImGui::End(); return; }
     ImGui::TextWrapped("%s", tr("Choose what the keys, the extra mouse buttons and the mouse wheel do. Nothing here is needed: the defaults are what OnAir SDR has always done. The same page is in Settings > Keyboard and mouse."));
