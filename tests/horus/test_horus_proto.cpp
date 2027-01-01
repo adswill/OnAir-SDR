@@ -77,6 +77,41 @@ int main() {
         CHECK(parseBinary(out.data(), (int)out.size(), t, r) && r.seq == 1234 && r.altM == 12345 && r.tempC == -40, "round trip v%d with 6 bit errors (%d corrected)", v, fx);
     }
 
+    // #835: bit-for-bit interoperability with horusdemodlib horus_l2.c when (8 * n) % 12 != 0 (partial final Golay codeword)
+    {
+        // OnAir 5.9 transmitted a different parity word for this valid v1 payload.
+        const auto oldV1 = hex("2424402B303C041DC5C9D336FDC6CD96D4EF7F2C2811D88C5A81FB2A477BC1FAD0419435CBC45EDF7CD9605A98");
+        const auto payload = hex("000000000000000000000000000000000000449B6205");
+        std::vector<uint8_t> restored(22);
+        int oldFixes = -1;
+        decodeFrame(oldV1.data() + 2, 22, restored.data(), &oldFixes);
+        CHECK(restored == payload && oldFixes == 0, "read an OnAir 5.9 partial word");
+        const auto standard = encodeFrame(payload.data(), 22);
+        decodeFrame(standard.data() + 2, 22, restored.data(), &oldFixes);
+        CHECK(standard != oldV1 && restored == payload && oldFixes == 0, "prefer the standard partial word");
+
+        const auto refV2 = hex("242448FB1024ACDD87EBA214AFEBC9947F0AFF2E2B14DE44D3A46B0323C895B9F4D35C1149D014575ADC02FA1D3B6232D92D793C9281A516F032E6A541B3E922D7");
+        CHECK(encodeFrame(pkt.data(), 32) == refV2, "wiki v2 frame matches horus_l2.c bit-for-bit");
+        std::vector<uint8_t> dec(32);
+        int fx = -1;
+        decodeFrame(refV2.data() + 2, 32, dec.data(), &fx);
+        CHECK(dec == pkt && fx == 0, "decode horus_l2.c wiki v2 frame (fx=%d)", fx);
+
+        std::vector<uint8_t> v1(22); for (int i = 0; i < 22; i++) v1[i] = (uint8_t)(0x11 + i * 7); v1[21] = 0xA7;
+        const auto refV1 = hex("2424CF621FC3938C8835810E1F4D9491B0FC765FEF23EFE64AA3ADF2AB45D383C70ECF1B0A0C10DB742416D339");
+        CHECK(encodeFrame(v1.data(), 22) == refV1, "v1 (22B, rem=8) frame matches horus_l2.c bit-for-bit");
+        std::vector<uint8_t> dec1(22);
+        decodeFrame(refV1.data() + 2, 22, dec1.data(), &fx);
+        CHECK(dec1 == v1 && fx == 0, "decode horus_l2.c v1 frame (fx=%d)", fx);
+
+        std::vector<uint8_t> v3(64); for (int i = 0; i < 64; i++) v3[i] = (uint8_t)(0x23 + i * 13); v3[63] = 0xCD;
+        const auto refV3 = hex("242499C959BEEB2FC043824FC86488508389031C65A1338C796FC87CC427ECBA8EC5A68713ADBD53AF6D37001ED79B51D769D78E5D3ECAB561C32E7F92C3E9984ACC92C9C5F5E98EEC6F0610B0AE8C32E764AC793C90C4479C1037B7D876E330ACE1B9D5B3BFB08545C007D3AC49A0BA7FB14867A821B9DDE3AB92628EC1");
+        CHECK(encodeFrame(v3.data(), 64) == refV3, "v3 (64B, rem=8) frame matches horus_l2.c bit-for-bit");
+        std::vector<uint8_t> dec3(64);
+        decodeFrame(refV3.data() + 2, 64, dec3.data(), &fx);
+        CHECK(dec3 == v3 && fx == 0, "decode horus_l2.c v3-64 frame (fx=%d)", fx);
+    }
+
     // RTTY sentences
     Packet s;
     CHECK(parseSentence("$$4FSKTEST-V2,95,12:34:56,0.00000,0.00000,0,0,0,0,0.00,1,1.234568,3.92,12.3,12.34*BBDB\n", t, s) && s.kind == 0 && s.seq == 95 && s.callsign == "4FSKTEST-V2", "sentence parse");
