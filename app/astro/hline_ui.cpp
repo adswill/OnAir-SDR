@@ -67,10 +67,16 @@ void load() {
     auto& p = plat::prefs();
     H.tsys = (float)p.getD("hlTsys", 100); H.body = (int)p.getI("hlBody", 0); H.l = (float)p.getD("hlL", 0); H.b = (float)p.getD("hlB", 0);
     H.ra = (float)p.getD("hlRa", 0); H.dec = (float)p.getD("hlDec", 0);
+    H.sky = (float)p.getD("hlSky", H.sky); H.tHot = (float)p.getD("hlHot", H.tHot); H.tCold = (float)p.getD("hlCold", H.tCold);
+    H.r0 = (float)p.getD("hlR0", H.r0); H.v0 = (float)p.getD("hlV0", H.v0);
+    H.rfi = p.getB("hlRfi", H.rfi); H.rfiSigma = (float)std::clamp(p.getD("hlRfiSigma", H.rfiSigma), 3.0, 10.0);
+    H.kinematic = p.getB("hlKinematic", H.kinematic); H.lsrAxis = p.getB("hlLsrAxis", H.lsrAxis);
 }
 void save() {
     auto& p = plat::prefs();
     p.setD("hlTsys", H.tsys); p.setI("hlBody", H.body); p.setD("hlL", H.l); p.setD("hlB", H.b); p.setD("hlRa", H.ra); p.setD("hlDec", H.dec);
+    p.setD("hlSky", H.sky); p.setD("hlHot", H.tHot); p.setD("hlCold", H.tCold); p.setD("hlR0", H.r0); p.setD("hlV0", H.v0);
+    p.setB("hlRfi", H.rfi); p.setD("hlRfiSigma", H.rfiSigma); p.setB("hlKinematic", H.kinematic); p.setB("hlLsrAxis", H.lsrAxis);
 }
 
 const char* kBodies[] = {N_("Galactic position"), N_("Sun"), N_("Moon"), N_("Cassiopeia A"), N_("Cygnus A"), N_("Sagittarius A*"), N_("Custom (RA / Dec)")};
@@ -153,9 +159,9 @@ void targetControls() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70 * gUi);
     if (H.body == (int)hl::Body::Galactic) {
-        ImGui::InputFloat("l##hll", &H.l, 0, 0, "%.1f"); ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat("b##hlb", &H.b, 0, 0, "%.1f");
+        ImGui::InputFloat("l##hll", &H.l, 0, 0, "%.1f"); if (ImGui::IsItemDeactivatedAfterEdit()) save(); ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat("b##hlb", &H.b, 0, 0, "%.1f");
     } else if (H.body == (int)hl::Body::Custom) {
-        ImGui::InputFloat("RA##hlra", &H.ra, 0, 0, "%.3f"); ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat("Dec##hldec", &H.dec, 0, 0, "%.3f");
+        ImGui::InputFloat("RA##hlra", &H.ra, 0, 0, "%.3f"); if (ImGui::IsItemDeactivatedAfterEdit()) save(); ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat("Dec##hldec", &H.dec, 0, 0, "%.3f");
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) save();
 }
@@ -180,8 +186,9 @@ void velocityTab(App& a, const HlineIn& in) {
     const hl::Body body = bodyOf(H.body);
     const hl::Hor hz = hl::bodyHorizontal(body, jd, lat, lon, body == hl::Body::Galactic || body == hl::Body::Custom ? targetJ2000() : hl::Eq{});
     const hl::ObserverVelocity o = hl::observerVelocity(tg, jd, lat, lon, H.kinematic ? hl::Lsr::Kinematic : hl::Lsr::Dynamical);
-    ImGui::Checkbox(tr("IAU standard solar motion (off: Schoenrich 2010)"), &H.kinematic); ImGui::SameLine();
-    ImGui::Checkbox(tr("LSR axis"), &H.lsrAxis);
+    if (ImGui::Checkbox(tr("IAU standard solar motion (off: Schoenrich 2010)"), &H.kinematic)) save();
+    ImGui::SameLine();
+    if (ImGui::Checkbox(tr("LSR axis"), &H.lsrAxis)) save();
     ImGui::TextDisabled("%s", tr("Site is the receiver location (Decode > Map). Time is the computer clock, UTC."));
     ImGui::Text(tr("Az %.1f  El %.1f   site %.3f, %.3f"), hz.azDeg, hz.elDeg, lat, lon);
     ImGui::Text(tr("Towards the target: Earth rotation %+.2f, orbit %+.2f, Sun %+.2f; total %+.2f km/s (add to the topocentric velocity)"), o.rotation, o.orbit, o.sun, o.total);
@@ -246,8 +253,8 @@ void velocityTab(App& a, const HlineIn& in) {
 void mapTab(App& a, const HlineIn& in) {
     (void)a;
     ImGui::TextWrapped("%s", tr("Point the antenna at each galactic longitude l along b = 0 (set it in Velocity), integrate, then add the spectrum here."));
-    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("R0 kpc"), &H.r0, 0, 0, "%.1f"); ImGui::SameLine();
-    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("V0 km/s"), &H.v0, 0, 0, "%.0f");
+    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("R0 kpc"), &H.r0, 0, 0, "%.1f"); if (ImGui::IsItemDeactivatedAfterEdit()) save(); ImGui::SameLine();
+    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("V0 km/s"), &H.v0, 0, 0, "%.0f"); if (ImGui::IsItemDeactivatedAfterEdit()) save();
     if (ImGui::Button(tr("Add spectrum at the target l"))) {
         if (in.have && in.ratio && in.ratio->size() >= 64) {
             prepare(in, nowJd());
@@ -356,10 +363,10 @@ void pointingTab(App&, const HlineIn&) {
 // -------------------------------------------------------------------------------------------------------------------------- Calibration
 void calTab(App&, const HlineIn& in) {
     ImGui::SetNextItemWidth(80 * gUi); if (ImGui::InputFloat(tr("Tsys K"), &H.tsys, 0, 0, "%.1f")) save(); ImGui::SameLine();
-    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("sky + spill K"), &H.sky, 0, 0, "%.1f");
+    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("sky + spill K"), &H.sky, 0, 0, "%.1f"); if (ImGui::IsItemDeactivatedAfterEdit()) save();
     ImGui::TextWrapped("%s", tr("Y-factor: capture a spectrum looking at a hot load (room-temperature absorber), then at a cold load (or the cold sky), with their temperatures."));
-    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("hot K"), &H.tHot, 0, 0, "%.0f"); ImGui::SameLine();
-    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("cold K"), &H.tCold, 0, 0, "%.0f");
+    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("hot K"), &H.tHot, 0, 0, "%.0f"); if (ImGui::IsItemDeactivatedAfterEdit()) save(); ImGui::SameLine();
+    ImGui::SetNextItemWidth(70 * gUi); ImGui::InputFloat(tr("cold K"), &H.tCold, 0, 0, "%.0f"); if (ImGui::IsItemDeactivatedAfterEdit()) save();
     auto meanPow = [&]() { double s = 0; if (in.on && !in.on->empty()) { const int n = (int)in.on->size(); for (int i = n / 4; i < n - n / 4; i++) s += (*in.on)[(size_t)i]; s /= (n - 2 * (n / 4)); } return s; };
     if (ImGui::Button(tr("Capture hot"))) { H.pHot = meanPow(); say(N_("hot load captured")); }
     ImGui::SameLine();
@@ -372,8 +379,10 @@ void calTab(App&, const HlineIn& in) {
     }
     if (H.yf.ok) ImGui::Text(tr("Y = %.3f   receiver %.1f K   Tsys %.1f K"), H.yf.y, H.yf.trx, H.tsys);
     ImGui::Separator();
-    ImGui::Checkbox(tr("Flag and interpolate RFI"), &H.rfi); ImGui::SameLine();
+    if (ImGui::Checkbox(tr("Flag and interpolate RFI"), &H.rfi)) save();
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(70 * gUi); ImGui::SliderFloat(tr("sigma"), &H.rfiSigma, 3, 10, "%.1f");
+    if (ImGui::IsItemDeactivatedAfterEdit()) save();
     int flagged = 0;
     for (bool f : H.lastFlag) flagged += f;
     ImGui::Text(tr("%d bins flagged in the last spectrum"), flagged);

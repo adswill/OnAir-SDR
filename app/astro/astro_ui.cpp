@@ -81,12 +81,22 @@ void load() {
     S.xVel = p.getB("astroXVel", true);
     S.yMode = (int)std::clamp(p.getI("astroY", 0), 0L, 2L);
     S.tsys = (float)p.getD("astroTsys", 100);
+    S.ref = (int)std::clamp(p.getI("astroRef", S.ref), 0L, 2L);
+    S.swKhz = (float)p.getD("astroSwKhz", S.swKhz);
+    S.fold = p.getB("astroFold", S.fold);
+    S.window = p.getB("astroWindow", S.window);
+    S.winLo = (float)p.getD("astroWinLo", S.winLo);
+    S.winHi = (float)p.getD("astroWinHi", S.winHi);
+    S.dc = p.getB("astroDc", S.dc);
+    S.smoothKms = (float)std::clamp(p.getD("astroSmooth", S.smoothKms), 0.0, 20.0);
 }
 
 void save() {
     auto& p = plat::prefs();
     p.setI("astroLine", S.line); p.setD("astroCustom", S.customMhz); p.setI("astroFft", S.fft); p.setI("astroInt", S.integ);
     p.setI("astroDeg", S.degree); p.setB("astroXVel", S.xVel); p.setI("astroY", S.yMode); p.setD("astroTsys", S.tsys);
+    p.setI("astroRef", S.ref); p.setD("astroSwKhz", S.swKhz); p.setB("astroFold", S.fold); p.setB("astroWindow", S.window);
+    p.setD("astroWinLo", S.winLo); p.setD("astroWinHi", S.winHi); p.setB("astroDc", S.dc); p.setD("astroSmooth", S.smoothKms);
 }
 
 // the receiver settings (cheap and idempotent: called every frame)
@@ -240,7 +250,7 @@ void controls(App& a) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled(tr("Reference")); ImGui::SameLine();
     ImGui::SetNextItemWidth(170 * gUi);
-    ImGui::Combo("##asref", &S.ref, kRefName, 3);
+    changed |= ImGui::Combo("##asref", &S.ref, kRefName, 3);
     tip(N_("none: the spectrum over its median; reference: (on - off) / off with a captured off-source spectrum; frequency switching: the "
         "radio alternates every second between its frequency and one shifted by the offset (needs a radio)"));
     if (S.ref == 1) {
@@ -258,10 +268,10 @@ void controls(App& a) {
     } else if (S.ref == 2) {
         flowNext(6 * gUi);
         ImGui::SetNextItemWidth(90 * gUi);
-        ImGui::InputFloat("kHz##assw", &S.swKhz, 0, 0, "%.0f");
+        changed |= ImGui::InputFloat("kHz##assw", &S.swKhz, 0, 0, "%.0f");
         tip(N_("The second phase: the radio this far above (the line moves by this much)"));
         ImGui::SameLine();
-        ImGui::Checkbox(tr("Fold"), &S.fold);
+        changed |= ImGui::Checkbox(tr("Fold"), &S.fold);
         tip(N_("Put the negative image of the line back onto it (average of the two)"));
         if (live(a) && !a.rx.astro.switching) { ImGui::SameLine(); ImGui::TextColored(ImVec4(1, .6f, .3f, 1), tr("needs a radio")); }
     }
@@ -271,19 +281,19 @@ void controls(App& a) {
     changed |= ImGui::SliderInt("##asdeg", &S.degree, -1, 9, S.degree < 0 ? "off" : "degree %d");
     tip(N_("Polynomial fitted outside the line window and taken away (flattens the band shape)"));
     flowNext(6 * gUi);
-    ImGui::Checkbox(tr("Window"), &S.window);
+    changed |= ImGui::Checkbox(tr("Window"), &S.window);
     tip(N_("Exclude this velocity range from the baseline fit and look for the peak in it; right-drag on the chart to mark it"));
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(60 * gUi); ImGui::InputFloat("##aswl", &S.winLo, 0, 0, "%.0f");
+    ImGui::SetNextItemWidth(60 * gUi); changed |= ImGui::InputFloat("##aswl", &S.winLo, 0, 0, "%.0f");
     ImGui::SameLine(); ImGui::TextDisabled(tr("to")); ImGui::SameLine();
-    ImGui::SetNextItemWidth(60 * gUi); ImGui::InputFloat("km/s##aswh", &S.winHi, 0, 0, "%.0f");
+    ImGui::SetNextItemWidth(60 * gUi); changed |= ImGui::InputFloat("km/s##aswh", &S.winHi, 0, 0, "%.0f");
     flowNext(10 * gUi);
-    ImGui::Checkbox(tr("Remove DC"), &S.dc);
+    changed |= ImGui::Checkbox(tr("Remove DC"), &S.dc);
     tip(N_("Bridge the radio's centre spike (a few bins)"));
     flowNext(10 * gUi);
     ImGui::TextDisabled(tr("Smooth")); ImGui::SameLine();
     ImGui::SetNextItemWidth(80 * gUi);
-    ImGui::SliderFloat("##assm", &S.smoothKms, 0, 20, "%.1f km/s");
+    changed |= ImGui::SliderFloat("##assm", &S.smoothKms, 0, 20, "%.1f km/s");
     flowEnd();
 
     ImGui::AlignTextToFramePadding();
