@@ -56,6 +56,7 @@ struct Chan {
     ExactResampler rs;
     bool rsPass = true;
     std::vector<cf32> mixb, decb, ys;
+    const Chan* mixed = nullptr;            // the channel whose mixer output this one reads
     cf32 prev = cf32(1.f, 0.f);
     int64_t n = 0;
     float dring[kMaxSps] = {};
@@ -319,34 +320,107 @@ struct AdslReceiver::Impl {
         while (c.doneK0.size() > 8) c.doneK0.pop_front();
     }
 
-    void processChan(Chan& c, const cf32* x, size_t n) {
-        c.mixb.resize(n);
-        const double w = -2 * kPi * c.baseHz / fs;
-        const cf32 step((float)std::cos(w), (float)std::sin(w));
-        cf32 rot((float)std::cos(c.phase), (float)std::sin(c.phase));
-        for (size_t i = 0; i < n; i++) { c.mixb[i] = x[i] * rot; rot *= step; }
-        c.phase = std::fmod(c.phase + w * (double)n, 2 * kPi);
+    // The mixers of all channels in one pass over the capture: each rotator is a serial chain, side by side they overlap. Channels on the same
+    // frequency (the two O-band ones) share one output.
+    template <int N> void mixGroup(Chan* const* g, const cf32* x, size_t n) {
+        cf32 step[N], rot[N];
+        cf32* out[N];
+        for (int j = 0; j < N; j++) {
+            Chan& c = *g[j];
+            const double w = -2 * kPi * c.baseHz / fs;
+            step[j] = cf32((float)std::cos(w), (float)std::sin(w));
+            rot[j] = cf32((float)std::cos(c.phase), (float)std::sin(c.phase));
+            c.mixb.resize(n);
+            out[j] = c.mixb.data();
+        }
+        for (size_t i = 0; i < n; i++)
+            for (int j = 0; j < N; j++) { out[j][i] = x[i] * rot[j]; rot[j] *= step[j]; }
+    }
+
+    void mixAll(const cf32* x, size_t n) {
+        Chan* g[kNumBands];
+        int ng = 0;
+        for (Chan& c : ch) {
+            c.mixed = nullptr;
+            if (!c.on) continue;
+            for (int j = 0; j < ng && !c.mixed; j++) if (g[j]->baseHz == c.baseHz && g[j]->phase == c.phase) c.mixed = g[j];
+            if (!c.mixed) { c.mixed = &c; g[ng++] = &c; }
+        }
+        static_assert(kNumBands == 4, "one case per group size");
+        switch (ng) {
+        case 1: mixGroup<1>(g, x, n); break;
+        case 2: mixGroup<2>(g, x, n); break;
+        case 3: mixGroup<3>(g, x, n); break;
+        case 4: mixGroup<4>(g, x, n); break;
+        default: break;
+        }
+        for (Chan& c : ch) if (c.on) c.phase = std::fmod(c.phase + -2 * kPi * c.baseHz / fs * (double)n, 2 * kPi);
+    }
+
+    void processChan(Chan& c, size_t n) {
         c.decb.clear();
-        c.lp.process(c.mixb.data(), n, c.decb);
+        c.lp.process(c.mixed->mixb.data(), n, c.decb);
         const std::vector<cf32>* y = &c.decb;
         if (!c.rsPass) { c.ys.clear(); c.rs.process(c.decb.data(), c.decb.size(), c.ys); y = &c.ys; }
+        const bool tone = c.cfg.manchester && c.sps == 8 && AdslReceiver::toneDetect;
+        if (!c.cfg.manchester) { if (c.sps == 8) detect<8, false, false>(c, *y); else detect<4, false, false>(c, *y); }
+        else if (tone) detect<8, true, true>(c, *y);
+        else detect<8, true, false>(c, *y);
+    }
+
+    void candidate(Chan& c, int p, int64_t k, float dc, int e) {
+        const int ei = kSyncBits - e;
+        for (int64_t q : c.doneK0) if (std::llabs(q - k) <= 3 * chipsPerBit(c)) return;
+        float score = 0;
+        if (c.cfg.manchester) for (int j = 0; j < kSyncBits; j++) score += std::fabs(c.at(p, k - 2 * j) - c.at(p, k - 2 * j - 1));
+        else for (int j = 0; j < kSyncBits; j++) score += std::fabs(c.at(p, k - j) - dc);
+        Cand cd; cd.n = c.n; cd.p = p; cd.k0 = k; cd.inv = ei < e; cd.err = std::min(e, ei); cd.score = score; cd.dc = dc;
+        if (!c.grpOpen) { c.grpOpen = true; c.grpN0 = c.n; c.best = cd; }
+        else if (score > c.best.score) c.best = cd;
+    }
+
+    // The sample count at which the oldest job has all its chips
+    int64_t jobDue(const Chan& c) const {
+        if (c.jobs.empty()) return INT64_MAX;
+        const Cand& j = c.jobs.front();
+        return (int64_t)c.sps * (j.k0 + (int64_t)j.need * 8 * chipsPerBit(c) + 1) + j.p + 1;
+    }
+
+    void runJobs(Chan& c) {
+        while (c.n >= jobDue(c)) {
+            Cand& j = c.jobs.front();
+            if (c.band != BandLdr && j.need <= 1 + kTrafficNetBytes) {    // the length byte is in: wait for all of a longer packet
+                uint8_t len = 0;
+                readByte(c, j, 0, len, nullptr);
+                if (len > kTrafficNetBytes) { j.need = 1 + len; continue; }
+            }
+            const Cand cd = j;
+            c.jobs.pop_front();
+            tryJob(c, cd);
+        }
+    }
+
+    // One channel's samples to chips, sync hunt and packets. The channel type is a template parameter so that the chip index arithmetic
+    // and the detector choice cost nothing per sample.
+    template <int SPS, bool MAN, bool TONE> void detect(Chan& c, const std::vector<cf32>& y) {
         const float kd = (float)c.kd;
-        const int sps = c.sps;
-        const uint32_t mask = 0xFFFFFFu;
+        const uint32_t mask = 0xFFFFFFu, sync = c.cfg.sync;
         const size_t blockLen = (size_t)(c.workRate * 0.02);
-        for (const cf32& s : *y) {
-            const bool toneChips = c.cfg.manchester && sps == 8 && AdslReceiver::toneDetect;
+        float* const soft = c.soft.data();
+        float* const pw = c.pw.data();
+        int64_t due = jobDue(c);
+        for (const cf32& s : y) {
             const cf32 q = s * std::conj(c.prev);
-            const float d = toneChips ? 0.f : fastAtan2(q.imag(), q.real()) * kd;   // 3.9: fastAtan2 instead of the libm call, and none for tone chips
+            const float d = TONE ? 0.f : fastAtan2(q.imag(), q.real()) * kd;   // 3.9: fastAtan2 instead of the libm call, and none for tone chips
             c.prev = s;
-            const int p = (int)(c.n % sps);
-            const int64_t k = c.n / sps;
+            const int p = (int)(c.n % SPS);
+            const int64_t k = c.n / SPS;
             const float pwr = s.real() * s.real() + s.imag() * s.imag();
             c.pwAcc = p == 0 ? pwr : c.pwAcc + pwr;
-            if (p == sps - 1) c.pw[(size_t)(k & (kRing - 1))] = c.pwAcc;
+            if (p == SPS - 1) pw[(size_t)(k & (kRing - 1))] = c.pwAcc;
             c.blkSum += pwr;
             if (++c.blkN >= blockLen) blockEnd(c);
-            if (toneChips) {
+            if constexpr (TONE) {
                 // M-band chips (3.9, as FLARM): the energy at +50 kHz minus that at -50 kHz over one chip, the noncoherent detector of the h = 1 GFSK
                 const int ph16 = (int)(c.n & 15);
                 const cf32 n1 = s * kLo16[(16 - ph16) & 15], n0 = s * kLo16[ph16];
@@ -361,47 +435,23 @@ struct AdslReceiver::Impl {
                 c.S += d - c.dring[p];
                 c.dring[p] = d;
             }
-            c.at(p, k) = c.S;
+            float* const chips = soft + (size_t)p * kRing;
+            chips[(size_t)(k & (kRing - 1))] = c.S;
             uint32_t* rg; float dc = 0;
-            if (c.cfg.manchester) {
-                const int bit = c.S > c.at(p, k - 1) ? 1 : 0;
+            if constexpr (MAN) {
+                const uint32_t bit = c.S > chips[(size_t)((k - 1) & (kRing - 1))] ? 1u : 0u;
                 rg = &c.reg[p][k & 1];
-                *rg = (*rg << 1 | (uint32_t)bit) & mask;
+                *rg = (*rg << 1 | bit) & mask;
             } else {
-                c.dcSum[p] += c.S - c.at(p, k - kDcChips);
+                c.dcSum[p] += c.S - chips[(size_t)((k - kDcChips) & (kRing - 1))];
                 dc = c.dcSum[p] / kDcChips;
                 rg = &c.reg[p][0];
                 *rg = (*rg << 1 | (c.S > dc ? 1u : 0u)) & mask;
             }
-            const int e = dect2::bits::popcount(*rg ^ c.cfg.sync);
-            const int ei = kSyncBits - e;
-            if (c.n > 400 && (e <= 2 || ei <= 2)) {
-                bool dup = false;
-                for (int64_t q : c.doneK0) if (std::llabs(q - k) <= 3 * (c.cfg.manchester ? 2 : 1)) dup = true;
-                if (!dup) {
-                    float score = 0;
-                    if (c.cfg.manchester) for (int j = 0; j < kSyncBits; j++) score += std::fabs(c.at(p, k - 2 * j) - c.at(p, k - 2 * j - 1));
-                    else for (int j = 0; j < kSyncBits; j++) score += std::fabs(c.at(p, k - j) - dc);
-                    Cand cd; cd.n = c.n; cd.p = p; cd.k0 = k; cd.inv = ei < e; cd.err = std::min(e, ei); cd.score = score; cd.dc = dc;
-                    if (!c.grpOpen) { c.grpOpen = true; c.grpN0 = c.n; c.best = cd; }
-                    else if (score > c.best.score) c.best = cd;
-                }
-            }
-            if (c.grpOpen && c.n >= c.grpN0 + 3 * sps) commitGroup(c);
-            while (!c.jobs.empty()) {
-                Cand& j = c.jobs.front();
-                const int cpb = chipsPerBit(c);
-                const int64_t endChip = j.k0 + (int64_t)j.need * 8 * cpb + 1;
-                if (c.n < sps * endChip + j.p + 1) break;
-                if (c.band != BandLdr && j.need <= 1 + kTrafficNetBytes) {    // the length byte is in: wait for all of a longer packet
-                    uint8_t len = 0;
-                    readByte(c, j, 0, len, nullptr);
-                    if (len > kTrafficNetBytes) { j.need = 1 + len; continue; }
-                }
-                const Cand cd = j;
-                c.jobs.pop_front();
-                tryJob(c, cd);
-            }
+            const int e = dect2::bits::popcount(*rg ^ sync);
+            if ((unsigned)(e - 3) > (unsigned)(kSyncBits - 6) && c.n > 400) candidate(c, p, k, dc, e);   // within 2 bits of the word or of its inverse
+            if (c.grpOpen && c.n >= c.grpN0 + 3 * SPS) { commitGroup(c); due = jobDue(c); }
+            if (c.n >= due) { runJobs(c); due = jobDue(c); }
             c.n++;
         }
     }
@@ -452,7 +502,8 @@ struct AdslReceiver::Impl {
 
     void feed(const cf32* x, size_t n) {
         if (!isReady || n == 0) return;
-        for (Chan& c : ch) if (c.on) processChan(c, x, n);
+        mixAll(x, n);
+        for (Chan& c : ch) if (c.on) processChan(c, n);
         nIn += (int64_t)n;
         while (now() >= nextReport) {
             nextReport += 0.25;
