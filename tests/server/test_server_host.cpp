@@ -571,7 +571,21 @@ static void testJobs() {
     fs::remove_all(dir, ec);
 }
 
+// a radio that went silent is started again after 10 s, but only the kinds the engine does not reopen itself
+static void testLostRadio() {
+    LostRadioTimer t;
+    CHECK(!t.due(true, dect2::DeviceInfo::Soapy, 100) && !t.due(true, dect2::DeviceInfo::Soapy, 109), "a SoapySDR is not restarted at once");
+    CHECK(t.due(true, dect2::DeviceInfo::Soapy, 110), "a SoapySDR silent for 10 s is restarted");
+    CHECK(!t.due(true, dect2::DeviceInfo::Soapy, 111), "then it waits again");
+    CHECK(!t.due(false, dect2::DeviceInfo::Soapy, 115) && !t.due(true, dect2::DeviceInfo::Soapy, 130), "samples back in between: the 10 s start again");
+    for (auto k : {dect2::DeviceInfo::HackRF, dect2::DeviceInfo::Native}) {
+        LostRadioTimer u;
+        CHECK(!u.due(true, k, 0) && !u.due(true, k, 1000), "the engine reopens a HackRF and the native radios");
+    }
+}
+
 int main(int argc, char** argv) {
+    testLostRadio();
     testConfig();
     testHackrfAmp();
     testHost();

@@ -494,6 +494,8 @@ async function pageTest() {
   assert.strictEqual($("recbtn").className, "on", "a recording started elsewhere is not shown");
   say({ type: "status", data: { recording: false } });
   assert.strictEqual($("recbtn").className, "");
+  say({ type: "status", data: { running: true, radioLost: true } });
+  assert.strictEqual($("state").textContent, "radio disconnected");
   await $("listenbtn").onclick();
   assert.strictEqual($("listenbtn").textContent, "Mute");
   say({ type: "error", code: "private", message: "private" });

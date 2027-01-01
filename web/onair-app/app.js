@@ -157,7 +157,7 @@
     S.status = s;
     S.recording = !!s.recording; showRec();   // started elsewhere, before a reload, or ended by itself
     const row = s.row;
-    setState(s.running ? "ok" : s.wanted ? "wait" : "", s.running ? "receiving" + (s.device ? " - " + s.device : "") : s.wanted ? "waiting for the radio" : "stopped");
+    setState(s.running && !s.radioLost ? "ok" : s.running || s.wanted ? "wait" : "", s.running && s.radioLost ? "radio disconnected" : s.running ? "receiving" + (s.device ? " - " + s.device : "") : s.wanted ? "waiting for the radio" : "stopped");
     $("startbtn").textContent = s.running || s.wanted ? "Stop" : "Start";
     $("startbtn").className = s.running || s.wanted ? "" : "p";
     if (S.spec && isFinite(s.captureCentreHz)) S.spec.setCapture(s.captureCentreHz, s.captureRateHz);

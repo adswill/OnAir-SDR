@@ -11,6 +11,7 @@
 #include "dect2/source/gain.h"
 #include "dect2/source/radio_settings.h"
 #include "dect2/tetra/tetra_voice_codec.h"
+#include "lost_radio.h"
 #include "server_config.h"
 #include "server_jobs.h"
 #include <memory>
@@ -130,6 +131,8 @@ private:
     std::atomic<bool> wantRun_{false}, dirty_{false};
     std::string err_;
     double lastTry_ = -1e9;
+    LostRadioTimer lost_;
+    std::string lostName_;                  // the radio being started again after it went silent: no other one takes its place
 
     // published by the snapshot thread
     std::mutex snapMu_;
