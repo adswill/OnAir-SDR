@@ -13,6 +13,7 @@ namespace dect2 {
 
 namespace {
 constexpr double kBinHz = 50, kAvgSec = 0.6, kTestSec = 1.6, kKeepSec = 30;
+constexpr double kRetestSec = 5;   // a station that is proved needs no new proof for this long; a failed test is repeated at once, until kKeepSec
 struct Numerology { int tu, tg; };   // samples at 12 kHz
 const Numerology kModes[4] = {{288, 32}, {256, 64}, {176, 64}, {112, 88}};
 const Numerology kModeE = {216, 24};  // at 96 kHz
@@ -158,6 +159,7 @@ struct DrmFinder::Impl {
         if (peak > 25.f * med) return;
         const double ref = snap(drmReferenceFromBlock(lo, hi));
         for (auto& c : cands) if (sameBlock(c->loHz, c->hiHz, lo, hi)) return;
+        for (const auto& h : confirmed) if (now - h.lastSec < kRetestSec && sameBlock(h.widthHz > 0 ? h.loHz : h.hz, h.hiHz, lo, hi)) return;   // judge() would only renew it
         if (cands.size() >= 32) return;
         auto c = std::make_unique<Cand>();
         c->loHz = lo; c->hiHz = hi; c->ref = ref; c->modeE = e; c->snrDb = 10.0 * std::log10(std::max(1e-9f, med / flr)); c->t0 = now;
