@@ -95,7 +95,7 @@ public:
 
     // OnAir Web (server/web): the radio's raw samples go to the hub (nullptr: none); can be set and removed at any time
     void setWebHub(onair_web::WebHub* hub);
-    std::string modeId() const;                                     // the chosen mode's id ("fm", "dmr", ...)
+    std::string modeId(uint64_t* generation = nullptr) const;                                     // the chosen mode's id ("fm", "dmr", ...)
     ConfigFile configSnapshot() const;
     bool saveConfig(const std::string& path, const std::function<void(ConfigFile&)>& edit, std::string& err);
     void editConfig(const std::function<void(ConfigFile&)>& f);     // changes the settings file (under the lock); supervise() writes it
@@ -123,6 +123,7 @@ private:
     double devicesAt_ = -1e9;
     std::vector<ModeEntry> modes_;
     int devIdx_ = 0, modeIdx_ = 0;
+    uint64_t modeGeneration_ = 0;   // also detects a switch away and back between two audio reads
     double freqHz_ = 100e6, rateHz_ = 0, gainDb_ = 30, captureBwMhz_ = 0;   // captureBwMhz_: the custom capture bandwidth (0 = the mode's own)
     int demod_ = 4;                         // HfDemod: 0 USB, 1 LSB, 2 NFM, 3 AM, 4 automatic
     dect2::TuneSettings tune_;

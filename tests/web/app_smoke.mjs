@@ -49,12 +49,12 @@ try {
   await page.waitForFunction(() => document.querySelectorAll("#panel .tile").length > 3, null, { timeout: 10000 }).catch(() => check(false, "panel tiles"));
   await page.waitForFunction(() => document.getElementById("specinfo").textContent.includes("bins"), null, { timeout: 10000 }).catch(() => check(false, "spectrum rows arrive"));
   await page.getByRole("button", { name: /Mode|FM/ }).first().click();
-  await page.waitForSelector(".modes button");
-  const count = await page.locator(".modes button").count();
+  await page.waitForSelector("#modal .modes button");
+  const count = await page.locator("#modal .modes button").count();
   check(count > 250, "mode picker lists " + count + " modes");
   await page.locator(".search").fill("ads-b");
-  await page.waitForFunction(() => document.querySelectorAll(".modes button").length < 10);
-  await page.locator(".modes button").first().click();
+  await page.waitForFunction(() => document.querySelectorAll("#modal .modes button").length < 10);
+  await page.locator("#modal .modes button").first().click();
   await page.waitForFunction(() => document.getElementById("panelTitle").textContent === "ADS-B", null, { timeout: 10000 }).catch(() => check(false, "switching to ADS-B"));
   await page.getByRole("button", { name: "Settings" }).click();
   await page.waitForSelector(".settings");

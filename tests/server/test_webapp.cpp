@@ -832,12 +832,29 @@ int main() {
     CHECK(r.status == 403 && has(r.body, "private"), "a visitor cannot switch to DMR (voice, not on the allow-list): %d %s", r.status, r.body.c_str());
     r = vis.post("tx/start", "{}");
     CHECK(r.status == 403, "still no transmit");
-    // the owner switches to DMR: the visitor's panel goes private
+    // The viewer is already listening when the owner switches to a private mode.
+    Ws listener;
+    CHECK(listener.open(port, "public", "", vis.forwardedFor), "public audio socket");
+    listener.send("{\"type\":\"sub\",\"panel\":false,\"status\":false,\"audio\":true}");
+    std::vector<std::string> audioText, audioFrames;
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(!audioFrames.empty(), "public audio arrives before the switch");
     r = lan.post("mode", "{\"family\":9,\"sub\":\"\"}");
     CHECK(r.status == 200, "owner -> DMR");
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(countOf(audioText, "\"code\":\"private\"") == 1, "private mode ends an existing subscription");
+    audioFrames.clear();
+    listener.collect(300, audioText, audioFrames);
+    CHECK(audioFrames.empty(), "no audio after the private notification");
     r = vis.get("panel");
     CHECK(has(r.body, "\"private\":true"), "the visitor sees no DMR data: %s", r.body.c_str());
     lan.post("mode", "{\"id\":\"fm\"}");
+    listener.collect(300, audioText, audioFrames);
+    CHECK(audioFrames.empty(), "returning to FM does not replay a private queue");
+    listener.send("{\"type\":\"sub\",\"audio\":true}");
+    listener.collect(1000, audioText, audioFrames);
+    CHECK(!audioFrames.empty(), "the viewer can subscribe again in FM");
+    listener.close();
     // the visitor cap (3 after the settings change): the 4th WebSocket gets busy
     {
         Ws a, b, c, d;

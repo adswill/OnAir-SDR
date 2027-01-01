@@ -431,8 +431,9 @@ void ServerHost::setWebHub(onair_web::WebHub* hub) {
     e_.setIqTap([this, hub](const std::complex<float>* x, size_t n, double rate) { hub->pushIq(x, n, e_.captureCentreHz(), rate); });
 }
 
-std::string ServerHost::modeId() const {
+std::string ServerHost::modeId(uint64_t* generation) const {
     std::lock_guard<std::mutex> lk(mu_);
+    if (generation) *generation = modeGeneration_;
     return modeIdx_ >= 0 && (size_t)modeIdx_ < modes_.size() ? modes_[(size_t)modeIdx_].id : std::string();
 }
 
@@ -517,6 +518,13 @@ bool ServerHost::setModeImpl(int family, const std::string& sub, std::string& er
     if (found < 0) { err = "no such mode (see /api/v1/modes)"; return false; }
     const bool was = e_.running();
     stopLocked();
+    if (modeIdx_ != found) {
+        ++modeGeneration_;
+        voiceUp_ = {};
+        std::lock_guard<std::mutex> pl(pMu_);
+        resetPacedLocked();
+        tetraUp_ = {};
+    }
     modeIdx_ = found;
     if (!keepCentre) freqHz_ = modes_[(size_t)found].defMhz * 1e6;
     saveState();
@@ -946,8 +954,9 @@ void ServerHost::pumpPaced() {
         due.assign(paced_.begin(), paced_.begin() + (std::ptrdiff_t)n);
         paced_.erase(paced_.begin(), paced_.begin() + (std::ptrdiff_t)n);
         pacedAt_ += (double)n / 48000.0;
+        // Complete delivery before a mode switch can reset the paced queue.
+        audioIn(due.data(), due.data(), due.size(), false);
     }
-    audioIn(due.data(), due.data(), due.size(), false);
 }
 
 void ServerHost::audioIn(const float* a, const float* b, size_t n, bool interleaved) {
