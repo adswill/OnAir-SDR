@@ -5,6 +5,9 @@
 // what happens when the name is taken, the words of an error, and the "deleted, undo for a few seconds" list.
 //   <folder>/<mode>/<YYYYmmdd-HHMMSS>-<mode>.png     (folder: the "Save pictures to" setting, default <home>/Pictures/OnAir)
 #pragma once
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <functional>
 #include <string>
@@ -55,6 +58,27 @@ inline std::string uniquePath(const std::string& path, const std::function<bool(
     const std::string base = hasExt ? path.substr(0, dot) : path, ext = hasExt ? path.substr(dot) : std::string();
     for (int n = 2; n < 10000; n++) { const std::string p = base + "-" + std::to_string(n) + ext; if (!exists(p)) return p; }
     return path;
+}
+
+// the ending a picture file gets from its first bytes, never from the name that was sent; "" when it is not a PNG, JPEG or GIF
+inline std::string pictureExt(const uint8_t* d, size_t n) {
+    if (n > 8 && d[0] == 0x89 && d[1] == 'P' && d[2] == 'N' && d[3] == 'G') return ".png";
+    if (n > 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF) return ".jpg";
+    if (n > 6 && d[0] == 'G' && d[1] == 'I' && d[2] == 'F' && d[3] == '8') return ".gif";
+    return "";
+}
+
+// the file name of a picture kept as it was sent: its own name made safe, then eight digits of its content, so that the same picture sent again
+// gets the same name and another picture under the same name does not; "" when it is not a picture
+inline std::string sentName(const std::string& name, const uint8_t* d, size_t n) {
+    const std::string ext = pictureExt(d, n);
+    if (ext.empty()) return "";
+    uint32_t h = 2166136261u;   // FNV-1a
+    for (size_t i = 0; i < n; i++) h = (h ^ d[i]) * 16777619u;
+    const size_t dot = name.find_last_of('.');
+    char b[16];
+    snprintf(b, sizeof b, "-%08x", (unsigned)h);
+    return safe(name.substr(0, dot == 0 ? std::string::npos : dot)).substr(0, 80) + b + ext;
 }
 
 inline std::string parentOf(const std::string& path) {

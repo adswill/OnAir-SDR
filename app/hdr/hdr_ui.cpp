@@ -13,6 +13,9 @@
 #include "ui/ui_common.h"
 #include "../d40/d40_ui.h"
 #include "codec/speech_codec_ui.h"
+#include "../panels/picsave_ui.h"
+#include "../state/picsave.h"
+#include "dect2/engine/updater.h"
 #include "dect2/hdr/hdr_l2.h"
 #include "dect2/hdr/hdr_rx.h"
 #include "dect2/hdr/hdr_hdc.h"
@@ -24,8 +27,10 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +51,10 @@ struct State {
     std::deque<float> mer, p1;          // a point per report
     uint64_t prevP1Ok = 0, prevP1Bad = 0, prevPidsOk = 0, prevPidsBad = 0;
     double p1OkAt = -1e9, p1BadAt = -1e9, pidsOkAt = -1e9, pidsBadAt = -1e9;
+    bool autoSave = true, saveLoaded = false;   // "Save every picture"
+    std::set<std::string> handled;    // files already looked at for saving (station, port, LOT id, version, name)
+    int savedCount = 0;               // new pictures written since the start
+    std::string saveError;
     bool bandInit = false;
     bool raster9 = false;             // AM channels 9 kHz apart (Europe, Africa, Asia, Oceania) instead of the Americas' 10 kHz
     double lastFm = 98.5, lastAm = 1.03;   // MHz: where the FM and AM buttons go back to
@@ -195,6 +204,56 @@ const HdrLotInfo* stationLogo(const HdrTelemetry& t, const HdrProgram* p) {
     return nullptr;
 }
 
+// ---------------------------------------------------------------- saving: each album art and logo as it was sent, <Save pictures to>/HD-Radio/<station>/
+
+std::string saveFolder() { return picsave::folderFor(picui::folder(), "HD Radio"); }
+
+void savePictures(App& a) {
+    if (!S.saveLoaded) { S.saveLoaded = true; S.autoSave = plat::prefs().getB("hdrAutoSave", true); }
+    if (!S.autoSave || !dect2::incognito::maySave()) return;
+    namespace fs = std::filesystem;
+    const auto P = [](const std::string& u) { return fs::path(reinterpret_cast<const char8_t*>(u.c_str())); };
+    const HdrTelemetry& t = a.rx.hdr;
+    const std::string station = !t.callSign.empty() ? t.callSign : t.stationName;
+    for (const auto& l : t.lots) {
+        if (!l.complete || !isPicture(l)) continue;
+        if (station.empty() && t.timeSec - l.timeSec < 20) continue;   // the station's name usually comes within seconds
+        const std::string key = station + "|" + std::to_string(l.port) + "|" + std::to_string(l.lot) + "|" + std::to_string(l.version) + "|" + l.name;
+        if (S.handled.count(key)) continue;
+        int x, y; std::string st, id;
+        const bool tile = dect2::hdr::parseTrafficName(l.name, x, y, st) || dect2::hdr::parseRadarName(l.name, id, st);   // pieces of the maps, several a minute
+        std::vector<uint8_t> bytes;
+        if (!tile && (!a.engine.hdr().lotBytes(l.port, l.lot, bytes) || bytes.empty())) continue;   // not published yet
+        if (S.handled.size() > 5000) S.handled.clear();   // what is on the disk is not written twice
+        S.handled.insert(key);
+        const std::string file = tile ? "" : picsave::sentName(l.name, bytes.data(), bytes.size());
+        if (file.empty()) continue;
+        const std::string dir = saveFolder() + "/" + picsave::safe(station.empty() ? "unknown station" : station), path = dir + "/" + file;
+        std::error_code ec;
+        if (fs::exists(P(path), ec)) continue;
+        fs::create_directories(P(dir), ec);
+        dect2::SaveStream f(P(path), std::ios::binary);
+        f.write((const char*)bytes.data(), (std::streamsize)bytes.size());
+        f.close();
+        if (f) { S.savedCount++; S.saveError.clear(); }
+        else { S.saveError = picsave::failText(picui::folder(), false); dect2::saveRemove(P(path), ec); }   // no half-written file: it would count as saved
+    }
+}
+
+void saveRow() {
+    if (ImGui::Checkbox(tr("Save every picture"), &S.autoSave)) { plat::prefs().setB("hdrAutoSave", S.autoSave); S.handled.clear(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once. Traffic and radar map tiles are not saved."), saveFolder().c_str());
+    flowNext(10 * gUi);
+    if (ImGui::SmallButton(tr("Open folder##picsave"))) {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(saveFolder().c_str())), ec);
+        dect2::openUrl(saveFolder());
+    }
+    if (S.savedCount > 0) { flowNext(10 * gUi); ImGui::TextDisabled(tr("new pictures saved: %d"), S.savedCount); }
+    flowEnd();
+    if (!S.saveError.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextColored(kWarn, "%s", S.saveError.c_str()); ImGui::PopTextWrapPos(); }
+}
+
 // ---------------------------------------------------------------- tick
 
 void tick(App& a) {
@@ -207,6 +266,7 @@ void tick(App& a) {
     if (!a.engine.running()) {   // forget the pictures of the last session
         for (auto& kv : S.pics) delete kv.second.img;
         S.pics.clear();
+        S.handled.clear();
     }
     if (!live(a) || a.rx.seq == S.lastSeq) return;
     S.lastSeq = a.rx.seq;
@@ -219,6 +279,7 @@ void tick(App& a) {
     if (dOk + dBad > 0) { S.p1.push_back(100.f * (float)dOk / (float)(dOk + dBad)); if (S.p1.size() > 600) S.p1.pop_front(); }
     count(t.pidsOk, S.prevPidsOk, S.pidsOkAt); count(t.pidsBad, S.prevPidsBad, S.pidsBadAt);
     if (t.state >= 2) { S.mer.push_back(t.snrDb); if (S.mer.size() > 600) S.mer.pop_front(); }
+    savePictures(a);
 }
 
 // ---------------------------------------------------------------- program rows (the Station tab and the list on the right)
@@ -444,6 +505,7 @@ void dataTab(App& a) {
     const HdrTelemetry& t = a.rx.hdr;
     if (!locked(a)) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", a.engine.running() ? "no HD Radio signal yet" : "start the receiver"); ImGui::PopTextWrapPos(); return; }
     sectionHeader(Ic::File, "Files received (LOT)");
+    saveRow();
     if (t.lots.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("none yet: pictures and other files come in the station's data services")); ImGui::PopTextWrapPos(); }
     else if (ImGui::BeginTable("hdrlot", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         const float th = 44 * gUi;

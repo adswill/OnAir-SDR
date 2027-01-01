@@ -28,6 +28,17 @@ int main() {
     check(tooltipText("/p/", "SSTV") == "Save this picture to /p/SSTV", "tooltip names the folder");
     check(failText("/ro", false).find("cannot write to /ro") != std::string::npos && failText("/ro", true).find("create the folder /ro") != std::string::npos, "plain error");
 
+    // a picture kept as it was sent
+    const uint8_t png[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1, 2}, png2[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1, 3}, jpg[] = {0xFF, 0xD8, 0xFF, 0xE0}, gif[] = {'G', 'I', 'F', '8', '9', 'a', 1}, exe[] = {'M', 'Z', 0, 0, 0, 0, 0, 0, 0, 0};
+    const std::string a = sentName("Cover 12.png", png, sizeof png);
+    check(a.size() == 21 && a.rfind("Cover-12-", 0) == 0 && a.substr(17) == ".png", "its own name, the content, the ending");
+    check(a == sentName("Cover 12.png", png, sizeof png) && a != sentName("Cover 12.png", png2, sizeof png2), "the same picture once, another one beside it");
+    check(sentName("x.exe", jpg, sizeof jpg).substr(10) == ".jpg" && sentName("x", gif, sizeof gif).substr(10) == ".gif", "the ending comes from the bytes");
+    check(sentName("x.png", exe, sizeof exe).empty() && sentName("x.png", png, 0).empty(), "not a picture: no name");
+    const std::string evil = sentName("../../..\\C:evil.png", png, sizeof png);
+    check(evil.find('/') == std::string::npos && evil.find('\\') == std::string::npos && evil.find(':') == std::string::npos && evil.find("..") == std::string::npos, "a sent name cannot leave the folder");
+    check(sentName("", png, sizeof png).rfind("picture-", 0) == 0 && sentName(std::string(300, 'a'), png, sizeof png).size() == 93, "no name, long name");
+
     PendingDelete d;
     check(!d.canUndo() && d.undo().empty() && !d.hidden("a"), "empty");
     d.mark("a", 10); d.mark("b", 12); d.mark("a", 13);
