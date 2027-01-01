@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/time_fmt.h"
 #include "dect2/common/incognito.h"
 #include "../ui/typography.h"
 #include "voice_clips_ui.h"
@@ -62,19 +63,7 @@ void savePrefs(vc::ClipHistory& h) {
 
 int64_t unixNow() { return int64_t(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
-std::string clockText(int64_t t) {
-    if (t <= 0) return "-";
-    time_t tt = time_t(t);
-    struct tm l;
-#ifdef _WIN32
-    localtime_s(&l, &tt);
-#else
-    localtime_r(&tt, &l);
-#endif
-    char b[32];
-    strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &l);
-    return b;
-}
+std::string clockText(int64_t t) { return dect2::timefmt::show(t, dect2::timefmt::Style::DateClock); }
 
 void play(const vc::Clip& c) {
     std::vector<int16_t> pcm; int rate = 0;
@@ -162,7 +151,7 @@ void panel(App& a, const char* mode, const char* id, const std::string& folder, 
     const float rowH = ImGui::GetFrameHeightWithSpacing();
     if (ImGui::BeginTable("##clips", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, std::min(220.f * gUi, rowH * float(list.size() + 2))))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn(tr("Source"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn((std::string(tr("Time")) + dect2::timefmt::sfx()).c_str()); ImGui::TableSetupColumn(tr("Source"), ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn(tr("Length")); ImGui::TableSetupColumn(tr("Play")); ImGui::TableSetupColumn(tr("Keep")); ImGui::TableSetupColumn(tr("File"));
         tablew::headersRow();
         for (size_t i = 0; i < list.size(); i++) {

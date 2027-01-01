@@ -5,6 +5,7 @@
 // families 340 - 347 (engine standards 342 - 349, active standards 341 - 348). A channel plan that follows the location setting (or a manual choice),
 // the busy-channel list with the CTCSS / DCS tone heard on each channel, a squelch, a multi-channel scan (a narrow radio, HF: the scan retunes the
 // radio), recording of every transmission, the call log, the MDC-1200 unit IDs and the wireless microphone candidates. Receive only (docs/CHANNELS-3.8.md).
+#include "dect2/common/time_fmt.h"
 #include "app.h"
 #include "state/listen_freq.h"
 #include "state/results_export.h"
@@ -182,14 +183,9 @@ void pick(App& a, chv::Service sv, const chv::Channel& c) {
     save(sv);
 }
 
-std::string timeText(int64_t wall) {
-    if (!wall) return "";
-    struct tm tmv {};
-    dect2::localTime((time_t)wall, &tmv);
-    char b[32];
-    snprintf(b, sizeof b, "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
-    return b;
-}
+std::string timeText(int64_t wall) { return wall ? dect2::timefmt::clock(wall) : ""; }
+// for a saved file: the date, and the zone named
+std::string dateText(int64_t wall) { return wall ? dect2::timefmt::format(wall, dect2::timefmt::zone(), dect2::timefmt::Style::DateClock, true) : ""; }
 std::string agoText(double s) {
     char b[32];
     if (s < 0) return "";
@@ -443,9 +439,21 @@ void callLog(App& a, chv::Service sv) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? tr("starting") : tr("start the receiver")); return; }
     const dect2::ChvTelemetry& t = a.rx.chanvoice;
     if (t.calls.empty()) { ImGui::TextDisabled("%s", tr("no call yet")); return; }
+    {
+        static std::string saveNote;
+        resexp::Table x; x.cols = {"time", "channel", "mhz", "mode", "tone", "length_s", "peak_db", "recording"};
+        for (const dect2::ChvCall& c : t.calls)
+            x.add({dateText(c.wallTime), c.label, resexp::num(c.mhz, 4), chv::demodName((chv::Demod)c.demod), c.dmr.empty() ? toneText(c.tone) : c.dmr,
+                   resexp::num(c.durationSec, 1), resexp::num(c.peakDb, 0), c.file}, (double)c.wallTime);
+        resexp::saveButton(x, "calls", saveNote, "svchvcalls");
+        ImGui::SameLine();
+        if (ImGui::SmallButton(tr("Clear##chvcalls"))) a.engine.chanVoice().clearResults();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Clear the call log, the MDC-1200 list and the channel activity counts"));
+        if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
+    }
     if (!ImGui::BeginTable("##chvcalls", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(160.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn(tr("Ch")); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Mode")); ImGui::TableSetupColumn(tr("Tone"));
+    ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn(tr("Ch")); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Mode")); ImGui::TableSetupColumn(tr("Tone"));
     ImGui::TableSetupColumn(tr("Length")); ImGui::TableSetupColumn(tr("Peak")); ImGui::TableSetupColumn(tr("Recording"), ImGuiTableColumnFlags_WidthStretch);
     tablew::headersRow();
     for (const dect2::ChvCall& c : t.calls) {
@@ -477,14 +485,14 @@ void mdcList(App& a) {
             char u[8], o[4], g[4], ex[32] = "";
             snprintf(u, sizeof u, "%04X", e.unitId); snprintf(o, sizeof o, "%02X", e.op); snprintf(g, sizeof g, "%02X", e.arg);
             if (e.dbl) snprintf(ex, sizeof ex, " [%02X %02X %02X %02X]", e.extra[0], e.extra[1], e.extra[2], e.extra[3]);
-            x.add({timeText(e.wallTime), resexp::num(e.mhz, 4), u, o, g, e.text + ex}, (double)e.wallTime);
+            x.add({dateText(e.wallTime), resexp::num(e.mhz, 4), u, o, g, e.text + ex}, (double)e.wallTime);
         }
         resexp::saveButton(x, "mdc1200", saveNote, "svmdc");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##chvmdc", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(160.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Unit ID")); ImGui::TableSetupColumn(tr("Op")); ImGui::TableSetupColumn(tr("Argument")); ImGui::TableSetupColumn(tr("Meaning"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Unit ID")); ImGui::TableSetupColumn(tr("Op")); ImGui::TableSetupColumn(tr("Argument")); ImGui::TableSetupColumn(tr("Meaning"), ImGuiTableColumnFlags_WidthStretch);
     tablew::headersRow();
     for (const dect2::ChvMdcEvent& e : t.mdc) {
         ImGui::TableNextRow();
@@ -509,14 +517,14 @@ void fsyncList(App& a) {
         for (const dect2::ChvFsyncEvent& e : t.fsync) {
             char w[24];
             snprintf(w, sizeof w, "%08X %08X", e.word1, e.word2);
-            x.add({timeText(e.wallTime), resexp::num(e.mhz, 4), std::to_string(e.fleet), std::to_string(e.unit), e.fs2 ? "FleetSync II" : "FleetSync", w}, (double)e.wallTime);
+            x.add({dateText(e.wallTime), resexp::num(e.mhz, 4), std::to_string(e.fleet), std::to_string(e.unit), e.fs2 ? "FleetSync II" : "FleetSync", w}, (double)e.wallTime);
         }
         resexp::saveButton(x, "fleetsync", saveNote, "svfsync");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##chvfsync", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(160.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Fleet")); ImGui::TableSetupColumn(tr("Unit")); ImGui::TableSetupColumn(tr("Type")); ImGui::TableSetupColumn(tr("Raw words"), ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn(tr("Fleet")); ImGui::TableSetupColumn(tr("Unit")); ImGui::TableSetupColumn(tr("Type")); ImGui::TableSetupColumn(tr("Raw words"), ImGuiTableColumnFlags_WidthStretch);
     tablew::headersRow();
     for (const dect2::ChvFsyncEvent& e : t.fsync) {
         ImGui::TableNextRow();
