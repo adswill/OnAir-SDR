@@ -18,7 +18,7 @@
 #include "../general/general_panels.h"
 #include "bookmarks_logic.h"
 #include "memory_groups.h"
-#include "../scan/scan_plan.h"
+#include "../scan/scan_marks.h"
 
 namespace {
 
@@ -152,13 +152,17 @@ void regroup(MemoryBank& b, const std::string& from, const std::string& to) {
     saveFolds();
     memoryChanged();
 }
+// with the lockout and the priority, as the Scan bar keeps them, and the id its saved settings come with
+ScanSeed seedOf(const Memory& m) {
+    ScanSeed s{(double)m.freqHz / 1e6, m.mode, m.name, m.dwellSec};
+    scanmarks::read(m, s.lockout, s.priority);
+    s.memory = m.id;
+    return s;
+}
 std::vector<ScanSeed> groupSeeds(const MemoryBank& b, const std::string& group) {
     std::vector<ScanSeed> list;
     for (size_t i : memgroups::scanMembers(b, group, [](const std::string& k) { return memoryModeIndex(k) >= 0; })) {
-        const Memory& m = b.all()[i];
-        scanplan::Row r;
-        scanplan::readRow(m.options, r);   // the lockout and the priority, as the Scan bar keeps them
-        list.push_back({(double)m.freqHz / 1e6, m.mode, m.name, m.dwellSec, r.priority, r.lockout, m.id});
+        list.push_back(seedOf(b.all()[i]));
     }
     return list;
 }
@@ -384,7 +388,7 @@ void importExport(MemoryBank& b) {
 // each mode's lock / SNR telemetry, so nothing is repeated here
 std::vector<ScanSeed> seedsOf(const MemoryBank& b) {
     std::vector<ScanSeed> list;
-    for (const Memory& m : b.all()) if (m.scan && !m.mode.empty() && memoryModeIndex(m.mode) >= 0) list.push_back({(double)m.freqHz / 1e6, m.mode, m.name, m.dwellSec});
+    for (const Memory& m : b.all()) if (m.scan && !m.mode.empty() && memoryModeIndex(m.mode) >= 0) list.push_back(seedOf(m));
     return list;
 }
 

@@ -12,6 +12,7 @@
 #include "dect2/results/results_io.h"
 #include "dect2/common/timecompat.h"
 #include "scan_list.h"
+#include "scan_marks.h"
 #include "scan_view.h"
 #include "dect2/engine/retired_modes.h"
 #include "dect2/common/u8file.h"
@@ -195,6 +196,19 @@ void startScan(App& a) {
     else S.msg = tr("the list has nothing to scan (empty, or every entry locked out)");
 }
 
+// a tick or a lockout is kept in the memory the row came from, or the next Start scan would forget it
+void keepMarks(int row) {
+    if (S.m.useBand || row < 0 || row >= (int)S.m.list.size()) return;
+    const Entry& e = S.m.list[(size_t)row];
+    if (e.memory && scanmarks::write(memoryBank(), e.memory, e.lockout, e.priority)) memoryChanged();
+}
+void lockoutNow(App& a) {
+    const int row = S.m.target().entry;
+    const bool more = S.m.lockout(glfwGetTime());
+    keepMarks(row);
+    if (more) tuneTo(a, S.m.target());
+}
+
 // ---------------------------------------------------------------- window
 void listTable() {
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
@@ -216,9 +230,12 @@ void listTable() {
         ImGui::TableNextColumn(); ImGui::TextUnformatted(modeName(e.mode));
         ImGui::TableNextColumn(); ImGui::TextUnformatted(e.name.c_str());
         ImGui::TableNextColumn();
-        if (ImGui::Checkbox("##p", &e.priority) && e.priority) for (int k = 0; k < (int)S.m.list.size(); k++) if (k != i) S.m.list[(size_t)k].priority = false;
+        if (ImGui::Checkbox("##p", &e.priority)) {
+            if (e.priority) for (int k = 0; k < (int)S.m.list.size(); k++) if (k != i) S.m.list[(size_t)k].priority = false;
+            keepMarks(i);
+        }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Checked every %.0f s, also while another channel holds (one priority entry)"), S.m.prioritySec);
-        ImGui::TableNextColumn(); ImGui::Checkbox("##l", &e.lockout);
+        ImGui::TableNextColumn(); if (ImGui::Checkbox("##l", &e.lockout)) keepMarks(i);
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -290,7 +307,7 @@ void memoryScanTab(App& a) {
         if (ImGui::Button(tr("Skip"))) { closeHit(glfwGetTime()); if (S.m.skip(glfwGetTime())) tuneTo(a, S.m.target()); }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Move on to the next channel now"));
         ImGui::SameLine();
-        if (ImGui::Button(tr("Lockout"))) { closeHit(glfwGetTime()); if (S.m.lockout(glfwGetTime())) tuneTo(a, S.m.target()); S.dirty = true; }
+        if (ImGui::Button(tr("Lockout"))) { closeHit(glfwGetTime()); lockoutNow(a); S.dirty = true; }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Skip this channel from now on"));
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -384,6 +401,6 @@ void scannerControl(App& a, int what) {
     closeHit(now);
     if (what == 0) S.m.stop();
     else if (what == 1) { if (S.m.skip(now)) tuneTo(a, S.m.target()); }
-    else if (what == 2) { if (S.m.lockout(now)) tuneTo(a, S.m.target()); }
+    else if (what == 2) lockoutNow(a);
 }
 const std::vector<std::pair<double, double>>& scannerSkipList() { load(); return S.m.skipHz; }
