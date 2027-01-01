@@ -102,7 +102,39 @@ static double run(const char* name, int mode, double snr, double cfo, double max
     return doneAt;
 }
 
+// While an FM station is received nothing is cleaned for the AM receiver; an AM station on the same input afterwards is still found
+static void idleAmCleaner() {
+    const double rate = 2e6;
+    SynthConfig sc;
+    sc.mode = 23; sc.snrDb = 20;
+    std::unique_ptr<ModeSynth> fm = makeHdrSynth(sc, rate);
+    sc.modeOpt[0] = 1;
+    std::unique_ptr<ModeSynth> am = makeHdrSynth(sc, rate);
+    HdrReceiver rx;
+    rx.configure(rate);
+    std::vector<cf32> buf(20000);
+    HdrTelemetry t;
+    auto go = [&](ModeSynth& s, double maxSec, auto until) {
+        for (double sec = 0; sec < maxSec; sec += (double)buf.size() / rate) {
+            s.generate(buf.data(), buf.size());
+            rx.feed(buf.data(), buf.size());
+            rx.telemetry(t, 0);
+            if (until()) return true;
+        }
+        return false;
+    };
+    CHECK(go(*fm, 15, [&] { return t.band == 1 && t.blocksOk > 0; }), "FM station not found");
+    const uint64_t before = rx.amCleanedSamples();
+    CHECK(before > 0, "nothing was cleaned during the search");
+    go(*fm, 2, [] { return false; });
+    CHECK(rx.amCleanedSamples() == before, "%llu samples cleaned for the AM receiver while FM is received", (unsigned long long)(rx.amCleanedSamples() - before));
+    const uint64_t fmFrames = t.blocksOk;
+    CHECK(go(*am, 40, [&] { return t.band == 2 && t.blocksOk > fmFrames; }), "the AM station after the FM one was not found (band %d)", t.band);
+    CHECK(rx.amCleanedSamples() > before, "the AM signal was not cleaned");
+}
+
 int main() {
+    idleAmCleaner();
     run("FM MP1, 15 dB, +1 kHz", 0, 15, 1000, 30);
     run("FM MP1, 15 dB, -1 kHz", 0, 15, -1000, 30);
     run("AM MA1, 15 dB, +1 kHz", 1, 15, 1000, 40);
