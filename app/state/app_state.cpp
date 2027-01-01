@@ -55,7 +55,7 @@ static void nameSynth(App& a) { if (!a.devices.empty() && a.devices[0].kind == D
 // The scan tab starts on the channel raster of the TV mode (its first preset): an ATSC or ISDB-T scan on the 8 MHz DVB centres
 // misses every channel, and the 6 MHz modes would be measured with the 8 MHz width
 static void scanRaster(App& a, int f) {
-    static int raster = 0;   // what scanCfg holds now: 0 DVB (the ScanConfig defaults), 1 the 6 MHz US raster, 2 ISDB-T, 3 DTMB
+    int& raster = a.scanRaster;
     const int r = f == 0 ? 0 : f == 1 || f == 3 ? 1 : f == 4 ? 2 : f == 7 || f == 901 ? 3 : -1;   // 901 CMMB: the same raster as DTMB
     if (r < 0 || r == raster) return;
     raster = r; a.scanPreset = 0;

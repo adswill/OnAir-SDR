@@ -62,6 +62,12 @@ void receiversSelfTest(App& a) {
     check(dect2::VoiceInversionConfig::global().get().on, "nor its voice inversion");
     p.setB("vi.accepted", false); p.setB("vi.5.on", false);
     a.family = fam;
+
+    // both receivers go to ATSC: both scan its 6 MHz channels
+    for (int f : {0, 1}) { setFamilyFlags(a, f); setFamilyFlags(b, f); }
+    check(a.scanCfg.stepMHz == 6 && a.scanCfg.startMHz == 473, "ATSC: RX 1 scans the 6 MHz raster");
+    check(b.scanCfg.stepMHz == 6 && b.scanCfg.startMHz == 473, "ATSC: RX 2 too");
+    setFamilyFlags(a, fam); setFamilyFlags(b, 23);
 }
 }  // namespace
 

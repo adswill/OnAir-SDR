@@ -650,6 +650,7 @@ struct App {
     Scanner scanner;
     ScanConfig scanCfg;
     int scanPreset = 0;
+    int scanRaster = 0;   // the channel raster scanCfg holds now: 0 DVB (the ScanConfig defaults), 1 the 6 MHz US raster, 2 ISDB-T, 3 DTMB
     std::vector<VfoRow> vfoRows;   // multi-VFO channels (vfo_ui.cpp; saved as vfoRows)
     bool vfoPanel = false, vfoArm = false;   // the channel list is open; the next click on the spectrum or waterfall adds a channel
     std::string bandPlan;     // the active band plan (bandplan_ui.cpp): empty = automatic from the language and region, "none" = the built-in ranges
