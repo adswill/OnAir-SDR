@@ -5,6 +5,7 @@
 // map), the weather fax picture (zoom, pan, slant, save as PNG) and a tuning aid (the audio spectrum with the tones each service expects).
 #include "dect2/common/incognito.h"
 #include "dect2/common/time_fmt.h"
+#include "dect2/export/exporters.h"
 #include "app.h"
 #include "ui/ui_common.h"
 #include "../ui/typography.h"
@@ -427,7 +428,7 @@ std::string dscCsv(const std::vector<DscCall>& calls) {
         if (c.hasTime) snprintf(tm, sizeof tm, "%02d:%02d", c.utcHour, c.utcMin);
         std::string sy;
         for (size_t i = 0; i < c.symbols.size(); i++) { char q[8]; snprintf(q, sizeof q, "%s%d", i ? " " : "", c.symbols[i]); sy += q; }
-        o += csvCell(utcText(c.rxTime)) + "," + (c.vhf ? "VHF" : "MF/HF") + "," + csvCell(c.kind) + "," + csvCell(c.categoryName) + "," + csvCell(c.fromMmsi) + "," + csvCell(dect2::marine::ShipDb::global().name(c.fromMmsi)) + "," + csvCell(c.fromCountry) + "," +
+        o += (c.rxTime > 0 ? dect2::xport::isoUtc((double)c.rxTime) : std::string()) + "," + (c.vhf ? "VHF" : "MF/HF") + "," + csvCell(c.kind) + "," + csvCell(c.categoryName) + "," + csvCell(c.fromMmsi) + "," + csvCell(dect2::marine::ShipDb::global().name(c.fromMmsi)) + "," + csvCell(c.fromCountry) + "," +
              csvCell(c.to) + "," + csvCell(dect2::marine::ShipDb::global().name(c.to)) + "," + csvCell(c.toCountry) + "," + csvCell(c.distressMmsi) + "," + csvCell(c.natureName) + "," + pos + "," + tm + "," + csvCell(c.telecmdText) + "," +
              csvCell(c.freqRx) + "," + csvCell(c.freqTx) + "," + std::to_string(c.eos) + "," + (c.eccOk ? "ok" : "bad") + "," + std::to_string(c.erasures) + "," + std::to_string(c.repaired) + "," + csvCell(sy) + "," + hzText(c.freqHz) + "\n";
     }
@@ -566,7 +567,7 @@ void dscView(App& a) {
     const ImGuiTableFlags fl = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Resizable;
     if (ImGui::BeginTable("##dsc_t", 8, fl, ImVec2(0, ImGui::GetContentRegionAvail().y))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("UTC");
+        ImGui::TableSetupColumn(dect2::timefmt::headTime());
         ImGui::TableSetupColumn(tr("Frequency"), ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("88888.8 kHz").x);
         ImGui::TableSetupColumn(tr("Call"));
         ImGui::TableSetupColumn(tr("Category"));

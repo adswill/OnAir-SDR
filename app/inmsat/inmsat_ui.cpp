@@ -230,7 +230,7 @@ void messagesView(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled(tr("%zu ACARS / ADS-C, %zu Inmarsat-C"), t.messages.size(), t.egc.size());
     if (!ImGui::BeginTable("##inmmsg", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("UTC"); ImGui::TableSetupColumn(tr("Kind")); ImGui::TableSetupColumn(tr("Aircraft / area")); ImGui::TableSetupColumn(tr("Label")); ImGui::TableSetupColumn(tr("Rate"));
+    ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn(tr("Kind")); ImGui::TableSetupColumn(tr("Aircraft / area")); ImGui::TableSetupColumn(tr("Label")); ImGui::TableSetupColumn(tr("Rate"));
     ImGui::TableSetupColumn(tr("Text"), ImGuiTableColumnFlags_WidthStretch);
     tablew::headersRow();
     ImGui::PushFont(a.mono, 0);
@@ -249,7 +249,7 @@ void messagesView(App& a) {
     for (const auto& e : t.egc) {
         if (!contains(e.serviceText + " " + e.text + " " + e.navarea + " " + e.subject, S.filter)) continue;
         ImGui::TableNextRow();
-        ImGui::TableNextColumn(); ImGui::TextDisabled("%s", e.rxTime.c_str());
+        ImGui::TableNextColumn(); ImGui::TextDisabled("%s", e.rxUnix > 0 ? dect2::timefmt::clock(e.rxUnix).c_str() : e.rxTime.c_str());
         ImGui::TableNextColumn(); ImGui::TextUnformatted(e.kind == 1 ? "SafetyNET" : e.kind == 2 ? "FleetNET" : "Inmarsat-C");
         ImGui::TableNextColumn(); ImGui::Text("%s", e.navarea.c_str());
         ImGui::TableNextColumn(); ImGui::Text("%s", e.ident.c_str());
