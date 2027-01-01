@@ -39,3 +39,18 @@ if grep -qx -- '--consume-app-password' "$state/args"; then exit 1; fi
 printf '%0129d' 0 > "$pending"
 if consume; then exit 1; fi
 test -s "$pending"
+
+# onair-firstboot hands over only a password the server accepts: its password part, run on a temporary state directory.
+sed -n '/^# password of the web page/,/^# the console shows/p' "$here/../../packaging/pi-image/onair-firstboot" > "$state/firstboot"
+command -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256; }
+first() {
+    rm -f "$state/password.applied" "$pending" "$state/onair-password.txt"
+    (STATE=$state; BOOTDIR=$state; h=onair; p=8073; want=$1; log() { :; }; get() { printf "%s" "$want"; }; . "$state/firstboot")
+}
+first 'good password'
+test "$(cat "$pending")" = 'good password'
+for bad in short "$(printf 'tab\there tab')" "$(printf '%0129d' 0)"; do
+    first "$bad"   # a password is made instead, so the page is never left without one
+    test -s "$state/onair-password.txt"
+    test "$(cat "$pending")" != "$bad"
+done
