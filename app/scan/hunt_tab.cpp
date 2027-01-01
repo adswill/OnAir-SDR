@@ -14,7 +14,6 @@
 #include "../ui/view_switch.h"
 #include "dect2/fastscan/hunt_ui.h"
 #include "dect2/scan/pseudo_spectrum.h"
-#include "dect2/scan/radio_pool.h"
 #include "imgui.h"
 #include <GLFW/glfw3.h>
 #include <algorithm>
@@ -396,25 +395,22 @@ void catchCard(App& a, const huntrun::HuntView& v, const huntvm::CatchCard& cc) 
 
 void radiosMini(App& a, const huntrun::HuntView& v, const huntvm::CatchCard& cc) {
     kit::sectionHeader(tr("Radios"));
-    dect2::scan::RadioPool pool;
+    // what each radio really does here: one sweeps, the receiver's own radio opens what was found when another one sweeps
+    bool any = false;
     for (int i = 0; i < (int)a.devices.size(); i++) {
         const auto& d = a.devices[i];
-        if (!d.isRadio()) continue;
-        dect2::scan::RadioCaps c; c.bandwidthHz = d.maxRateHz; c.loHz = 1e3; c.hiHz = 6e9;
-        pool.addRadio(i, c);
-    }
-    if (pool.radios().empty()) { ImGui::TextDisabled("%s", tr("No radio")); return; }
-    for (const dect2::scan::Radio& r : pool.radios()) {
-        const auto& d = a.devices[r.id];
-        const bool mine = r.id == a.devIdx;
+        if (!d.isRadio() || !d.canReceive) continue;
+        any = true;
+        const bool mine = i == v.sweepDev;
         const ImVec2 p = ImGui::GetCursorScreenPos();
         ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(p.x + kit::px(4), p.y + ImGui::GetTextLineHeight() * 0.5f), kit::px(3.5f), col(mine && v.active ? kit::tokens().accent : kit::tokens().ok));
         ImGui::Dummy(ImVec2(kit::px(12), ImGui::GetTextLineHeight())); ImGui::SameLine(0, 0);
         ImGui::TextUnformatted(d.name.c_str());
-        const char* role = r.role == dect2::scan::RadioRole::Scan ? tr("Scan") : r.role == dect2::scan::RadioRole::Listen ? tr("Listen") : r.role == dect2::scan::RadioRole::Decode ? tr("Decode") : tr("Off");
-        ImGui::SameLine(0, kit::px(8)); ImGui::PushStyleColor(ImGuiCol_Button, kit::tokens().bg2); ImGui::SmallButton(role); ImGui::PopStyleColor();
+        const char* role = mine ? tr("Scan") : i == a.devIdx ? tr("Listen") : "";
+        if (*role) { ImGui::SameLine(0, kit::px(8)); ImGui::TextDisabled("%s", role); }
         if (mine && v.active) { ImGui::SameLine(0, kit::px(8)); ImGui::TextDisabled("%s", cc.showSignal ? huntvm::mhzText(v.freqHz, 3).c_str() : tr(cc.word)); }
     }
+    if (!any) ImGui::TextDisabled("%s", tr("No radio"));
 }
 
 void thisHunt(const huntrun::HuntView& v) {

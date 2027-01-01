@@ -247,6 +247,7 @@ HuntView view(const App& a) {
     v.hasRadio = false;   // any radio plugged in: Start picks one when none is chosen yet
     for (const auto& d : a.devices) if (d.isRadio()) { v.hasRadio = true; break; }
     v.active = S.active.load();
+    v.sweepDev = sweepIdx(a);
     v.state = v.active ? S.ho.state() : Handoff::Idle;
     v.freqHz = S.ho.freqHz(); v.mode = S.ho.mode();
     v.hangSec = S.ho.hangSec; v.hangEnd = S.hangEnd; v.held = S.held;

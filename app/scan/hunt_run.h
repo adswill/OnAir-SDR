@@ -26,6 +26,7 @@ struct HuntView {   // what the Hunt tab draws (one copy per frame; book and spu
     double freqHz = 0, hangSec = 1.5, hangEnd = 0, hopsPerSec = 0, elapsedSec = 0;
     std::string mode, note;
     int passes = 0, spursSkipped = 0;
+    int sweepDev = -1;                 // the radio the hunt sweeps with (index in App::devices)
     std::vector<dect2::fastscan::FreqRange> ranges;
     const huntvm::FoundBook* book = nullptr;
     const dect2::scan::SpurDb* spurs = nullptr;
