@@ -48,6 +48,23 @@ double ceilingMhzPerSec(const RadioProfile& r, double dwellSec) {
     return r.rateHz * r.usableFrac / 1e6 / hop;
 }
 
+void setPriorityHops(FastPlan& p, const std::vector<FreqRange>& priority, int every) {
+    std::vector<int> prio;
+    for (size_t i = 0; i < p.hops.size(); i++) {
+        Hop& h = p.hops[i];
+        h.priority = false;
+        for (const auto& q : priority) if (h.hiHz >= q.loHz && h.loHz <= q.hiHz) h.priority = true;
+        if (h.priority) prio.push_back((int)i);
+    }
+    p.order.clear();
+    size_t pi = 0;
+    int sinceP = 0;
+    for (size_t i = 0; i < p.hops.size(); i++) {
+        p.order.push_back((int)i);
+        if (!prio.empty() && every > 0 && ++sinceP >= every) { p.order.push_back(prio[pi++ % prio.size()]); sinceP = 0; }
+    }
+}
+
 FastPlan planFast(const FastPlanConfig& c, const RadioProfile& r) {
     FastPlan p;
     p.rateHz = r.rateHz;
@@ -96,7 +113,6 @@ FastPlan planFast(const FastPlanConfig& c, const RadioProfile& r) {
             bool whole = false;
             for (const auto& e : c.exclusions) if (h.loHz >= e.loHz && h.hiHz <= e.hiHz) whole = true;
             if (whole) return;
-            for (const auto& q : c.priority) if (h.hiHz >= q.loHz && h.loHz <= q.hiHz) h.priority = true;
             p.hops.push_back(h);
         };
         const size_t adv = std::max<size_t>(1, p.binsPerHop - p.overlapBins);
@@ -110,14 +126,7 @@ FastPlan planFast(const FastPlanConfig& c, const RadioProfile& r) {
         }
     }
     std::sort(p.hops.begin(), p.hops.end(), [](const Hop& a, const Hop& b) { return a.firstBin < b.firstBin; });
-    std::vector<int> prio;
-    for (size_t i = 0; i < p.hops.size(); i++) if (p.hops[i].priority) prio.push_back((int)i);
-    size_t pi = 0;
-    int sinceP = 0;
-    for (size_t i = 0; i < p.hops.size(); i++) {
-        p.order.push_back((int)i);
-        if (!prio.empty() && c.priorityEvery > 0 && ++sinceP >= c.priorityEvery) { p.order.push_back(prio[pi++ % prio.size()]); sinceP = 0; }
-    }
+    setPriorityHops(p, c.priority, c.priorityEvery);
     const double per = p.settleSec + (double)p.samplesPerHop / r.rateHz;
     p.passSec = per * (double)p.order.size();
     for (const Hop& h : p.hops) {

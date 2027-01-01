@@ -8,6 +8,7 @@
 #include "dect2/fastscan/radio_caps.h"
 #include "dect2/sweep/settle_gate.h"
 #include "dect2/source/lime_recal.h"
+#include "../../app/scan/mhz_list.h"
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -227,6 +228,22 @@ static void testBladeQuickTuneTable() {
     CHECK(quickTuneCentres(2400e6, 2480e6, 0).size() == 1 && quickTuneCentres(2400e6, 2400e6, 20e6).size() == 1);
 }
 
+// removing a priority band frees its hop again, and the Prio button's list finds and drops one frequency
+static void testPriorityRemoval() {
+    FastPlanConfig c;
+    c.bands = {{100e6, 200e6}};
+    c.priority = {{150e6, 150.01e6}};
+    FastPlan p = planFast(c, radioProfile("rtlsdr"));
+    CHECK(p.order.size() > p.hops.size());
+    setPriorityHops(p, {}, c.priorityEvery);
+    CHECK(p.order.size() == p.hops.size());
+    for (const Hop& h : p.hops) CHECK(!h.priority);
+    CHECK(mhzlist::contains("145.500000, 446.006250", 446.0063));
+    CHECK(!mhzlist::contains("145.500000", 145.51));
+    CHECK(mhzlist::without("145.500000, 446.006250, 433.000000", 446.00625) == "145.500000, 433.000000");
+    CHECK(mhzlist::without("145.500000", 145.5).empty());
+}
+
 int main() {
     testLimeNoCalPerHop();
     testCaps();
@@ -234,6 +251,7 @@ int main() {
     testPlanOverlap();
     testDirectSampling();
     testRevisit();
+    testPriorityRemoval();
     testSweepBlocks();
     testRtlScanModeBlocks();
     testBladeQuickTuneTable();

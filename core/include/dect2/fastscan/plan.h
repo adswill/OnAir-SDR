@@ -73,6 +73,8 @@ struct FastPlan {
     long binOf(double hz) const;         // -1 outside
 };
 FastPlan planFast(const FastPlanConfig& c, const RadioProfile& r);
+// marks the hops the priority bands touch and rebuilds the order (planFast does this; a running scan again when the bands change)
+void setPriorityHops(FastPlan& p, const std::vector<FreqRange>& priority, int every);
 
 // Smart revisit: the order of one cycle in which hop i appears weight[i] times, spread evenly (busy hops every few ms, quiet ones once). weight < 1 counts
 // as 1. Every hop appears at least once, so the whole range is still covered.

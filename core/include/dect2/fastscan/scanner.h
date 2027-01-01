@@ -102,6 +102,7 @@ public:
     std::vector<Hit> hitsSnapshot() const;
     void setFilters(std::vector<FreqRange> excluded, std::vector<double> locked, std::vector<double> priority);
     void removeHit(uint64_t id);
+    void setPriorityBands(std::vector<FreqRange> priority);   // the hops visited more often, from the next pass on
     std::vector<HitLabel> labels() const;    // thread-safe
     SpectrumView snapshot() const;           // copy of the pseudo-spectrum
     ScanStats stats() const;
@@ -116,6 +117,8 @@ private:
     FastScanConfig cfg_;
     RadioProfile prof_;
     FastPlan plan_;
+    std::vector<FreqRange> prioNew_;      // waiting for the end of the pass (under m_)
+    bool prioChanged_ = false;
     DynamicFloor floor_;
     HopCalibration cal_;
     HitTracker tracker_;

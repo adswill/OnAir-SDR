@@ -16,6 +16,7 @@
 #include "../ui/ui_common.h"
 #include "fast_scan_ui.h"
 #include "hunt_run.h"
+#include "mhz_list.h"
 #include "scan_plan.h"
 #include <algorithm>
 #include <atomic>
@@ -147,6 +148,13 @@ void pushFilters() {
     std::vector<double> lk, pr;
     filters(lk, pr);
     S.sc->setFilters(parseRanges(S.prof.exclusions), lk, pr);
+}
+// the typed priority bands and the Prio buttons: also which hops the running scan visits more often
+void pushPriorityHops() {
+    if (!S.sc || !S.ready) return;
+    std::vector<FreqRange> p = parseRanges(S.prof.priorityBands);
+    for (const FreqRange& r : parseRanges(S.prioText)) p.push_back(r);
+    S.sc->setPriorityBands(std::move(p));
 }
 
 std::string floorPath(const FastScanConfig& c) {
@@ -445,7 +453,7 @@ void controls(App& a) {
     if (ImGui::SmallButton(tr("Reset traces")) && S.sc && S.ready) S.sc->resetTraces();
     ImGui::TreePop();
     }
-    if (ch) { fromBuffers(); S.prof.stepKhz = std::max(0.5, S.prof.stepKhz); S.prof.dwellMs = std::max(0.5, S.prof.dwellMs); saveState(); if (run) pushFilters(); }
+    if (ch) { fromBuffers(); S.prof.stepKhz = std::max(0.5, S.prof.stepKhz); S.prof.dwellMs = std::max(0.5, S.prof.dwellMs); saveState(); if (run) { pushFilters(); pushPriorityHops(); } }
     if (!S.msg.empty()) ImGui::TextColored(pal::warnAmber(), "%s", S.msg.c_str());
     if (run && S.ready && S.sc) {
         const ScanStats st = S.sc->stats();
@@ -554,6 +562,11 @@ void body(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled("%s", tr("locked: "));
     ImGui::SameLine(); ImGui::TextDisabled("%s", S.lockedText.empty() ? "-" : S.lockedText.c_str());
     if (!S.lockedText.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Clear lockout list"))) { S.lockedText.clear(); saveState(); pushFilters(); } }
+    if (!S.prioText.empty()) {
+        ImGui::TextDisabled("%s", tr("priority: "));
+        ImGui::SameLine(); ImGui::TextDisabled("%s", S.prioText.c_str());
+        ImGui::SameLine(); if (ImGui::SmallButton(tr("Clear priority list"))) { S.prioText.clear(); saveState(); pushFilters(); pushPriorityHops(); }
+    }
     uint64_t save = 0, lock = 0, prio = 0, rem = 0, tune = 0;
     if (ImGui::BeginTable("##fshits", 12, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit, ImVec2(0, std::max(120.f * gUi, ImGui::GetContentRegionAvail().y)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -600,7 +613,10 @@ void body(App& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Add to the memory table (group Fast scan) with the guessed mode"));
             ImGui::SameLine(); if (ImGui::SmallButton(tr("Lock"))) lock = h.id;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Lockout: ignore this frequency from now on"));
+            const bool isPrio = mhzlist::contains(S.prioText, h.freqHz / 1e6);
+            if (isPrio) ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.55f));
             ImGui::SameLine(); if (ImGui::SmallButton(tr("Prio"))) prio = h.id;
+            if (isPrio) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Priority: its hop is visited more often"));
             ImGui::SameLine(); if (ImGui::SmallButton("x")) rem = h.id;
             ImGui::PopID();
@@ -620,7 +636,11 @@ void body(App& a) {
         if (h.id == tune) tuneTo(a, h.freqHz);
         if (h.id == save) saveToMemory(h);
         if (h.id == lock) { S.lockedText = pointText(S.lockedText, h.freqHz / 1e6); saveState(); pushFilters(); if (S.sc) S.sc->removeHit(h.id); }
-        if (h.id == prio) { S.prioText = pointText(S.prioText, h.freqHz / 1e6); saveState(); pushFilters(); }
+        if (h.id == prio) {   // a second press takes it off the list again
+            const double mhz = h.freqHz / 1e6;
+            S.prioText = mhzlist::contains(S.prioText, mhz) ? mhzlist::without(S.prioText, mhz) : pointText(S.prioText, mhz);
+            saveState(); pushFilters(); pushPriorityHops();
+        }
         if (h.id == rem && S.sc) S.sc->removeHit(h.id);
     }
 }
