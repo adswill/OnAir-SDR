@@ -394,27 +394,59 @@ struct Receiver::Impl {
         hold = w + kStf + 2 * kSym;
     }
 
-    void feedOne(cf32 x) {
-        h.push_back(x);
-        y.push_back(cf32(0, 0));
-        const int64_t m = n++;
-        if (m >= 15) {
-            const int64_t i = m - 15;
-            std::complex<double> a(0, 0);
+    static constexpr size_t kBlock = 256;
+
+    // The correlation and a screen of the metric for a whole block at once, then the decisions sample by sample. The screen only rules out windows
+    // whose |D| cannot reach 0.7 * 6/7 of E; the others are judged by metric().
+    void block(const cf32* x, size_t cnt) {
+        const size_t old = h.size();
+        for (size_t i = 0; i < cnt; i++) {
+            const float re = x[i].real(), im = x[i].imag();
+            h.push_back(std::isfinite(re) && std::isfinite(im) ? x[i] : cf32(0, 0));
+        }
+        y.resize(h.size(), cf32(0, 0));
+        const size_t first = old >= 15 ? old - 15 : 0, end = h.size() >= 15 ? h.size() - 15 : 0, ny = end - first;
+        if (ny) {
+            float xr[kBlock + 15], xi[kBlock + 15], yr[kBlock] = {}, yi[kBlock] = {};
+            for (size_t i = 0; i < ny + 15; i++) { xr[i] = h[first + i].real(); xi[i] = h[first + i].imag(); }
             const auto& S = stfBase();
-            for (int j = 0; j < 16; j++) a += std::complex<double>(at(i + j)) * std::conj(std::complex<double>(S[(size_t)j]));
-            y[(size_t)(i - base)] = cf32((float)a.real(), (float)a.imag());
+            for (int j = 0; j < 16; j++) {
+                const float sr = S[(size_t)j].real(), si = S[(size_t)j].imag();
+                for (size_t i = 0; i < ny; i++) { yr[i] += xr[i + (size_t)j] * sr + xi[i + (size_t)j] * si; yi[i] += xi[i + (size_t)j] * sr - xr[i + (size_t)j] * si; }
+            }
+            for (size_t i = 0; i < ny; i++) y[first + i] = cf32(yr[i], yi[i]);
         }
-        // a window can be judged when its last y is known
-        const int64_t w = m - 15 - 6 * 16;
-        if (w < base || w < hold) return;
-        std::complex<double> D; double rho;
-        const double M = metric(w, D, rho);
-        if (M > 0.7 && rho > 0.45) {
-            if (cand < 0 || M > candM) { if (cand < 0) nSync++; cand = w; candM = M; }
+        // windows whose last y is new: they start 96 samples before it
+        uint8_t maybe[kBlock] = {};
+        const size_t w0 = first >= 96 ? first - 96 : 0, nw = end >= 96 ? end - 96 - w0 : 0;
+        if (nw) {
+            float yr[kBlock + 96], yi[kBlock + 96], E[kBlock] = {}, Dr[kBlock] = {}, Di[kBlock] = {};
+            for (size_t i = 0; i < nw + 96; i++) { yr[i] = y[w0 + i].real(); yi[i] = y[w0 + i].imag(); }
+            for (int k = 0; k < 7; k++) {
+                const float* ar = yr + 16 * k; const float* ai = yi + 16 * k;
+                for (size_t i = 0; i < nw; i++) E[i] += ar[i] * ar[i] + ai[i] * ai[i];
+                if (!k) continue;
+                const float* br = ar - 16; const float* bi = ai - 16;
+                const float c = (float)(kCover[k] * kCover[k - 1]);
+                for (size_t i = 0; i < nw; i++) { Dr[i] += c * (ar[i] * br[i] + ai[i] * bi[i]); Di[i] += c * (ai[i] * br[i] - ar[i] * bi[i]); }
+            }
+            for (size_t i = 0; i < nw; i++) maybe[i] = (double)Dr[i] * Dr[i] + (double)Di[i] * Di[i] > 0.359 * (double)E[i] * E[i];
         }
-        // decide when the candidate is 12 samples behind and the PCC symbols are in
-        if (cand >= 0 && w > cand + 12 && n >= cand + kStf + 4 * kSym + 4) { const int64_t c = cand; cand = -1; candM = 0; if (c >= hold) process(c); }
+        for (size_t s = 0; s < cnt; s++) {
+            const int64_t m = n++;
+            // a window can be judged when its last y is known
+            const int64_t w = m - 15 - 6 * 16;
+            if (w < base || w < hold) continue;
+            if (maybe[(size_t)(w - base) - w0]) {
+                std::complex<double> D; double rho;
+                const double M = metric(w, D, rho);
+                if (M > 0.7 && rho > 0.45) {
+                    if (cand < 0 || M > candM) { if (cand < 0) nSync++; cand = w; candM = M; }
+                }
+            }
+            // decide when the candidate is 12 samples behind and the PCC symbols are in
+            if (cand >= 0 && w > cand + 12 && n >= cand + kStf + 4 * kSym + 4) { const int64_t c = cand; cand = -1; candM = 0; if (c >= hold) process(c); }
+        }
     }
 };
 
@@ -425,10 +457,7 @@ void Receiver::reset() { Impl& m = *p_; m.h.clear(); m.y.clear(); m.base = m.n =
 uint64_t Receiver::syncs() const { return p_->nSync; }
 void Receiver::feed(const cf32* x, size_t cnt) {
     Impl& m = *p_;
-    for (size_t i = 0; i < cnt; i++) {
-        const float re = x[i].real(), im = x[i].imag();
-        m.feedOne(std::isfinite(re) && std::isfinite(im) ? x[i] : cf32(0, 0));
-    }
+    for (size_t i = 0; i < cnt; i += Impl::kBlock) m.block(x + i, std::min(Impl::kBlock, cnt - i));
     const int64_t keep = 4096;
     if (m.n - m.base > 4 * keep) { int64_t cut = m.n - keep - m.base; if (m.cand >= 0) cut = std::min(cut, m.cand - m.base - 16); if (cut > 0) { m.h.erase(m.h.begin(), m.h.begin() + (ptrdiff_t)cut); m.y.erase(m.y.begin(), m.y.begin() + (ptrdiff_t)cut); m.base += cut; } }
 }
