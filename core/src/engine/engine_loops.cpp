@@ -218,6 +218,13 @@ void Engine::analysisLoop() {
                 loadT_ = now; loadRx_ = tRx_; loadRxCpu_ = tRxCpu_; loadSamp_ = nSamp_; loadWait_ = wait;
             }
         }
+        // Another receiver asked for while running, without a restart (FM to AM on a radio that stays open, the P25 follower hopping to a Phase 2
+        // channel). Before the branches below, whatever mode runs: FM, DAB and ATSC never looked, so AM stayed silent until a restart (#1036)
+        if (stdReq_.load()) {
+            const int was = activeStd_.load();
+            autoSelect(rxTel_, false);
+            if (activeStd_.load() != was) placeReceiverAsPrimary(activeStd_.load());
+        }
         {
             RxTelemetry t;
             const bool dvbt = activeStd_.load() == 1;
@@ -330,11 +337,6 @@ void Engine::analysisLoop() {
                 }
             } else if (const int pm = pollMode(activeStd_.load(), t, modeSeq_); pm >= 0) {
                 if (pm == 1) { std::lock_guard<std::mutex> lk(rxMu_); publishRx(std::move(t)); }
-                if (stdReq_.load()) {   // another receiver asked for while running, without a restart (the P25 follower hopping to a Phase 2 channel)
-                    const int was = activeStd_.load();
-                    autoSelect(rxTel_, false);
-                    if (activeStd_.load() != was) placeReceiverAsPrimary(activeStd_.load());
-                }
             } else if (dvbt ? rxT_.telemetry(t, rxSeq) : rx_.telemetry(t, rxSeq)) {
                 rxSeq = t.seq;
                 if (dvbt) logDvbtEvents(t); else logRxEvents(t);

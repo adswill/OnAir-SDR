@@ -546,6 +546,7 @@ struct FakeSpy {
                                 message(c, 1, seq++, syncBody);
                             }
                             if (id == 101) asked = v;
+                            if (id == 102) dec = v;
                             if (id == 100) fmt = v;
                             if (id == 103) gainDb = v == UINT32_MAX ? 20 : v;
                         }
@@ -556,7 +557,7 @@ struct FakeSpy {
                     std::vector<unsigned char> body;
                     const double st = stationHz.load();
                     for (int i = 0; st > 0 && i < 1024; i++) {
-                        phase = std::remainder(phase + 2 * 3.14159265358979 * (st - asked) / 768000, 2 * 3.14159265358979);
+                        phase = std::remainder(phase + 2 * 3.14159265358979 * (st - asked) / (768000 >> dec), 2 * 3.14159265358979);
                         const double re = 0.5 * std::cos(phase), im = 0.5 * std::sin(phase);
                         for (double x : {re, im}) {
                             if (fmt == 2) { const int16_t v = (int16_t)std::lround(x * 32767); body.push_back((unsigned char)v); body.push_back((unsigned char)(v >> 8)); }
@@ -755,7 +756,8 @@ static void testSpyLongWave() {
 
 // #1036: FM and AM broadcast ask for different rates, and a radio slower than both gives the same one for both, so it stays open when the mode
 // changes. The AM receiver has to look where the radio is now, not where the rate FM asked for would have put it: it was silent until a restart.
-// The fake server sends a carrier at the radio's centre; the channel is put there, so its level tells whether the receiver looks at the right place.
+// And FM, DAB, ATSC and ISDB-T never looked whether another mode was asked for, so the AM receiver got no samples at all.
+// The fake server has a station on the dial: its level tells whether the receiver runs and looks at the right place.
 static void testSpyLiveModeChange() {
     FakeSpy srv;
     srv.hfPlus = true;
@@ -775,12 +777,12 @@ static void testSpyLiveModeChange() {
     g.setMuted(true); g.setDemod(GenAm); g.setWidthHz(9000); g.setSquelch(false, false, -100);
     TuneSettings am;
     am.centerHz = 1e6; am.sampleRate = rate; am.bandwidthMhz = 0.8 * rate / 1e6;
-    const ModeTuning* mt = modeTuning(57);
-    g.setChannelOffsetHz(tuneOffsetAt(*mt, am.sampleRate, am.bandwidthMhz * 1e6));
+    g.setChannelOffsetHz(0);   // the dial itself
     const auto level = [&] {   // the best level of the next second
         GeneralTelemetry t;
         double best = -200;
-        uint64_t seq = 0;
+        g.telemetry(t, 0);
+        uint64_t seq = t.seq;   // a report left from before the change does not count
         int n = 0;
         for (int i = 0; i < 100; i++) {
             if (g.telemetry(t, seq)) { seq = t.seq; n++; best = std::max(best, (double)t.levelDb); }
@@ -789,17 +791,18 @@ static void testSpyLiveModeChange() {
         printf("  receiver: %d reports, rate %.0f Hz, looks %+.0f Hz from the centre, level %.1f dBFS\n", n, t.rate, t.chanOffsetHz, best);
         return best;
     };
-    for (int round = 0; round < 2; round++) {   // the second time the receiver exists already, left where it was
+    struct { int std; const char* name; } const from[] = {{7, "FM"}, {7, "FM, again"}, {4, "DAB"}, {3, "ATSC"}, {5, "ATSC 3.0"}, {6, "ISDB-T"}};
+    for (const auto& w : from) {   // the second time the receiver exists already, left where it was
+        e.setStandard(w.std);
+        CHECK(e.retune(fm));
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         e.setStandard(57);
         std::this_thread::sleep_for(std::chrono::milliseconds(150));   // the analysis thread changes the mode before the retune arrives
         CHECK(e.retune(am));
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         const double lv = level();
-        printf("  live change from FM to AM, round %d: the carrier at %.1f dBFS\n", round + 1, lv);
+        printf("  live change from %s to AM: the carrier at %.1f dBFS\n", w.name, lv);
         CHECK(lv > -30);
-        e.setStandard(7);
-        CHECK(e.retune(fm));
     }
     e.stop();
     srv.stop();
@@ -820,7 +823,7 @@ static void testSpyStartedInAm() {
     g.setMuted(true); g.setDemod(GenAm); g.setWidthHz(9000); g.setSquelch(false, false, -100);
     TuneSettings am;
     am.centerHz = 1e6; am.sampleRate = d.maxRateHz; am.bandwidthMhz = 0.8 * d.maxRateHz / 1e6;
-    g.setChannelOffsetHz(tuneOffsetAt(*modeTuning(57), am.sampleRate, am.bandwidthMhz * 1e6));
+    g.setChannelOffsetHz(0);   // the dial itself
     CHECK(e.start(d, am, FileOptions()));
     GeneralTelemetry t;
     double best = -200;

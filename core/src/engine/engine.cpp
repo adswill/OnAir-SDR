@@ -933,7 +933,12 @@ void Engine::autoSelect(const RxTelemetry& t, bool tLocked) {
     const double now = nSamp_ / std::max(1.0, rate_.load());
     if (stdReq_.exchange(false)) {
         const int m = stdMode_.load();
-        if (m >= 1 && activeStd_ != activeStdFor(m)) {
+        if (m == 0 && activeStd_ > 1) {   // automatic DVB after another mode: it searches from DVB-T2 on
+            std::lock_guard<std::mutex> fl(secFeedMu_);
+            ensureReceiver(0, true); ensureReceiver(1, true);
+            activeStd_ = 0;
+            resetReceiver(0); resetReceiver(1);
+        } else if (m >= 1 && activeStd_ != activeStdFor(m)) {
             if (dmbSub_ >= 0) { player_.select(-1); dmbSub_ = -1; }   // leaving DAB: the DMB picture stops with it
             { std::lock_guard<std::mutex> fl(secFeedMu_); ensureReceiver(activeStdFor(m), true); }   // start() set up the mode it was started in only
             activeStd_ = activeStdFor(m);
