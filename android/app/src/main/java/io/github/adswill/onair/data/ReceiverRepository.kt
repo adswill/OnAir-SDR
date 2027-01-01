@@ -29,6 +29,7 @@ import io.github.adswill.onair.model.Tuning
 import io.github.adswill.onair.service.ReceiverService
 import io.github.adswill.onair.settings.Converter
 import io.github.adswill.onair.settings.Settings
+import io.github.adswill.onair.settings.sourceMoved
 import io.github.adswill.onair.settings.SettingsStore
 import io.github.adswill.onair.usb.RadioNative
 import io.github.adswill.onair.usb.pluto.PlutoNotice
@@ -488,9 +489,24 @@ class ReceiverRepository(private val ctx: Context, private val store: SettingsSt
         }
     }
 
-    /** Network endpoint changed (host or port typed): stored now, the capabilities are asked again. */
+    /** Network endpoint changed (host or port typed): stored now; a session on the old address stops, so it does not keep playing. */
     fun setEndpoint(kind: SourceKind, host: String, port: Int) {
+        val old = _settings.value
+        storeEndpoint(kind, host, port)
+        if (old.source == kind && sourceMoved(old, _settings.value, kind)) stop()
+    }
+
+    private fun storeEndpoint(kind: SourceKind, host: String, port: Int) =
         updateSettings { if (kind == SourceKind.SPYSERVER) it.copy(spyHost = host, spyPort = port) else it.copy(rtlHost = host, rtlPort = port) }
+
+    /** A saved network radio was picked. Another kind or address stops the session ([chooseSource]). */
+    fun useEndpoint(kind: SourceKind, host: String, port: Int) = switchSource(kind) { storeEndpoint(kind, host, port) }
+
+    /** [change] sets which radio [kind] means. */
+    fun switchSource(kind: SourceKind, change: () -> Unit) {
+        val old = _settings.value
+        change()
+        if (sourceMoved(old, _settings.value, kind)) chooseSource(kind) else refreshCaps()
     }
 
     fun refreshCaps() { scope.launch { refreshCaps(_settings.value) } }

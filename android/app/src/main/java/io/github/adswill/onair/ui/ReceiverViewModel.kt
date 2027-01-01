@@ -228,14 +228,10 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     fun useNetworkRadio(r: NetworkRadio) {
         if (r.kind == SourceKind.NETWORK) {   // a type of the core's network list (SDR++ server): the list holds it, the source is "network"
             val t = io.github.adswill.onair.netradio.NetRadioType.ofKey(r.netKey) ?: return
-            repo.radios.addNetworkRadio(io.github.adswill.onair.netradio.AddNetworkRadioForm(t, r.host, r.port.toString(), label = r.name))
-            if (settings.value.source != SourceKind.NETWORK) repo.chooseSource(SourceKind.NETWORK) else repo.refreshCaps()
+            repo.switchSource(SourceKind.NETWORK) { repo.radios.addNetworkRadio(io.github.adswill.onair.netradio.AddNetworkRadioForm(t, r.host, r.port.toString(), label = r.name)) }
             return
         }
-        val old = settings.value
-        val changedSpy = r.kind == SourceKind.SPYSERVER && (r.host != old.spyHost || r.port != old.spyPort)
-        repo.setEndpoint(r.kind, r.host, r.port)
-        if (old.source != r.kind || changedSpy) repo.chooseSource(r.kind) else repo.refreshCaps()
+        repo.useEndpoint(r.kind, r.host, r.port)
     }
     fun addNetworkRadio(r: NetworkRadio) = uiStore.update { u -> u.copy(networkRadios = u.networkRadios.filter { it.id != r.id } + r) }
     fun removeNetworkRadio(r: NetworkRadio) = uiStore.update { u -> u.copy(networkRadios = u.networkRadios.filter { it.id != r.id }) }
