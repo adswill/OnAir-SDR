@@ -1554,6 +1554,9 @@ void tab(App& a) {
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("clear"))) {
         a.engine.marine().clearMessages();
+        // the map positions go too; the list on screen may still be the old one (receiver stopped), so mark it as already read
+        S.fixes.clear(); S.heard.clear(); S.links.clear();
+        S.fixSeen = S.heardSeen = a.rx.marine.dscCount;
         if (S.faxShown) { a.engine.marine().clearFax(); marineFaxClearUi(); }   // the Fax view is open: this button clears its picture too
     }
     if (ImGui::IsItemHovered() && S.faxShown) ImGui::SetTooltip("%s", tr("Clears the NAVTEX and DSC lists and the weather fax picture."));
