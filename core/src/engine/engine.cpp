@@ -606,6 +606,7 @@ void Engine::applyReset() {
     analyzer_.reset();
     zoom_.reset();   // the zoom spectrum's samples belong to the old tuning too (its plan stays: the screen asks again each frame)
     analyzer_.setFastRows(0, 0); analyzer_.setFastRows(fastRps_.load(), rate_.load());   // the sample rate may have changed: the hop and the row transform follow
+    forgetT2mi();
     {
         std::lock_guard<std::mutex> lk(tsMu_);
         demux_.reset();
@@ -948,6 +949,7 @@ void Engine::autoSelect(const RxTelemetry& t, bool tLocked) {
                 placeReceiverAsPrimary(activeStd_.load());
             }
             resetReceiver(activeStd_.load());
+            forgetT2mi();
             if (lastDev_.kind != DeviceInfo::File) placeReceiverAsPrimary(activeStd_.load(), false);   // it may have missed retunes while idle
             for (auto& q : modeSeq_) q = 0;   // the fresh receiver numbers its reports from 0 again
         }

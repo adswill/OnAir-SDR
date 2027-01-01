@@ -690,7 +690,7 @@ public:
     bool t2miFound() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.found(); }
     int t2miPid() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.pid(); }
     std::vector<int> t2miPlps() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.plps(); }
-    void setT2miPlp(int plp) { t2miUse_ = plp; }   // -1: back to the outer stream
+    void setT2miPlp(int plp);   // -1: back to the outer stream; the choice belongs to the frequency and mode it was made on
     int t2miPlp() const { return t2miUse_.load(); }
     UmtsReceiver& umts() { return rxUmts_; }   // UMTS cells (family 480)
     CdmaReceiver& cdma() { return rxCdma_; }   // CDMA2000 cells (family 660)
@@ -931,6 +931,8 @@ private:
     // declared before the receivers: their worker threads call onTsPackets until they are joined in the receivers' destructors
     Tr290Monitor tr290_; double tr290T_ = 0;
     T2miIngest t2miIn_; std::vector<uint8_t> t2miInner_; std::atomic<int> t2miUse_{-1};   // -1 off, else the PLP of the T2-MI stream shown instead of the outer stream
+    std::atomic<double> t2miHz_{0}; std::atomic<int> t2miStd_{0};   // where that PLP was chosen
+    void forgetT2mi();   // the stream may be another one: the T2-MI feed is looked for again, the chosen PLP goes with the frequency or the mode
     OutputManager outputs_;
     std::function<void(const uint8_t*, size_t, const TsSnapshot*, double secs)> tap_;
     std::function<void(const uint8_t*, size_t, const TsSnapshot*, double secs)> rtap_;

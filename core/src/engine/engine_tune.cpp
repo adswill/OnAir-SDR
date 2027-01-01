@@ -118,6 +118,7 @@ bool Engine::retune(const TuneSettings& tune) {
     if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS runs beside other modes: it follows in all of them
     followRetune(tune, moved);
     refreshSecondary(moved);
+    if (moved) forgetT2mi();
     return true;
 }
 
@@ -171,6 +172,7 @@ bool Engine::retuneReset(const TuneSettings& tune) {
     if (lastDev_.isRadio()) rxAis_.setCenterHz(radioTune(tune).centerHz);   // AIS runs beside other modes: it follows in all of them
     followRetune(tune, moved);
     refreshSecondary(moved);
+    if (moved) forgetT2mi();
     resetReq_ = true;
     return true;
 }
