@@ -236,6 +236,13 @@ void tick(App& a) {
     feedEstimates(a.rx.hfdl);
     loadState();
     if (live(a)) feedRange(a.rx.hfdl);
+    if (live(a)) {   // "Remove after": here, so that the map, the list and the table agree
+        std::vector<hfdlexpire::Seen> seen;
+        seen.reserve(a.rx.hfdl.aircraft.size());
+        for (const auto& c : a.rx.hfdl.aircraft) seen.push_back({c.key, c.lastHeardSec});
+        hfdlexpire::update(S.expire, seen, a.rx.hfdl.nowSec, S.expireMin);
+        if (hfdlexpire::isHidden(S.expire, S.selAir)) S.selAir = 0;
+    }
     if (!a.engine.running()) { S.pushedChans[0] = '\x01'; S.pushedChans[1] = 0; return; }
     a.engine.hfdl().setWholeSpan(a.family == 35 && a.wideDecode && !onlyTunedHere(a));   // the Whole span switch (top right of the spectrum)
     hopTick(a);
@@ -255,6 +262,8 @@ void tick(App& a) {
     }
     { const dect2::BasebandFilterCfg c = dect2::bbf::get("hfdl"); if (!gBbfInit || c != gBbfPushed) { a.engine.hfdl().setBasebandFilter(c); gBbfPushed = c; gBbfInit = true; } }
 }
+
+bool expired(const dect2::HfdlAircraft& c) { return hfdlexpire::isHidden(S.expire, c.key); }
 
 // ---------------------------------------------------------------- messages
 
@@ -352,8 +361,6 @@ const char* expireLabel(int minutes) {
         default: return tr("Never");
     }
 }
-
-bool expired(const dect2::HfdlAircraft& c) { return hfdlexpire::isHidden(S.expire, c.key); }
 
 void mapCanvas(App& a, ImVec2 size) {
     const dect2::HfdlTelemetry& t = a.rx.hfdl;
@@ -514,13 +521,6 @@ void mapView(App& a) {
     const float sideW = std::max(220.f * gUi, std::min(340.f * gUi, av.x * 0.3f));
     const ImVec2 size(std::max(200.f, av.x - sideW - 8 * gUi), std::max(160.f, av.y));
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    if (live(a)) {   // "Remove after": once per frame, before the map and the list read the removed set
-        std::vector<hfdlexpire::Seen> seen;
-        seen.reserve(a.rx.hfdl.aircraft.size());
-        for (const auto& c : a.rx.hfdl.aircraft) seen.push_back({c.key, c.lastHeardSec});
-        hfdlexpire::update(S.expire, seen, a.rx.hfdl.nowSec, S.expireMin);
-        if (hfdlexpire::isHidden(S.expire, S.selAir)) S.selAir = 0;
-    }
     mapCanvas(a, size);
     ImGui::SetCursorScreenPos(ImVec2(p0.x + size.x + 8 * gUi, p0.y));
     ImGui::BeginChild("##hfmapside", ImVec2(sideW, size.y));
@@ -540,7 +540,7 @@ void aircraftView(const App& a) {
         static std::string note;
         resexp::Table x; x.cols = {"icao", "registration", "flight", "lat", "lon", "alt_ft", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
         if (live(a)) for (const auto& c : t.aircraft) {
-            if (!c.hasPos) continue;
+            if (!c.hasPos || expired(c)) continue;
             const derivedkin::Info k = kinOf(c, t.nowSec);
             x.add({c.icao ? hex6(c.icao) : "", c.reg, c.flight, resexp::num(c.lat, 5), resexp::num(c.lon, 5), c.hasAlt ? std::to_string(c.altFt) : "",
                    k.d.ok ? resexp::num(k.d.gsKt, 0) : "", k.d.ok && k.d.hasTrack ? resexp::num(k.d.trackDeg, 0) : "", k.d.ok && k.d.hasVs ? resexp::num(k.d.vsFpm, 0) : "",
@@ -559,7 +559,7 @@ void aircraftView(const App& a) {
     tablew::headersRow();
     if (live(a))
         for (const auto& c : t.aircraft) {
-            if (S.onlyPos && !c.hasPos) continue;
+            if ((S.onlyPos && !c.hasPos) || expired(c)) continue;
             ImGui::TableNextRow();
             ImGui::TableNextColumn(); ImGui::TextUnformatted(c.icao ? hex6(c.icao).c_str() : "-");
             ImGui::TableNextColumn(); ImGui::TextUnformatted(c.reg.c_str());
@@ -677,7 +677,7 @@ void list(App& a) {
     ImGui::TableSetupColumn(tr("Aircraft")); ImGui::TableSetupColumn(tr("Msgs"));
     tablew::headersRow();
     for (const auto& c : t.aircraft) {
-        if (S.onlyPos && !c.hasPos) continue;
+        if ((S.onlyPos && !c.hasPos) || expired(c)) continue;
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         char id[24]; snprintf(id, sizeof id, "##hl%u", c.key);
