@@ -780,6 +780,12 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
         if (a == 24) wide_.setPagerOptions(rxPager_.protocols(), rxPager_.pocsagBauds(), rxPager_.selcall(), rxPager_.selcallStandards());   // the screens' POCSAG / FLEX / baud choice reaches every carrier
         if (a == 24 || a == 25) wide_.setNarrowChannels(rxPager_.narrowChannel(), rxPacket_.narrowChannel());   // the 12.5 / 25 kHz choice too
         if (a == 25) wide_.setPacketOptions(rxPacket_.fixBits(), rxPacket_.emphasis());                         // and fix bits / emphasis
+        if (a == 10) wide_.setDmrListenSlot(rxDmr_.listenSlot());
+        if (a == 32) wide_.setM17CanFilter(rxM17_.canFilter());
+        if (a == 51) wide_.setP25Demodulator((int)rxP25_.demodulator());
+        if (a == 11) wide_.setDrmChannelFilterHz(rxDrm_.channelFilterHz());
+        if (a == 128) wide_.setMptSyncMode((int)rxMpt_.syncMode());
+        if (a == 131) { const auto l = rxEdacs_.layout(); wide_.setEdacsLayout(l.extended, l.esk); }
         wide_.feed(a, x, n);
         return;
     }   // whole-span decoding: one decoder per carrier

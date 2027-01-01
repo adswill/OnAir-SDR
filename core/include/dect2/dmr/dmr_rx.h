@@ -46,6 +46,7 @@ public:
     // Sound (volume, mute) as in FmReceiver; the app pushes its shared controls here. The AMBE+2 voice of one time slot is played (mbelib, as in NXDN).
     void setVolume(float v);                             // 0 .. 1
     void setMuted(bool m);
+    int listenSlot() const;
     void setListenSlot(int slot);                        // 0 the first slot heard (default), 1 or 2: only that time slot is decoded and played
     uint64_t encryptedBurstsSkipped() const;             // voice bursts of calls marked encrypted that were not decoded
     void setSilent(bool s);                             // decode but do not open the sound device (tests, command line)

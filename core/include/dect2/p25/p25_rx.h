@@ -39,6 +39,7 @@ public:
     // no frame sync is found for about 2 s with a signal present, and back after another 2 s without one
     enum class Demod { Auto, C4fm, Lsm };
     void setDemodulator(Demod d);
+    Demod demodulator() const;
     bool ready() const;
     void reset();                                        // after a retune (the logs and the site stay: clearResults)
     void feed(const cf32* x, size_t n);

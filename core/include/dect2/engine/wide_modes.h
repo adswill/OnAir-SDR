@@ -29,7 +29,8 @@ class HdrReceiver;
 
 // A DMR carrier carries a voice call now (either time slot): the whole-span sound goes to a call before a carrier that is only locked, such as
 // a trunking control channel sending CSBKs all the time (WideOps::voice)
-bool dmrTalking(const DmrTelemetry& t);
+// (slot 1 or 2: in that slot, the one the user listens to)
+bool dmrTalking(const DmrTelemetry& t, int slot = 0);
 // whole span: add a carrier's LRRP fixes (stamped with its frequency) to the merged list, oldest first, at most 512
 void dmrMergeLocations(DmrTelemetry& into, const DmrTelemetry& from, double carrierHz);
 
@@ -85,6 +86,15 @@ public:
     void setPagerOptions(int protocols, int pocsagBauds, bool selcall = false, uint32_t selcallStandards = 0xFFFFFFFFu);   // the single receiver's POCSAG / FLEX, baud and five-tone selcall (CCIR / ZVEI ...) selection and its standards, for the carrier receivers
     void setNarrowChannels(bool pager, bool packet);        // 12.5 kHz channel filter in the pager / packet carrier receivers (25 kHz carrier spacing stays)
     void setPacketOptions(int fixBits, int emphasis);       // the packet receiver's "fix bits" and audio emphasis, for every carrier receiver
+    // The listening settings of the single receivers, for every carrier receiver, new ones too (the values are those of the receivers' own setters)
+    void setDmrListenSlot(int slot);
+    void setM17CanFilter(int can);
+    void setP25Demodulator(int demod);
+    void setDrmChannelFilterHz(int passHz);
+    void setMptSyncMode(int mode);
+    void setEdacsLayout(bool extended, int esk);
+    // test hook: the setting above that one carrier's receiver has now ("slot 2"); "" without the carrier
+    std::string carrierSettings(int stdMode, int carrierId) const;
     void setTuning(const WideTuning& t);                    // every bank
     const WideTuning& tuning() const;
     // more known channels (absolute Hz, e.g. the band plan's raster in the span) added to the frequency database's

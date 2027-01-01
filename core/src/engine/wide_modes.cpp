@@ -42,7 +42,7 @@
 
 namespace dect2 {
 
-bool dmrTalking(const DmrTelemetry& t) { return t.slot[0].state == 1 || t.slot[1].state == 1; }   // DmrSlot::state 1: voice
+bool dmrTalking(const DmrTelemetry& t, int slot) { return (slot != 2 && t.slot[0].state == 1) || (slot != 1 && t.slot[1].state == 1); }   // DmrSlot::state 1: voice
 
 void dmrMergeLocations(DmrTelemetry& into, const DmrTelemetry& from, double carrierHz) {
     for (DmrLocation l : from.locations) { l.carrierId = 1; l.carrierHz = carrierHz; into.locations.push_back(l); }
@@ -164,6 +164,14 @@ struct WideModes::Impl {
     bool pagerNarrow = false, packetNarrow = false;   // the single receivers' channel width, copied to every carrier receiver (setNarrowChannels)
     int packetFix = 0, packetEmph = 0;                // setPacketOptions: the packet receiver's fix bits and emphasis, for every carrier receiver
     int pagerProtos = 3, pagerBauds = 7; bool pagerSelcall = false; uint32_t pagerSelStd = 0xFFFFFFFFu;   // the single receiver's settings, copied to every carrier's receiver (setPagerOptions)
+    WideBank<MptReceiver, MptTelemetry>* mpt = nullptr;
+    WideBank<EdacsReceiver, EdacsTelemetry>* edacs = nullptr;
+    int dmrSlot = 0, m17Can = -1, p25Demod = 0, drmFilterHz = 0, mptSync = (int)mpt1327::SyncMode::Auto, edacsExtended = 0, edacsEsk = 0;   // the single receivers' listening settings
+    template <class Bank, class F> static void give(Bank* b, int& kept, int v, F set) {   // to the carriers there are; setup gives it to new ones
+        if (v == kept) return;
+        kept = v;
+        b->forEach(set);
+    }
     bool muted = false;
     float volume = 1.f;
     int hdrProgram = 0;                 // setHdrProgram: the HD Radio program (0 = HD1) every carrier receiver plays
@@ -281,14 +289,15 @@ struct WideModes::Impl {
             if (t.messages.size() > kLogCap) t.messages.erase(t.messages.begin(), t.messages.end() - (long)kLogCap);
         };
         d.info = [](const DmrTelemetry& t) { return t.cc >= 0 ? fmt("CC %d", t.cc) + (t.link.empty() ? "" : " " + t.link) : t.link; };
-        d.voice = dmrTalking;
-        d.setup = [s = d.setup](DmrReceiver& r) { if (s) s(r); r.setCallQueue(&dmrcsv::queue()); };
+        d.voice = [this](const DmrTelemetry& t) { return dmrTalking(t, dmrSlot); };   // a call in the slot the user does not listen to is silent
+        d.setup = [this, s = d.setup](DmrReceiver& r) { if (s) s(r); r.setCallQueue(&dmrcsv::queue()); r.setListenSlot(dmrSlot); };
         dmr = put(10, d, &RxTelemetry::dmr);
 
         auto m = baseOps<M17Receiver, M17Telemetry>(300000);
         m.clearLists = [](M17Telemetry& t) { t.log.clear(); };
         m.append = [](M17Telemetry& t, const M17Telemetry& s, double hz) { appendNewestFirst(t.log, s.log, hz); };
         m.info = [](const M17Telemetry& t) { return t.log.empty() ? std::string() : t.log.front().src; };
+        m.setup = [this, s0 = m.setup](M17Receiver& r) { s0(r); r.setCanFilter(m17Can); };
         m17 = put(32, m, &RxTelemetry::m17);
 
         auto s = baseOps<DstarReceiver, DstarTelemetry>(300000);
@@ -320,6 +329,7 @@ struct WideModes::Impl {
             if (t.tsbks.size() > kP25TsbkMax) t.tsbks.erase(t.tsbks.begin(), t.tsbks.end() - (long)kP25TsbkMax);
         };
         q.info = [](const P25Telemetry& t) { return t.nac >= 0 ? fmt("NAC %03X", t.nac) : std::string(); };
+        q.setup = [this, s0 = q.setup](P25Receiver& r) { s0(r); r.setDemodulator((P25Receiver::Demod)p25Demod); };
         p25 = put(51, q, &RxTelemetry::p25);
 
         // DRM30 and DRM+: the receiver at 192 ksps (DRM+ needs it, a DRM30 receiver filters its 48 kHz channel itself), on the reference frequency the finder gave
@@ -335,6 +345,7 @@ struct WideModes::Impl {
             if (!t.services.empty() && !t.services[0].label.empty()) o = t.services[0].label + ", " + o;
             return o;
         };
+        dr.setup = [this, s0 = dr.setup](DrmReceiver& r) { s0(r); r.setChannelFilterHz(drmFilterHz); };
         drm = put(11, dr, &RxTelemetry::drm);
 
         // HD Radio: one receiver per hybrid FM station whose sideband pair the finder saw, the 400 kHz of the station at the FM receiver's rate
@@ -462,7 +473,8 @@ struct WideModes::Impl {
             std::sort(t.channels.begin(), t.channels.end(), [](const MptChannelRow& a, const MptChannelRow& b) { return a.channel < b.channel; });
         };
         mp.info = [](const MptTelemetry& t) { return t.sysId >= 0 ? fmt("SYS %04X", t.sysId) + fmt(", %d msgs", (int)t.messages) : std::string(); };
-        put(128, mp, &RxTelemetry::mpt1327);
+        mp.setup = [this, s0 = mp.setup](MptReceiver& r) { s0(r); r.setSyncMode((mpt1327::SyncMode)mptSync); };
+        mpt = put(128, mp, &RxTelemetry::mpt1327);
 
         // Yaesu Fusion: the callsigns of every carrier; the sound of the one listened to
         auto fu = baseOps<FusionReceiver, FusionTelemetry>(300000);
@@ -504,7 +516,8 @@ struct WideModes::Impl {
             if (t.words.size() > 64) t.words.resize(64);
         };
         ed.info = [](const EdacsTelemetry& t) { return t.blocksOk ? fmt("%d frames", (int)t.blocksOk) : std::string(); };
-        put(131, ed, &RxTelemetry::edacs);
+        ed.setup = [this, s0 = ed.setup](EdacsReceiver& r) { s0(r); r.setLayout({edacsExtended != 0, edacsEsk}); };
+        edacs = put(131, ed, &RxTelemetry::edacs);
     }
     BankBase* bank(int m) const { auto it = banks.find(m); return it == banks.end() ? nullptr : it->second.get(); }
 };
@@ -704,6 +717,30 @@ void WideModes::setPacketOptions(int fixBits, int emphasis) {
     if (fixBits == p_->packetFix && emphasis == p_->packetEmph) return;
     p_->packetFix = fixBits; p_->packetEmph = emphasis;
     p_->packet->forEach([&](PacketReceiver& r) { r.setFixBits(fixBits); r.setEmphasis(emphasis); });
+}
+
+void WideModes::setDmrListenSlot(int slot) { Impl::give(p_->dmr, p_->dmrSlot, slot, [slot](DmrReceiver& r) { r.setListenSlot(slot); }); }
+void WideModes::setM17CanFilter(int can) { Impl::give(p_->m17, p_->m17Can, can, [can](M17Receiver& r) { r.setCanFilter(can); }); }
+void WideModes::setP25Demodulator(int d) { Impl::give(p_->p25, p_->p25Demod, d, [d](P25Receiver& r) { r.setDemodulator((P25Receiver::Demod)d); }); }
+void WideModes::setDrmChannelFilterHz(int hz) { Impl::give(p_->drm, p_->drmFilterHz, hz, [hz](DrmReceiver& r) { r.setChannelFilterHz(hz); }); }
+void WideModes::setMptSyncMode(int m) { Impl::give(p_->mpt, p_->mptSync, m, [m](MptReceiver& r) { r.setSyncMode((mpt1327::SyncMode)m); }); }
+void WideModes::setEdacsLayout(bool extended, int esk) {
+    const auto set = [extended, esk](EdacsReceiver& r) { r.setLayout({extended, esk}); };
+    Impl::give(p_->edacs, p_->edacsExtended, extended ? 1 : 0, set);
+    Impl::give(p_->edacs, p_->edacsEsk, esk, set);
+}
+
+std::string WideModes::carrierSettings(int m, int id) const {
+    std::string s;
+    switch (m) {
+    case 10: p_->dmr->withCarrier(id, [&](DmrReceiver& r) { s = fmt("slot %d", r.listenSlot()); return true; }); break;
+    case 32: p_->m17->withCarrier(id, [&](M17Receiver& r) { s = fmt("CAN %d", r.canFilter()); return true; }); break;
+    case 51: p_->p25->withCarrier(id, [&](P25Receiver& r) { s = fmt("demodulator %d", (int)r.demodulator()); return true; }); break;
+    case 11: p_->drm->withCarrier(id, [&](DrmReceiver& r) { s = fmt("filter %d Hz", r.channelFilterHz()); return true; }); break;
+    case 128: p_->mpt->withCarrier(id, [&](MptReceiver& r) { s = fmt("framing %d", (int)r.syncMode()); return true; }); break;
+    case 131: p_->edacs->withCarrier(id, [&](EdacsReceiver& r) { const auto l = r.layout(); s = fmt("extended %d", l.extended) + fmt(", mask %d", l.esk); return true; }); break;
+    }
+    return s;
 }
 
 void WideModes::setLogCallback(std::function<void(const std::string&)> cb) { p_->log = std::move(cb); }

@@ -17235,3 +17235,4 @@ R&S PR100 or EB200: a monitoring receiver on the network, used over its remote c
 new pictures saved: %d	已保存的新图片：%d
 Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once.	幻灯片、专辑封面和电台标志按发送时的原样保存在 %s 中，每个电台一个文件夹。\n重复收到的图片只保存一次。
 Traffic and radar map tiles are not saved.	不保存交通和雷达地图的图块。
+Not needed with Whole span on: every channel is decoded at the same time.	全带宽开启时不需要：所有信道会同时解码。

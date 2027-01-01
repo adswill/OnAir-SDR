@@ -36,6 +36,7 @@ public:
     void setLogCallback(std::function<void(const std::string&)> cb);
     // ---- voice channels. The table lists the frequency of LCN 1, 2, 3 ... in Hz (absolute); the capture must contain them (the radio's centre is setCenterHz)
     void setLcnTable(const std::vector<double>& freqHz);
+    edacs::Layout layout() const;
     void setLayout(const edacs::Layout& l);              // Standard / Networked or Extended Addressing, ESK mask
     void setFollow(bool on);                              // listen to the voice channel of an announced call
     void setFollowActivity(bool on);                      // ... also to a carrier on a channel of the table that no message announced

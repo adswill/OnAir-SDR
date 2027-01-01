@@ -177,7 +177,11 @@ void tuner(App& a, bool& retune) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("PMR446 digital channels (6.25 kHz): 446.103125 to 446.196875 MHz. Licensed dPMR channels: type the frequency."));
     sameLineIf(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(tr("scan all 16")).x, 8 * gUi);
+    const bool wide = wideActive(a);   // every channel has its own receiver already: there is nothing to step through
+    ImGui::BeginDisabled(wide);
     if (ImGui::Checkbox(tr("scan all 16"), &S.scan)) { plat::prefs().setB("dpmrScan", S.scan); plat::prefs().flush(); }
+    ImGui::EndDisabled();
+    if (wide && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Not needed with Whole span on: every channel is decoded at the same time."));
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Step through the 16 PMR446 channels (half a second each) and stay where a call is heard.\nTune to a PMR446 channel first: all 16 fit in the captured band."));
 }
 

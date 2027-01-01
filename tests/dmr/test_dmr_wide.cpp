@@ -154,6 +154,7 @@ static void testDmrTalking() {
     CHECK(dmrTalking(hand), "slot 1 voice not read as talking");
     hand.slot[0].state = 3; hand.slot[1].state = 1;
     CHECK(dmrTalking(hand), "slot 2 voice not read as talking");
+    CHECK(dmrTalking(hand, 2) && !dmrTalking(hand, 1), "a call in slot 2 is talking only for a listener of slot 2");
     hand.slot[1].state = 3;
     CHECK(!dmrTalking(hand), "both slots idle read as talking");
 

@@ -3379,6 +3379,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_tuned_channel tests/dsp/test_tuned_channel.cpp)
   target_link_libraries(test_tuned_channel PRIVATE dect2core)
   add_test(NAME tuned_channel COMMAND test_tuned_channel)   # 5.9: "Only the tuned channel", the filter: 60 dB beside the channel, the channel untouched (#1061)
+  add_executable(test_wide_settings tests/engine/test_wide_settings.cpp)
+  target_link_libraries(test_wide_settings PRIVATE dect2core)
+  add_test(NAME wide_settings COMMAND test_wide_settings)   # Whole span: the DMR slot, M17 CAN, P25 demodulator, MPT1327 framing and EDACS layout reach every carrier
   add_executable(test_only_tuned tests/engine/test_only_tuned.cpp)
   target_link_libraries(test_only_tuned PRIVATE dect2core)
   add_test(NAME only_tuned COMMAND test_only_tuned)   # the switch in the engine: off bit-identical, the channel follows the dial, a stronger GSM-R / TETRA carrier beside it is not reported
