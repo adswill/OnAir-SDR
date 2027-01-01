@@ -14,6 +14,7 @@
 #pragma once
 #include "dect2/engine/mode_synth.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +34,11 @@ struct NxdnGenTx {
     bool noHeader = false;       // voice: start with the first superframe (a receiver joining late)
     bool noRelease = false;      // voice: the carrier just stops
     uint32_t location = 0x012345;
+    // a call of the test's own making: a hook that may change the 72 bits of voice frame fn (16 a superframe) before they are sent
+    std::function<void(uint32_t fn, uint8_t bits[72])> voice;
+    int skipFrames = 0;          // with noHeader: that many frames of the first superframe are missing (a receiver joining in the middle of it)
+    int lostFrameAt = -1;        // this frame (4 a superframe) is not readable at all
+    int badSacchAt = -1;         // this frame has an unreadable SACCH
 };
 
 struct NxdnGenConfig {

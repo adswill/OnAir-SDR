@@ -117,8 +117,12 @@ void nxdnTxSymbols(const NxdnGenTx& tx, std::vector<int8_t>& sym) {
         std::vector<uint8_t> p;
         const uint8_t* use = (tx.sacchGlitchCipher && f / 4 == 2) ? sfBad : sf;
         fb.sacch(3 - (f % 4), use + 18 * (f % 4), p);
-        for (int v = 0; v < 4; v++) { uint8_t vb[72]; nxdnKnownVoice(vfn++, vb); p.insert(p.end(), vb, vb + 72); }
+        for (int v = 0; v < 4; v++) { uint8_t vb[72]; nxdnKnownVoice(vfn, vb); if (tx.voice) tx.voice(vfn, vb); vfn++; p.insert(p.end(), vb, vb + 72); }
+        if (f == tx.badSacchAt) for (size_t i = 0; i < 60; i++) p[i] = (uint8_t)((i * 5 / 3) & 1);
+        const size_t at = sym.size();
         fb.frame({nxdn::kRtch, nxdn::kFctSacchSf, 3, 1}, p);
+        if (f < tx.skipFrames) sym.resize(at);
+        if (f == tx.lostFrameAt) for (size_t i = at; i < sym.size(); i++) sym[i] = i % 2 ? 1 : -1;
     }
     if (!tx.noRelease) { nxdn::Msg rel = m; rel.type = nxdn::kTxRel; fb.facchFrame(rel, rel); }
 }

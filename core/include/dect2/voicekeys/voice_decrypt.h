@@ -13,7 +13,7 @@
 //     two Motorola schemes public decoders document: enhanced privacy with RC4 (below) and Basic Privacy with the user's key number
 //     (motorola_bp.h). Any other method stays encrypted.
 //   - Hytera Basic / Enhanced Privacy: from DSD-FME (ISC, credited), hytera.h; applied to 49-bit frames, never searched or recovered.
-//   - NXDN / dPMR scramblers (15-bit LFSR) are applied as publicly described; the DES / AES options use the OFB keystream.
+//   - NXDN / dPMR scramblers (15-bit LFSR) are applied as publicly described. NXDN DES / AES calls are not opened: their IV is not read yet.
 // Nothing here tries keys against the traffic or recovers a key. Wrong-key detection is advisory only (frame sanity), never a search.
 #pragma once
 #include "dect2/voicekeys/voice_keys.h"
