@@ -637,15 +637,18 @@ void capcodeView(App& a) {
         ImGui::EndDisabled();
         if (!S.aliases.empty() || !S.aliasNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%zu %s%s%s", S.aliases.rows().size(), tr("names"), S.aliasNote.empty() ? "" : "  -  ", S.aliasNote.c_str()); }
     }
+    auto without = [](uint32_t adr) {   // the watch text less this exact number (a range that holds it stays)
+        std::string all = S.watch, out, tok;
+        std::replace(all.begin(), all.end(), ',', ' ');
+        std::istringstream in(all);
+        const std::string n = std::to_string(adr);
+        while (in >> tok) if (tok != n) out += (out.empty() ? "" : " ") + tok;
+        return out;
+    };
     auto toggle = [&](uint32_t adr) {
         std::string s = S.watch;
-        if (S.watched.has(adr)) {   // remove the exact number (a range that holds it stays)
-            const std::string n = std::to_string(adr);
-            std::string out, tok;
-            std::istringstream in(s);
-            while (in >> tok) if (tok != n && tok != n + ",") out += (out.empty() ? "" : " ") + tok;
-            s = out;
-        } else s += (s.empty() ? "" : " ") + std::to_string(adr);
+        if (S.watched.has(adr)) s = without(adr);
+        else s += (s.empty() ? "" : " ") + std::to_string(adr);
         snprintf(S.watch, sizeof S.watch, "%s", s.c_str());
         saveWatch();
     };
@@ -663,7 +666,11 @@ void capcodeView(App& a) {
         ImGui::TableNextColumn();
         bool wv = w;
         char wid[24]; snprintf(wid, sizeof wid, "##pgw%zu", i);
+        const bool byRange = w && dect2::pagerParseWatch(without(r.address).c_str()).has(r.address);
+        ImGui::BeginDisabled(byRange);
         if (ImGui::Checkbox(wid, &wv)) toggle(r.address);
+        ImGui::EndDisabled();
+        if (byRange && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Watched by a range in the watch list. Edit the list to stop watching it."));
         ImGui::TableNextColumn();
         char lab[32];
         snprintf(lab, sizeof lab, "%u##cap%zu", (unsigned)r.address, i);

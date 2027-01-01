@@ -1398,7 +1398,8 @@ std::vector<dect2::CaptionCue> visibleFor(int rx) {
     return t ? t->visible((size_t)std::max(1, std::min(4, C.capLines))) : std::vector<dect2::CaptionCue>();
 }
 
-std::string exportNow(App& a, int rx, bool vtt) {
+// empty: nothing to save, or the file could not be written (failed then holds its path)
+std::string exportNow(App& a, int rx, bool vtt, std::string* failed = nullptr) {
     dect2::CaptionTrack* t;
     std::vector<dect2::CaptionCue> none;
     std::string body;
@@ -1419,7 +1420,9 @@ std::string exportNow(App& a, int rx, bool vtt) {
     char ts[32]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", &tmv);
     snprintf(nm, sizeof nm, "/captions/onair_captions_%.3fMHz_%s.%s", a.freqMhz, ts, vtt ? "vtt" : "srt");
     const std::string path = plat::dataDir() + nm;
-    return writeText(path, body) ? path : "";
+    if (writeText(path, body)) return path;
+    if (failed) *failed = path;
+    return "";
 }
 
 }  // namespace
@@ -1474,9 +1477,9 @@ void captionsWindow(App& a) {
         ImGui::PopTextWrapPos();
         ImGui::SetWindowFontScale(1.f);
         ImGui::Separator();
-        if (ImGui::SmallButton(tr("Save SRT"))) { const std::string p = exportNow(*h, h->rxId, false); h->engine.log(p.empty() ? "captions: nothing to save yet" : "captions saved to " + p); }
+        if (ImGui::SmallButton(tr("Save SRT"))) { std::string bad; const std::string p = exportNow(*h, h->rxId, false, &bad); h->engine.log(!bad.empty() ? "captions: could not write " + bad : p.empty() ? "captions: nothing to save yet" : "captions saved to " + p); }
         ImGui::SameLine();
-        if (ImGui::SmallButton(tr("Save VTT"))) { const std::string p = exportNow(*h, h->rxId, true); h->engine.log(p.empty() ? "captions: nothing to save yet" : "captions saved to " + p); }
+        if (ImGui::SmallButton(tr("Save VTT"))) { std::string bad; const std::string p = exportNow(*h, h->rxId, true, &bad); h->engine.log(!bad.empty() ? "captions: could not write " + bad : p.empty() ? "captions: nothing to save yet" : "captions saved to " + p); }
         ImGui::SameLine();
         ImGui::TextDisabled(ts.avgRtf > 1.0 ? tr("behind real time (%.1f x): the oldest speech is skipped") : tr("speed %.2f x real time"), ts.avgRtf);
         if (ts.musicSkipped) { ImGui::SameLine(); ImGui::TextDisabled(tr("music skipped %llu"), (unsigned long long)ts.musicSkipped); }

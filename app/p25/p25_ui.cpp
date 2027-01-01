@@ -850,7 +850,15 @@ void followView(App& a) {
     }
     ImGui::Spacing();
     ImGui::TextDisabled(tr("Call log"));
-    if (ImGui::Button(tr("Export log CSV"))) { const std::string p = saveFileDialog("call_log.csv"); if (!p.empty()) { dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary); f << T.ctl.log.exportCsv(&T.ctl.tgs); } }
+    static std::string logNote;
+    static bool logFailed = false;
+    if (ImGui::Button(tr("Export log CSV"))) { const std::string p = saveFileDialog("call_log.csv"); if (!p.empty()) {
+        dect2::SaveStream f(std::filesystem::u8path(p), std::ios::binary);
+        if (f) { f << T.ctl.log.exportCsv(&T.ctl.tgs); f.close(); }
+        logFailed = !f;
+        logNote = std::string(logFailed ? tr("Could not write the file") : tr("Saved")) + ": " + p;
+    } }
+    if (!logNote.empty()) { ImGui::SameLine(); if (logFailed) ImGui::TextColored(pal::warnAmber(), "%s", logNote.c_str()); else ImGui::TextDisabled("%s", logNote.c_str()); }
     if (ImGui::BeginTable("##tlog", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(120.f * gUi, ImGui::GetContentRegionAvail().y)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn(tr("Talkgroup")); ImGui::TableSetupColumn(tr("Unit")); ImGui::TableSetupColumn(tr("Length")); ImGui::TableSetupColumn(tr("Channel"));
