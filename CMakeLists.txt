@@ -4130,6 +4130,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_wide_session_tv tests/engine/test_wide_session_tv.cpp)   # the same with a DVB-T2 and a DVB-T channel in the capture
   target_link_libraries(test_wide_session_tv PRIVATE dect2core)
   add_test(NAME wide_session_tv COMMAND test_wide_session_tv)
+  add_executable(test_wide_session_radio tests/engine/test_wide_session_radio.cpp)   # FM, DAB and AM stations in the whole-band list
+  target_link_libraries(test_wide_session_radio PRIVATE dect2core)
+  add_test(NAME wide_session_radio COMMAND test_wide_session_radio)
   add_executable(test_wide_multi tests/engine/test_wide_multi.cpp)   # wide session: TETRA span decoder, signals marked by hand, impairment sweep (edges, DC, off-raster, 2 rates)
   target_link_libraries(test_wide_multi PRIVATE dect2core)
   add_test(NAME wide_multi COMMAND test_wide_multi)

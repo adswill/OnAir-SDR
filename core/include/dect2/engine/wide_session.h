@@ -3,7 +3,8 @@
 
 // Wide multi-signal decode: ONE wide capture, several different signals decoded at once and found automatically.
 //
-//   span -> TV: SpanScanner (which 7 / 8 MHz slots hold a signal) -> detectTv on each (DVB-T or DVB-T2) -> MultiTv per standard, one receiver per slot
+//   span -> radio: in the broadcast bands FmCensus (RDS name and text of every FM station), DabCensus (every ensemble), AmCensus (medium and short wave)
+//        -> TV: SpanScanner (which 7 / 8 MHz slots hold a signal) -> detectTv on each (DVB-T or DVB-T2) -> MultiTv per standard, one receiver per slot
 //        -> narrow: CarrierFinder (the TV zones left out) -> per new carrier ~1.2 s at baseband -> classifyVoice (DMR / P25 / NXDN / dPMR / D-STAR /
 //           Fusion / M17 / TETRA / analogue FM), else the known channel list (pagers, packet, ...), else the air band (AM)
 //        -> the decoder of what it is: WideModes bank of that mode (follow list = just the carriers identified as that mode), or VfoBank (AM / NFM)
@@ -40,10 +41,13 @@ enum class WsKind : int {
     DvbT, DvbT2,        // TV: MultiTv
     Tetra, Inmarsat,    // span decoders: one receiver takes the whole capture and finds and decodes every carrier of its system itself
     NoDecoder,          // identified, but nothing here decodes it (TETRA, ISDB-T, ATSC ...); identity says what it is
+    FmRadio, DabRadio, AmRadio,   // broadcast radio: one finder per band takes the whole capture (FmCensus, DabCensus, AmCensus)   (new kinds at the end: the numbers are on disk)
     Count
 };
 const char* wsKindName(WsKind k);
 inline bool wsIsTv(WsKind k) { return k == WsKind::DvbT || k == WsKind::DvbT2; }
+inline bool wsIsRadio(WsKind k) { return k == WsKind::FmRadio || k == WsKind::DabRadio || k == WsKind::AmRadio; }
+inline bool wsCanListen(WsKind k) { return !wsIsTv(k) && k != WsKind::DabRadio; }   // the others need their own screen for sound
 int wsKindStdMode(WsKind k);   // the WideModes mode of a bank kind (10 DMR, 51 P25 ...), 0 for the others
 
 enum class WsState : int {
@@ -102,6 +106,7 @@ struct WsConfig {
     double identSec = 1.2;       // how long a carrier is watched before it is classified
     int identAttempts = 3;
     bool blockingTv = false;     // the TV receivers wait for each other (files, tests); false: a slow one loses blocks (a live radio)
+    bool broadcast = true;       // FM, DAB and AM radio stations (a known centre frequency, 1 Msps or more)
     bool airband = true;         // an unidentified or analogue narrow carrier between 118 and 137 MHz is AM
 };
 

@@ -38,7 +38,10 @@ struct FmCensus::Impl {
         Fft ifft{kM};
         std::vector<cf32> sp;
         uint64_t seq = 0;
+        bool skip = false;
     };
+    std::vector<double> skipped;
+    bool isSkipped(double mhz) const { for (double m : skipped) if (std::fabs(m - mhz) < 0.001) return true; return false; }
     std::vector<std::unique_ptr<Station>> st;
     mutable std::mutex mu;
     std::vector<FmCensusRow> table;
@@ -94,6 +97,7 @@ struct FmCensus::Impl {
         for (int i = 0; i < N; i++) block[(size_t)i] = std::isfinite(in[(size_t)i].real() + in[(size_t)i].imag()) ? in[(size_t)i] : cf32(0, 0);
         fft->forward(block.data());
         for (auto& s : st) {
+            if (s->skip) continue;
             s->sp.resize(kM);
             for (int k = 0; k < kM; k++) {
                 const int r = k < kM / 2 ? k : k - kM;   // relative bin
@@ -103,6 +107,7 @@ struct FmCensus::Impl {
         const bool flip = frame & 1;   // the hop is N/2: an odd bin turns by 180 degrees from one block to the next
         ThreadPool::shared().parallelFor(st.size(), [&](size_t i) {
             Station& s = *st[i];
+            if (s.skip) return;
             s.ifft.inverse(s.sp.data());
             cf32* y = s.sp.data() + kM / 2;     // overlap-save: the second half is free of the circular wrap
             const float g = (flip && (s.bin & 1) ? -1.f : 1.f) / (float)kM;
@@ -173,7 +178,7 @@ struct FmCensus::Impl {
             }
             auto n = std::make_unique<Station>();
             n->mhz = f.hz / 1e6; n->bin = (int)std::lround((f.hz - centre) / binHz);
-            n->level = f.db; n->above = f.db - floorDb; n->lastOn = secs;
+            n->level = f.db; n->above = f.db - floorDb; n->lastOn = secs; n->skip = isSkipped(n->mhz);
             n->rx = std::make_unique<FmReceiver>();
             n->rx->setAnalysisOnly(true); n->rx->setSilent(true); n->rx->setStationFinder(false);
             n->rx->configure(outRate);
@@ -211,6 +216,7 @@ FmCensus::~FmCensus() = default;
 bool FmCensus::configure(double rate, double centreHz, const FmCensusConfig& cfg) { return p_->configure(rate, centreHz, cfg); }
 bool FmCensus::ready() const { return p_->fft != nullptr; }
 void FmCensus::reset() { p_->reset(); }
+void FmCensus::setSkipped(const std::vector<double>& mhz) { p_->skipped = mhz; for (auto& s : p_->st) s->skip = p_->isSkipped(s->mhz); }
 void FmCensus::feed(const cf32* x, size_t n) { p_->feed(x, n); }
 std::vector<FmCensusRow> FmCensus::rows() const { std::lock_guard<std::mutex> lk(p_->mu); return p_->table; }
 

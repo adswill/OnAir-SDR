@@ -45,6 +45,7 @@ public:
     bool ready() const;
     void reset();
     void feed(const cf32* x, size_t n);
+    void setSkipped(const std::vector<double>& mhz);   // these channels stay in the table but are not decoded
     std::vector<DabCensusRow> rows() const;
 private:
     struct Impl;

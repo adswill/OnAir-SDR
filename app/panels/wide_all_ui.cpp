@@ -319,7 +319,7 @@ void wideAllWindow(App& a) {
             ImGui::Text("%.4f", e.absHz > 0 ? e.absHz / 1e6 : radioCenterMhz(a) + e.offsetHz / 1e6);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("%+.1f kHz from the capture centre, %.1f kHz wide"), e.offsetHz / 1e3, e.bandwidthHz / 1e3);
             ImGui::TableNextColumn();
-            if (wsIsTv(e.kind)) ImGui::TextUnformatted(wsKindName(e.kind));
+            if (wsIsTv(e.kind) || wsIsRadio(e.kind)) ImGui::TextUnformatted(wsKindName(e.kind));
             else {   // the mode picker: automatic (what the identifier said) or one chosen by hand
                 int cur = 0;
                 if (byHand(e)) for (int i = 0; i < kPickN; i++) if (kPick[i] == e.kind) cur = i + 1;
@@ -335,8 +335,14 @@ void wideAllWindow(App& a) {
             ImGui::TextColored(stateColour(e.state, e.locked), "%s%s", stateText(e.state), e.locked && e.state == WsState::Running ? " *" : "");
             if (!e.why.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.why.c_str());
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(e.info.empty() ? e.identity.c_str() : e.info.c_str());
-            if (ImGui::IsItemHovered() && !e.identity.empty()) ImGui::SetTooltip("%s", e.identity.c_str());
+            if (wsIsRadio(e.kind)) {   // the station, then what it says
+                const std::string t = e.identity + (e.identity.empty() || e.info.empty() ? "" : ": ") + e.info;
+                ImGui::TextUnformatted(t.c_str());
+                if (!t.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.c_str());
+            } else {
+                ImGui::TextUnformatted(e.info.empty() ? e.identity.c_str() : e.info.c_str());
+                if (ImGui::IsItemHovered() && !e.identity.empty()) ImGui::SetTooltip("%s", e.identity.c_str());
+            }
             ImGui::TableNextColumn();
             if (e.snrDb > 0) ImGui::Text("%.0f", e.snrDb); else ImGui::TextDisabled("-");
             ImGui::TableNextColumn();
@@ -347,9 +353,11 @@ void wideAllWindow(App& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Pinned: never paused by the CPU limit"));
             ImGui::TableNextColumn();
             const bool heard = ws.listening() == e.id;
+            ImGui::BeginDisabled(!wsCanListen(e.kind));
             if (heard) ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.55f));
             if (ImGui::SmallButton(tr("Listen##l"))) ws.setListen(heard ? 0 : e.id);   // a second press: everything is heard again
             if (heard) ImGui::PopStyleColor();
+            ImGui::EndDisabled();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Follow this signal's sound; it is never paused by the CPU limit"));
             ImGui::SameLine(0, 3 * gUi);
             if (ImGui::SmallButton("x##rm")) ws.remove(e.id);

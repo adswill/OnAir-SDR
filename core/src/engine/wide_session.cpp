@@ -8,9 +8,12 @@
 #include "dect2/autodet/autodet.h"
 #include "dect2/channels/freq_db.h"
 #include "dect2/channels/tvchan.h"
+#include "dect2/dab/dab_census.h"
 #include "dect2/dsp/carrierfind.h"
 #include "dect2/engine/channelizer.h"
 #include "dect2/engine/multitv.h"
+#include "dect2/fm/fm_census.h"
+#include "dect2/general/am_census.h"
 #include "dect2/t2/t2rx.h"
 #include "dect2/tetra/tetra_rx.h"
 #include "dect2/tetra/tetra_tel.h"
@@ -31,7 +34,7 @@
 namespace dect2 {
 
 const char* wsKindName(WsKind k) {
-    static const char* const n[] = {"unknown", "DMR", "P25", "NXDN", "dPMR", "D-STAR", "Fusion", "M17", "Pager", "APRS", "AM", "NFM", "DVB-T", "DVB-T2", "TETRA", "Inmarsat", "no decoder"};
+    static const char* const n[] = {"unknown", "DMR", "P25", "NXDN", "dPMR", "D-STAR", "Fusion", "M17", "Pager", "APRS", "AM", "NFM", "DVB-T", "DVB-T2", "TETRA", "Inmarsat", "no decoder", "FM radio", "DAB", "AM radio"};
     return (int)k >= 0 && (int)k < (int)WsKind::Count ? n[(int)k] : "unknown";
 }
 int wsKindStdMode(WsKind k) {
@@ -58,6 +61,7 @@ namespace {
 constexpr double kIdRate = 96000.0;
 constexpr double kTickSec = 0.25;
 constexpr int kTvIdBase = 1000000;
+constexpr int kRadioIdBase = 2000000;   // + the band (0 FM, 1 DAB, 2 AM) * 1000000 + the frequency in kHz: a station keeps its id over a retune
 constexpr int kMaxIdentifying = 6;
 constexpr double kTvZoneMarginHz = 500000.0;   // narrow carriers are not searched this close to a TV slot
 constexpr double kKnownTolHz = 7000.0;
@@ -66,6 +70,20 @@ bool bankKind(WsKind k) { return wsKindStdMode(k) != 0; }
 bool vfoKind(WsKind k) { return k == WsKind::Am || k == WsKind::Nfm; }
 bool spanKind(WsKind k) { return k == WsKind::Tetra || k == WsKind::Inmarsat; }
 int spanIdx(WsKind k) { return k == WsKind::Tetra ? 0 : 1; }
+int radioIdx(WsKind k) { return k == WsKind::FmRadio ? 0 : k == WsKind::DabRadio ? 1 : 2; }
+
+constexpr double kFmLo = 76e6, kFmFull = 87.5e6, kFmHi = 108e6;   // Japan starts at 76 MHz; from 87.5 MHz nothing but FM radio is sent
+// the medium-wave and short-wave broadcast bands (kHz): between them an AM signal is somebody else's
+bool amBroadcast(double khz) {
+    static const double b[][2] = {{148, 284}, {520, 1710}, {2300, 2495}, {3200, 3400}, {3900, 4000}, {4750, 5060}, {5800, 6325}, {7200, 7600}, {9300, 9995},
+                                  {11550, 12160}, {13500, 13900}, {15000, 15830}, {17450, 17950}, {18900, 19020}, {21400, 21900}, {25600, 26100}};
+    for (const auto& r : b) if (khz >= r[0] && khz <= r[1]) return true;
+    return false;
+}
+std::string trimmed(const std::string& s) {
+    const size_t a = s.find_first_not_of(' ');
+    return a == std::string::npos ? std::string() : s.substr(a, s.find_last_not_of(' ') - a + 1);
+}
 
 WsKind kindOfDbMode(const std::string& m) {
     if (m == "dmr") return WsKind::Dmr;
@@ -202,6 +220,15 @@ struct WideSession::Impl {
     bool spanLocked[2] = {false, false};
     uint64_t spanItems[2] = {0, 0};
 
+    // broadcast radio: one finder per band, fed the whole capture; a station that is off or paused is only watched, not decoded
+    struct Radio { WsEntry e; double seen = 0; };
+    std::map<int, Radio> radio;
+    std::unique_ptr<FmCensus> fmc;
+    std::unique_ptr<DabCensus> dabc;
+    std::unique_ptr<AmCensus> amc;
+    std::vector<double> radioSkip[2];   // MHz, as last given to the finder
+    double winRadio[3] = {0, 0, 0}, radioLoad[3] = {0, 0, 0}, radioClock = 0;
+
     // signals marked by the user
     struct Add { int id; double off, bw; WsKind kind; };
     std::vector<Add> adds;
@@ -309,12 +336,20 @@ struct WideSession::Impl {
         tvPossible = c.tv && c.spanRate >= 9e6;
         scan.configure(c.spanRate);
         scan.reset();
+        if (!c.broadcast || c.centerHz <= 0) return;
+        const double lo = c.centerHz - c.spanRate / 2, hi = c.centerHz + c.spanRate / 2;
+        if (c.spanRate >= 1e6 && hi > kFmLo && lo < kFmHi) { fmc.reset(new FmCensus()); if (!fmc->configure(c.spanRate, c.centerHz)) fmc.reset(); }
+        if (c.spanRate >= 3e6 && hi > 174e6 && lo < 240e6) { dabc.reset(new DabCensus()); if (!dabc->configure(c.spanRate, c.centerHz)) dabc.reset(); }
+        if (c.spanRate >= 500e3 && lo < 26.1e6) { amc.reset(new AmCensus()); if (!amc->configure(c.spanRate, c.centerHz)) amc.reset(); }
     }
     std::mutex sinkMu;
     VfoBank::Sink sink;
 
     void clearState() {
         nar.clear(); tvs.clear(); spanConf[0] = spanConf[1] = false; spanOk[0] = spanOk[1] = true; spanFeed[0] = spanFeed[1] = false; spanLoad[0] = spanLoad[1] = winSpan[0] = winSpan[1] = 0; tetraSeq = inmSeq = 0; spanInfo[0].clear(); spanInfo[1].clear(); spanLocked[0] = spanLocked[1] = false; spanItems[0] = spanItems[1] = 0; tetra.reset(); inm.reset();
+        radio.clear(); fmc.reset(); dabc.reset(); amc.reset(); radioClock = 0;
+        for (auto& s : radioSkip) s.clear();
+        for (int i = 0; i < 3; i++) winRadio[i] = radioLoad[i] = 0;
         { std::lock_guard<std::mutex> lk(ctlMu); adds.clear(); removes.clear(); }
  tvSlots.clear(); tvWidthMhz = 0; tvGrid = 0; tvEmptySince = -1;
         dropped.clear(); followNow.clear(); vfoNow.clear();
@@ -466,12 +501,88 @@ struct WideSession::Impl {
             settleState(t->e);
             t->e.rank = rankOf(t->e);
         }
+        for (auto& [id, r] : radio) {
+            bool forced; WsKind fk;
+            applyCtl(r.e, forced, fk);
+            if (onlyManual) { r.e.state = WsState::Off; r.e.why = "not one of the signals you placed"; }
+            else settleState(r.e);
+            r.e.rank = rankOf(r.e);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ broadcast radio
+    Radio& radioAt(WsKind k, double mhz, double widthHz) {
+        const int id = kRadioIdBase + radioIdx(k) * 1000000 + (int)std::lround(mhz * 1e3);
+        Radio& r = radio[id];
+        r.e.id = id; r.e.kind = k; r.e.absHz = mhz * 1e6; r.e.offsetHz = r.e.absHz - center; r.e.bandwidthHz = widthHz; r.seen = clock;
+        return r;
+    }
+    void radioTick() {
+        if (fmc) for (const FmCensusRow& w : fmc->rows()) {
+            if (!w.active || w.mhz * 1e6 < kFmLo || w.mhz * 1e6 > kFmHi) continue;
+            WsEntry& e = radioAt(WsKind::FmRadio, w.mhz, 200e3).e;
+            e.levelDb = w.levelDb; e.snrDb = w.aboveDb; e.active = true; e.locked = w.rds;
+            const std::string name = trimmed(w.ps);
+            char pi[16]; snprintf(pi, sizeof pi, "PI %04X", (unsigned)w.pi);
+            e.identity = !name.empty() ? name : w.pi ? pi : "";
+            e.info = trimmed(w.rt);
+            if (e.info.empty()) e.info = trimmed(w.pty);
+        }
+        if (dabc) for (const DabCensusRow& w : dabc->rows()) {
+            if (!w.locked) continue;
+            WsEntry& e = radioAt(WsKind::DabRadio, w.mhz, 1.536e6).e;
+            e.levelDb = w.levelDb; e.snrDb = w.snrDb; e.active = w.aboveDb >= 6; e.locked = true;
+            e.identity = w.channel + (trimmed(w.ensemble).empty() ? "" : " " + trimmed(w.ensemble));
+            e.info.clear();
+            for (const auto& s : w.services) if (!trimmed(s.label).empty()) e.info += (e.info.empty() ? "" : ", ") + trimmed(s.label);
+            e.items = (uint64_t)w.services.size();
+        }
+        if (amc) for (const AmCensusRow& w : amc->rows()) {
+            if (radioClock - w.lastSec > 3 || !amBroadcast(w.khz) || (w.kind != AmKind::Am && w.kind != AmKind::Carrier)) continue;
+            // a bare carrier is a pause of a station already listed, never a new one
+            if (w.kind == AmKind::Carrier && !radio.count(kRadioIdBase + 2000000 + (int)std::lround(w.khz))) continue;
+            WsEntry& e = radioAt(WsKind::AmRadio, w.khz / 1e3, 9e3).e;
+            e.levelDb = w.carrierDb; e.snrDb = w.snrDb; e.active = true; e.locked = w.kind == AmKind::Am;
+        }
+        for (auto it = radio.begin(); it != radio.end();) {
+            if (clock - it->second.seen > 1.0) it->second.e.active = false;
+            if (clock - it->second.seen > 12.0) { unlisten(it->first); dropped.erase(it->first); it = radio.erase(it); } else ++it;
+        }
+    }
+    void radioPlace() {
+        int running[3] = {0, 0, 0};
+        std::vector<double> skip[2];
+        for (const auto& [id, r] : radio) {
+            const int b = radioIdx(r.e.kind);
+            if (r.e.state == WsState::Running) running[b]++; else if (b < 2) skip[b].push_back(r.e.absHz / 1e6);
+        }
+        if (dabc) for (const auto& t : tvs) if (wsIsTv(t->e.kind))   // a DVB-T channel covers four DAB ones: looking for DAB in it is work for nothing
+            for (const DabChannelPlan& p : dabBandIII()) if (std::fabs(p.mhz * 1e6 - t->e.absHz) < t->e.bandwidthHz / 2) skip[1].push_back(p.mhz);
+        if (fmc && skip[0] != radioSkip[0]) { fmc->setSkipped(skip[0]); radioSkip[0] = skip[0]; }
+        if (dabc && skip[1] != radioSkip[1]) { dabc->setSkipped(skip[1]); radioSkip[1] = skip[1]; }
+        for (auto& [id, r] : radio) {
+            const int b = radioIdx(r.e.kind);
+            r.e.cost = r.e.state == WsState::Running && running[b] ? radioLoad[b] / running[b] : 0;
+        }
+    }
+    void radioFeed(const cf32* x, size_t n) {
+        radioClock += (double)n / cfg.spanRate;
+        const auto timed = [&](int b, auto& c) { if (!c) return; const double b0 = steadyNowSec(); c->feed(x, n); winRadio[b] += steadyNowSec() - b0; };
+        timed(0, fmc); timed(1, dabc); timed(2, amc);
+    }
+    // a DAB ensemble lifts the TV slot it lies in: that is not a TV channel
+    bool isDabSlot(const WsEntry& t) const {
+        if (t.kind == WsKind::DvbT || t.kind == WsKind::DvbT2) return false;
+        for (const auto& [id, r] : radio) if (r.e.kind == WsKind::DabRadio && std::fabs(r.e.offsetHz - t.offsetHz) < t.bandwidthHz / 2) return true;
+        return false;
     }
 
     // ------------------------------------------------------------------------------------------------ the TV side
     std::vector<std::pair<double, double>> zones() const {
         std::vector<std::pair<double, double>> z;
         for (auto& t : tvs) if (t->occ) z.push_back({t->e.offsetHz - tvWidthMhz * 0.5e6 - kTvZoneMarginHz, t->e.offsetHz + tvWidthMhz * 0.5e6 + kTvZoneMarginHz});   // the margin: a channel off the slot grid (a real one often is) sticks out of its slot
+        if (fmc) z.push_back({kFmFull - center, kFmHi - center});   // the lines inside an FM station are not carriers of their own
+        for (const auto& [id, r] : radio) z.push_back({r.e.offsetHz - r.e.bandwidthHz * 0.6, r.e.offsetHz + r.e.bandwidthHz * 0.6});
         return z;
     }
     void tvScanTick() {
@@ -568,6 +679,14 @@ struct WideSession::Impl {
                 vc.push_back(c);
             }
         }
+        // a radio station is decoded for its name only: its sound runs for the one listened to
+        const auto lr = radio.find(listen);
+        if (lr != radio.end() && lr->second.e.state == WsState::Running && lr->second.e.kind != WsKind::DabRadio) {
+            VfoConfig c; c.id = lr->first; c.offsetHz = lr->second.e.offsetHz; c.squelchDb = -200;
+            c.mode = lr->second.e.kind == WsKind::FmRadio ? VfoMode::Wfm : VfoMode::Am;
+            if (c.mode == VfoMode::Am) c.bandwidthHz = 9000;
+            vc.push_back(c);
+        }
         for (auto& [m, v] : want) {
             std::sort(v.begin(), v.end());
             if (!wmConfigured[m]) { wm.configure(m, cfg.spanRate, 0); wmConfigured[m] = true; hunterAppliedMode = -999; }
@@ -656,6 +775,7 @@ struct WideSession::Impl {
         std::vector<WsEntry*> all;
         for (auto& n : nar) if (!n->hidden) all.push_back(&n->e);
         for (auto& t : tvs) all.push_back(&t->e);
+        for (auto& [id, r] : radio) if (r.e.kind != WsKind::AmRadio) all.push_back(&r.e);   // pausing an AM station saves nothing: nothing runs for it
         // a pinned or listened-to entry is never left dropped (it can have been dropped before the user chose it)
         for (WsEntry* e : all) if ((e->pinned || e->id == listen) && dropped.count(e->id)) { dropped.erase(e->id); lastChange = clock; }
         if (load > b && clock - lastChange >= 1.5) {
@@ -763,6 +883,7 @@ struct WideSession::Impl {
         takeAdds();
         takeResults();
         if (tvPossible) tvScanTick();
+        radioTick();
         const auto z = zones();
         finder.setExclusions(z);
         if (cfg.narrow) syncNarrow(z);
@@ -772,6 +893,7 @@ struct WideSession::Impl {
         bankPlace();
         spanPlace();
         tvPlace();
+        radioPlace();
         bankRowsMerge();
         spanRows();
         tvRows();
@@ -782,7 +904,8 @@ struct WideSession::Impl {
     void publish() {
         std::vector<WsEntry> v;
         for (auto& n : nar) if (!n->hidden) v.push_back(n->e);
-        for (auto& t : tvs) v.push_back(t->e);
+        for (auto& t : tvs) if (!isDabSlot(t->e)) v.push_back(t->e);
+        for (auto& [id, r] : radio) v.push_back(r.e);
         std::sort(v.begin(), v.end(), [](const WsEntry& a, const WsEntry& b) { return a.rank > b.rank; });
         WsStatus st;
         st.load = loadNow(); { std::lock_guard<std::mutex> lk(ctlMu); st.budget = budget; }
@@ -802,6 +925,7 @@ struct WideSession::Impl {
         if (tvPossible) scan.feed(x, n);
         if (cfg.narrow) finder.feed(x, n);
         feedIdent(x, n);
+        if (!onlyManual) radioFeed(x, n);
         for (auto& [m, v] : followNow) if (!v.empty()) {
             const double b0 = steadyNowSec();
             wm.feed(m, x, n);
@@ -816,6 +940,7 @@ struct WideSession::Impl {
             loadAnalysis = winWork / winData; vfoLoad = winVfo / winData;
             for (int i = 0; i < 200; i++) { bankLoad[i] = winBank[i] / winData; winBank[i] = 0; }
             loadMeasured = loadAnalysis + tvLoad;
+            for (int i = 0; i < 3; i++) { radioLoad[i] = winRadio[i] / winData; winRadio[i] = 0; }
             for (int g = 0; g < 2; g++) { spanLoad[g] = winSpan[g] / winData; winSpan[g] = 0; }
             winWork = winData = winVfo = 0;
         }

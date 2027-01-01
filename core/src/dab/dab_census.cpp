@@ -54,7 +54,10 @@ struct DabCensus::Impl {
         std::vector<cf32> out;
         DabTelemetry tel;
         uint64_t seq = 0;
+        bool skip = false;
     };
+    std::vector<double> skipped;
+    bool isSkipped(double mhz) const { for (double m : skipped) if (std::fabs(m - mhz) < 0.001) return true; return false; }
     struct Chan { const DabChannelPlan* p = nullptr; double relHz = 0; double power = 0; DabCensusRow row; };
     mutable std::mutex mu;
     DabCensusConfig cfg;
@@ -105,6 +108,7 @@ struct DabCensus::Impl {
             }
             auto s = std::make_unique<Slot>();
             s->idx = idx; s->rx.reset(new DabReceiver());
+            s->skip = isSkipped(ch[(size_t)idx].row.mhz);
             s->rx->configure(2048000.0);
             s->rx->audio().setSilent(true);
             if (!s->ch.configure(rate, 2048000.0, ch[(size_t)idx].relHz, 1712000.0)) {
@@ -135,6 +139,7 @@ struct DabCensus::Impl {
         now += (double)n / rate;
         ThreadPool::shared().parallelFor(slots.size(), [&](size_t j) {
             Slot& s = *slots[j]; s.out.clear();
+            if (s.skip) return;
             s.ch.process(x, n, s.out);
             if (!s.out.empty()) s.rx->feed(s.out.data(), s.out.size());
         });
@@ -191,6 +196,11 @@ bool DabCensus::configure(double rate, double centreHz, const DabCensusConfig& c
 bool DabCensus::ready() const { std::lock_guard<std::mutex> g(p_->mu); return p_->ok; }
 void DabCensus::reset() { std::lock_guard<std::mutex> g(p_->mu); p_->slots.clear(); p_->now = 0; for (auto& c : p_->ch) c.row = [&] { DabCensusRow r; r.channel = c.p->name; r.mhz = c.p->mhz; return r; }(); }
 void DabCensus::feed(const cf32* x, size_t n) { p_->feed(x, n); }
+void DabCensus::setSkipped(const std::vector<double>& mhz) {
+    std::lock_guard<std::mutex> g(p_->mu);
+    p_->skipped = mhz;
+    for (auto& s : p_->slots) s->skip = p_->isSkipped(p_->ch[(size_t)s->idx].row.mhz);
+}
 std::vector<DabCensusRow> DabCensus::rows() const { std::lock_guard<std::mutex> g(p_->mu); std::vector<DabCensusRow> v; for (const auto& c : p_->ch) if (c.row.locked || c.row.active || !c.row.ensemble.empty()) v.push_back(c.row); return v; }
 
 } // namespace dect2

@@ -92,7 +92,8 @@ bool SignalLog::update(const std::vector<WsEntry>& es, double now) {
         }
         ofEntry_[e.id] = i;
         SignalRecord& r = rec_[(size_t)i];
-        if (e.kind != WsKind::Unknown && (r.kind != e.kind || r.identity != e.identity)) { r.kind = e.kind; r.identity = clean(e.identity); changed = true; }
+        // a station that comes back has no name yet: the one it had stays
+        if (e.kind != WsKind::Unknown && (r.kind != e.kind || (!e.identity.empty() && r.identity != e.identity))) { r.kind = e.kind; r.identity = clean(e.identity); changed = true; }
         if (!air) continue;
         if (!r.active) { r.times++; r.active = true; }
         else if (r.pass != pass_) r.onAirSec += dt;   // two entries on one signal count once

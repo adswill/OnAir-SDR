@@ -42,6 +42,7 @@ public:
     bool ready() const;
     void reset();                       // forget the stations (after a retune)
     void feed(const cf32* x, size_t n);
+    void setSkipped(const std::vector<double>& mhz);   // these stations stay in the table but are not decoded (the thread that feeds)
     std::vector<FmCensusRow> rows() const;   // sorted by frequency (any thread)
 private:
     struct Impl;
