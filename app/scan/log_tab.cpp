@@ -10,6 +10,7 @@
 #include "../ui/kit/kit.h"
 #include "../ui/typography.h"
 #include "../ui/ui_common.h"
+#include "dect2/common/incognito.h"
 #include "dect2/scan/log_view.h"
 #include "platform/platform.h"
 #include "imgui.h"
@@ -64,6 +65,20 @@ struct Ui {
     double selFreqHz = 0;      // 0: no frequency picked
     std::string note;
 } U;
+
+// every saved hit: this session, the index, hits.jsonl and its rotated files; false when a file stays on the disk
+bool clearLog() {
+    scanLogSession().hits.clear();
+    hitIndex().clear();
+    const std::string path = hitFile().path;
+    bool ok = true;
+    for (int n = 0; n <= hitFile().keep; n++) {
+        std::error_code ec;
+        dect2::saveRemove(n ? dect2::scan::hitLogRotatedName(path, n) : path, ec);
+        if (ec) ok = false;
+    }
+    return ok;
+}
 
 std::string timeText(int64_t ms) {
     const time_t t = (time_t)(ms / 1000);
@@ -168,6 +183,21 @@ void logTab(App& a) {
         return x;
         };
         resexp::saveButton(xTable, "scan_log", U.note, "svscanlog");
+    }
+    ImGui::SameLine(0, kit::px(k.s4));
+    ImGui::BeginDisabled(rows.empty());
+    if (ImGui::Button(tr("Clear log##scanlog"))) ImGui::OpenPopup("##scanlogclear");
+    ImGui::EndDisabled();
+    if (ImGui::BeginPopup("##scanlogclear")) {
+        ImGui::TextUnformatted(tr("Delete every hit of this log? This cannot be undone."));
+        if (ImGui::Button(tr("Clear log##scanlogyes"))) {
+            U.note.clear(); U.selFreqHz = 0;
+            if (!clearLog()) { char b[160]; std::snprintf(b, sizeof b, tr("could not write %s"), "hits.jsonl"); U.note = b; }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Cancel##scanlogno"))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
     if (!U.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", U.note.c_str()); }
 
