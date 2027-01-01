@@ -501,7 +501,8 @@ async function pageTest() {
   say({ type: "hello", role: "viewer", control: true });
   say({ type: "status", data: { recording: true, options: {} } });
   assert.strictEqual($("recbtn").className, "on", "a recording started elsewhere is not shown");
-  say({ type: "status", data: { recording: false } });
+  say({ type: "status", data: { recording: false, captureBwHz: 5e6 } });
+  assert.strictEqual($("bw").value, 5, "the saved capture bandwidth is not shown");
   assert.strictEqual($("recbtn").className, "");
   say({ type: "status", data: { running: true, radioLost: true } });
   assert.strictEqual($("state").textContent, "radio disconnected");

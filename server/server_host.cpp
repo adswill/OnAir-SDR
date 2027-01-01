@@ -654,6 +654,7 @@ std::string ServerHost::statusJson() {
     std::string meshJ;   // Mesh (LoRa): frames saved by undoing sample jumps since the program started (RxFrame::jumpsFixed)
     if (m.family == 22) meshJ = ",\"meshJumpFrames\":" + std::to_string((unsigned long long)e_.mesh().framesWithJumpsFixed());
     meshJ += std::string(",\"radioLost\":") + (run && e_.radioLost() ? "true" : "false");   // unplugged, or its server gone: no samples come
+    meshJ += ",\"captureBwHz\":" + jsonNum(captureBwMhz_ * 1e6);   // the custom capture bandwidth, 0: the mode's own
     meshJ += ",\"radioSeq\":" + std::to_string((unsigned long long)(2 * radioSeq_ + (soapy ? 1 : 0)));   // changes when GET /api/v1/radio does
     if (d && d->kind == DeviceInfo::HackRF) {   // the +14 dB amplifier: only the user's "amp" setting turns it on, and then at every gain (hackrfGain)
         const bool allowed = cfg_.flag("amp", false), on = run ? tune_.ampOn : hackrfGain(*d, gainDb_, allowed).amp;

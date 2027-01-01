@@ -168,6 +168,7 @@
     $("modename").textContent = row ? row.name + (row.sub ? "" : "") : (s.mode || "Mode");
     if (!S.focus("gain")) $("gain").value = Math.round(s.gainDb);
     if (!S.focus("rate")) $("rate").value = s.sampleRateHz ? +(s.sampleRateHz / 1e6).toFixed(3) : 0;
+    if (!S.focus("bw")) $("bw").value = s.captureBwHz ? +(s.captureBwHz / 1e6).toFixed(3) : 0;
     if (s.server) { if (!S.focus("demod")) $("demod").value = s.server.demod || "auto"; $("autostart").checked = !!s.server.autostart; }
     lightFromStatus();
     if (s.error) $("ctlerr").textContent = s.error; else $("ctlerr").textContent = "";
