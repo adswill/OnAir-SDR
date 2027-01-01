@@ -258,8 +258,10 @@ struct App {
     std::vector<NetRadio> netRadios;
     mutable std::vector<NetRadio> netRadiosSeen;   // the list as last loaded or saved by this receiver: what it added or removed since is its change (the list is shared by every receiver, #314)
     std::vector<std::string> hiddenRadios;   // prefs "hiddenRadios": radios the user hid from the list (by name)
+    mutable std::vector<std::string> hiddenRadiosSeen;   // shared list, as netRadiosSeen
     bool devicesDirty = false;               // the radio list must be rescanned (a radio was hidden or shown)
     std::vector<HamlibRig> hamlibRigs;   // prefs "hamlibRigs"; serial-CAT rigs listed with the other radios
+    mutable std::vector<HamlibRig> hamlibRigsSeen;   // shared list, as netRadiosSeen
     bool hamlibAddOpen = false;
     int hamlibAddModel = 3073;            // the model picked last (prefs "hamlibAddModel"); 3073 = IC-7300 until the user picks another
     int hamlibAddBaud = 0;                // 0 = the model's default
@@ -276,6 +278,7 @@ struct App {
     bool netAddOpen = false;
     // radio groups: a synthetic wideband radio from several devices (pref "synthGroups")
     std::vector<SynthGroupDef> synthGroups;
+    mutable std::vector<SynthGroupDef> synthGroupsSeen;   // shared list, as netRadiosSeen
     bool groupOpen = false;        // the "Group radios" window
     int groupEdit = -1;            // saved group being edited, -1 = new
     char groupName[64] = "";

@@ -3,6 +3,7 @@
 
 // Saved FM stations: persistence, search, rename and delete, kept apart from the band-scan list.
 #include "state/fm_saved.h"
+#include "state/list_merge.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -96,6 +97,18 @@ int main() {
     CHECK(shared.size() == 3 && shared[0].name == "A2" && shared[2].name == "C", "add in one, rename in the other");
     shared = fmSavedMerge(shared, {{"A2", 90.0}, {"B", 91.0}}, {{"A2", 90.0}});                              // RX 1 deletes B
     CHECK(shared.size() == 2 && shared[1].name == "C", "delete keeps the other receiver's station");
+
+    {   // the other lists the receivers share (radio groups, rigs, hidden radios)
+        auto self = [](const std::string& x) { return x; };
+        auto eq = [](const std::string& x, const std::string& y) { return x == y; };
+        using V = std::vector<std::string>;
+        V all = mergeShared(V{"a"}, V{"a"}, V{"a", "b"}, self, eq);
+        all = mergeShared(all, V{"a"}, V{"a", "c"}, self, eq);
+        CHECK((all == V{"a", "b", "c"}), "both receivers' additions stay");
+        CHECK((mergeShared(all, V{"a", "b"}, V{"a", "b"}, self, eq) == all), "a second save drops nothing");
+        CHECK((mergeShared(all, V{"a", "b"}, V{"a"}, self, eq) == V{"a", "c"}), "removed here only");
+        CHECK((mergeShared(all, V{"a", "b"}, V{"z", "b"}, self, eq) == V{"z", "b", "c"}), "a renamed entry keeps its place");
+    }
 
     if (fails) return 1;
     printf("ok\n");

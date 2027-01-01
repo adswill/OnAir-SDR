@@ -13,6 +13,7 @@
 #include "../app.h"
 #include "state_internal.h"
 #include "rx_own_prefs.h"
+#include "list_merge.h"
 #include "../memory/mode_bookmark.h"
 #include "../ais/ais_alerts_ui.h"
 #include <algorithm>
@@ -458,6 +459,29 @@ std::vector<NetRadio> mergedNetRadios(const App& a) {
         if (!has(a.netRadiosSeen, r) && !has(shared, r)) shared.push_back(r);   // added here
     return shared;
 }
+
+std::vector<std::string> hiddenFromString(const std::string& s) {   // one name per line
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : s + "\n") { if (c == '\n') { if (!cur.empty()) out.push_back(cur); cur.clear(); } else cur += c; }
+    return out;
+}
+
+// The radio groups, Hamlib rigs and hidden radios are shared the same way.
+void saveSharedRadioLists(plat::Prefs& d, const App& a) {
+    auto self = [](const auto& v) { return v; };
+    auto equal = [](const auto& x, const auto& y) { return x == y; };
+    d.setS("synthGroups", synthGroupsToString(mergeShared(synthGroupsFromString(d.getS("synthGroups", "")), a.synthGroupsSeen, a.synthGroups,
+        [](const SynthGroupDef& g) { return g.name; },
+        [](const SynthGroupDef& x, const SynthGroupDef& y) { return synthGroupsToString({x}) == synthGroupsToString({y}); })));
+    a.synthGroupsSeen = a.synthGroups;
+    d.setS("hamlibRigs", hamlibRigsToString(mergeShared(hamlibRigsFromString(d.getS("hamlibRigs", "")), a.hamlibRigsSeen, a.hamlibRigs, self, equal)));
+    a.hamlibRigsSeen = a.hamlibRigs;
+    std::string j;
+    for (const auto& n : mergeShared(hiddenFromString(d.getS("hiddenRadios", "")), a.hiddenRadiosSeen, a.hiddenRadios, self, equal)) j += n + "\n";
+    d.setS("hiddenRadios", j);
+    a.hiddenRadiosSeen = a.hiddenRadios;
+}
 }  // namespace
 
 void syncNetRadios(App& a) {
@@ -492,11 +516,12 @@ void loadPrefs(App& a) {
     a.vfoRows = vfoRowsFromString(RxOwnPrefs(d, a.rxId).getS("vfoRows", ""));   // multi-VFO channels
     a.netRadiosSeen = a.netRadios;
     a.synthGroups = synthGroupsFromString(d.getS("synthGroups", ""));
+    a.synthGroupsSeen = a.synthGroups;
     a.hamlibRigs = hamlibRigsFromString(d.getS("hamlibRigs", ""));
+    a.hamlibRigsSeen = a.hamlibRigs;
     {   // radios hidden from the list, one name per line
-        a.hiddenRadios.clear();
-        std::string cur;
-        for (char c : d.getS("hiddenRadios", "") + "\n") { if (c == '\n') { if (!cur.empty()) a.hiddenRadios.push_back(cur); cur.clear(); } else cur += c; }
+        a.hiddenRadios = hiddenFromString(d.getS("hiddenRadios", ""));
+        a.hiddenRadiosSeen = a.hiddenRadios;
         setHiddenRadios(a.hiddenRadios);
     }
     setNetworkDiscovery(d.getB("netDiscovery", false));
@@ -649,18 +674,14 @@ void savePrefs(const App& a) {
     {   // the shared list: any receiver's change is kept, and the other receivers' changes with it
         const std::vector<NetRadio> merged = mergedNetRadios(a);
         d.setS("netRadios", netRadiosToString(merged));
-        a.netRadiosSeen = merged;
+        a.netRadiosSeen = a.netRadios;   // not the merged list: the next save would take the other receivers' radios for removed ones
     }
     d.setS("fmSaved", fmSavedEncode(fmSavedMerge(fmSavedDecode(d.getS("fmSaved", "")), a.fmSavedSeen, a.fmSaved)));   // shared too; the saved stations, not the scan results
     a.fmSavedSeen = a.fmSaved;
     RxOwnPrefs(d, a.rxId).setS("vfoRows", vfoRowsToString(a.vfoRows));
-    if (a.rxId == 1) {
-        d.setS("synthGroups", synthGroupsToString(a.synthGroups));
-        d.setS("hamlibRigs", hamlibRigsToString(a.hamlibRigs));
-        { std::string j; for (const auto& n : a.hiddenRadios) j += n + "\n"; d.setS("hiddenRadios", j); }
-        d.setB("netDiscovery", networkDiscovery());
-        d.setS("uhdArgs", uhdExtraArgs());
-    }
+    saveSharedRadioLists(d, a);
+    d.setB("netDiscovery", networkDiscovery());   // one setting for the whole program
+    d.setS("uhdArgs", uhdExtraArgs());
     d.setS("devName", a.devIdx >= 2 && a.devIdx < (int)a.devices.size() ? a.devices[a.devIdx].name : std::string());   // the radio of this receiver, found again at the next start
     saveModeAndGains(d, a);
     if (!a.gainTrack.key.empty()) {   // the radio's own gain; right after another radio was chosen the live gains are not yet that one's
