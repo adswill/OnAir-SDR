@@ -59,7 +59,7 @@ static void fm() {
     for (const auto& t : tx) {
         FmGenConfig c; c.rate = rate; c.cnrDb = 200; c.cfoHz = t.mhz * 1e6 - centre; c.pi = t.pi; c.ps = t.ps; c.rt = t.rt;
         FmGenerator g(c);
-        g.generate(x.size(), y);
+        y.clear(); g.generate(x.size(), y);   // it appends
         const float a = (float)std::pow(10.0, t.db / 20);
         for (size_t i = 0; i < x.size(); i++) x[i] += y[i] * a;
     }
