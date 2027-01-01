@@ -22,8 +22,8 @@ class GlitchDec : public Decoder {
 public:
     bool configure(double fs) override { fs_ = fs; reset(); return true; }
     void reset() override {
-        nIn_ = 0; buf_.clear(); haveTone_ = false; toneHz_ = 0; ph_ = 0; prevPh_ = 0; dph_ = 0; nDrop_ = 0; nRep_ = 0; nZero_ = 0; nBlkRep_ = 0; nStep_ = 0; zeroRun_ = 0; blk_.clear(); prevBlk_.clear(); haveBlk_ = false;
-        pAcc_ = 0; nP_ = 0; pHist_.clear(); pending_ = false; tonePow_ = 0; lastRow_ = -1e9; have_ = false; tDecide_ = 0.5; wasZero_ = false; resid_.clear();
+        nIn_ = 0; buf_.clear(); haveTone_ = false; toneHz_ = 0; dph_ = 0; nDrop_ = 0; nRep_ = 0; nZero_ = 0; nBlkRep_ = 0; nStep_ = 0; zeroRun_ = 0; blk_.clear(); prevBlk_.clear(); haveBlk_ = false;
+        pAcc_ = 0; nP_ = 0; pHist_.clear(); pending_ = false; tonePow_ = 0; lastRow_ = -1e9; have_ = false; tDecide_ = 0.5; wasZero_ = false;
     }
     void feed(const cf32* x, size_t n) override {
         for (size_t i = 0; i < n; i++) sample(x[i]);
@@ -71,21 +71,23 @@ private:
         if (p[kp] / (med / 0.693) < 100.0 * kFft * 0.667) return;       // the tone must be 20 dB over the noise per sample (the phase of every sample is judged)
         const double la = std::log(p[(kp + kFft - 1) % kFft] + 1e-30), lb = std::log(p[kp] + 1e-30), lc = std::log(p[(kp + 1) % kFft] + 1e-30), den = la - 2 * lb + lc;
         double bin = kp + (den < -1e-12 ? 0.5 * (la - lc) / den : 0.0); if (bin > kFft / 2) bin -= kFft;
-        toneHz_ = bin * fs_ / kFft; haveTone_ = true; ph_ = 0; dph_ = 2 * kPi * toneHz_ / fs_; started_ = false; nTrack_ = 0; resid_.clear();
+        toneHz_ = bin * fs_ / kFft; haveTone_ = true; dph_ = 2 * kPi * toneHz_ / fs_; refRe_ = 1; refIm_ = 0; stRe_ = std::cos(dph_); stIm_ = std::sin(dph_); started_ = false; nTrack_ = 0;
         // the first samples of the window are replayed so that the tracker starts on them
         std::vector<cf32> b(buf_); for (size_t i = 0; i < b.size(); i++) trackTone(b[i], (double)(nIn_ - b.size() + i) / fs_);
     }
     void trackTone(cf32 x, double t) {
         // the phase of the sample against a reference oscillator at the tone frequency, low-passed over 64 samples; a drop is a step in this phase
-        const cf32 ref((float)std::cos(ph_), (float)-std::sin(ph_)); ph_ += dph_; if (ph_ > kPi) ph_ -= 2 * kPi;
+        const cf32 ref((float)refRe_, (float)-refIm_);
+        { const double re = refRe_ * stRe_ - refIm_ * stIm_; refIm_ = refRe_ * stIm_ + refIm_ * stRe_; refRe_ = re; }
+        if (!(nTrack_ & 1023)) { const double g = 1 / std::hypot(refRe_, refIm_); refRe_ *= g; refIm_ *= g; }
         const cf32 z = x * ref; acc_ = acc_ * 0.97f + z * 0.03f; nTrack_++;
         const double phase = std::arg(acc_);
         if (!started_) { if (nTrack_ > 1500) { started_ = true; lpPh_ = phase; lastPh_ = phase; sinceStep_ = 0; slope_ = 0; } return; }
         // slow follower for the tone's own frequency drift: the step is the difference of the fast phase to a slow average
         double d = phase - lpPh_; while (d > kPi) d -= 2 * kPi; while (d < -kPi) d += 2 * kPi;
-        resid_.push_back(d); if (resid_.size() > 2048) resid_.pop_front();
         sinceStep_++;
-        if (!pendingStep_) { lpPh_ += slope_ + 0.01 * d; slope_ += 2.5e-5 * d; }
+        // kept within one turn: a tone a little off its measured frequency turns without end, and every turn was one more pass of the loops above
+        if (!pendingStep_) { lpPh_ = dsp::wrapPi(lpPh_ + slope_ + 0.01 * d); slope_ += 2.5e-5 * d; }
         if (std::fabs(d) > 0.06 && sinceStep_ > 1000 && !pendingStep_) {
             // a step: the phase jumped within the last few samples; wait for it to settle, then read the size from the change of the slow phase
             stepDelay_ = 0; pendingStep_ = true; stepT_ = t; stepFrom_ = lpPh_; stepSlope_ = slope_;
@@ -94,9 +96,9 @@ private:
                 const int cnt = (int)std::lround(std::fabs(n)); const bool lost = n < 0;     // a lost sample advances the reference less than the tone: the measured phase steps backwards... sign checked in the test
                 if (cnt >= 1 || std::fabs(jump) > 0.5) { if (n > 0) { nDrop_++; out->row("Dropped samples", fmt("%.4f s", stepT_), fmt("about %d sample(s) missing (phase step %+.2f rad of a tone at %+.1f Hz; known up to whole turns)", cnt, jump, toneHz_), 0.f); } else { nRep_++; out->row("Repeated samples", fmt("%.4f s", stepT_), fmt("about %d sample(s) repeated (phase step %+.2f rad of a tone at %+.1f Hz)", cnt, jump, toneHz_), 0.f); } (void)lost; lpPh_ = phase; slope_ = stepSlope_; out->bad(); } else { lpPh_ = phase; slope_ = stepSlope_; } } }
     }
-    double fs_ = 1, toneHz_ = 0, ph_ = 0, prevPh_ = 0, dph_ = 0, pAcc_ = 0, pendT_ = 0, pendBase_ = 0, pendSum_ = 0, lpPh_ = 0, lastPh_ = 0, stepT_ = 0, stepFrom_ = 0, slope_ = 0, stepSlope_ = 0, lastRow_ = 0, tDecide_ = 0.5, tonePow_ = 0; long nIn_ = 0; int nDrop_ = 0, nRep_ = 0, nZero_ = 0, nBlkRep_ = 0, nStep_ = 0, zeroRun_ = 0, nP_ = 0, pendN_ = 0, nTrack_ = 0, sinceStep_ = 0, stepDelay_ = 0;
+    double fs_ = 1, toneHz_ = 0, dph_ = 0, refRe_ = 1, refIm_ = 0, stRe_ = 1, stIm_ = 0, pAcc_ = 0, pendT_ = 0, pendBase_ = 0, pendSum_ = 0, lpPh_ = 0, lastPh_ = 0, stepT_ = 0, stepFrom_ = 0, slope_ = 0, stepSlope_ = 0, lastRow_ = 0, tDecide_ = 0.5, tonePow_ = 0; long nIn_ = 0; int nDrop_ = 0, nRep_ = 0, nZero_ = 0, nBlkRep_ = 0, nStep_ = 0, zeroRun_ = 0, nP_ = 0, pendN_ = 0, nTrack_ = 0, sinceStep_ = 0, stepDelay_ = 0;
     bool haveTone_ = false, haveBlk_ = false, pending_ = false, have_ = false, wasZero_ = false, started_ = false, pendingStep_ = false; cf32 acc_{0, 0};
-    std::vector<cf32> buf_, blk_, prevBlk_; std::deque<double> pHist_, resid_;
+    std::vector<cf32> buf_, blk_, prevBlk_; std::deque<double> pHist_;
 };
 }
 
