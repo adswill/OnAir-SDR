@@ -155,6 +155,10 @@ int main() {
         o = run(c, key, [](P25GenTx& t) { t.noHeader = true; t.skipFirstLdu1 = true; });
         show("late entry", c.name, o);
         CHECK(isRange(o.frames, 36, 72) && o.unknown == 0, "%s: late entry", c.name);
+        // the same late entry, over before the next superframe: the key is named but nothing was opened
+        o = run(c, key, [](P25GenTx& t) { t.noHeader = true; t.durSec = 0.36; });
+        show("ends before the second superframe", c.name, o);
+        CHECK(o.frames.empty() && o.status == "encrypted: waiting for the start value of the call", "%s: nothing opened, \"%s\"", c.name, o.status.c_str());
         auto wrong = key; wrong[1] ^= 0x10;
         o = run(c, wrong, [](P25GenTx&) {});
         show("wrong key", c.name, o);
