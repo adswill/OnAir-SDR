@@ -156,14 +156,15 @@ public:
 
 protected:
     bool openDevice(const TuneSettings& s, std::string& err) override {
-        if (!openHandle()) { DIAG_ERROR(904133, "Opening the Airspy failed (in use by another program, or the driver is missing), so the radio stays closed."); err = "Airspy: cannot open the radio (in use by another program, or the driver is missing)"; return false; }
-        if (airspy().set_sample_type(dev_, AirspyApi::SAMPLE_FLOAT32_IQ) != 0 && reused_) {
-            // a handle that was kept open and the radio is gone (unplugged): it cannot be closed safely either, and it stays claimed until the program ends
+        for (;;) {
+            if (!openHandle()) { DIAG_ERROR(904133, "Opening the Airspy failed (in use by another program, or the driver is missing), so the radio stays closed."); err = "Airspy: cannot open the radio (in use by another program, or the driver is missing)"; return false; }
+            if (!reused_ || handleAnswers()) break;
+            // a kept-open handle whose radio was unplugged: closing it is not safe, so it is left behind and the radio is opened afresh
+            DIAG_ERROR(602375, "A kept-open Airspy handle no longer answers, so the radio was probably unplugged; the handle is given up and the radio is opened again.");
             dev_ = nullptr;
-            DIAG_ERROR(602375, "A kept-open Airspy handle no longer answers a sample type request, so the radio was probably unplugged and is given up.");
-            err = "Airspy: the radio does not answer (unplugged?). Plug it in again; if it stays away, restart OnAir SDR";
-            return false;
+            streamed_ = reused_ = false;
         }
+        airspy().set_sample_type(dev_, AirspyApi::SAMPLE_FLOAT32_IQ);   // the library only stores this
         if (!configure(s, err, false)) return false;
         libDropped_.store(0); libDropEvents_.store(0);
         // Streaming starts here, not on the stream thread: the first retune after start() must not meet a radio that is still being started,
@@ -304,6 +305,16 @@ private:
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(150));
         }
+    }
+    // A request that goes over USB (set_sample_type and get_samplerates do not: they only read or store in the library)
+    bool handleAnswers() {
+        std::lock_guard<std::mutex> lk(api_);
+        if (airspy().version_string_read) {
+            char v[128];
+            return airspy().version_string_read(dev_, v, (uint8_t)(sizeof v - 1)) == 0;
+        }
+        uint32_t rate = 0;
+        return airspy().get_samplerates(dev_, &rate, 1) == 0 && airspy().set_samplerate(dev_, rate) == 0;
     }
     bool startRx() {
         std::lock_guard<std::mutex> lk(api_);

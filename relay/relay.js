@@ -112,7 +112,7 @@ function createRelay(opt = {}) {
   const o = Object.assign({
     domain: 'relay.on-air.dev', mainHost: null, hostPath: '/relay/v1/host', scheme: 'https', publicPort: '',
     maxHosts: 2000, maxConnsPerHost: 64, maxConnsPerIp: 24, maxTotalConns: 8000,
-    maxBytesPerSecHost: 8 * 1024 * 1024, maxHeadBytes: 16384, idleMs: 120000, linkIdleMs: 70000,
+    maxBytesPerSecHost: 8 * 1024 * 1024, maxQueuedPerConn: 8 * 1024 * 1024, maxHeadBytes: 16384, idleMs: 120000, linkIdleMs: 70000,
     hostAttemptsPerMin: 6, clockSkewS: 120, adminToken: '', bansIds: [], bansIps: [], clientIpHeader: '', now: () => Date.now(),
   }, opt);
   const mainHost = (o.mainHost || o.domain).toLowerCase();
@@ -202,7 +202,8 @@ function createRelay(opt = {}) {
       if (!c) return;
       if (t === T_DATA) {
         if (!rateOk(room, m.length - 5)) { c.sock.destroy(); return; }
-        if (!c.sock.write(m.subarray(5))) { c.waitDrain = true; c.sock.once('drain', () => { c.waitDrain = false; }); }
+        c.sock.write(m.subarray(5));
+        if (c.sock.writableLength > o.maxQueuedPerConn) c.sock.destroy();   // too slow a reader: what it has not taken stays in memory
       } else if (t === T_CLOSE) { room.conns.delete(id); c.gone = true; c.sock.end(); }
     }
     function onClose() {
@@ -217,7 +218,7 @@ function createRelay(opt = {}) {
       return reply(sock, 503, 'Service Unavailable', 'text/plain', 'This radio is full. Try again in a minute.\n', 'Retry-After: 15\r\n');
     }
     const id = room.nextId++; if (room.nextId > 0x7fffffff) room.nextId = 1;
-    const c = { sock, gone: false, waitDrain: false };
+    const c = { sock, gone: false };
     room.conns.set(id, c); totalConns++; room.total++; ipConns.set(ip, (ipConns.get(ip) || 0) + 1);
     sock.setTimeout(o.idleMs, () => sock.destroy());
     const send = (buf) => {
@@ -302,7 +303,9 @@ function createRelay(opt = {}) {
 
   function admin(sock, head, body, path) {
     const t = /^authorization:\s*bearer\s+(\S+)/im.exec(head);
-    if (!o.adminToken || !t || t[1].length !== o.adminToken.length || !crypto.timingSafeEqual(Buffer.from(t[1]), Buffer.from(o.adminToken))) return reply(sock, 403, 'Forbidden', 'text/plain', 'no\n');
+    // compare byte lengths: the head is latin1, so a high byte is one character here but two bytes in a Buffer
+    const got = Buffer.from(t ? t[1] : ''), want = Buffer.from(o.adminToken || '');
+    if (!want.length || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return reply(sock, 403, 'Forbidden', 'text/plain', 'no\n');
     let j = {}; try { j = JSON.parse(body.toString() || '{}'); } catch {}
     if (!j || !(typeof j.id === 'string' && j.id || typeof j.ip === 'string' && j.ip))
       return reply(sock, 400, 'Bad Request', 'text/plain', 'expected an id or IP address\n');

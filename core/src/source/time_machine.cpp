@@ -24,6 +24,7 @@ struct TimeMachine::Ring {
     int decim = 1;
     double srcRate = 0, rate = 0;     // the radio's, and the stored (srcRate / decim)
     std::atomic<uint64_t> head{0};    // stored samples written so far (the position of the next one)
+    std::atomic<uint64_t> writing{0}; // the end of what is being written now, said before the memory changes (head says it after)
     std::atomic<uint64_t> base{0};    // history older than this is not valid (a retune)
     std::atomic<bool> cancel{false};
     // producer only: the decimation's partial sum
@@ -93,6 +94,8 @@ void TimeMachine::pushOn(const cf32* x, size_t n) {
             const size_t at = (size_t)(h % r->cap);
             const size_t m = std::min(n - i, r->cap - at);
             int8_t* d = r->data.get() + at * 2;
+            r->writing.store(h + m, std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_release);
             for (size_t k = 0; k < m; k++) { d[2 * k] = q8(x[i + k].real()); d[2 * k + 1] = q8(x[i + k].imag()); }
             i += m; h += m;
             r->head.store(h, std::memory_order_release);
@@ -100,6 +103,8 @@ void TimeMachine::pushOn(const cf32* x, size_t n) {
         return;
     }
     const float inv = 1.f / r->decim;
+    r->writing.store(h + ((size_t)r->accN + n) / (size_t)r->decim, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
     for (size_t i = 0; i < n; i++) {
         r->accI += x[i].real(); r->accQ += x[i].imag();
         if (++r->accN == r->decim) {
@@ -177,11 +182,20 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             memcpy(blk.data() + done * 2, r->data.get() + at * 2, m * 2);
             done += m;
         }
-        // overwritten while we copied? (the producer is a whole ring ahead of this chunk)
-        if (r->head.load(std::memory_order_acquire) - pos > r->cap) {
-            missing += n;
-            if (written) { std::fill(blk.begin(), blk.end(), (int8_t)0); }   // keep the timing of what follows
-            else { pos += n; continue; }                                       // nothing written yet: the file just starts later
+        // overwritten while we copied? Only the samples more than a ring behind the producer are lost, not the whole chunk
+        std::atomic_thread_fence(std::memory_order_acquire);   // pairs with the producer's: a new sample in the copy means `writing` covers it
+        const uint64_t now = r->writing.load(std::memory_order_relaxed);
+        if (now > pos + r->cap) {
+            if (written) {   // silence in their place, to keep the timing of what follows
+                const size_t lost = (size_t)std::min<uint64_t>(n, now - r->cap - pos);
+                std::fill(blk.begin(), blk.begin() + (long)(lost * 2), (int8_t)0);
+                missing += lost;
+            } else {   // nothing written yet: the file starts a little later (20 ms of room, so that the copy stays ahead of the radio)
+                const uint64_t from = std::min<uint64_t>(now - r->cap + (uint64_t)(r->rate / 50), endPos);
+                missing += from - pos;
+                pos = from;
+                continue;
+            }
         }
         if (fwrite(blk.data(), 1, blk.size(), f) != blk.size()) { DIAG_ERROR(186589, "Writing the rewind save %s failed (the disk may be full), so the save stops.", path.c_str()); err = "cannot write " + path + " (disk full?)"; break; }
         written += n; pos += n;

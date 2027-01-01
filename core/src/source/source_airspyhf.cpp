@@ -160,6 +160,15 @@ protected:
                 streamed_ = true;
                 streaming_ = false;
                 stopping_ = true;
+                // A request that reaches the radio: unplugged since it was kept, the handle is left behind (closing it is not safe) and
+                // the radio is opened afresh
+                if (airspyhf().set_hf_att(dev_, 0) != 0) {
+                    DIAG_ERROR(602391, "A kept-open Airspy HF+ handle no longer answers, so the radio was probably unplugged; the handle is given up and the radio is opened again.");
+                    dev_ = nullptr;
+                    reused_ = streamed_ = false;
+                    i--;
+                    continue;
+                }
                 break;
             }
         }

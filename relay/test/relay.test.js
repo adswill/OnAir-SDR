@@ -222,3 +222,33 @@ test('admin ban needs the token and drops the host', async () => {
   await wait(150); assert.ok(h.closed); assert.strictEqual(r.rooms.size, 0);
   r.close();
 });
+
+test('admin refuses a token with high bytes and keeps running', async () => {
+  const { r, port } = await setup({ adminToken: 'x'.repeat(24) });
+  try {
+    // 24 characters as latin1, 48 bytes as UTF-8
+    const req = Buffer.from(`POST /relay/v1/admin/ban HTTP/1.1\r\nHost: ${DOMAIN}\r\nAuthorization: Bearer ${'\xe9'.repeat(24)}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`, 'latin1');
+    assert.match((await browser(port, DOMAIN, req)).text, /^HTTP\/1.1 403/);
+    assert.match((await browser(port, DOMAIN, `GET /relay/v1/status HTTP/1.1\r\nHost: ${DOMAIN}\r\n\r\n`)).text, /"ok":true/);
+  } finally { r.close(); }
+});
+
+test('a listener that does not take its data is closed, not buffered without limit', async () => {
+  const { r, port } = await setup({ maxQueuedPerConn: 65536, maxBytesPerSecHost: 1e9 });
+  const kp = keypair(); const h = await fakeHost(port, kp);
+  try {
+    const host = `${labelFromPub(kp.pub)}.${DOMAIN}`;
+    const slow = await browser(port, host, null, true); slow.s.pause(); slow.s.on('error', () => {});
+    await wait(50);
+    const good = await browser(port, host, null, true);
+    await wait(50);
+    const [slowId, goodId] = h.frames.filter((f) => f.type === 1).map((f) => f.id);
+    const part = Buffer.alloc(60000, 1);
+    for (let i = 0; i < 300; i++) h.send(2, slowId, part);   // 18 MB: more than the kernel's own buffers hold
+    h.send(2, goodId, 'still here');
+    await wait(1000);
+    assert.ok(h.frames.some((f) => f.type === 3 && f.id === slowId), 'the host is told the slow listener is gone');
+    assert.strictEqual(Buffer.concat(good.chunks).toString(), 'still here');
+    slow.s.destroy(); good.s.destroy();
+  } finally { r.close(); h.destroy(); }
+});
