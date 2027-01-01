@@ -5,6 +5,7 @@
 // radio, mode, frequency, gains and results. One receiver's tab is drawn; all of them keep receiving and ticking.
 #pragma once
 #include "../app.h"
+#include "window_scope.h"
 
 constexpr int kMaxReceivers = 4;
 
@@ -20,6 +21,14 @@ void receiversFrame(App& first, ImVec2 disp);     // every frame: ticks all rece
 float receiverTabsHeight(const App& a);
 void receiverTabs(float width);                   // the receiver tabs, drawn at the cursor of the main window
 void receiverTabsWindow(ImVec2 pos, float width); // the same in a window of their own (the workspace, the touch interface)
+// Code that draws or changes a receiver that may not be the one whose turn it is (a workspace block): its own settings, and the settings of
+// the whole program go along and come back.
+struct ReceiverScope {
+    explicit ReceiverScope(App& r);
+    ~ReceiverScope();
+    int oldRx;
+    WindowScope<App, windowPrefsCopy, savePrefsSoon> ws;
+};
 void receiverDraw(int id, void (*draw)(App&));     // draws something of one receiver outside its own turn, with its own settings; nothing when it is closed
 void receiversShutdown(App& first);
 bool receiverModeBusy(const App& a, std::string* why);   // another receiver runs this mode: its screen state is not separated yet

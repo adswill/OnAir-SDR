@@ -9,6 +9,7 @@
 #include "dect2/audio/audio_cleanup.h"
 #include "dect2/audio/voice_inversion.h"
 #include "../state/state_internal.h"
+#include "../state/receivers.h"
 #include <cmath>
 #include <cstdio>
 
@@ -84,6 +85,53 @@ void receiversSelfTest(App& a) {
     notchSync(b); notchSync(a);
     check(a.engine.notches().empty(), "RX 2's turn does not make RX 1 set its notches again");
     a.notchText = notch0; notchSync(a);
+
+    // nor its noise blanker, and receiver 1 alone switches the verbose log
+    const bool nb = a.nbOn, verbose = a.verboseLog;
+    syncSpectrumEngine(a);
+    a.engine.setNoiseBlanker(!nb, a.nbThr, a.nbWidthUs);
+    syncSpectrumEngine(b); syncSpectrumEngine(a);
+    check(a.engine.noiseBlankerOn() == !nb, "RX 2's turn does not make RX 1 set its blanker again");
+    a.engine.setNoiseBlanker(nb, a.nbThr, a.nbWidthUs);
+    a.verboseLog = true; b.verboseLog = false;
+    syncSpectrumEngine(a); syncSpectrumEngine(b);
+    check(dect2::verboseLogging(), "RX 2 does not switch the verbose log");
+    a.verboseLog = verbose; syncSpectrumEngine(a);
+
+    // each receiver's signal density counts its own zoom frames (both are at frame 7 here)
+    for (App* r : {&a, &b}) {
+        r->specDensity = r->specZoomFft = true;
+        r->zd.plan.on = true; r->zd.plan.bins = 64; r->zd.plan.rateHz = 1e6; r->zd.plan.binHz = 1e6 / 64;
+        r->zd.view.assign(64, -80.f); r->zd.cMhz = 100; r->zd.frameT = 1; r->zd.lastSeq = 7;
+        r->dens.reqLo = r->dens.reqHi = 100;
+        densityIngest(*r, 1);
+    }
+    check(a.densZoomSeq == 7 && b.densZoomSeq == 7, "RX 2 takes its own zoom frame");
+    a.zd = {}; b.zd = {};
+}
+
+// the menus of a real second receiver, through the same scope as its turn and as a workspace block
+void receiverTurnSelfTest(App& a) {
+    plat::Prefs& p = plat::prefs();
+    static App* two = nullptr;
+    two = addReceiver();
+    check(two != nullptr, "a second receiver opens");
+    if (!two) return;
+    const std::string favs = a.modeFavs;
+    receiverDraw(two->rxId, [](App& r) { r.modeFavs = "menu"; });
+    savePrefsFlush();
+    check(a.modeFavs == "menu" && p.getS("modeFavs", "") == "menu", "a menu of RX 2 reaches receiver 1, which saves it");
+    {   ReceiverScope turn(*two);
+        { ReceiverScope block(a); a.modeFavs = "block1"; }
+    }
+    savePrefsFlush();
+    check(a.modeFavs == "block1" && p.getS("modeFavs", "") == "block1", "a block of RX 1 in RX 2's turn keeps its change");
+    {   ReceiverScope turn(a);
+        { ReceiverScope block(*two); two->modeFavs = "block2"; }
+    }
+    savePrefsFlush();
+    check(a.modeFavs == "block2" && p.getS("modeFavs", "") == "block2", "a block of RX 2 in RX 1's turn keeps its change");
+    a.modeFavs = favs; savePrefs(a);
 }
 }  // namespace
 
@@ -196,6 +244,7 @@ int memorySelfTest(App& a) {
         check(again.load(memoryFilePath()).loaded == 1 && memoryFilePath().find("memories.json") != std::string::npos, "the bank is saved as memories.json");
     }
     receiversSelfTest(a);
+    receiverTurnSelfTest(a);
     printf(fails ? "memory selftest: %d failed\n" : "memory selftest: all passed\n", fails);
     return fails;
 }

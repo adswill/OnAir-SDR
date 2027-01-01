@@ -428,6 +428,7 @@ public:
     // The impulse noise blanker on the samples, before the spectrum and every decoder (#264; off by default). threshold: times the mean
     // magnitude; widthUs: the blank after a click. nbBlankedPct: the share of samples blanked over the last second or so.
     void setNoiseBlanker(bool on, float threshold, float widthUs) { nbThr_ = threshold; nbWidthUs_ = widthUs; nbOn_ = on; nbDirty_ = true; }
+    bool noiseBlankerOn() const { return nbOn_; }
     float nbBlankedPct() const { return nbPct_.load(); }
     // Fast waterfall rows (SpectrumAnalyzer::setFastRows): 0 = off. The analyser is told the sample rate again after a restart (applyReset).
     void setSpectrumFastRows(double rowsPerSec) { fastRps_ = rowsPerSec; analyzer_.setFastRows(rowsPerSec, rate_.load()); }

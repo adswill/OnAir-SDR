@@ -581,7 +581,7 @@ static void verboseFrameLog(App& a) {
     }
 }
 
-static void syncSpectrumEngine(App& a) {
+void syncSpectrumEngine(App& a) {
     verboseFrameLog(a);
     notchSync(a);
     if (a.engine.spectrumFft() != a.specFft) a.engine.setSpectrumFft(a.specFft);
@@ -652,7 +652,7 @@ static void zoomIngest(App& a, double now, float dt) {
 
 // The signal density behind the trace (gfx/density.h): every frame, from the bins the trace is drawn from (the zoom spectrum's where they cover
 // the view, as in spectrumPlot), as they came: the trace's average would smear a burst.
-static void densityIngest(App& a, double now) {
+void densityIngest(App& a, double now) {
     if (!a.specDensity) { a.dens.off(); return; }
     const double fsHz = a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate, rc = radioCenterMhz(a);
     uint64_t& zoomSeq = a.densZoomSeq;

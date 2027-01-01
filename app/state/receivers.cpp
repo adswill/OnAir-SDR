@@ -32,16 +32,6 @@ struct PrefScope {
     ~PrefScope() { plat::gPrefRx = old; }
 };
 
-// The View menu, the settings window and the rest write to the receiver they are drawn for: its turn starts with receiver 1's settings of the whole
-// program, and what it changed there goes back to receiver 1, which uses and saves them.
-struct WindowScope {
-    static inline App* turn = nullptr;   // a receiver drawn again inside its own turn (receiverDraw) keeps what it has changed so far
-    App& r;
-    App* const before = turn;
-    explicit WindowScope(App& x) : r(x) { if (before != &r && gFirst && &r != gFirst) windowPrefsCopy(*gFirst, r); turn = &r; }
-    ~WindowScope() { turn = before; if (gFirst && &r != gFirst && windowPrefsCopy(r, *gFirst)) savePrefsSoon(*gFirst); }
-};
-
 int openMask() {
     int m = 0;
     for (int i = 0; i < kMaxReceivers - 1; i++) if (gExtra[i]) m |= 1 << (i + 2);
@@ -303,6 +293,9 @@ void receiverTabsWindow(ImVec2 pos, float width) {
 App* receiverHeard() { return receiverById(gAudio); }
 void receiverHear(int id) { if (receiverById(id)) gAudio = id; }
 
+ReceiverScope::ReceiverScope(App& r) : oldRx(plat::gPrefRx), ws(r, gFirst) { plat::gPrefRx = r.rxId; }
+ReceiverScope::~ReceiverScope() { plat::gPrefRx = oldRx; }
+
 App* receiverById(int id) {
     if (id == 1) return gFirst;
     return id >= 2 && id <= kMaxReceivers ? gExtra[id - 2].get() : nullptr;
@@ -388,7 +381,7 @@ void receiversFrame(App& first, ImVec2 disp) {
         const bool play = r->rxId == gAudio;
         if (!play && !r->rxForcedMute) { r->rxSavedMuted = r->muted; r->muted = true; r->rxForcedMute = true; }
         else if (play && r->rxForcedMute) { r->muted = r->rxSavedMuted; r->rxForcedMute = false; }
-        { WindowScope ws(*r); drawUI(*r, d, r->rxId == sel); }
+        { ReceiverScope rs(*r); drawUI(*r, d, r->rxId == sel); }
         aeroToolsTick(*r);
     }
     if (first.touchUi) receiverTabsWindow(ImVec2(0, disp.y - h), disp.x);
@@ -401,8 +394,7 @@ void receiversFrame(App& first, ImVec2 disp) {
 void receiverDraw(int id, void (*draw)(App&)) {
     App* r = receiverById(id);
     if (!r) return;
-    PrefScope ps(id);
-    WindowScope ws(*r);
+    ReceiverScope rs(*r);
     draw(*r);
 }
 
