@@ -83,7 +83,7 @@ App* create(int id) {
             a.tune.centerHz = first.tune.centerHz;
         }
     }
-    a.lightUi = first.lightUi; a.highContrast = first.highContrast; a.touchUi = first.touchUi; a.touchScale = first.touchScale; a.touchSize = first.touchSize;   // one look for the whole window
+    windowPrefsCopy(first, a);   // one look for the whole window
     a.volume = first.volume; a.muted = first.rxForcedMute ? first.rxSavedMuted : first.muted;
     a.engine.setResultsDir(plat::dataDir() + "/results_rx" + std::to_string(id));
     a.engine.log("receiver RX " + std::to_string(id));
@@ -293,6 +293,9 @@ void receiverTabsWindow(ImVec2 pos, float width) {
 App* receiverHeard() { return receiverById(gAudio); }
 void receiverHear(int id) { if (receiverById(id)) gAudio = id; }
 
+ReceiverScope::ReceiverScope(App& r) : oldRx(plat::gPrefRx), ws(r, gFirst) { plat::gPrefRx = r.rxId; }
+ReceiverScope::~ReceiverScope() { plat::gPrefRx = oldRx; }
+
 App* receiverById(int id) {
     if (id == 1) return gFirst;
     return id >= 2 && id <= kMaxReceivers ? gExtra[id - 2].get() : nullptr;
@@ -378,7 +381,7 @@ void receiversFrame(App& first, ImVec2 disp) {
         const bool play = r->rxId == gAudio;
         if (!play && !r->rxForcedMute) { r->rxSavedMuted = r->muted; r->muted = true; r->rxForcedMute = true; }
         else if (play && r->rxForcedMute) { r->muted = r->rxSavedMuted; r->rxForcedMute = false; }
-        drawUI(*r, d, r->rxId == sel);
+        { ReceiverScope rs(*r); drawUI(*r, d, r->rxId == sel); }
         aeroToolsTick(*r);
     }
     if (first.touchUi) receiverTabsWindow(ImVec2(0, disp.y - h), disp.x);
@@ -391,7 +394,7 @@ void receiversFrame(App& first, ImVec2 disp) {
 void receiverDraw(int id, void (*draw)(App&)) {
     App* r = receiverById(id);
     if (!r) return;
-    PrefScope ps(id);
+    ReceiverScope rs(*r);
     draw(*r);
 }
 

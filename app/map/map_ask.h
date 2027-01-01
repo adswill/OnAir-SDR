@@ -11,3 +11,6 @@ inline bool mapShouldAsk(bool /*mapConsent*/, bool mapDeclined, const std::strin
     if (transmitting) return false;
     return !(mapDeclined && declinedVersion == currentVersion);
 }
+
+// The "Also share interesting ACARS messages" box when the question opens: ticked for someone who never answered, else as they left it.
+inline bool mapMsgsInitial(bool mapConsent, bool mapMsgs) { return mapConsent ? mapMsgs : true; }

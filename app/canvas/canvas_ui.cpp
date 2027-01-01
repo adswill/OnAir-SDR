@@ -48,11 +48,6 @@ struct GlobalPrefs {
     GlobalPrefs() : old(plat::gPrefRx) { plat::gPrefRx = 1; }
     ~GlobalPrefs() { plat::gPrefRx = old; }
 };
-struct RxPrefs {
-    int old;
-    explicit RxPrefs(int rx) : old(plat::gPrefRx) { plat::gPrefRx = rx; }
-    ~RxPrefs() { plat::gPrefRx = old; }
-};
 
 struct Drag { bool on = false, resizing = false; };
 
@@ -190,6 +185,7 @@ void captureSource(Block& b, const App& r) {
 
 void applySource(const Block& b, App& r) {
     if (r.engine.running() || b.get("mode").empty()) return;
+    ReceiverScope rs(r);   // before the capture: it holds the shown modes, which go back as captured
     ::Workspace c = workspaceCapture(r, "");   // the windows and the shown modes stay as they are
     c.devName = b.get("dev");
     const std::string mk = b.get("mode");
@@ -200,7 +196,6 @@ void applySource(const Block& b, App& r) {
     c.haveCanvas = false;
     c.lnaDb = b.getI("lna", c.lnaDb); c.vgaDb = b.getI("vga", c.vgaDb); c.ampOn = b.getI("amp", 0) != 0;
     std::string why;
-    RxPrefs rp(r.rxId);
     if (!workspaceApply(r, c, why)) r.engine.log("Workspace block: " + why);
 }
 
@@ -243,7 +238,7 @@ void syncModes(Workspace& w) {
         Block* ob = owner ? w.find(owner) : nullptr;
         const std::string rxMode = modeKey(*r);
         const ModeStep st = modeStep(last, owner, ob ? ob->get("mode") : std::string(), rxMode);
-        RxPrefs rp(r->rxId);
+        ReceiverScope rs(*r);
         if (st.kind == ModeStep::Select) selectKey(*r, st.mode);
         else if (st.kind == ModeStep::Idle) {
             const double f = r->freqMhz;
@@ -356,7 +351,7 @@ void headerRow(Workspace& w, Block& b) {
     if (!c) return;
     ImGui::Indent(4 * gUi);
     if (b.kind == Kind::Decoder) {
-        if (App* r = rxOf(w, b.source)) { RxPrefs rp(r->rxId); toolbarParts(*r, TbDecoder, true); }
+        if (App* r = rxOf(w, b.source)) { ReceiverScope rs(*r); toolbarParts(*r, TbDecoder, true); }
     }
     if (b.tab && ImGui::SmallButton(tr("Take out of the tabs"))) { w.leaveTab(b.id); S.place.insert(b.id); markDirty(); }
     if (!ki.hosted && !b.tab) {
@@ -496,7 +491,7 @@ void sourceBody(Workspace& w, Block& b) {
         ImGui::TextWrapped("%s", tr("No receiver for this block: OnAir SDR runs four at most. Remove another Radio source block, or close a receiver."));
         return;
     }
-    RxPrefs rp(r->rxId);
+    ReceiverScope rs(*r);
     const bool run = r->engine.running();
     if (ImGui::Button(run ? tr("Stop") : tr("Start"), ImVec2(70 * gUi, 0))) { if (run) r->engine.stop(); else startReceiver(*r); }
     ImGui::SameLine();
@@ -541,7 +536,7 @@ void body(App& drawn, Workspace& w, Block& b) {
         return;
     }
     if (r) {
-        RxPrefs rp(r->rxId);
+        ReceiverScope rs(*r);
         switch (b.kind) {
         case Kind::Spectrum: {
             float frac = (float)b.getD("split", 0.45);

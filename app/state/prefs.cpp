@@ -12,6 +12,7 @@
 #include "dect2/source/iq_file.h"
 #include "../app.h"
 #include "state_internal.h"
+#include "rx_own_prefs.h"
 #include "../memory/mode_bookmark.h"
 #include "../ais/ais_alerts_ui.h"
 #include <algorithm>
@@ -41,6 +42,7 @@ struct PrefKey {
     bool keep = false;       // a missing key keeps the current value
     bool early = false;      // loaded before the mode (the mode's start-up uses the frequency and gains)
     bool shared = false;     // saved by receiver 1 only: the other receivers share it
+    bool window = false;     // one value for the whole program, whichever receiver is on screen (windowPrefsCopy)
     bool rx1Load = false;    // loaded by receiver 1 only
     int (*fix)(int) = nullptr;   // Int: turns an odd stored number into a valid one
     bool (*getFn)(const App&) = nullptr;   // FlagFn: a setting kept behind a getter / setter (the engine)
@@ -81,6 +83,8 @@ PrefKey chars(const char* k, char* (*at)(App&), size_t n, bool guard = false) {
 }
 PrefKey early(PrefKey p) { p.early = true; return p; }
 PrefKey shared(PrefKey p) { p.shared = true; return p; }
+PrefKey windowOwn(PrefKey p) { p.window = true; return p; }   // not "shared": undo covers it
+PrefKey window(PrefKey p) { p.shared = p.window = true; return p; }
 PrefKey rx1(PrefKey p) { p.rx1Load = true; return p; }
 
 int fixDtmbBw(int v) { return v == 6 ? 6 : 8; }
@@ -106,12 +110,12 @@ const std::vector<PrefKey>& keyTable() {
         early(text("gainDev", AT(a.gainDev))),
         early(flagB("amp", AT(a.tune.ampOn), false)),
         flagB("agcOn", AT(a.agcOn), false),   // Auto gain: the Auto choice survives a restart (#342)
-        shared(scaled("uiTextScale", AT(a.uiTextScale), 100, 100, 0.8, 2, true)),
-        shared(flagI("touchUi", AT(a.touchUi), false)), shared(scaled("touchScale", AT(a.touchScale), 100, 135, 1.0, 2, true)),
-        shared(num("touchSize", AT(a.touchSize), 2, 0, 4, true)),
+        window(scaled("uiTextScale", AT(a.uiTextScale), 100, 100, 0.8, 2, true)),
+        window(flagI("touchUi", AT(a.touchUi), false)), window(scaled("touchScale", AT(a.touchScale), 100, 135, 1.0, 2, true)),
+        window(num("touchSize", AT(a.touchSize), 2, 0, 4, true)),
         num("tetraSlotMode", AT(a.tetraSlotMode), 0, 0, 3, true), num("tetraSlotNum", AT(a.tetraSlotNum), 1, 1, 4, true),
         num("tetraSlotId", AT(a.tetraSlotId), 0, 0, 16777215, true),
-        real("audioBoostDb", AT(a.audioBoostDb), 0.0, 24.0),
+        windowOwn(real("audioBoostDb", AT(a.audioBoostDb), 0.0, 24.0)),
         num("tetraSingle", AT(a.tetraSingle), 0, 0, 1, true), num("tetraPlayUnknown", AT(a.tetraPlayUnknown), 0, 0, 1, true),
         num("tetraSearchPct", AT(a.tetraSearchPct), 72, 1, 99, true),
         num("wfMap3", AT(a.wf.map), cmap::NavyHeat, -1, (int)Waterfall::NumMaps - 1, true),   // 3.0: a new key, everyone starts on Navy heat (the old looks set their own maps)
@@ -166,9 +170,9 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagB("videoGenOpen", AT(a.videoGenOpen), false)),   // Advanced > Signal generators > Digital video generator
         shared(scaled("splitSide", AT(a.splitSide), 1, 0, 1, 0, false)), shared(scaled("splitRight", AT(a.splitRight), 1, 0, 1, 0, false)),
         shared(scaled("splitBottom", AT(a.splitBottom), 1, 0, 1, 0, false)), shared(scaled("splitStage", AT(a.splitStage), 1, 0, 1, 0, false)), shared(flagB("stageOn", AT(a.stageOn), true)),
-        shared(text("modeHidden", AT(a.modeHidden))), shared(text("modeHiddenGroups", AT(a.modeHiddenGroups))), shared(text("modeFavs", AT(a.modeFavs))),
-        shared(text("modeRecent", AT(a.modeRecent))),
-        shared(flagB("modeFavsOnly", AT(a.modeFavsOnly), false)),
+        window(text("modeHidden", AT(a.modeHidden))), window(text("modeHiddenGroups", AT(a.modeHiddenGroups))), window(text("modeFavs", AT(a.modeFavs))),
+        window(text("modeRecent", AT(a.modeRecent))),
+        window(flagB("modeFavsOnly", AT(a.modeFavsOnly), false)),
         shared(numFix("dtmbBw", AT(a.dtmbBwMhz), 8, fixDtmbBw)),
         shared(numFix("isdbtBw", AT(a.isdbtBwMhz), 0, fixIsdbtBw)),
         shared(flagI("atvFm", AT(a.atvFm), false)),
@@ -202,18 +206,18 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagI("mtvOn", AT(a.mtvOn), false)),
         shared(num("mtvMax", AT(a.mtvMax), 0, 0, 8, true)),
         shared(num("mtvGrid", AT(a.mtvGrid), 0, 0, 2, true)),
-        shared(flagI("reduceCpuHidden", AT(a.reduceCpuHidden), true)),
-        shared(flagI("perfOverlay", AT(a.perfOverlay), false)),
-        shared(flagI("verboseLog", AT(a.verboseLog), false)),
-        shared(num("powerLowMode", AT(a.powerLowMode), 1, 0, 2, true)), shared(num("powerHidden", AT(a.powerHidden), 1, 0, 2, true)),
-        shared(flagI("discordOn", AT(a.discordOn), false)), shared(flagI("discordFreq", AT(a.discordFreq), true)),
+        window(flagI("reduceCpuHidden", AT(a.reduceCpuHidden), true)),
+        window(flagI("perfOverlay", AT(a.perfOverlay), false)),
+        window(flagI("verboseLog", AT(a.verboseLog), false)),
+        window(num("powerLowMode", AT(a.powerLowMode), 1, 0, 2, true)), window(num("powerHidden", AT(a.powerHidden), 1, 0, 2, true)),
+        window(flagI("discordOn", AT(a.discordOn), false)), window(flagI("discordFreq", AT(a.discordFreq), true)),
         shared(rx1(flagI("mapSend", AT(a.mapSend), false, false))), shared(rx1(flagI("mapConsent", AT(a.mapConsent), false, false))), shared(rx1(flagI("mapMsgs", AT(a.mapMsgs), false, false))), shared(rx1(flagI("mapJam", AT(a.mapJam), false, false))), shared(rx1(flagI("mapHam", AT(a.mapHam), false, false))), shared(rx1(flagI("mapHamConsent", AT(a.mapHamConsent), false, false))), shared(rx1(flagI("mapHam6", AT(a.mapHam6), false, false))), shared(rx1(flagI("mapVoice", AT(a.mapVoice), false, false))),
         shared(rx1(flagI("mapDeclined", AT(a.mapDeclined), false, false))), shared(rx1(text("mapDeclinedVersion", AT(a.mapDeclinedVersion)))),
         shared(rx1(text("mapStationId", AT(a.mapStationId)))), shared(rx1(text("mapServer", AT(a.mapServer)))), shared(rx1(text("mapName", AT(a.mapName)))),
-        shared(num("uiBgTone", AT(a.uiBgTone), 32, 8, 48, true)),
-        shared(flagI("lightUi", AT(a.lightUi), false)), shared(flagI("highContrast", AT(a.highContrast), false)),
-        shared(text("uiLang", AT(a.uiLang))),
-        shared(text("bandPlan", AT(a.bandPlan))),
+        window(num("uiBgTone", AT(a.uiBgTone), 32, 8, 48, true)),
+        window(flagI("lightUi", AT(a.lightUi), false)), window(flagI("highContrast", AT(a.highContrast), false)),
+        window(text("uiLang", AT(a.uiLang))),
+        window(text("bandPlan", AT(a.bandPlan))),
         shared(text("uniSplit", AT(a.uniSplit))),
         shared(num("audioIq", AT(a.audioIqMode), 0, 0, 3)),
         shared(num("audioChan", AT(a.audioChan), 0, 0, 2)), shared(dbl("audioIfHz", AT(a.audioIfHz), 0)), shared(flagI("audioInvert", AT(a.audioInvert), false)),
@@ -234,9 +238,9 @@ const std::vector<PrefKey>& keyTable() {
         shared(flagB("udpRtp", AT(a.out.rtp), false)), shared(flagB("dropNull", AT(a.out.dropNull), false)),
         shared(flagB("popTop", AT(a.popTop), true)),
         shared(flagB("subsOn", AT(a.subsOn), true)), shared(text("subsPick", AT(a.subsPick))), shared(text("tvLang", AT(a.tvLang))), shared(num("ttxPage", AT(a.ttxPage), 100, 100, 899)),
-        shared(flagB("updCheck", AT(a.updCheck), true)), shared(flagB("updAuto", AT(a.updAuto), false)), shared(flagB("updBeta", AT(a.updPre), false)),
-        shared(dbl("updLast", AT(a.updLast), 0)), shared(text("updSkip", AT(a.updSkip))), shared(text("updShown", AT(a.updShown))),
-        shared(num("updSrc", AT(a.updSrc), 0, 0, 2)), shared(flagB("updMirrorOn", AT(a.updMirrorOn), false)), shared(text("updMirror", AT(a.updMirror))),
+        window(flagB("updCheck", AT(a.updCheck), true)), window(flagB("updAuto", AT(a.updAuto), false)), window(flagB("updBeta", AT(a.updPre), false)),
+        window(dbl("updLast", AT(a.updLast), 0)), window(text("updSkip", AT(a.updSkip))), window(text("updShown", AT(a.updShown))),
+        window(num("updSrc", AT(a.updSrc), 0, 0, 2)), window(flagB("updMirrorOn", AT(a.updMirrorOn), false)), window(text("updMirror", AT(a.updMirror))),
     };
     return t;
 }
@@ -290,16 +294,18 @@ void saveKey(plat::Prefs& d, const App& ca, const PrefKey& k) {
 
 // the table keys of one load phase (early: before the mode is restored; late: after it)
 void loadKeys(plat::Prefs& d, App& a, bool earlyPhase) {
+    RxOwnPrefs own(d, a.rxId);
     for (const PrefKey& k : keyTable()) {
         if (k.early != earlyPhase) continue;
         if (k.rx1Load && a.rxId != 1) continue;
-        loadKey(d, a, k);
+        loadKey(k.shared || k.window ? d : own, a, k);
     }
 }
 
 // the table keys of this receiver, or (shared) the ones receiver 1 owns
 void saveKeys(plat::Prefs& d, const App& a, bool sharedKeys) {
-    for (const PrefKey& k : keyTable()) if (k.shared == sharedKeys) saveKey(d, a, k);
+    RxOwnPrefs own(d, a.rxId);
+    for (const PrefKey& k : keyTable()) if (k.shared == sharedKeys && !(k.window && a.rxId > 1)) saveKey(k.shared ? d : own, a, k);
 }
 
 } // namespace
@@ -313,7 +319,9 @@ char typeOf(const PrefKey& k) {
         default: return 0;   // names, paths and the switches of the engine are not a mode's settings
     }
 }
-std::string keyText(plat::Prefs& d, const App& a, const PrefKey& k) {
+std::string keyText(plat::Prefs& store, const App& a, const PrefKey& k) {
+    RxOwnPrefs own(store, a.rxId);
+    plat::Prefs& d = k.shared ? store : own;
     saveKey(d, a, k);
     modeset::Key t; t.type = typeOf(k);
     return modeset::text(t, t.type == 'b' ? d.getB(k.key, false) : t.type == 'i' ? (double)d.getI(k.key, 0) : d.getD(k.key, 0), std::string());
@@ -324,13 +332,15 @@ void appSettingsCapture(const App& a, const char* prefix, std::map<std::string, 
     for (const PrefKey& k : keyTable()) if (startsWith(k.key, prefix) && typeOf(k) && modeset::allowed(k.key, typeOf(k))) out[k.key] = keyText(plat::prefs(), a, k);
 }
 bool appSettingsApply(App& a, const char* prefix, std::map<std::string, std::string>& want) {
-    plat::Prefs& d = plat::prefs();
+    plat::Prefs& store = plat::prefs();
+    RxOwnPrefs own(store, a.rxId);
     bool changed = false;
     for (const PrefKey& k : keyTable()) {
         const auto it = want.find(k.key);
         if (it == want.end() || !startsWith(k.key, prefix) || !typeOf(k)) continue;
         double v = 0; std::string s;
-        if (modeset::allowed(k.key, typeOf(k)) && modeset::parse(it->second, typeOf(k), v, s) && keyText(d, a, k) != it->second) {
+        plat::Prefs& d = k.shared ? store : own;
+        if (modeset::allowed(k.key, typeOf(k)) && modeset::parse(it->second, typeOf(k), v, s) && keyText(store, a, k) != it->second) {
             if (typeOf(k) == 'b') d.setB(k.key, v != 0); else if (typeOf(k) == 'i') d.setI(k.key, std::lround(v)); else d.setD(k.key, v);
             loadKey(d, a, k);   // with the limits a start would apply
             changed = true;
@@ -478,7 +488,7 @@ void loadPrefs(App& a) {
     applyStaleFromPrefs();
     applyFfmpegDirFromPrefs();
     a.netRadios = netRadiosFromString(d.getS("netRadios", ""));
-    a.vfoRows = vfoRowsFromString(d.getS("vfoRows", ""));   // multi-VFO channels
+    a.vfoRows = vfoRowsFromString(RxOwnPrefs(d, a.rxId).getS("vfoRows", ""));   // multi-VFO channels
     a.netRadiosSeen = a.netRadios;
     a.synthGroups = synthGroupsFromString(d.getS("synthGroups", ""));
     a.hamlibRigs = hamlibRigsFromString(d.getS("hamlibRigs", ""));
@@ -513,7 +523,7 @@ void loadPrefs(App& a) {
     timeMachineLoad(a);
     loadModeAndGains(d, a);
     loadKeys(d, a, false);
-    loadSpectrumRanges(d, a);
+    { RxOwnPrefs own(d, a.rxId); loadSpectrumRanges(own, a); }
     if (d.has("wideMaskLo")) a.wideFamMask = (uint64_t)(uint32_t)d.getI("wideMaskLo", 0) | ((uint64_t)(uint32_t)d.getI("wideMaskHi", 0) << 32);
     for (int k = 0; k < 2; k++) {   // families 64-191
         const std::string lo = "wideMask" + std::to_string(k + 2) + "Lo", hi = "wideMask" + std::to_string(k + 2) + "Hi";
@@ -548,6 +558,26 @@ void loadPrefs(App& a) {
         a.file.offsetBytes = i.offsetBytes; a.file.endBytes = i.endBytes;
         if (i.sampleRate > 0) a.file.sampleRate = i.sampleRate;
     }
+}
+
+// The settings of the whole program live in receiver 1, which saves them, but the menus write to the receiver on screen: receivers.cpp copies them
+// to a receiver before its turn and back after it. True when something differed.
+bool windowPrefsCopy(const App& from, App& to) {
+    App& f = const_cast<App&>(from);   // the accessors are shared with loading; this only reads through them
+    bool changed = false;
+    auto put = [&](auto* d, const auto* s) { if (*d != *s) { *d = *s; changed = true; } };
+    for (const PrefKey& k : keyTable()) {
+        if (!k.window) continue;
+        switch (k.kind) {
+        case Kind::Flag: case Kind::FlagInt: put(k.at.b(to), k.at.b(f)); break;
+        case Kind::Int: put(k.at.i(to), k.at.i(f)); break;
+        case Kind::Scaled: case Kind::Float: put(k.at.f(to), k.at.f(f)); break;
+        case Kind::Double: put(k.at.d(to), k.at.d(f)); break;
+        case Kind::Text: put(k.at.s(to), k.at.s(f)); break;
+        default: break;
+        }
+    }
+    return changed;
 }
 
 // #1000: undo / redo (state/undo_ui.cpp) of this receiver's own settings: the table keys that are not shared by all receivers, as text. Left out:
@@ -607,6 +637,9 @@ void savePrefsFlush() { if (gSoonApp) { const App* p = gSoonApp; gSoonApp = null
 
 void savePrefs(const App& a) {
     if (&a == gSoonApp) gSoonApp = nullptr;   // this write covers it
+    // under its own receiver's names, whoever asks: a deferred save runs outside the receiver's turn, and a menu of RX 2 saves RX 1's settings
+    struct Scope { int old = plat::gPrefRx; ~Scope() { plat::gPrefRx = old; } } scope;
+    plat::gPrefRx = a.rxId;
     const double t0 = nowSec();
     struct Timer { double t0; ~Timer() { const double ms = (nowSec() - t0) * 1000; gTuneStats.saves++; gTuneStats.saveMsSum += ms; if (ms > gTuneStats.saveMsMax) gTuneStats.saveMsMax = ms; } } timer{t0};
     plat::Prefs& d = plat::prefs();
@@ -615,7 +648,7 @@ void savePrefs(const App& a) {
         d.setS("netRadios", netRadiosToString(merged));
         a.netRadiosSeen = merged;
     }
-    d.setS("vfoRows", vfoRowsToString(a.vfoRows));
+    RxOwnPrefs(d, a.rxId).setS("vfoRows", vfoRowsToString(a.vfoRows));
     if (a.rxId == 1) {
         d.setS("synthGroups", synthGroupsToString(a.synthGroups));
         d.setS("hamlibRigs", hamlibRigsToString(a.hamlibRigs));
@@ -631,8 +664,8 @@ void savePrefs(const App& a) {
         d.setS("gainRadio", a.gainTrack.key);
     }
     saveKeys(d, a, false);
-    saveSpectrumRanges(d, a);
-    if (a.rxId > 1) { d.flush(); return; }   // a further receiver keeps only its own radio, mode, frequency and gains: everything else is shared and written by RX 1
+    { RxOwnPrefs own(d, a.rxId); saveSpectrumRanges(own, a); }
+    if (a.rxId > 1) { d.flush(); return; }   // a further receiver keeps only what is its own (the "rx<N>_" keys): everything else is shared and written by RX 1
     saveKeys(d, a, true);
     d.setI("wideDefaultV1", 1);
     d.setI("wideMaskLo", (int)(uint32_t)(a.wideFamMask & 0xffffffffu)); d.setI("wideMaskHi", (int)(uint32_t)(a.wideFamMask >> 32));

@@ -30,6 +30,8 @@ tab strip show the process CPU load.
 | PSK Reporter, Discord status (RX 1), tile cache, map, update check, i18n, codecs, diagnostics | |
 
 `plat::prefs()` is a facade (app/state/rx_prefs.cpp): with `plat::gPrefRx = n` the per-receiver keys get the prefix `rxn_`.
+The other settings a receiver keeps for itself (colours, averaging, FM sound ...) go through `RxOwnPrefs` (app/state/rx_own_prefs.h): the same
+prefix, and receiver 1's value until there is one. Settings of the whole program (`window()` in prefs.cpp: look, text size, power, mode lists) live in RX 1.
 RX 1 uses today's names, so nothing is lost. Open receivers are remembered (`rxOpen`), not auto-started.
 
 ## Per-mode screen state

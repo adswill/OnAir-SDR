@@ -234,6 +234,17 @@ int main() {
         check(hi - lo < 2.5f && lo > -125 && hi < -115, w);
         check(std::fabs(spipe::fastDb10(spipe::fastPow10db(-73.3f)) + 73.3f) < 0.01f && std::fabs(spipe::fastPow10db(10.f) - 10.f) < 0.001f, "fast dB maths");
     }
+    {   // two receivers, each with a new spectrum in every frame: both follow their own noise floor
+        spipe::FloorTracker rx1, rx2;
+        int n1 = 0, n2 = 0; float d1 = 0, d2 = 0, dt = 0;
+        for (int i = 1; i <= 60; i++) {
+            const double now = 100 + i / 30.0;
+            if (rx1.due(now, dt)) { n1++; d1 = dt; }
+            if (rx2.due(now, dt)) { n2++; d2 = dt; }
+        }
+        check(n1 >= 6 && n1 <= 8 && n2 == n1, "both dB ranges move");
+        check(d1 > 0.25f && d1 < 0.35f && d2 == d1, "with the time since their own last step");
+    }
     if (fails) { printf("%d failed\n", fails); return 1; }
     printf("spec_look: all passed\n");
     return 0;

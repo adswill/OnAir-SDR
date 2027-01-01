@@ -6,6 +6,10 @@
 // renamed copy of the program with its own data and settings folders. Prints one line per check; the exit code is the number of failures.
 #include "memory_options.h"
 #include "mode_bookmark.h"
+#include "dect2/audio/audio_cleanup.h"
+#include "dect2/audio/voice_inversion.h"
+#include "../state/state_internal.h"
+#include "../state/receivers.h"
 #include <cmath>
 #include <cstdio>
 
@@ -21,6 +25,113 @@ dect2::Memory mem(const ModeDef& md, uint64_t hz) {
     dect2::Memory m;
     m.name = md.name; m.freqHz = hz; m.mode = memoryModeKey(md); m.family = md.family; m.subId = md.subId ? md.subId : "";
     return m;
+}
+App& otherRx() { static App b; b.rxId = 2; b.family = 23; return b; }   // a second receiver, never started (an App is large: one for all checks)
+
+// RX 2 next to RX 1: neither may change what belongs to the other
+void receiversSelfTest(App& a) {
+    App& b = otherRx();
+    plat::Prefs& p = plat::prefs();
+    a.fmDeemph = 75; a.specAvgSec = 1.5f; a.wf.minDb = -90; a.wf.maxDb = -40; a.freqMhz = 100.1;
+    savePrefs(a);
+    b.fmDeemph = 50; b.specAvgSec = 0.5f; b.wf.minDb = -120; b.wf.maxDb = -60; b.freqMhz = 153.35;
+    savePrefsSoon(b); savePrefsFlush();   // the deferred save runs outside RX 2's turn
+    check(p.getI("fmDeemph", 0) == 75 && p.getD("specAvg", 0) == 1.5 && p.getD("wfMin", 0) == -90 && p.getD("freqMhz", 0) == 100.1, "saving RX 2 leaves RX 1's settings alone");
+    check(p.getI("rx2_fmDeemph", 0) == 50 && p.getD("rx2_wfMin", 0) == -120 && p.getD("rx2_freqMhz", 0) == 153.35, "RX 2 keeps its own");
+
+    // the settings of the whole program, changed in a menu of RX 2
+    windowPrefsCopy(a, b);
+    b.uiTextScale = 1.5f; b.lightUi = true; b.perfOverlay = true; b.audioBoostDb = 12;
+    savePrefs(b);
+    check(p.getD("audioBoostDb", 9) != 12 && !p.has("rx2_audioBoostDb"), "RX 2 does not save them itself");
+    check(windowPrefsCopy(b, a) && a.uiTextScale == 1.5f && a.lightUi && a.perfOverlay && a.audioBoostDb == 12, "they reach receiver 1");
+    check(!windowPrefsCopy(b, a) && a.freqMhz == 100.1 && a.fmDeemph == 75, "and nothing else does");
+    savePrefs(a);
+    check(p.getI("uiTextScale", 100) == 150 && p.getI("lightUi", 0) == 1 && p.getD("audioBoostDb", 9) == 12, "receiver 1 saves them");
+    a.uiTextScale = 1; a.lightUi = false; a.perfOverlay = false; a.audioBoostDb = 9;
+    savePrefs(a);
+
+    // the sound follows the receiver that is heard (RX 1, FM), not the one ticked last (RX 2, pagers)
+    const int fam = a.family;
+    a.family = 55; audioCleanupTick(a); voiceInversionTick(a);
+    p.setB("vi.accepted", true); p.setB("vi.5.on", true);
+    a.family = 5; audioCleanupTick(a); voiceInversionTick(a);
+    const float level = dect2::AudioCleanupConfig::global().get().levelTargetDb;
+    check(audioCleanupProfileOf(a) != audioCleanupProfileOf(b) && level == dect2::audioCleanupPreset(dect2::AudioProfile::WFM).levelTargetDb, "the cleanup settings of the heard mode");
+    audioCleanupTick(b); voiceInversionTick(b);
+    check(dect2::AudioCleanupConfig::global().get().levelTargetDb == level, "RX 2 does not change the cleanup of RX 1's sound");
+    check(dect2::VoiceInversionConfig::global().get().on, "nor its voice inversion");
+    p.setB("vi.accepted", false); p.setB("vi.5.on", false);
+    a.family = fam;
+
+    // both receivers go to ATSC: both scan its 6 MHz channels
+    for (int f : {0, 1}) { setFamilyFlags(a, f); setFamilyFlags(b, f); }
+    check(a.scanCfg.stepMHz == 6 && a.scanCfg.startMHz == 473, "ATSC: RX 1 scans the 6 MHz raster");
+    check(b.scanCfg.stepMHz == 6 && b.scanCfg.startMHz == 473, "ATSC: RX 2 too");
+    setFamilyFlags(a, fam); setFamilyFlags(b, 23);
+
+    // RX 1 on an OnAir server, RX 2 on a local radio
+    a.server.info.valid = true; a.server.sentHz = 1e8;
+    remoteSync(b);
+    check(serverRadioInfo(a).valid && a.server.sentHz == 1e8 && !serverRadioInfo(b).valid, "RX 2 without a server leaves RX 1's server link alone");
+    a.server = {};
+
+    // the notches go to an engine when they change, not again each time another receiver had its turn
+    dect2::Notch nt; nt.rfHz = 100e6;
+    const std::string notch0 = a.notchText;
+    a.notchText = dect2::NotchBank::toText({nt}); notchSync(a);
+    check(a.engine.notches().size() == 1, "a notch reaches the engine");
+    a.engine.setNotches({});
+    notchSync(b); notchSync(a);
+    check(a.engine.notches().empty(), "RX 2's turn does not make RX 1 set its notches again");
+    a.notchText = notch0; notchSync(a);
+
+    // nor its noise blanker, and receiver 1 alone switches the verbose log
+    const bool nb = a.nbOn, verbose = a.verboseLog;
+    syncSpectrumEngine(a);
+    a.engine.setNoiseBlanker(!nb, a.nbThr, a.nbWidthUs);
+    syncSpectrumEngine(b); syncSpectrumEngine(a);
+    check(a.engine.noiseBlankerOn() == !nb, "RX 2's turn does not make RX 1 set its blanker again");
+    a.engine.setNoiseBlanker(nb, a.nbThr, a.nbWidthUs);
+    a.verboseLog = true; b.verboseLog = false;
+    syncSpectrumEngine(a); syncSpectrumEngine(b);
+    check(dect2::verboseLogging(), "RX 2 does not switch the verbose log");
+    a.verboseLog = verbose; syncSpectrumEngine(a);
+
+    // each receiver's signal density counts its own zoom frames (both are at frame 7 here)
+    for (App* r : {&a, &b}) {
+        r->specDensity = r->specZoomFft = true;
+        r->zd.plan.on = true; r->zd.plan.bins = 64; r->zd.plan.rateHz = 1e6; r->zd.plan.binHz = 1e6 / 64;
+        r->zd.view.assign(64, -80.f); r->zd.cMhz = 100; r->zd.frameT = 1; r->zd.lastSeq = 7;
+        r->dens.reqLo = r->dens.reqHi = 100;
+        densityIngest(*r, 1);
+    }
+    check(a.densZoomSeq == 7 && b.densZoomSeq == 7, "RX 2 takes its own zoom frame");
+    a.zd = {}; b.zd = {};
+}
+
+// the menus of a real second receiver, through the same scope as its turn and as a workspace block
+void receiverTurnSelfTest(App& a) {
+    plat::Prefs& p = plat::prefs();
+    static App* two = nullptr;
+    two = addReceiver();
+    check(two != nullptr, "a second receiver opens");
+    if (!two) return;
+    const std::string favs = a.modeFavs;
+    receiverDraw(two->rxId, [](App& r) { r.modeFavs = "menu"; });
+    savePrefsFlush();
+    check(a.modeFavs == "menu" && p.getS("modeFavs", "") == "menu", "a menu of RX 2 reaches receiver 1, which saves it");
+    {   ReceiverScope turn(*two);
+        { ReceiverScope block(a); a.modeFavs = "block1"; }
+    }
+    savePrefsFlush();
+    check(a.modeFavs == "block1" && p.getS("modeFavs", "") == "block1", "a block of RX 1 in RX 2's turn keeps its change");
+    {   ReceiverScope turn(a);
+        { ReceiverScope block(*two); two->modeFavs = "block2"; }
+    }
+    savePrefsFlush();
+    check(a.modeFavs == "block2" && p.getS("modeFavs", "") == "block2", "a block of RX 2 in RX 1's turn keeps its change");
+    a.modeFavs = favs; savePrefs(a);
 }
 }  // namespace
 
@@ -99,8 +210,7 @@ int memorySelfTest(App& a) {
         dect2::Memory three = one;
         three.options["set.selfTestTab"] = "i7";
         check(memoryRecallApp(a, three, true, note), "WEFAX: a bookmark with a setting of a tab nobody opened");
-        static App other;   // an App is large
-        other.rxId = 2; other.family = 23;
+        App& other = otherRx();
         modeSettingsFrame(other);
         static bool tabLoaded = false;
         { modeset::Scope s(15); modeset::Load once(tabLoaded); p.getI("selfTestTab", 0); }
@@ -133,6 +243,8 @@ int memorySelfTest(App& a) {
         dect2::MemoryBank again;
         check(again.load(memoryFilePath()).loaded == 1 && memoryFilePath().find("memories.json") != std::string::npos, "the bank is saved as memories.json");
     }
+    receiversSelfTest(a);
+    receiverTurnSelfTest(a);
     printf(fails ? "memory selftest: %d failed\n" : "memory selftest: all passed\n", fails);
     return fails;
 }

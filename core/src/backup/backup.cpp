@@ -230,8 +230,11 @@ PrefPolicy prefRestorePolicy(const std::string& key, char type, bool fromSealedB
     for (char c : key) if (!(std::isalnum((unsigned char)c) || c == '_' || c == '.')) return PrefPolicy::Never;
     if (!fromSealedBlock && isSecretPrefKey(key)) return PrefPolicy::Never;   // a credential belongs only in the passphrase block
     if (fromSealedBlock) return PrefPolicy::Confirm;
-    if (inTable(kRestoreConfirm, sizeof kRestoreConfirm / sizeof *kRestoreConfirm, key)) return PrefPolicy::Confirm;
-    if (inTable(kRestoreSafe, sizeof kRestoreSafe / sizeof *kRestoreSafe, key)) return PrefPolicy::Allow;
+    // RX 2-4 keep their own copy of a setting as "rx<N>_<name>" (app/state/rx_own_prefs.h): the policy of the plain name
+    const bool ownRx = key.size() > 4 && key.compare(0, 2, "rx") == 0 && key[2] >= '2' && key[2] <= '4' && key[3] == '_';
+    const std::string name = ownRx ? key.substr(4) : key;
+    if (inTable(kRestoreConfirm, sizeof kRestoreConfirm / sizeof *kRestoreConfirm, name)) return PrefPolicy::Confirm;
+    if (inTable(kRestoreSafe, sizeof kRestoreSafe / sizeof *kRestoreSafe, name)) return PrefPolicy::Allow;
     return PrefPolicy::Confirm;
 }
 

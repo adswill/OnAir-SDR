@@ -605,14 +605,14 @@ void radioSettingsUi(App& a, bool vertical) {
     settingui::SoapyProbe& probe = settingui::radioSoapyProbe();
     if (!open) { probe.clearTried(); return; }   // a failed probe retries the next time the panel is opened
     bool restart = false, retune = false;
-    const bool server = serverRadio(a), known = !server || serverRadioInfo().valid;   // an OnAir server: its radio's settings, shown and changed over the link (#1021)
+    const bool server = serverRadio(a), known = !server || serverRadioInfo(a).valid;   // an OnAir server: its radio's settings, shown and changed over the link (#1021)
     if (!known) {
         const auto rc = a.engine.remote();
         ImGui::TextDisabled("%s", !rc ? tr("Press Play to connect: the settings of the server's radio\nshow up here then.")
                                       : rc->status().valid && rc->status().radioSeq < 0 ? tr("This server is older than 5.6: the settings of its radio\ncan only be changed on the server.")
                                                                                         : tr("Loading the settings of the server's radio..."));
     } else if (server) {
-        const dect2::RadioInfo& si = serverRadioInfo();
+        const dect2::RadioInfo& si = serverRadioInfo(a);
         ImGui::SetNextItemWidth(260 * gUi);
         if (ImGui::BeginCombo(tr("Radio on the server"), si.device.c_str())) {
             for (const auto& o : si.devices) {

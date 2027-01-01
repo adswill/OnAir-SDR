@@ -66,6 +66,7 @@
 #include "ui/scale.h"
 #include "platform/platform.h"
 #include "state/mode_settings.h"
+#include "panels/rewind_edge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -658,6 +659,14 @@ struct App {
     std::string rateRefusal;    // the driver's own words when it refused a rate or width the user chose (the previous setting is back); shown beside the control
     std::string biasCtx;        // the mode / radio the antenna power was last loaded for (biasContext)
     std::string rateCtx;        // mode / radio / channel width applyBandwidth() last ran for (the control refreshes Auto when it changes)
+    RewindEdge rewind;     // panels/timemachine_ui.cpp
+    mutable struct ServerLink {   // the OnAir server this receiver uses as its radio (remoteSync in state/app_state.cpp)
+        dect2::RadioInfo info;   // what it told about its radio
+        uint64_t epoch = 0, radioSeq = 0, panelEpoch = 0, panelSeq = 0;
+        double sentHz = -1, tF = -10, tM = -10;   // what was sent last, and when
+        int sentStd = -1;
+        std::string sentSub;
+    } server;
     std::string radioKey;  // the radio a.tune.radio (its own settings, DeviceInfo::settings) was loaded for (radioKeyOf); "" = none
     bool agcAmpAllow = false;   // "Let AGC turn the amp on/off by itself" for this radio (prefs agcamp.<radio>), default off
     std::string agcAmpCtx;      // the prefs key agcAmpAllow was loaded for
@@ -665,7 +674,14 @@ struct App {
     bool sweepRetune = false;
     Scanner scanner;
     ScanConfig scanCfg;
+    struct EngineSent {   // what the engine was last told (a static here made two receivers tell theirs again every frame, which restarts the blanker)
+        bool overlapSent = false, nbSent = false, nbOn = false, notchSent = false;
+        float overlap = 0, nbThr = 0, nbWidthUs = 0;
+        std::string notch;
+    } engineSent;
+    uint64_t densZoomSeq = 0;   // the last zoom frame the signal density took
     int scanPreset = 0;
+    int scanRaster = 0;   // the channel raster scanCfg holds now: 0 DVB (the ScanConfig defaults), 1 the 6 MHz US raster, 2 ISDB-T, 3 DTMB
     std::vector<VfoRow> vfoRows;   // multi-VFO channels (vfo_ui.cpp; saved as vfoRows)
     bool vfoPanel = false, vfoArm = false;   // the channel list is open; the next click on the spectrum or waterfall adds a channel
     std::string bandPlan;     // the active band plan (bandplan_ui.cpp): empty = automatic from the language and region, "none" = the built-in ranges
@@ -1111,7 +1127,7 @@ void syncRadioSettings(App& a);
 std::map<std::string, std::string> savedRadioSettings(const std::string& key);   // of any radio of the list, by radioKeyOf()
 void saveRadioSettings(const App& a);
 bool serverRadio(const App& a);                     // the selected radio is an OnAir server: it keeps its radio's settings itself (#1021)
-const dect2::RadioInfo& serverRadioInfo();          // what it told about its radio; not valid while not connected (or the server is older)
+const dect2::RadioInfo& serverRadioInfo(const App& a);   // what it told about its radio; not valid while not connected (or the server is older)
 std::string openFileDialog();
 std::string saveFileDialog(const char* name);
 void wfExportRow(App& a, double now);   // gfx/wf_export.cpp: a row the waterfall took, for a running PNG export
@@ -1249,6 +1265,7 @@ void gpuModeTick(App& a, const char* mode);
 bool gulogic_allowed(const App& a, const char* mode);   // global tick + the mode's override
 void gpuSettingsRow(App& a);   // the per-mode tick (drawn in the mode's own compute row)
 void syncNetRadios(App& a);         // takes the shared list of added network radios (saved by any receiver) into this receiver, keeping its own changes
+bool windowPrefsCopy(const App& from, App& to);   // state/prefs.cpp: the settings of the whole program (look, text size, power, mode lists ...); true: something differed
 void savePrefsSoon(const App& a);   // a tuning event: the save follows 0.6 s after the last one, not on the UI thread's mouse path
 void savePrefsTick();               // each frame
 void savePrefsFlush();              // at exit
