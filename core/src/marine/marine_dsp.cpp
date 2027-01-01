@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/marine/marine_dsp.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/common/window.h"
 #include "dect2/dsp/fftutil.h"
 #if defined(__x86_64__) || defined(_M_X64)
@@ -67,11 +68,16 @@ void Front::configure(double inputRate) {
 
 void Front::setOffsetHz(double hz) {
     off_ = hz;
-    if (fs_ > 0) { const double w = -2.0 * kPi * hz / fs_; rotStep_ = cf32((float)std::cos(w), (float)std::sin(w)); }
+    if (fs_ <= 0) return;
+    const double w = -2.0 * kPi * hz / fs_;
+    if (w == phaseStep_ && !turn_.empty()) return;
+    phaseStep_ = w;
+    turn_.resize(kMix);
+    for (int i = 0; i < kMix; i++) turn_[(size_t)i] = cf32((float)std::cos(w * i), (float)std::sin(w * i));
 }
 
 void Front::reset() {
-    rot_ = cf32(1.f, 0.f); rotCount_ = 0;
+    phase_ = 0;
     for (auto& a : integ_) for (auto& v : a) v = 0;
     for (auto& a : comb_) for (auto& v : a) v = 0;
     cnt_ = 0;
@@ -89,34 +95,65 @@ static inline int64_t nearest(float v) {
 #endif
 }
 
+// one run of samples turned, scaled to the CIC's fixed point and limited: no sample waits for the one before
+DECT2_SIMD_BODY void mixRunBody(const float* x, const float* t, float rr, float ri, float scale, float lim, int n, float* z) {
+    for (int i = 0; i < n; i++) {
+        const float a = x[2 * i] * scale, b = x[2 * i + 1] * scale, c = t[2 * i], d = t[2 * i + 1];
+        const float u = a * c - b * d, v = a * d + b * c;
+        z[2 * i] = std::max(-lim, std::min(lim, u * rr - v * ri));
+        z[2 * i + 1] = std::max(-lim, std::min(lim, u * ri + v * rr));
+    }
+}
+DECT2_AVX2_DISPATCH(inline void, mixRun, (const float* x, const float* t, float rr, float ri, float scale, float lim, int n, float* z), (x, t, rr, ri, scale, lim, n, z))
+
 void Front::process(const cf32* x, size_t n, std::vector<cf32>& out) {
     if (fs_ <= 0 || table_.empty()) return;
     const float SC = 1048576.f;
-    float rr = rot_.real(), ri = rot_.imag();
-    const float sr = rotStep_.real(), si = rotStep_.imag();
-    for (size_t i = 0; i < n; i++) {
-        const float xr = x[i].real(), xi = x[i].imag();
-        float zr = xr * rr - xi * ri, zi = xr * ri + xi * rr;
-        const float nr = rr * sr - ri * si; ri = rr * si + ri * sr; rr = nr;
-        if (++rotCount_ >= 1024) { rotCount_ = 0; const float g = 1.f / std::sqrt(rr * rr + ri * ri); rr *= g; ri *= g; }
-        zr = std::max(-clip_, std::min(clip_, zr)); zi = std::max(-clip_, std::min(clip_, zi));
-        uint64_t a = (uint64_t)nearest(zr * SC), b = (uint64_t)nearest(zi * SC);
-        integ_[0][0] += a; integ_[0][1] += integ_[0][0]; integ_[0][2] += integ_[0][1]; integ_[0][3] += integ_[0][2];
-        integ_[1][0] += b; integ_[1][1] += integ_[1][0]; integ_[1][2] += integ_[1][1]; integ_[1][3] += integ_[1][2];
-        if (++cnt_ >= dec_) {
+    float z[2 * kMix];
+    uint64_t r0 = integ_[0][0], r1 = integ_[0][1], r2 = integ_[0][2], r3 = integ_[0][3];
+    uint64_t i0 = integ_[1][0], i1 = integ_[1][1], i2 = integ_[1][2], i3 = integ_[1][3];
+    while (n > 0) {
+        const int m = (int)std::min<size_t>(n, kMix);
+        mixRun(reinterpret_cast<const float*>(x), reinterpret_cast<const float*>(turn_.data()), (float)std::cos(phase_), (float)std::sin(phase_), SC, clip_ * SC, m, z);
+        phase_ = std::remainder(phase_ + phaseStep_ * m, 2 * kPi);
+        for (int i = 0; i < m;) {
+            const int to = std::min(m, i + dec_ - cnt_);
+            cnt_ += to - i;
+            for (; i < to; i++) {
+                r0 += (uint64_t)nearest(z[2 * i]); r1 += r0; r2 += r1; r3 += r2;
+                i0 += (uint64_t)nearest(z[2 * i + 1]); i1 += i0; i2 += i1; i3 += i2;
+            }
+            if (cnt_ < dec_) break;
             cnt_ = 0;
             float v[2];
             for (int ch = 0; ch < 2; ch++) {
-                uint64_t y = integ_[ch][3];
+                uint64_t y = ch ? i3 : r3;
                 for (int s = 0; s < 4; s++) { const uint64_t t = y - comb_[ch][s]; comb_[ch][s] = y; y = t; }
                 v[ch] = (float)((double)(int64_t)y * cicScale_);
             }
             buf_.push_back(cf32(v[0], v[1]));
         }
+        x += m; n -= (size_t)m;
     }
-    rot_ = cf32(rr, ri);
+    integ_[0][0] = r0; integ_[0][1] = r1; integ_[0][2] = r2; integ_[0][3] = r3;
+    integ_[1][0] = i0; integ_[1][1] = i1; integ_[1][2] = i2; integ_[1][3] = i3;
     resample(out);
 }
+
+// a filter between two phases of the table over n complex samples (n a multiple of 8)
+DECT2_SIMD_BODY void firAtBody(const float* h0, const float* h1, float a, const float* x, int n, float* y) {
+    Vec8f s0{}, s1{};
+    for (int k = 0; k < n; k += 8) {
+        Vec8f p, q, u, v;
+        DECT2_VEC_LOAD(p, h0 + k); DECT2_VEC_LOAD(q, h1 + k); DECT2_VEC_LOAD(u, x + 2 * k); DECT2_VEC_LOAD(v, x + 2 * k + 8);
+        const Vec8f h = p + (q - p) * a;
+        s0 += __builtin_shufflevector(h, h, 0, 0, 1, 1, 2, 2, 3, 3) * u;
+        s1 += __builtin_shufflevector(h, h, 4, 4, 5, 5, 6, 6, 7, 7) * v;
+    }
+    s0 += s1;
+    y[0] = s0[0] + s0[2] + s0[4] + s0[6]; y[1] = s0[1] + s0[3] + s0[5] + s0[7];
+}
+DECT2_AVX2_DISPATCH(inline void, firAt, (const float* h0, const float* h1, float a, const float* x, int n, float* y), (h0, h1, a, x, n, y))
 
 void Front::resample(std::vector<cf32>& out) {
     const size_t half = kTaps / 2;
@@ -129,12 +166,9 @@ void Front::resample(std::vector<cf32>& out) {
         const float* h0 = &table_[(size_t)p0 * kTaps];
         const float* h1 = h0 + kTaps;
         const cf32* b = &buf_[i0 - (half - 1)];
-        float ar = 0, ai = 0;
-        for (int k = 0; k < kTaps; k++) {
-            const float h = h0[k] + a * (h1[k] - h0[k]);
-            ar += h * b[k].real(); ai += h * b[k].imag();
-        }
-        out.push_back(cf32(ar, ai));
+        float y[2];
+        firAt(h0, h1, a, reinterpret_cast<const float*>(b), kTaps, y);
+        out.push_back(cf32(y[0], y[1]));
         pos_ += step_;
     }
     const size_t keep = (size_t)pos_ - (half - 1);

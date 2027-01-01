@@ -29,8 +29,9 @@ private:
     double fs_ = 0, off_ = 0;
     int dec_ = 1;
     double r1_ = 0, step_ = 0;           // rate after the CIC; input samples per output sample
-    cf32 rot_{1.f, 0.f}, rotStep_{1.f, 0.f};
-    int rotCount_ = 0;
+    static constexpr int kMix = 256;     // samples mixed at a time
+    double phase_ = 0, phaseStep_ = 0;   // of the mixer, at the next sample
+    std::vector<cf32> turn_;             // the mixer's turn within a run of kMix samples
     uint64_t integ_[2][4] = {};
     uint64_t comb_[2][4] = {};
     int cnt_ = 0;
