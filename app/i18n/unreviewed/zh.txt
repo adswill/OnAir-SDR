@@ -4701,3 +4701,4 @@ R&S PR100 or EB200: a monitoring receiver on the network, used over its remote c
 Slides, album art and station logos are saved as they were sent, in %s, a folder for each station.\nA picture that comes again is saved once.
 Traffic and radar map tiles are not saved.
 new pictures saved: %d
+ (test protocol)	 (测试协议)

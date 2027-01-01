@@ -493,6 +493,65 @@ int main() {
                   "test-protocol normal-PRN SGB must count as test without alert (tests=%d bursts=%d alert=%d)",
                   l.empty() ? -1 : l[0].tests, l.empty() ? -1 : l[0].bursts, l.empty() ? -1 : (int)l[0].alert);
         }
+        // the words the details and the report put after a test message (a self-test burst wins over the protocol flag)
+        {
+            sarsat::Beacon tb = ref;
+            tb.selfTest = tb.testProto = false;
+            CHECK(std::string(testNote(tb)).empty(), "a real message has no test note");
+            tb.testProto = true;
+            CHECK(std::string(testNote(tb)) == " (test protocol)", "test protocol note: %s", testNote(tb));
+            tb.selfTest = true;
+            CHECK(std::string(testNote(tb)) == " (self-test burst)", "self-test note: %s", testNote(tb));
+        }
+        // Clear while the worker still has the last look at a replaced channel: what it held does not come back
+        {
+            const double fs = 256000.0;
+            SarsatReceiver rx;
+            rx.setAsyncSearch(true);
+            rx.configure(fs);
+            rx.setCenterHz(406.050e6);
+            rx.setWideMaxChannels(2);
+            rx.setWideSearch(true);
+            auto burst = sgbBurstSamples(bits, fs, 0.0, false);
+            std::vector<cf32> sig((size_t)(1.8 * fs));
+            std::copy(burst.begin(), burst.end(), sig.begin() + (size_t)(0.4 * fs));
+            rx.feed(sig.data(), sig.size());
+            rx.setWideSearch(false);
+            rx.feed(sig.data(), 1);   // hands the last look over
+            rx.clearResults();
+            settle(rx);
+            SarsatTelemetry tel;
+            rx.telemetry(tel, 0);
+            CHECK(tel.log.empty() && tel.blocksOk == 0 && tel.bursts == 0, "a cleared burst came back (count=%zu)", tel.log.size());
+        }
+        // a first-generation burst whose search is still with a replaced channel's own worker is not lost
+        {
+            const double fs = 256000.0;
+            const Spec spec = testBeacons().front();
+            std::vector<uint8_t> frame = encode(spec);
+            Beacon want;
+            decode(frame, want);
+            SarsatReceiver rx;
+            rx.setAsyncSearch(true);
+            rx.configure(fs);
+            rx.setWideMaxChannels(2);
+            rx.setWideSearch(true);
+            const auto burst = burstSamples(encode(spec), fs, 30000.0);   // in the upper channel only
+            std::vector<cf32> sig((size_t)(2.5 * fs));
+            std::copy(burst.begin(), burst.end(), sig.begin() + (size_t)(1.0 * fs));   // the noise floor is learnt first
+            bool searching = false;
+            for (size_t i = 0; i < sig.size() && !searching; i += 1024) {
+                rx.feed(sig.data() + i, std::min<size_t>(1024, sig.size() - i));
+                searching = rx.searchBusy();
+            }
+            CHECK(searching, "no first-generation search was started");
+            rx.setWideSearch(false);   // the channel is not fed again: only the hand-over can collect the result
+            rx.feed(sig.data(), 1);
+            settle(rx);
+            SarsatTelemetry tel;
+            rx.telemetry(tel, 0);
+            CHECK(tel.blocksOk == 1 && tel.log.size() == 1 && tel.log.front().b.hexId == want.hexId, "first-generation burst lost at the change of channels (count=%zu)", tel.log.size());
+        }
         // wide search keeps full 90 kHz/channel span for FGB (8 channels = 720 kHz at 1 Msps)
         {
             SarsatReceiver rx;

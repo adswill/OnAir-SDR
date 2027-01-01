@@ -455,6 +455,7 @@ struct SarsatReceiver::Impl {
     // the burst search on a worker thread (setAsyncSearch): jobs in, finished results out; a result is applied by drainDone() inside feed()
     bool async = false;
     uint64_t gen = 0;   // counts resets: a result of an older generation is dropped
+    uint64_t clears = 0;   // counts clearResults(): bursts handed to the worker before one stay cleared
     std::mutex jm;
     std::condition_variable jcv;
     std::deque<std::function<std::pair<uint64_t, std::function<void()>>()>> jobs;
@@ -492,6 +493,7 @@ struct SarsatReceiver::Impl {
                 std::lock_guard<std::mutex> lk(jm);
                 done.push_back(std::move(r));
                 running = false;
+                jcv.notify_all();   // finishSearches() may be waiting
             }
         });
         jcv.notify_one();
@@ -500,6 +502,12 @@ struct SarsatReceiver::Impl {
         std::deque<std::pair<uint64_t, std::function<void()>>> d;
         { std::lock_guard<std::mutex> lk(jm); d.swap(done); }
         for (auto& r : d) if (r.first == gen) r.second();
+    }
+    // Wait for the queued and running searches and apply their results. For a channel that is fed no more (the caller does not hold mu).
+    void finishSearches() {
+        { std::unique_lock<std::mutex> lk(jm); jcv.wait(lk, [&] { return jobs.empty() && !running; }); }
+        std::lock_guard<std::mutex> lk(mu);
+        drainDone();
     }
     SarsatTelemetry tel;
     std::function<void(const std::string&)> log;
@@ -727,13 +735,31 @@ struct SarsatReceiver::Impl {
         return out;
     }
 
+    // a channel about to be replaced; seq: the entries of its log that the parent already has
+    struct Channel { std::unique_ptr<SarsatReceiver> kid; std::unique_ptr<sarsat::SgbDetector> det; double start, shift; float levelDb; uint64_t seq; };
+
+    // all a replaced channel still has: first-generation searches not collected yet, and what its second-generation detector holds
+    static std::vector<SarsatEntry> lastEntries(Channel& c) {
+        std::vector<SarsatEntry> out = sgbEntries(*c.det, c.start, c.shift, c.levelDb, true);
+        if (!c.kid) return out;
+        Impl& k = *c.kid->p_;
+        k.finishSearches();
+        const uint64_t fresh = k.tel.blocksOk - std::min(k.tel.blocksOk, c.seq);
+        for (size_t j = 0; j < fresh && j < k.tel.log.size(); j++) {
+            SarsatEntry e = k.tel.log[j];
+            e.timeSec += c.start;
+            e.cfoHz += (float)c.shift;
+            out.push_back(e);
+        }
+        return out;
+    }
+
     // The channels about to be replaced get a last look. With the search in the background the worker does it, one channel at a time, and
     // drainDone() brings the bursts: it takes up to a second, which the thread that feeds the waterfall and the audio does not have (#771).
     void finishChannels() {
-        struct Channel { std::unique_ptr<SarsatReceiver> kid; std::unique_ptr<sarsat::SgbDetector> det; double start, shift; float levelDb; };
         std::vector<Channel> old;
         if (sOut > 0) {
-            old.push_back({nullptr, std::move(sgb), sgbBaseSec, 0, tel.levelDb});
+            old.push_back({nullptr, std::move(sgb), sgbBaseSec, 0, tel.levelDb, 0});
             sgb = std::make_unique<sarsat::SgbDetector>();
             sgb->setAsync(async);
         }
@@ -741,24 +767,25 @@ struct SarsatReceiver::Impl {
             auto& k = *kids[i]->p_;
             auto det = std::move(k.sgb);
             const float level = k.tel.levelDb;
-            old.push_back({std::move(kids[i]), std::move(det), wideBaseSec, kidShift[i], level});
+            old.push_back({std::move(kids[i]), std::move(det), wideBaseSec, kidShift[i], level, kidSeq[i]});
         }
         kids.clear();
         if (!async || old.empty()) {
-            for (auto& c : old) for (const auto& e : sgbEntries(*c.det, c.start, c.shift, c.levelDb, true)) pushPending(e);
+            for (auto& c : old) for (const auto& e : lastEntries(c)) pushPending(e);
             if (commitWideHits(true)) publish();
             return;
         }
-        struct Batch { size_t left; std::vector<SarsatEntry> found; };   // the worker's alone until the last channel is done
-        auto batch = std::make_shared<Batch>(Batch{old.size(), std::move(pending)});   // with what these channels had found before
+        struct Batch { size_t left; uint64_t clears; std::vector<SarsatEntry> found; };   // the worker's alone until the last channel is done
+        auto batch = std::make_shared<Batch>(Batch{old.size(), clears, std::move(pending)});   // with what these channels had found before
         pending.clear();
         const uint64_t g = gen;
         std::lock_guard<std::mutex> lk(jm);
         for (auto& c : old)
             lastLooks.push_back([this, g, batch, ch = std::make_shared<Channel>(std::move(c))] {
-                for (const auto& e : sgbEntries(*ch->det, ch->start, ch->shift, ch->levelDb, true)) batch->found.push_back(e);
+                for (const auto& e : lastEntries(*ch)) batch->found.push_back(e);
                 std::function<void()> deliver = [] {};
                 if (--batch->left == 0) deliver = [this, batch] {
+                    if (batch->clears != clears) return;
                     std::vector<SarsatEntry> waiting;   // the new channels' bursts stay in their duplicate window
                     waiting.swap(pending);
                     for (const auto& e : batch->found) pushPending(e);
@@ -1092,6 +1119,7 @@ void SarsatReceiver::reset() {
 }
 void SarsatReceiver::clearResults() {
     std::lock_guard<std::mutex> lk(p_->mu);
+    p_->clears++;
     p_->pending.clear();
     p_->tel.log.clear();
     p_->streamStartBlocks = 0;

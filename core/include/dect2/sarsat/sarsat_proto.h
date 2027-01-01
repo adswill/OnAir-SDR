@@ -90,4 +90,7 @@ std::string bitsToHex(const std::vector<uint8_t>& bits, int first, int last);   
 // BCH helpers (exposed for the tests)
 uint32_t bchRemainder(const std::vector<uint8_t>& bits, int first, int last, uint32_t gen, int degree);
 
+// what marks a test message, said after its type or protocol ("" for a real one)
+inline const char* testNote(const Beacon& b) { return b.selfTest ? " (self-test burst)" : b.testProto ? " (test protocol)" : ""; }
+
 } // namespace dect2::sarsat
