@@ -17253,3 +17253,6 @@ Looking back works in the flat view: turn 3D view off.	回看仅在平面视图�
 Hold fall (dB per second)	保持线下落（每秒 dB）
 How fast the max-hold line falls and the min-hold line rises back. 0 keeps them until reset.	最大保持线下落、最小保持线回升的速度。0 表示保持到复位。
 Show Mode S-only aircraft	显示仅 S 模式飞机
+priority: 	优先： 
+Clear priority list	清除优先列表
+uses the gain set in the top bar	使用顶部栏设置的增益

@@ -36,6 +36,7 @@ struct State {
     bool demo = false;
     // sweeps
     dect2::StaticThread th;
+    std::string radioKey;   // of the radio the sweep holds
     std::atomic<bool> cancel{false}, running{false};
     std::mutex mu;
     std::deque<dect2::sweep::Sweep> pending;
@@ -162,9 +163,10 @@ void startSweep(App& a) {
     resetAnalysis();
     S.msg.clear();
     if (S.demo) { S.running = true; S.demoT = 0; S.demoNextAt = 0; return; }
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("pick a radio first (the test signal and files cannot sweep)"); return; }   // playback goes on
     if (a.engine.running()) a.engine.stop();
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("pick a radio first (the test signal and files cannot sweep)"); return; }
     DeviceInfo dev = a.devices[a.devIdx];
+    S.radioKey = radioKeyOf(dev);
     TuneSettings t = a.tune;
     static const double kRates[4] = {20e6, 10e6, 5e6, 2.4e6};
     t.sampleRate = kRates[std::clamp(S.rateIdx, 0, 3)];
@@ -461,6 +463,12 @@ void windowPanel(App& a) {
     ImGui::End();
 }
 } // namespace
+
+bool rfiReleaseRadio(const std::string& radioKey) {
+    if (!S.running.load() || S.demo || S.radioKey != radioKey) return false;
+    stopSweep();
+    return true;
+}
 
 void rfiWindow(App& a) {
     if (a.rfiOpen) windowPanel(a);

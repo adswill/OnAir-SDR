@@ -195,5 +195,21 @@ int main() {
     for (const WsEntry& e : ws.entries()) droppedN += e.state == WsState::Dropped;
     CHECK(droppedN == 0, "the guard dropped %d entries with the budget switched off", droppedN);
 
+    // ---- 5. Listen: only that entry is heard; 0 or removing it brings the rest back
+    auto amTone = [&]() {
+        const size_t mark = snd.size();
+        run(4.0);
+        std::vector<float> mono;
+        for (size_t i = mark; i + 1 < snd.size(); i += 2) mono.push_back(snd[i] + snd[i + 1]);
+        return goertzelMono(mono, mono.size() / 2, mono.size(), 700, 48000);
+    };
+    ws.setListen(find(WsKind::Dmr).id);
+    CHECK(amTone() < 0.001, "the AM station is still heard while DMR is listened to");
+    ws.setListen(0);
+    CHECK(ws.listening() == 0 && amTone() > 0.005, "the AM sound did not come back");
+    ws.setListen(amId);
+    CHECK(ws.listening() == amId && amTone() > 0.005, "the listened-to AM station is not heard");
+    ws.remove(amId);
+    CHECK(ws.listening() == 0, "a removed entry is still listened to");
     return testSummary("wide_session");
 }

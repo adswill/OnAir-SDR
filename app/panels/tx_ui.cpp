@@ -217,6 +217,8 @@ void loadPayloadPrefs(TxUi& s) {
     s.offsetMhz = p.getD("tx.offsetMhz", 0);
     s.transverterMhz = p.getD("tx.transverterMhz", 0);
     s.dryRun = p.getB("tx.dryRun", false);
+    s.loop = p.getB("tx.loop", true);   // with the repeat schedule, which needs an end to repeat after
+    s.onceSeconds = std::max(1, std::min(3600, (int)p.getD("tx.onceSeconds", s.onceSeconds)));
     s.destKind = (int)p.getI("tx.destKind", 0);
     if (s.destKind < 0 || s.destKind > 3) s.destKind = 0;   // an older setting (a removed destination) falls back to the radio
     s.netUdp = p.getB("tx.netUdp", true);

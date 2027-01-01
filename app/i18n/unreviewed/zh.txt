@@ -4719,3 +4719,6 @@ Looking back works in the flat view: turn 3D view off.
 Hold fall (dB per second)
 How fast the max-hold line falls and the min-hold line rises back. 0 keeps them until reset.
 Show Mode S-only aircraft
+priority: 
+Clear priority list
+uses the gain set in the top bar

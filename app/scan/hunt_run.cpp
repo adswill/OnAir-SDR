@@ -266,6 +266,12 @@ void lockOut(double freqHz) {
 
 bool running() { return S.active.load(); }
 
+bool release(const std::string& radioKey) {   // the sweep worker on this radio, not merely a hunt that is parked or sweeps with another one
+    if (!S.working.load() || radioKeyOf(S.dev) != radioKey) return false;
+    stop();
+    return true;
+}
+
 void stop() {
     S.active = false; S.cancel = true; S.ho.stop();
     if (S.th.joinable()) S.th.join();
@@ -286,7 +292,8 @@ void tick(App& a) {
     HuntLock lk;
     { std::lock_guard<std::mutex> l(S.mu); if (S.haveLock) { lk = std::move(S.lock); S.haveLock = false; got = true; } }
     if (got) {   // proven: retune live, decoder of the mode, pre-roll first
-        join();
+        if (S.scanIdx != a.devIdx) join();
+        else if (S.th.joinable()) S.th.join();   // one radio: the worker is on its way out, and must be gone before the receiver starts
         const dect2::scan::TwoRadioAct two = dect2::scan::twoRadioAct(S.scanIdx == a.devIdx, S.hit.open());
         if (two == dect2::scan::TwoRadioAct::LogOnly) {   // the main receiver holds a hit: this catch is logged only, the sweep goes on
             dect2::scan::HitRecord h;

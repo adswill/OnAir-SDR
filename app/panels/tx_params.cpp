@@ -399,13 +399,13 @@ void advancedPanel(TxUi& s, const TxModeSpec& mode, bool running) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(tr("Repeat until stopped"));
             ImGui::SameLine(labW);
-            ImGui::Checkbox("##txloop", &s.loop);
+            if (ImGui::Checkbox("##txloop", &s.loop)) plat::basePrefs().setB("tx.loop", s.loop);
             if (!s.loop) {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(tr("seconds"));
                 ImGui::SameLine(labW);
                 ImGui::SetNextItemWidth(-1);
-                ImGui::SliderInt("##txonce", &s.onceSeconds, 1, 3600);
+                if (ImGui::SliderInt("##txonce", &s.onceSeconds, 1, 3600)) plat::basePrefs().setD("tx.onceSeconds", s.onceSeconds);
             }
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(tr("TX sample rate"));

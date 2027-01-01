@@ -16,6 +16,7 @@
 #include "../ui/ui_common.h"
 #include "fast_scan_ui.h"
 #include "hunt_run.h"
+#include "mhz_list.h"
 #include "scan_plan.h"
 #include <algorithm>
 #include <atomic>
@@ -70,6 +71,7 @@ struct St {
     bool selActive = false;
     ImVec2 clickPos{0, 0};
     std::string lockedText, prioText;       // MHz lists, comma separated
+    std::string radioKey;                   // of the radio the scan holds
     char lockBuf[512] = "";
     bool fitOnce = true;
 } S;
@@ -148,6 +150,13 @@ void pushFilters() {
     filters(lk, pr);
     S.sc->setFilters(parseRanges(S.prof.exclusions), lk, pr);
 }
+// the typed priority bands and the Prio buttons: also which hops the running scan visits more often
+void pushPriorityHops() {
+    if (!S.sc || !S.ready) return;
+    std::vector<FreqRange> p = parseRanges(S.prof.priorityBands);
+    for (const FreqRange& r : parseRanges(S.prioText)) p.push_back(r);
+    S.sc->setPriorityBands(std::move(p));
+}
 
 std::string floorPath(const FastScanConfig& c) {
     double lo = 1e18, hi = 0;
@@ -223,10 +232,11 @@ RadioProfile radioOf(const App& a) {
 void startScan(App& a) {
     fastscanui::stop();
     fromBuffers();
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("Pick a radio first (the test signal and files cannot scan)."); return; }   // nothing is stopped for nothing
     scannerControl(a, 0);
     if (a.engine.running()) a.engine.stop();
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("Pick a radio first (the test signal and files cannot scan)."); return; }
     const DeviceInfo dev = a.devices[a.devIdx];
+    S.radioKey = radioKeyOf(dev);
     S.radio = profileForBoard(dev.board + " " + dev.name, dev.maxRateHz);
     if (S.autoParams && !parseRanges(S.prof.bands).empty()) {
         // one-button mode: the step, dwell and threshold follow from the radio and the width of the span
@@ -338,6 +348,11 @@ void presetEdit() {
 }  // namespace
 
 namespace fastscanui {
+bool release(const std::string& radioKey) {
+    if (!S.running.load() || S.radioKey != radioKey) return false;
+    stop();
+    return true;
+}
 
 bool running() { return S.running.load(); }
 
@@ -420,7 +435,10 @@ void controls(App& a) {
     ImGui::SameLine(); ch |= ImGui::Checkbox(tr("measure retune"), &S.autoSettle);
     ImGui::SameLine(); ch |= ImGui::Checkbox(tr("keep floor"), &S.persistFloor);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Saves the noise floor of the band when the scan stops and starts from it next time."));
-    ImGui::SameLine(); ImGui::SetNextItemWidth(100 * gUi); ch |= ImGui::SliderFloat("##fsgain", &S.gainDb, 0, 60, tr("gain %.0f dB"));
+    const bool ownGain = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio() && !a.devices[a.devIdx].isGeneric();
+    ImGui::SameLine(); ImGui::SetNextItemWidth(100 * gUi);
+    ImGui::BeginDisabled(ownGain); ch |= ImGui::SliderFloat("##fsgain", &S.gainDb, 0, 60, tr("gain %.0f dB")); ImGui::EndDisabled();
+    if (ownGain && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("uses the gain set in the top bar"));
     ch |= ImGui::Checkbox(tr("record hits"), &S.prof.record);
     ImGui::SameLine(); kit::recordingsButton("fs", "scan-recordings");
     ImGui::EndDisabled();
@@ -445,7 +463,7 @@ void controls(App& a) {
     if (ImGui::SmallButton(tr("Reset traces")) && S.sc && S.ready) S.sc->resetTraces();
     ImGui::TreePop();
     }
-    if (ch) { fromBuffers(); S.prof.stepKhz = std::max(0.5, S.prof.stepKhz); S.prof.dwellMs = std::max(0.5, S.prof.dwellMs); saveState(); if (run) pushFilters(); }
+    if (ch) { fromBuffers(); S.prof.stepKhz = std::max(0.5, S.prof.stepKhz); S.prof.dwellMs = std::max(0.5, S.prof.dwellMs); saveState(); if (run) { pushFilters(); pushPriorityHops(); } }
     if (!S.msg.empty()) ImGui::TextColored(pal::warnAmber(), "%s", S.msg.c_str());
     if (run && S.ready && S.sc) {
         const ScanStats st = S.sc->stats();
@@ -554,6 +572,11 @@ void body(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled("%s", tr("locked: "));
     ImGui::SameLine(); ImGui::TextDisabled("%s", S.lockedText.empty() ? "-" : S.lockedText.c_str());
     if (!S.lockedText.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Clear lockout list"))) { S.lockedText.clear(); saveState(); pushFilters(); } }
+    if (!S.prioText.empty()) {
+        ImGui::TextDisabled("%s", tr("priority: "));
+        ImGui::SameLine(); ImGui::TextDisabled("%s", S.prioText.c_str());
+        ImGui::SameLine(); if (ImGui::SmallButton(tr("Clear priority list"))) { S.prioText.clear(); saveState(); pushFilters(); pushPriorityHops(); }
+    }
     uint64_t save = 0, lock = 0, prio = 0, rem = 0, tune = 0;
     if (ImGui::BeginTable("##fshits", 12, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit, ImVec2(0, std::max(120.f * gUi, ImGui::GetContentRegionAvail().y)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -600,7 +623,10 @@ void body(App& a) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Add to the memory table (group Fast scan) with the guessed mode"));
             ImGui::SameLine(); if (ImGui::SmallButton(tr("Lock"))) lock = h.id;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Lockout: ignore this frequency from now on"));
+            const bool isPrio = mhzlist::contains(S.prioText, h.freqHz / 1e6);
+            if (isPrio) ImGui::PushStyleColor(ImGuiCol_Button, pal::accent(0.55f));
             ImGui::SameLine(); if (ImGui::SmallButton(tr("Prio"))) prio = h.id;
+            if (isPrio) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Priority: its hop is visited more often"));
             ImGui::SameLine(); if (ImGui::SmallButton("x")) rem = h.id;
             ImGui::PopID();
@@ -620,7 +646,11 @@ void body(App& a) {
         if (h.id == tune) tuneTo(a, h.freqHz);
         if (h.id == save) saveToMemory(h);
         if (h.id == lock) { S.lockedText = pointText(S.lockedText, h.freqHz / 1e6); saveState(); pushFilters(); if (S.sc) S.sc->removeHit(h.id); }
-        if (h.id == prio) { S.prioText = pointText(S.prioText, h.freqHz / 1e6); saveState(); pushFilters(); }
+        if (h.id == prio) {   // a second press takes it off the list again
+            const double mhz = h.freqHz / 1e6;
+            S.prioText = mhzlist::contains(S.prioText, mhz) ? mhzlist::without(S.prioText, mhz) : pointText(S.prioText, mhz);
+            saveState(); pushFilters(); pushPriorityHops();
+        }
         if (h.id == rem && S.sc) S.sc->removeHit(h.id);
     }
 }

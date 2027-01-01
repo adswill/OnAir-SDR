@@ -17,6 +17,7 @@
 #include "dect2/inmsat/inmsat_rx.h"
 #include "dect2/inmsat/inmsat_tel.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -210,7 +211,7 @@ struct WideSession::Impl {
     std::set<int> dropped;
     double lastChange = -100;
     uint64_t dropEvents = 0;
-    int listen = 0;
+    std::atomic<int> listen{0};
     std::atomic<int> hunterFocusMode{-1}, hunterFocusEntry{0};
     int hunterAppliedMode = -1, hunterAppliedCarrier = -1;
 
@@ -322,6 +323,7 @@ struct WideSession::Impl {
         for (int m : modesFollowed) wm.setFollowOnlyFor(m, true, {});
         modesFollowed.clear();
         vfo.setChannels({});
+        listen = 0; vfo.setAudioSolo(0);   // the ids start again
         clock = 0; nextTick = kTickSec; winWork = winData = winVfo = 0; loadAnalysis = vfoLoad = tvLoad = loadMeasured = 0;
         for (int i = 0; i < 200; i++) { winBank[i] = bankLoad[i] = 0; rowSeq[i] = 0; wmConfigured[i] = false; }
         bankRows.clear(); lastChange = -100;
@@ -411,16 +413,19 @@ struct WideSession::Impl {
         e.state = WsState::Running; e.why.clear();
     }
 
+    // the entry listened to is gone: the other sounds come back
+    void unlisten(int id) { if (id && listen == id) { listen = 0; vfo.setAudioSolo(0); } }
+
     void syncNarrow(const std::vector<std::pair<double, double>>& zones) {
         for (int id : finder.takeRemoved()) {
-            for (size_t i = 0; i < nar.size(); i++) if (nar[i]->fid == id) { dropped.erase(nar[i]->e.id); nar.erase(nar.begin() + (long)i); break; }
+            for (size_t i = 0; i < nar.size(); i++) if (nar[i]->fid == id) { unlisten(nar[i]->e.id); dropped.erase(nar[i]->e.id); nar.erase(nar.begin() + (long)i); break; }
         }
         for (const Carrier& c : finder.carriers()) {
             bool inZone = false;
             for (const auto& z : zones) if (c.hz >= z.first && c.hz <= z.second) inZone = true;
             N* n = nullptr;
             for (auto& q : nar) if (q->fid == c.id) n = q.get();
-            if (inZone) { if (n) { for (size_t i = 0; i < nar.size(); i++) if (nar[i].get() == n) { dropped.erase(n->e.id); nar.erase(nar.begin() + (long)i); break; } } continue; }
+            if (inZone) { if (n) { for (size_t i = 0; i < nar.size(); i++) if (nar[i].get() == n) { unlisten(n->e.id); dropped.erase(n->e.id); nar.erase(nar.begin() + (long)i); break; } } continue; }
             if (!n) {
                 nar.emplace_back(new N());
                 n = nar.back().get();
@@ -587,8 +592,12 @@ struct WideSession::Impl {
         }
         // Resolve the GUI's entry ID to the independent WideBank carrier ID.
         // Selecting by mode alone would allow every decoder bank to play at once.
-        const int desiredMode = hunterFocusMode.load(std::memory_order_relaxed);
-        const int desiredEntry = hunterFocusEntry.load(std::memory_order_relaxed);
+        int desiredMode = hunterFocusMode.load(std::memory_order_relaxed);
+        int desiredEntry = hunterFocusEntry.load(std::memory_order_relaxed);
+        if (const int l = listen) {   // Listen: only that entry's digital voice (an analogue one mutes them all)
+            desiredEntry = l; desiredMode = 0;
+            for (const auto& n : nar) if (n->e.id == l) desiredMode = wsKindStdMode(n->e.kind);
+        }
         int selectedMode = 0, selectedCarrier = 0;
         if (desiredMode && desiredEntry) for (const auto& n : nar) {
             if (n->e.id != desiredEntry || wsKindStdMode(n->e.kind) != desiredMode) continue;
@@ -839,11 +848,13 @@ int WideSession::addManual(double offsetHz, double bandwidthHz, WsKind k) {
     return id;
 }
 void WideSession::remove(int id) {
+    p_->unlisten(id);
     std::lock_guard<std::mutex> lk(p_->ctlMu);
     if (id >= kFirstManualId && id < 1000000) p_->removes.push_back(id); else p_->ctl[id].enabled = false;
 }
 void WideSession::setKind(int id, WsKind k) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].forced = k; }
-void WideSession::setListen(int id) { p_->listen = id; }
+void WideSession::setListen(int id) { p_->listen = id; p_->vfo.setAudioSolo(id); }   // a channel's id is its entry's id
+int WideSession::listening() const { return p_->listen; }
 void WideSession::setBudget(double frac) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->budget = std::max(0.0, frac); }
 void WideSession::setLoadOverride(double v) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->loadOverride = v; }
 void WideSession::setOnlyManual(bool on) { p_->onlyManual = on; }

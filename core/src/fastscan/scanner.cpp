@@ -73,6 +73,10 @@ void FastScanner::setFilters(std::vector<FreqRange> ex, std::vector<double> lk, 
     std::lock_guard<std::mutex> g(m_);
     tracker_.setExcluded(std::move(ex)); tracker_.setLocked(std::move(lk)); tracker_.setPriority(std::move(pr));
 }
+void FastScanner::setPriorityBands(std::vector<FreqRange> pr) {
+    std::lock_guard<std::mutex> g(m_);
+    prioNew_ = std::move(pr); prioChanged_ = true;
+}
 std::vector<HitLabel> FastScanner::labels() const { std::lock_guard<std::mutex> g(m_); return labels_; }
 void FastScanner::removeHit(uint64_t id) { std::lock_guard<std::mutex> g(m_); tracker_.remove(id); }
 
@@ -261,7 +265,7 @@ bool FastScanner::run(sweep::SweepSource& src, const std::atomic<bool>* cancel, 
     int tuned = -1;
     size_t oi = 0;
     uint64_t pass = 0;
-    const std::vector<int> baseOrder = plan_.order;
+    std::vector<int> baseOrder = plan_.order;
     auto passStart = Clock::now();
     while (!(cancel && cancel->load())) {
         int hop = plan_.order[oi % plan_.order.size()];
@@ -308,6 +312,10 @@ bool FastScanner::run(sweep::SweepSource& src, const std::atomic<bool>* cancel, 
                 st_.passes = pass; st_.passSec = sec;
                 st_.mhzPerSec = sec > 0 ? plan_.coveredHz / 1e6 / sec : 0;
                 st_.hopsPerSec = sec > 0 ? (double)plan_.order.size() / sec : 0;
+            }
+            {
+                std::lock_guard<std::mutex> g(m_);
+                if (prioChanged_) { prioChanged_ = false; setPriorityHops(plan_, prioNew_, cfg_.plan.priorityEvery); baseOrder = plan_.order; oi = 0; }
             }
             if (cfg_.revisitFactor > 1) {   // smart revisit: busy hops come round more often than quiet ones
                 std::lock_guard<std::mutex> g(m_);
