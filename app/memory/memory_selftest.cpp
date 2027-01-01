@@ -68,6 +68,12 @@ void receiversSelfTest(App& a) {
     check(a.scanCfg.stepMHz == 6 && a.scanCfg.startMHz == 473, "ATSC: RX 1 scans the 6 MHz raster");
     check(b.scanCfg.stepMHz == 6 && b.scanCfg.startMHz == 473, "ATSC: RX 2 too");
     setFamilyFlags(a, fam); setFamilyFlags(b, 23);
+
+    // RX 1 on an OnAir server, RX 2 on a local radio
+    a.server.info.valid = true; a.server.sentHz = 1e8;
+    remoteSync(b);
+    check(serverRadioInfo(a).valid && a.server.sentHz == 1e8 && !serverRadioInfo(b).valid, "RX 2 without a server leaves RX 1's server link alone");
+    a.server = {};
 }
 }  // namespace
 

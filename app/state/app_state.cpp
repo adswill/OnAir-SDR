@@ -309,19 +309,18 @@ static std::string radioUnescape(const std::string& s) {
     return r;
 }
 // An OnAir server keeps the settings of its radio: they come from it (remoteSync) and every change goes to it, nothing is saved here
-static dect2::RadioInfo gServerRadio;
 bool serverRadio(const App& a) { return a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].board == "onair-server"; }
-const dect2::RadioInfo& serverRadioInfo() { return gServerRadio; }
+const dect2::RadioInfo& serverRadioInfo(const App& a) { return a.server.info; }
 static void sendServerRadio(const App& a) {
     const auto rc = a.engine.remote();
-    if (!rc || !gServerRadio.valid) return;
-    auto& have = gServerRadio.values;
+    if (!rc || !a.server.info.valid) return;
+    auto& have = a.server.info.values;
     const auto now = a.tune.radio;
-    for (const auto& kv : now) if (dect2::knownRadioKey(gServerRadio.settings, kv.first) && (!have.count(kv.first) || have[kv.first] != kv.second)) rc->setRadio(kv.first, kv.second);
+    for (const auto& kv : now) if (dect2::knownRadioKey(a.server.info.settings, kv.first) && (!have.count(kv.first) || have[kv.first] != kv.second)) rc->setRadio(kv.first, kv.second);
     for (const auto& kv : have) if (!now.count(kv.first)) rc->setRadio(kv.first, "");
     have = now;
-    if (gServerRadio.hasBiasTee && gServerRadio.biasTee != a.tune.biasTee) {
-        gServerRadio.biasTee = a.tune.biasTee;
+    if (a.server.info.hasBiasTee && a.server.info.biasTee != a.tune.biasTee) {
+        a.server.info.biasTee = a.tune.biasTee;
         rc->setRadio(dect2::radioBiasKey(), a.tune.biasTee ? "1" : "0");
     }
 }
@@ -365,7 +364,7 @@ void syncRadioSettings(App& a) {
     a.radioKey = key;
     a.tune.radio.clear();   // another radio never inherits these (a correction, a notch filter, a gain mode of the one before)
     if (key.empty()) return;
-    if (serverRadio(a)) { if (gServerRadio.valid) a.tune.radio = gServerRadio.values; return; }
+    if (serverRadio(a)) { if (a.server.info.valid) a.tune.radio = a.server.info.values; return; }
     a.tune.radio = savedRadioSettings(key);
 }
 void saveRadioSettings(const App& a) {
@@ -413,7 +412,7 @@ std::string biasContext(const App& a) {
     return rk.empty() ? "" : "bias." + rk;   // per radio, in every mode: the antenna and its amplifier do not change with the mode
 }
 void loadBiasTee(App& a) {
-    if (serverRadio(a)) { a.tune.biasTee = gServerRadio.valid && gServerRadio.hasBiasTee && gServerRadio.biasTee; return; }
+    if (serverRadio(a)) { a.tune.biasTee = a.server.info.valid && a.server.info.hasBiasTee && a.server.info.biasTee; return; }
     const std::string k = biasContext(a);
     a.tune.biasTee = !k.empty() && plat::prefs().getI(k.c_str(), 0) != 0;
 }
@@ -674,32 +673,29 @@ static void densityIngest(App& a, double now) {
 // An OnAir server as the radio (Engine::remoteActive): the app is the one that decides. Its mode and frequency go over the moment they change,
 // and again when the server's own status differs for a few seconds (a mode change there sets that mode's default frequency; another
 // listener may have tuned it).
-static void remoteSync(App& a) {
+void remoteSync(App& a) {
     const std::shared_ptr<OnAirClient> rc = a.engine.remote();
-    static uint64_t epoch = 0;
-    static double sentHz = -1, tF = -10, tM = -10;
-    static int sentStd = -1;
-    static std::string sentSub;
-    static uint64_t radioSeq = 0;
+    auto& [info, epoch, radioSeq, panelEpoch, panelSeq, sentHz, tF, tM, sentStd, sentSub] = a.server;
+    (void)panelEpoch; (void)panelSeq;
     if (!rc) {   // not connected: nothing to show or to change
-        if (gServerRadio.valid && serverRadio(a)) { a.devices[(size_t)a.devIdx].settings.clear(); a.devices[(size_t)a.devIdx].hasBiasTee = false; }
-        gServerRadio.valid = false;
+        if (info.valid && serverRadio(a)) { a.devices[(size_t)a.devIdx].settings.clear(); a.devices[(size_t)a.devIdx].hasBiasTee = false; }
+        info.valid = false;
         return;
     }
-    if (a.engine.startEpoch() != epoch) { epoch = a.engine.startEpoch(); sentHz = -1; sentStd = -1; sentSub.clear(); radioSeq = 0; gServerRadio = {}; }   // a new connection
+    if (a.engine.startEpoch() != epoch) { epoch = a.engine.startEpoch(); sentHz = -1; sentStd = -1; sentSub.clear(); radioSeq = 0; info = {}; }   // a new connection
     if (serverRadio(a)) {
         DeviceInfo& d = a.devices[(size_t)a.devIdx];
         dect2::RadioInfo ri;
         const bool fresh = rc->radio(ri, radioSeq, radioSeq);
         if (fresh) {   // a password stays with the server: it is set there
             ri.settings.erase(std::remove_if(ri.settings.begin(), ri.settings.end(), [](const RadioSetting& s) { return s.secret; }), ri.settings.end());
-            gServerRadio = std::move(ri);
-            a.tune.radio = gServerRadio.values;
-            a.tune.biasTee = gServerRadio.hasBiasTee && gServerRadio.biasTee;
+            info = std::move(ri);
+            a.tune.radio = info.values;
+            a.tune.biasTee = info.hasBiasTee && info.biasTee;
         }
-        if (gServerRadio.valid && (fresh || d.settings.size() != gServerRadio.settings.size() || d.hasBiasTee != gServerRadio.hasBiasTee)) {   // also after the radios were listed again
-            d.settings = gServerRadio.settings;
-            d.hasBiasTee = gServerRadio.hasBiasTee;
+        if (info.valid && (fresh || d.settings.size() != info.settings.size() || d.hasBiasTee != info.hasBiasTee)) {   // also after the radios were listed again
+            d.settings = info.settings;
+            d.hasBiasTee = info.hasBiasTee;
         }
     }
     const double now = glfwGetTime();
@@ -847,8 +843,8 @@ void ingestRx(App& a) {
     }
     RxTelemetry t;
     if (const auto rc = a.engine.remote()) {   // an OnAir server: its results, read back into this app's own report, so the mode's screens work
-        static uint64_t panelSeq = 0, epoch = 0;
-        if (a.engine.startEpoch() != epoch) { epoch = a.engine.startEpoch(); panelSeq = 0; }
+        uint64_t& panelSeq = a.server.panelSeq;
+        if (a.engine.startEpoch() != a.server.panelEpoch) { a.server.panelEpoch = a.engine.startEpoch(); panelSeq = 0; }
         std::string js;
         uint64_t sq = 0;
         if (!rc->latestPanel(js, panelSeq, sq)) return;

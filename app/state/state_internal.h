@@ -7,5 +7,6 @@
 #include "../app.h"
 
 void setFamilyFlags(App& a, int f);   // app_state.cpp: the booleans (fmMode, dabMode ...) that follow family f
+void remoteSync(App& a);              // app_state.cpp: an OnAir server as the radio: its settings come over, the mode and frequency go to it
 int firstSubOf(int f);                // app_state.cpp: the first protocol entry of a family that is only listed as its protocols, else 0
 std::string slotKey(int slot);        // app_state.cpp: the suffix of the per-mode settings: the family number, or "." and the protocol's id

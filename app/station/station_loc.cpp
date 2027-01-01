@@ -124,7 +124,7 @@ void radioTick(App& a) {
     if (have && serverRadio(a)) {   // the server's own radio; while it has not answered, the one it had last
         const std::string last = std::string(radioplace::kPrefix) + key + ".last";
         const std::string was = key == c.key ? c.behind : plat::basePrefs().getS(last.c_str(), "");
-        behind = serverRadioInfo().valid && a.engine.remote() ? serverRadioInfo().device : was;
+        behind = serverRadioInfo(a).valid && a.engine.remote() ? serverRadioInfo(a).device : was;
         if (behind != was) plat::basePrefs().setS(last.c_str(), behind);
     }
     if (!c.started || key != c.key || behind != c.behind) {

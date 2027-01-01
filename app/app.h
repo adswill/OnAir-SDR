@@ -642,6 +642,13 @@ struct App {
     std::string rateRefusal;    // the driver's own words when it refused a rate or width the user chose (the previous setting is back); shown beside the control
     std::string biasCtx;        // the mode / radio the antenna power was last loaded for (biasContext)
     std::string rateCtx;        // mode / radio / channel width applyBandwidth() last ran for (the control refreshes Auto when it changes)
+    mutable struct ServerLink {   // the OnAir server this receiver uses as its radio (remoteSync in state/app_state.cpp)
+        dect2::RadioInfo info;   // what it told about its radio
+        uint64_t epoch = 0, radioSeq = 0, panelEpoch = 0, panelSeq = 0;
+        double sentHz = -1, tF = -10, tM = -10;   // what was sent last, and when
+        int sentStd = -1;
+        std::string sentSub;
+    } server;
     std::string radioKey;  // the radio a.tune.radio (its own settings, DeviceInfo::settings) was loaded for (radioKeyOf); "" = none
     bool agcAmpAllow = false;   // "Let AGC turn the amp on/off by itself" for this radio (prefs agcamp.<radio>), default off
     std::string agcAmpCtx;      // the prefs key agcAmpAllow was loaded for
@@ -1092,7 +1099,7 @@ void syncRadioSettings(App& a);
 std::map<std::string, std::string> savedRadioSettings(const std::string& key);   // of any radio of the list, by radioKeyOf()
 void saveRadioSettings(const App& a);
 bool serverRadio(const App& a);                     // the selected radio is an OnAir server: it keeps its radio's settings itself (#1021)
-const dect2::RadioInfo& serverRadioInfo();          // what it told about its radio; not valid while not connected (or the server is older)
+const dect2::RadioInfo& serverRadioInfo(const App& a);   // what it told about its radio; not valid while not connected (or the server is older)
 std::string openFileDialog();
 std::string saveFileDialog(const char* name);
 void wfExportRow(App& a, double now);   // gfx/wf_export.cpp: a row the waterfall took, for a running PNG export
