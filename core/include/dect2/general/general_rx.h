@@ -127,6 +127,7 @@ public:
     // time is under minSec are deleted). A non-empty prefix keeps the old names dir/prefix_<n>.wav. An empty prefix names each file
     // from the time, the RF frequency (setListenHz) and the mode: onair_YYYYMMDD-HHMMSS_145.500000MHz_USB.wav.
     void setTransmissionRecording(bool on, const std::string& dir, const std::string& prefix, double minSec = 0.5);
+    bool transmissionRecording() const;              // what setTransmissionRecording was last given
     // The channel's RF frequency in Hz, read when a per-transmission file opens (the name and the log).
     void setListenHz(double hz);
     // preRollSec 0..3: the file starts this far before the squelch opened (the first syllable). hangSec 0..3: after the squelch shuts,

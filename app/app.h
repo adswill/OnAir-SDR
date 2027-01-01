@@ -470,6 +470,7 @@ struct App {
         bool running = false; int idx = -1; double t0 = 0, lockT = 0, savedFreq = 218.64;
         struct Res { std::string name, label, stations; double mhz = 0; bool found = false; float snr = 0; };
         std::vector<Res> results;
+        uint32_t resumeSid = 0; double resumeT = 0;   // the station that was playing, started again after the scan (resumeT: waiting since)
     } dabScan;
     struct FmScan {
         bool running = false; int phase = 0; int idx = -1; double t0 = 0, savedFreq = 100.0; uint64_t seq0 = 0, rxSeq0 = 0;   // seq0: spectrum frame, rxSeq0: receiver report at the moment of tuning; phase 0 surveys the band, phase 1 checks each candidate
