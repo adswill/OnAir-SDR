@@ -90,6 +90,30 @@ inline bool fmSavedRemove(std::vector<FmSavedStation>& v, int i) {
     return true;
 }
 
+// The library is one list for all receivers. `seen` is this receiver's list as last loaded or saved, `mine` is it now: only what changed
+// here is applied to the saved list, so the other receivers' stations stay. A renamed station keeps its place.
+inline std::vector<FmSavedStation> fmSavedMerge(std::vector<FmSavedStation> shared, const std::vector<FmSavedStation>& seen,
+                                                const std::vector<FmSavedStation>& mine) {
+    auto find = [](const std::vector<FmSavedStation>& v, const FmSavedStation& r) {
+        size_t i = 0;
+        while (i < v.size() && !(v[i].name == r.name && v[i].mhz > r.mhz - 0.05 && v[i].mhz < r.mhz + 0.05)) i++;
+        return i;
+    };
+    std::vector<FmSavedStation> gone, added;
+    for (const auto& r : seen) if (find(mine, r) == mine.size()) gone.push_back(r);
+    for (const auto& r : mine) if (find(seen, r) == seen.size()) added.push_back(r);
+    for (const auto& r : gone) {
+        const size_t i = find(shared, r);
+        if (i == shared.size()) continue;
+        size_t j = 0;
+        while (j < added.size() && !(added[j].mhz > r.mhz - 0.05 && added[j].mhz < r.mhz + 0.05)) j++;
+        if (j < added.size()) { shared[i] = added[j]; added.erase(added.begin() + (std::ptrdiff_t)j); }
+        else shared.erase(shared.begin() + (std::ptrdiff_t)i);
+    }
+    for (const auto& r : added) if (find(shared, r) == shared.size()) shared.push_back(r);
+    return shared;
+}
+
 inline void fmSavedValidateEdit(FmSavedEdit& e, int n) {
     if (e.editing < -1 || e.editing >= n) e.editing = -1;
     if (e.confirmDel < -1 || e.confirmDel >= n) { e.confirmDel = -1; e.askConfirm = false; }

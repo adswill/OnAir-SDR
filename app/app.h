@@ -480,6 +480,7 @@ struct App {
         std::vector<Res> results;
     } fmScan;
     std::vector<FmSavedStation> fmSaved;   // stations the user saved by hand, kept in the preferences between sessions
+    mutable std::vector<FmSavedStation> fmSavedSeen;   // as last loaded or saved by this receiver (the saved list is shared by every receiver)
     FmSavedEdit fmSavedEdit;               // rename box, search and delete confirmation for this receiver only
     bool bwAuto = true;       // the engine measures the channel width and switches by itself
     double freqMhz = 522.0;

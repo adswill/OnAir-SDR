@@ -89,6 +89,14 @@ int main() {
     fmSavedValidateEdit(ui, 1);
     CHECK(ui.editing == -1 && ui.confirmDel == -1 && !ui.askConfirm, "stale editor indexes");
 
+    // two receivers share the saved list: each applies only its own changes
+    const std::vector<FmSavedStation> one = {{"A", 90.0}, {"B", 91.0}};
+    std::vector<FmSavedStation> shared = fmSavedMerge(one, one, {{"A", 90.0}, {"B", 91.0}, {"C", 92.0}});   // RX 2 adds C
+    shared = fmSavedMerge(shared, one, {{"A2", 90.0}, {"B", 91.0}});                                         // RX 1 renames A, not knowing C
+    CHECK(shared.size() == 3 && shared[0].name == "A2" && shared[2].name == "C", "add in one, rename in the other");
+    shared = fmSavedMerge(shared, {{"A2", 90.0}, {"B", 91.0}}, {{"A2", 90.0}});                              // RX 1 deletes B
+    CHECK(shared.size() == 2 && shared[1].name == "C", "delete keeps the other receiver's station");
+
     if (fails) return 1;
     printf("ok\n");
     return 0;

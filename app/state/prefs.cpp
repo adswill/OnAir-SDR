@@ -548,6 +548,7 @@ void loadPrefs(App& a) {
     if (d.has("fmSaved")) {   // the saved-stations library, separate from the band-scan list in fmStations
         for (const auto& r : fmSavedDecode(d.getS("fmSaved", ""))) a.fmSaved.push_back(r);
     }
+    a.fmSavedSeen = a.fmSaved;
     aisAlertsLoadPrefs(a);   // the AIS alerts also run with the AIS tab closed
     if (a.rxId == 1) loadWiresharkPrefs(a);
     if (a.rxId == 1) loadFeedPrefs(a);   // the feeds are shared by all receivers: RX 1 owns their settings
@@ -649,6 +650,8 @@ void savePrefs(const App& a) {
         d.setS("netRadios", netRadiosToString(merged));
         a.netRadiosSeen = merged;
     }
+    d.setS("fmSaved", fmSavedEncode(fmSavedMerge(fmSavedDecode(d.getS("fmSaved", "")), a.fmSavedSeen, a.fmSaved)));   // shared too; the saved stations, not the scan results
+    a.fmSavedSeen = a.fmSaved;
     RxOwnPrefs(d, a.rxId).setS("vfoRows", vfoRowsToString(a.vfoRows));
     if (a.rxId == 1) {
         d.setS("synthGroups", synthGroupsToString(a.synthGroups));
@@ -683,7 +686,6 @@ void savePrefs(const App& a) {
         d.setS("wideSkip", dect2::wideSkipText(w.skipHz));
     }
     saveFmStations(d, a);
-    d.setS("fmSaved", fmSavedEncode(a.fmSaved));   // the saved-stations library, not the scan results
     d.setChannels(a.channels);
     tvHdSave(a);
     saveWiresharkPrefs(a);
