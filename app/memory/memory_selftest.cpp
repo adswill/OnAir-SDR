@@ -6,6 +6,7 @@
 // renamed copy of the program with its own data and settings folders. Prints one line per check; the exit code is the number of failures.
 #include "memory_options.h"
 #include "mode_bookmark.h"
+#include "../state/state_internal.h"
 #include <cmath>
 #include <cstdio>
 
@@ -21,6 +22,19 @@ dect2::Memory mem(const ModeDef& md, uint64_t hz) {
     dect2::Memory m;
     m.name = md.name; m.freqHz = hz; m.mode = memoryModeKey(md); m.family = md.family; m.subId = md.subId ? md.subId : "";
     return m;
+}
+App& otherRx() { static App b; b.rxId = 2; b.family = 23; return b; }   // a second receiver, never started (an App is large: one for all checks)
+
+// RX 2 next to RX 1: neither may change what belongs to the other
+void receiversSelfTest(App& a) {
+    App& b = otherRx();
+    plat::Prefs& p = plat::prefs();
+    a.fmDeemph = 75; a.specAvgSec = 1.5f; a.wf.minDb = -90; a.wf.maxDb = -40; a.freqMhz = 100.1;
+    savePrefs(a);
+    b.fmDeemph = 50; b.specAvgSec = 0.5f; b.wf.minDb = -120; b.wf.maxDb = -60; b.freqMhz = 153.35;
+    savePrefsSoon(b); savePrefsFlush();   // the deferred save runs outside RX 2's turn
+    check(p.getI("fmDeemph", 0) == 75 && p.getD("specAvg", 0) == 1.5 && p.getD("wfMin", 0) == -90 && p.getD("freqMhz", 0) == 100.1, "saving RX 2 leaves RX 1's settings alone");
+    check(p.getI("rx2_fmDeemph", 0) == 50 && p.getD("rx2_wfMin", 0) == -120 && p.getD("rx2_freqMhz", 0) == 153.35, "RX 2 keeps its own");
 }
 }  // namespace
 
@@ -99,8 +113,7 @@ int memorySelfTest(App& a) {
         dect2::Memory three = one;
         three.options["set.selfTestTab"] = "i7";
         check(memoryRecallApp(a, three, true, note), "WEFAX: a bookmark with a setting of a tab nobody opened");
-        static App other;   // an App is large
-        other.rxId = 2; other.family = 23;
+        App& other = otherRx();
         modeSettingsFrame(other);
         static bool tabLoaded = false;
         { modeset::Scope s(15); modeset::Load once(tabLoaded); p.getI("selfTestTab", 0); }
@@ -133,6 +146,7 @@ int memorySelfTest(App& a) {
         dect2::MemoryBank again;
         check(again.load(memoryFilePath()).loaded == 1 && memoryFilePath().find("memories.json") != std::string::npos, "the bank is saved as memories.json");
     }
+    receiversSelfTest(a);
     printf(fails ? "memory selftest: %d failed\n" : "memory selftest: all passed\n", fails);
     return fails;
 }

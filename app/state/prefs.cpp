@@ -12,6 +12,7 @@
 #include "dect2/source/iq_file.h"
 #include "../app.h"
 #include "state_internal.h"
+#include "rx_own_prefs.h"
 #include "../memory/mode_bookmark.h"
 #include "../ais/ais_alerts_ui.h"
 #include <algorithm>
@@ -290,16 +291,18 @@ void saveKey(plat::Prefs& d, const App& ca, const PrefKey& k) {
 
 // the table keys of one load phase (early: before the mode is restored; late: after it)
 void loadKeys(plat::Prefs& d, App& a, bool earlyPhase) {
+    RxOwnPrefs own(d, a.rxId);
     for (const PrefKey& k : keyTable()) {
         if (k.early != earlyPhase) continue;
         if (k.rx1Load && a.rxId != 1) continue;
-        loadKey(d, a, k);
+        loadKey(k.shared ? d : own, a, k);
     }
 }
 
 // the table keys of this receiver, or (shared) the ones receiver 1 owns
 void saveKeys(plat::Prefs& d, const App& a, bool sharedKeys) {
-    for (const PrefKey& k : keyTable()) if (k.shared == sharedKeys) saveKey(d, a, k);
+    RxOwnPrefs own(d, a.rxId);
+    for (const PrefKey& k : keyTable()) if (k.shared == sharedKeys) saveKey(k.shared ? d : own, a, k);
 }
 
 } // namespace
@@ -313,7 +316,9 @@ char typeOf(const PrefKey& k) {
         default: return 0;   // names, paths and the switches of the engine are not a mode's settings
     }
 }
-std::string keyText(plat::Prefs& d, const App& a, const PrefKey& k) {
+std::string keyText(plat::Prefs& store, const App& a, const PrefKey& k) {
+    RxOwnPrefs own(store, a.rxId);
+    plat::Prefs& d = k.shared ? store : own;
     saveKey(d, a, k);
     modeset::Key t; t.type = typeOf(k);
     return modeset::text(t, t.type == 'b' ? d.getB(k.key, false) : t.type == 'i' ? (double)d.getI(k.key, 0) : d.getD(k.key, 0), std::string());
@@ -324,13 +329,15 @@ void appSettingsCapture(const App& a, const char* prefix, std::map<std::string, 
     for (const PrefKey& k : keyTable()) if (startsWith(k.key, prefix) && typeOf(k) && modeset::allowed(k.key, typeOf(k))) out[k.key] = keyText(plat::prefs(), a, k);
 }
 bool appSettingsApply(App& a, const char* prefix, std::map<std::string, std::string>& want) {
-    plat::Prefs& d = plat::prefs();
+    plat::Prefs& store = plat::prefs();
+    RxOwnPrefs own(store, a.rxId);
     bool changed = false;
     for (const PrefKey& k : keyTable()) {
         const auto it = want.find(k.key);
         if (it == want.end() || !startsWith(k.key, prefix) || !typeOf(k)) continue;
         double v = 0; std::string s;
-        if (modeset::allowed(k.key, typeOf(k)) && modeset::parse(it->second, typeOf(k), v, s) && keyText(d, a, k) != it->second) {
+        plat::Prefs& d = k.shared ? store : own;
+        if (modeset::allowed(k.key, typeOf(k)) && modeset::parse(it->second, typeOf(k), v, s) && keyText(store, a, k) != it->second) {
             if (typeOf(k) == 'b') d.setB(k.key, v != 0); else if (typeOf(k) == 'i') d.setI(k.key, std::lround(v)); else d.setD(k.key, v);
             loadKey(d, a, k);   // with the limits a start would apply
             changed = true;
@@ -478,7 +485,7 @@ void loadPrefs(App& a) {
     applyStaleFromPrefs();
     applyFfmpegDirFromPrefs();
     a.netRadios = netRadiosFromString(d.getS("netRadios", ""));
-    a.vfoRows = vfoRowsFromString(d.getS("vfoRows", ""));   // multi-VFO channels
+    a.vfoRows = vfoRowsFromString(RxOwnPrefs(d, a.rxId).getS("vfoRows", ""));   // multi-VFO channels
     a.netRadiosSeen = a.netRadios;
     a.synthGroups = synthGroupsFromString(d.getS("synthGroups", ""));
     a.hamlibRigs = hamlibRigsFromString(d.getS("hamlibRigs", ""));
@@ -513,7 +520,7 @@ void loadPrefs(App& a) {
     timeMachineLoad(a);
     loadModeAndGains(d, a);
     loadKeys(d, a, false);
-    loadSpectrumRanges(d, a);
+    { RxOwnPrefs own(d, a.rxId); loadSpectrumRanges(own, a); }
     if (d.has("wideMaskLo")) a.wideFamMask = (uint64_t)(uint32_t)d.getI("wideMaskLo", 0) | ((uint64_t)(uint32_t)d.getI("wideMaskHi", 0) << 32);
     for (int k = 0; k < 2; k++) {   // families 64-191
         const std::string lo = "wideMask" + std::to_string(k + 2) + "Lo", hi = "wideMask" + std::to_string(k + 2) + "Hi";
@@ -607,6 +614,9 @@ void savePrefsFlush() { if (gSoonApp) { const App* p = gSoonApp; gSoonApp = null
 
 void savePrefs(const App& a) {
     if (&a == gSoonApp) gSoonApp = nullptr;   // this write covers it
+    // under its own receiver's names, whoever asks: a deferred save runs outside the receiver's turn, and a menu of RX 2 saves RX 1's settings
+    struct Scope { int old = plat::gPrefRx; ~Scope() { plat::gPrefRx = old; } } scope;
+    plat::gPrefRx = a.rxId;
     const double t0 = nowSec();
     struct Timer { double t0; ~Timer() { const double ms = (nowSec() - t0) * 1000; gTuneStats.saves++; gTuneStats.saveMsSum += ms; if (ms > gTuneStats.saveMsMax) gTuneStats.saveMsMax = ms; } } timer{t0};
     plat::Prefs& d = plat::prefs();
@@ -615,7 +625,7 @@ void savePrefs(const App& a) {
         d.setS("netRadios", netRadiosToString(merged));
         a.netRadiosSeen = merged;
     }
-    d.setS("vfoRows", vfoRowsToString(a.vfoRows));
+    RxOwnPrefs(d, a.rxId).setS("vfoRows", vfoRowsToString(a.vfoRows));
     if (a.rxId == 1) {
         d.setS("synthGroups", synthGroupsToString(a.synthGroups));
         d.setS("hamlibRigs", hamlibRigsToString(a.hamlibRigs));
@@ -631,8 +641,8 @@ void savePrefs(const App& a) {
         d.setS("gainRadio", a.gainTrack.key);
     }
     saveKeys(d, a, false);
-    saveSpectrumRanges(d, a);
-    if (a.rxId > 1) { d.flush(); return; }   // a further receiver keeps only its own radio, mode, frequency and gains: everything else is shared and written by RX 1
+    { RxOwnPrefs own(d, a.rxId); saveSpectrumRanges(own, a); }
+    if (a.rxId > 1) { d.flush(); return; }   // a further receiver keeps only what is its own (the "rx<N>_" keys): everything else is shared and written by RX 1
     saveKeys(d, a, true);
     d.setI("wideDefaultV1", 1);
     d.setI("wideMaskLo", (int)(uint32_t)(a.wideFamMask & 0xffffffffu)); d.setI("wideMaskHi", (int)(uint32_t)(a.wideFamMask >> 32));

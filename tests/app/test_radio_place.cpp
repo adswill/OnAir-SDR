@@ -4,6 +4,7 @@
 // A location per network radio (#1056): the real settings store (app/state/rx_prefs.cpp) over a store in memory.
 #include "../../app/platform/platform.h"
 #include "../../app/state/radio_place.h"
+#include "../../app/state/rx_own_prefs.h"
 #include "../../app/state/streamer_keys.h"
 #include <cstdio>
 #include <map>
@@ -61,6 +62,20 @@ int main() {
 
     plat::setRadioPlace("");
     check(p.getD("adsbLat", 0) == 54.9 && p.getD("adsbLon", 0) == 23.9 && p.getD("rxAltM", 0) == 80, "the station's location is untouched");
+
+    {   // what every receiver keeps for itself: RX 2 never writes over RX 1's
+        RxOwnPrefs one(p, 1);
+        one.setD("wfMin", -90); one.setI("fmDeemph", 75); one.setS("vfoRows", "r1"); one.setD("freqMhz", 100.1);
+        plat::gPrefRx = 2;
+        RxOwnPrefs two(p, 2);
+        check(two.has("wfMin") && two.getD("wfMin", 0) == -90 && two.getI("fmDeemph", 0) == 75, "a new receiver starts with RX 1's settings");
+        check(!two.has("freqMhz"), "but not with its frequency");
+        two.setD("wfMin", -120); two.setI("fmDeemph", 50); two.setS("vfoRows", "r2"); two.setD("freqMhz", 433.9);
+        check(two.getD("wfMin", 0) == -120 && two.getS("vfoRows", "") == "r2", "RX 2 reads its own back");
+        check(p.getD("freqMhz", 0) == 433.9 && gMem.d.count("rx2_rx2_freqMhz") == 0, "the keys that had a prefix already keep their names");
+        plat::gPrefRx = 1;
+        check(one.getD("wfMin", 0) == -90 && one.getI("fmDeemph", 0) == 75 && one.getS("vfoRows", "") == "r1" && p.getD("freqMhz", 0) == 100.1, "RX 1's settings are untouched");
+    }
     printf(gBad ? "%d failed\n" : "all passed\n", gBad);
     return gBad ? 1 : 0;
 }
