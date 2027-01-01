@@ -13,6 +13,8 @@
 #include "platform/platform.h"
 #include "../state/rec_tags.h"
 #include "dect2/audio/audioout.h"
+#include "dect2/audio/audio_rec.h"
+#include "dect2/atv/atv_rec.h"
 #include "dect2/common/u8file.h"
 #include "dect2/engine/updater.h"
 #include "dect2/sched/recmgr.h"
@@ -117,6 +119,8 @@ struct State {
     bool dirty = true;
     double lastScan = 0, lastAuto = 0;
     std::string msg;
+    std::string purgeDir;   // the trash waiting for a yes before it is emptied
+    int purgeCount = 0;
     // edit buffers for the selection
     std::string bufFor;
     char tags[160] = "", notes[400] = "", rename[200] = "", outName[200] = "", trimStart[24] = "0", trimEnd[24] = "";
@@ -274,6 +278,28 @@ void trashEntry(const rm::Entry& e, int64_t now) {
 bool inUse(const rm::Entry& e, App& a) {
     const std::string p1 = a.engine.recordingStats().path;
     return (!p1.empty() && p1 == e.path) || e.mtime > (int64_t)std::time(nullptr) - 120;
+}
+
+// a recorder of this program has one of the entry's files open (a recording just stopped can be deleted)
+bool beingRecorded(const rm::Entry& e) {
+    std::vector<std::string> open;
+    for (App* r : receiversAll()) {
+        const auto iq = r->engine.recordingStats();
+        if (iq.active) open.push_back(iq.path);
+        const auto dab = r->engine.dabAudio().recording();
+        if (dab.active) open.push_back(dab.path);
+    }
+    if (dect2::AudioRecorder::instance().active()) open.push_back(dect2::AudioRecorder::instance().stats().path);
+    if (dect2::AtvRecorder::instance().active())
+        for (const auto& p : dect2::AtvRecorder::instance().stats().paths) open.push_back(p);
+    for (const auto& f : e.files) {
+        if (tvRecWriting(f)) return true;
+        for (const auto& p : open) {
+            std::error_code ec;
+            if (f == p || fs::equivalent(dect2::u8file(f), dect2::u8file(p), ec)) return true;
+        }
+    }
+    return false;
 }
 
 // The automatic cleanup: each folder with a budget or an age limit. Deleted files go to the trash (kept 14 days), never straight off the disk.
@@ -471,7 +497,7 @@ void drawDetail(App& a, rm::Entry e) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.5f, 0.45f, 1));
     if (ImGui::Button(tr("Delete"))) {
         if (S.player.path == e.path) S.player.stop();
-        if (!inUse(e, a)) { trashEntry(e, std::time(nullptr)); S.selPath.clear(); S.bufFor.clear(); rescan(); }
+        if (!beingRecorded(e)) { trashEntry(e, std::time(nullptr)); S.selPath.clear(); S.bufFor.clear(); rescan(); }
         else S.msg = "this recording is still being written";
     }
     ImGui::PopStyleColor();
@@ -531,7 +557,19 @@ void drawStorage(App& a) {
                 if (ImGui::SmallButton(tr("Restore"))) { std::string err; S.msg = rm::restoreFromTrash(r.path + "/.trash", t.group, err) ? "restored" : "cannot restore: " + err; rescan(); ImGui::PopID(); break; }
                 ImGui::PopID();
             }
-            if (ImGui::SmallButton(("Empty the " + r.name + " trash").c_str())) { const uint64_t f = rm::purgeTrash(r.path + "/.trash", 0, std::time(nullptr)); S.msg = "freed " + sizeText(f); }
+            if (ImGui::SmallButton(("Empty the " + r.name + " trash").c_str())) { S.purgeDir = r.path + "/.trash"; S.purgeCount = (int)items.size(); }
+        }
+        if (!S.purgeDir.empty() && !ImGui::IsPopupOpen("##purge")) ImGui::OpenPopup("##purge");
+        if (ImGui::BeginPopupModal("##purge", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text(tr("Permanently delete %d file(s) from the trash? This cannot be undone."), S.purgeCount);
+            if (ImGui::Button(tr("Delete"))) {
+                const uint64_t f = rm::purgeTrash(S.purgeDir, 0, std::time(nullptr));
+                S.msg = "freed " + sizeText(f);
+                S.purgeDir.clear(); ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { S.purgeDir.clear(); ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
         }
         ImGui::TreePop();
     }

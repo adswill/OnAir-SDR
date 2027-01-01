@@ -724,6 +724,14 @@ void tvRecOverrideTs(App& a) {
     if (!s.psnap.services.empty()) a.ts = s.psnap;
 }
 
+bool tvRecWriting(const std::string& path) {
+    for (const auto& x : S().rec.active()) {
+        std::error_code ec;
+        if (x.file == path || std::filesystem::equivalent(u8file(x.file), u8file(path), ec)) return true;
+    }
+    return false;
+}
+
 bool tvRecCarouselFiles(std::map<int, std::vector<dect2::DsmccFile>>& out) {
     TvRec& s = S();
     if (s.mode == PmNone) return false;
