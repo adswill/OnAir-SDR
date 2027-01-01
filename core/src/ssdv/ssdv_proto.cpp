@@ -260,8 +260,12 @@ std::vector<uint8_t> testJpeg(int w, int h) {
             if (dx * dx + dy * dy < (0.2 * h) * (0.2 * h)) { p[0] = 250; p[1] = 230; p[2] = 40; }
             if (x > w / 8 && x < w / 4 && y > h / 2 && y < h * 7 / 8) { p[0] = 20; p[1] = 40; p[2] = 200; }
         }
+    return makeJpeg(px.data(), w, h);
+}
+
+std::vector<uint8_t> makeJpeg(const uint8_t* rgb, int w, int h) {
     std::vector<uint8_t> out;
-    stbi_write_jpg_to_func(jpegSink, &out, w, h, 3, px.data(), 80);
+    stbi_write_jpg_to_func(jpegSink, &out, w, h, 3, rgb, 80);
     return out;
 }
 

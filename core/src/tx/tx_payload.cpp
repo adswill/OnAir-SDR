@@ -6,6 +6,8 @@
 #include "dect2/tx/tx_params.h"
 #include "dect2/tx/tx_station.h"
 #include "dect2/tx/tx.h"
+#include "dect2/ham/ham_sstv.h"
+#include "tx_own.h"
 #include "dect2/acars/acars_gen.h"
 #include "dect2/adsb/adsb_encode.h"
 #include "dect2/adsb/adsb_gen.h"
@@ -182,35 +184,6 @@ std::vector<uint8_t> loadBin(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return {};
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-}
-
-bool loadPpm(const std::string& path, int wantW, int wantH, std::vector<uint8_t>& rgb) {
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return false;
-    char mag[3] = {};
-    if (fread(mag, 1, 2, f) != 2 || mag[0] != 'P' || mag[1] != '6') { fclose(f); return false; }
-    auto skip = [&] {
-        int c;
-        do {
-            c = fgetc(f);
-            if (c == '#') { while (c != '\n' && c != EOF) c = fgetc(f); }
-        } while (c == ' ' || c == '\n' || c == '\r' || c == '\t');
-        if (c != EOF) ungetc(c, f);
-    };
-    int w = 0, h = 0, maxv = 0;
-    skip(); if (fscanf(f, "%d", &w) != 1) { fclose(f); return false; }
-    skip(); if (fscanf(f, "%d", &h) != 1) { fclose(f); return false; }
-    skip(); if (fscanf(f, "%d", &maxv) != 1 || maxv != 255) { fclose(f); return false; }
-    fgetc(f);
-    std::vector<uint8_t> raw((size_t)w * h * 3);
-    if (fread(raw.data(), 1, raw.size(), f) != raw.size()) { fclose(f); return false; }
-    fclose(f);
-    rgb.assign((size_t)wantW * wantH * 3, 0);
-    for (int y = 0; y < wantH; y++) for (int x = 0; x < wantW; x++) {
-        const int sx = x * w / wantW, sy = y * h / wantH;
-        memcpy(&rgb[((size_t)y * wantW + x) * 3], &raw[((size_t)sy * w + sx) * 3], 3);
-    }
-    return true;
 }
 
 class AdsbIdent : public ModeSynth {
@@ -440,11 +413,16 @@ Synth freedvPayload(const TxModeSpec& m, const TxRequest& r, const SynthConfig& 
     return nullptr;
 }
 
-Synth sstvPayload(const TxRequest& r, const SynthConfig& s, double rate) {
+Synth sstvPayload(const TxRequest& r, const SynthConfig& s, double rate, std::string& err) {
     if (r.file.empty() && r.callsign.empty() && r.text.empty()) return nullptr;
     const auto& info = sstvModeInfo(std::max(0, r.variant));
     std::vector<uint8_t> rgb;
-    if (!loadPpm(r.file, info.width, info.height, rgb)) sstvTestPicture(info.width, info.height, rgb);
+    if (r.file.empty()) sstvTestPicture(info.width, info.height, rgb);
+    else {
+        ham::SstvPicture p;
+        if (!ham::sstvLoadPicture(r.file, p, err)) return nullptr;   // the user's picture or a reason, never another picture on the air
+        rgb = ham::sstvFit(p, info.width, info.height, true).rgb;
+    }
     const std::string cap = !r.callsign.empty() ? r.callsign : r.text;
     // the editor's own picture (app/panels/sstv_editor_ui.cpp) already carries its header and texts: no second callsign on it
     const bool editorPic = r.file.size() >= 19 && r.file.compare(r.file.size() - 19, 19, "sstv_editor_out.ppm") == 0;
@@ -468,14 +446,14 @@ Synth hamdrmPayload(const TxRequest& r, const SynthConfig& s, double rate) {
     return makeHfdigSynthFromAudio(std::move(audio), s, rate, false, 0.65f);   // OFDM: peaks about 1.85 x the tone level, kept under the limiter's knee
 }
 
-Synth hfDigitalPayload(const TxModeSpec& m, const TxRequest& r, const SynthConfig& s, double rate) {
+Synth hfDigitalPayload(const TxModeSpec& m, const TxRequest& r, const SynthConfig& s, double rate, std::string& err) {
     const int which = m.variant;
     const int ftxm = ftxModeOf(which);
     if (ftxm >= 0) return ftxPayload(ftxm, r, s, rate);
     if (which >= 26 && which <= 31) return keyboardPayload(which - 26, r, s, rate);
     switch (which) {
     case 0: return rttyPayload(r, s, rate);
-    case 1: return sstvPayload(r, s, rate);
+    case 1: return sstvPayload(r, s, rate, err);
     case 2: return freedvPayload(m, r, s, rate);
     case 7: return hamdrmPayload(r, s, rate);
     default: return nullptr;
@@ -1550,7 +1528,7 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
         if (!r.callsign.empty()) return aprsPayload(r, s, rate);
         break;
     case 27:
-        return hfDigitalPayload(m, r, s, rate);
+        return hfDigitalPayload(m, r, s, rate, err);
     case 28:
     case 55:
         return makeTxVoiceSynth(m, r, rate);
@@ -1610,6 +1588,9 @@ std::unique_ptr<ModeSynth> makeTxPayloadSynth(const TxModeSpec& m, const TxReque
     default:
         break;
     }
+    if (const txown::Mode* own = m.id && !r.analogVoice ? txown::find(m.id) : nullptr)
+        if (auto g = own->make(r, s, rate, err)) return g;
+    if (!err.empty()) return nullptr;
     // no text or identity of its own: analog NFM of mic/file when asked, else the demo (nullptr)
     if (r.analogVoice || r.pullAudio) return makeTxVoiceSynth(m, r, rate);
     return nullptr;

@@ -4,6 +4,7 @@
 // The per-mode transmit parameter table (tx_params.h). One builder per kind of signal; every row names where its value goes, and the rows that do not change
 // the samples say so (meta). docs/TX-4.0.md has the audit that this table came from.
 #include "dect2/tx/tx_params.h"
+#include "tx_own.h"
 #include "dect2/tx/tx_paint.h"
 #include "dect2/audio/audio_control.h"
 #include "dect2/engine/mode_tuning.h"
@@ -934,7 +935,7 @@ void sstvRows(std::vector<D>& v) {
     std::call_once(once, [] { for (int i = 0; i < sstvModeCount(); i++) names.push_back(sstvModeInfo(i).name); });
     add(v, {
         META(text("sstv.call", "Callsign", "Stamped on the picture.", TxPField::Callsign), "stamped into picture lines that are sent after many seconds"),
-        META(file("sstv.file", "Picture (PPM)", "A P6 PPM; any other or empty file sends the test picture."), "a file of the test machine"),
+        META(file("sstv.file", "Picture", "A JPEG, PNG, BMP, GIF or PPM picture, made to fit the mode. Empty: the test picture."), "a file of the test machine"),
         S(FLD(TV(pick("sstv.mode", "SSTV mode", "The picture format and speed (Martin M1 and Scottie S1 are common).", 0, names), 2), TxPField::Variant)),
     });
     for (auto& d : v) if (!d.probeSec) d.probeSec = 1.5;
@@ -1311,6 +1312,7 @@ void sceneRows(std::vector<D>& v, const std::string& id, const TxParamCtx& c) {
                                     {"Same as the receiver", "NFM", "WFM", "AM", "USB", "LSB", "CW", "DSB", "RAW", "CW-L"}),
                                 [](TxRequest& r, double x) { r.opt["general.mod"] = x; if (x >= 1) r.synth.modeOpt[0] = (int)x - 1; }), TxPGroup::Modulation),
                          "sets the generator's modulation (synth.modeOpt[0]); tests/tx/test_tx_660_analog_modes.cpp checks every choice"));
+    if (const txown::Mode* own = txown::find(id)) own->rows(v);
     v.push_back(A(custom("scene.options", "Test scene", "This generator sends its built-in test scene; its settings are shared with the receiver's test signal (noise and offsets do not apply here)."), TxPGroup::Modulation));
     analogSwitch(v, c);
     if (id == "general") {

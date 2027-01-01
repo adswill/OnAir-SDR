@@ -66,6 +66,8 @@ bool decodeJpeg(const uint8_t* data, size_t n, Rgb& out);   // baseline JPEG to 
 std::vector<std::array<uint8_t, kPktSize>> encodePackets(const std::vector<uint8_t>& jpeg, const std::string& call, int imageId, int quality, bool noFec);
 // A small test picture (gradient and shapes), as an SSDV-ready baseline JPEG
 std::vector<uint8_t> testJpeg(int w, int h);
+// A picture (RGB, both sides multiples of 16) as an SSDV-ready baseline JPEG
+std::vector<uint8_t> makeJpeg(const uint8_t* rgb, int w, int h);
 
 } // namespace ssdv
 } // namespace dect2
