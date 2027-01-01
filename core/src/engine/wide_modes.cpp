@@ -712,6 +712,10 @@ bool WideModes::withDrmCarrier(int carrierId, const std::function<bool(DrmReceiv
     return p_->drm->withCarrier(carrierId, visitReceiver);
 }
 
+bool WideModes::withHdrCarrier(int carrierId, const std::function<bool(HdrReceiver&)>& visitReceiver) {
+    return p_->hdr->withCarrier(carrierId, visitReceiver);
+}
+
 bool WideModes::telemetry(int m, RxTelemetry& t, uint64_t& lastSeq) {
     BankBase* b = p_->bank(m);
     return b && b->telemetry(t, lastSeq, m);

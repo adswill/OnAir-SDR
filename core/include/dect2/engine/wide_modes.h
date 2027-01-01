@@ -25,6 +25,7 @@ struct RxTelemetry;
 struct WideStatus;
 struct DmrTelemetry;
 class DrmReceiver;
+class HdrReceiver;
 
 // A DMR carrier carries a voice call now (either time slot): the whole-span sound goes to a call before a carrier that is only locked, such as
 // a trunking control channel sending CSBKs all the time (WideOps::voice)
@@ -69,6 +70,7 @@ public:
     // fills t (standard, seq, state, the mode's telemetry, t.wide, t.wideStatus) when something changed since lastSeq
     bool telemetry(int stdMode, RxTelemetry& t, uint64_t& lastSeq);
     bool withDrmCarrier(int carrierId, const std::function<bool(DrmReceiver&)>& visitReceiver);
+    bool withHdrCarrier(int carrierId, const std::function<bool(HdrReceiver&)>& visitReceiver);
     void setSelected(int carrierId);
     void setMuted(bool m);
     // Mute every decoder except the explicitly selected carrier in one mode.

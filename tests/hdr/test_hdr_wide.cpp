@@ -53,5 +53,14 @@ int main() {
     for (int k = 0; k < 8; k++) { a->generate(x.data(), chunk); b->generate(y.data(), chunk); for (size_t i = 0; i < chunk; i++) s[i] = x[i] * cf32((float)std::cos(wa * (double)(n + i)), (float)std::sin(wa * (double)(n + i))) + y[i] * cf32((float)std::cos(wb * (double)(n + i)), (float)std::sin(wb * (double)(n + i))); w.feed(22, s.data(), chunk); n += chunk; }
     CHECK(w.telemetry(22, t, seq), "telemetry after the program change");
     CHECK(t.hdr.soundProgram == 1, "HD2 plays after selecting it: %d", t.hdr.soundProgram);
+    // a file of the selected station comes from its own receiver of the bank, not from the single one (5.9 showed no pictures with Whole span on)
+    int sel = 0; for (const auto& r : t.wide) if (r.selected) sel = r.id;
+    bool complete = false, whole = false;
+    for (const auto& l : t.hdr.lots) if (l.complete) {
+        complete = true;
+        std::vector<uint8_t> file;
+        whole = w.withHdrCarrier(sel, [&](HdrReceiver& r) { return r.lotBytes(l.port, l.lot, file); }) && file.size() > 8 && file[1] == 'P' && file[2] == 'N';
+    }
+    CHECK(sel > 0 && complete && whole, "the station's picture is there: selected %d, complete %d, whole %d", sel, (int)complete, (int)whole);
     return testSummary("hdr_wide");
 }

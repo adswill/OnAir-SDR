@@ -587,7 +587,7 @@ public:
     DmrReceiver& dmr() { return rxDmr_; }   // DMR: the receiver's own controls and results (the interface reads telemetry through latestRx)
     // Copy results while the displayed carrier is live. The callback must not retain the receiver or re-enter the bank.
     bool withDrmReceiver(int carrierId, const std::function<bool(DrmReceiver&)>& visitReceiver) {
-        return wideVoice() ? wide_.withDrmCarrier(carrierId, visitReceiver) : visitReceiver(rxDrm_);
+        return bankShown() ? wide_.withDrmCarrier(carrierId, visitReceiver) : visitReceiver(rxDrm_);
     }
     DrmReceiver& drm() { return rxDrm_; }   // DRM: the receiver's own controls and results (the interface reads telemetry through latestRx)
     AdsbReceiver& adsb() { return rxAdsb_; }   // ADS-B: the receiver's own controls and results (the interface reads telemetry through latestRx)
@@ -600,6 +600,10 @@ public:
     AeroReceiver& aero() { return rxAero_; }   // Inmarsat Aero: the receiver's own controls and results (the interface reads telemetry through latestRx)
     IridiumReceiver& iridium() { return rxIridium_; }   // Iridium: the receiver's own controls and results (the interface reads telemetry through latestRx)
     MeshReceiver& mesh() { return rxMesh_; }   // Mesh (LoRa): the receiver's own controls and results (the interface reads telemetry through latestRx)
+    // A complete file of the station on show (carrierId: its row with Whole span on, where a receiver of its own decodes it)
+    bool hdrLotBytes(int carrierId, int port, int lot, std::vector<uint8_t>& out) {
+        return bankShown() ? wide_.withHdrCarrier(carrierId, [&](HdrReceiver& r) { return r.lotBytes(port, lot, out); }) : rxHdr_.lotBytes(port, lot, out);
+    }
     HdrReceiver& hdr() { return rxHdr_; }   // HD Radio: the receiver's own controls and results (the interface reads telemetry through latestRx)
     CdrReceiver& cdr() { return rxCdr_; }   // CDR: the receiver's own controls and results (the interface reads telemetry through latestRx)
     PagerReceiver& pager() { return rxPager_; }   // Pagers: the receiver's own controls and results (the interface reads telemetry through latestRx)
@@ -812,6 +816,7 @@ public:
     // Takes effect at once; the single-channel receiver is untouched while it is on. Needs a restart-free toggle: the carriers appear within a second.
     void setWideVoice(bool on) { wideOn_.store(on); for (auto& v : wideSeq_) v = 0; }
     bool wideVoice() const { return wideOn_.load(); }
+    bool bankShown() const { return wideOn_.load() && !onlyOn_.load(); }   // the results on show come from the whole-span receivers ("Only the tuned channel" rests them)
     // "Only the tuned channel" (#1061, off by default): the first mode's receiver gets the channel at the dial (only_tuned.h) and noise in place of
     // everything else in the capture. The searches and the whole-span decoders rest while it is on; their switches keep what they were set to.
     // Any thread, takes effect at once; nothing happens in a mode without a channel (onlyTunedSupported).

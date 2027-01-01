@@ -49,6 +49,7 @@ struct State {
     uint64_t prevP1Ok = 0, prevP1Bad = 0, prevPidsOk = 0, prevPidsBad = 0;
     double p1OkAt = -1e9, p1BadAt = -1e9, pidsOkAt = -1e9, pidsBadAt = -1e9;
     std::set<std::string> handled;    // files already looked at for saving (station, port, LOT id, version, name)
+    int carrier = 0;                  // the station on show in the last frame (Whole span)
     bool bandInit = false;
     bool raster9 = false;             // AM channels 9 kHz apart (Europe, Africa, Asia, Oceania) instead of the Americas' 10 kHz
     double lastFm = 98.5, lastAm = 1.03;   // MHz: where the FM and AM buttons go back to
@@ -122,6 +123,12 @@ bool isPicture(const HdrLotInfo& l) {
     return ends(".png") || ends(".jpg") || ends(".jpeg") || ends(".gif");
 }
 
+// The station on show with Whole span on; 0 otherwise
+int carrier(const App& a) {
+    for (const auto& c : a.rx.wide) if (c.selected) return c.id;
+    return 0;
+}
+
 // The texture of a complete LOT picture: PNG, JPEG and GIF with OnAir's own decoders (format from the first bytes), anything else through the system's picture decoder
 const Pic* picture(App& a, const HdrLotInfo& l) {
     if (!l.complete || !gGfx || !isPicture(l)) return nullptr;
@@ -131,7 +138,7 @@ const Pic* picture(App& a, const HdrLotInfo& l) {
     p.version = l.version;
     p.failed = true;
     std::vector<uint8_t> bytes;
-    if (!a.engine.hdr().lotBytes(l.port, l.lot, bytes) || bytes.empty()) { p.failed = false; p.version = 0; return nullptr; }   // not published yet
+    if (!a.engine.hdrLotBytes(carrier(a), l.port, l.lot, bytes) || bytes.empty()) { p.failed = false; p.version = 0; return nullptr; }   // not published yet
     int w = 0, h = 0;
     std::vector<uint32_t> px;
     std::vector<uint8_t> rgba;
@@ -212,7 +219,7 @@ void savePictures(App& a) {
         int x, y; std::string st, id;
         const bool tile = dect2::hdr::parseTrafficName(l.name, x, y, st) || dect2::hdr::parseRadarName(l.name, id, st);   // pieces of the maps, several a minute
         std::vector<uint8_t> bytes;
-        if (!tile && (!a.engine.hdr().lotBytes(l.port, l.lot, bytes) || bytes.empty())) continue;   // not published yet
+        if (!tile && (!a.engine.hdrLotBytes(carrier(a), l.port, l.lot, bytes) || bytes.empty())) continue;   // not published yet
         if (S.handled.size() > 5000) S.handled.clear();   // what is on the disk is not written twice
         S.handled.insert(key);
         if (!tile) picui::saveSent("HD Radio", station, l.name, bytes);
@@ -228,7 +235,9 @@ void tick(App& a) {
         r.setVolume(a.volume); r.setMuted(a.muted); const int prog = sp ? sp->number : S.sel;
         r.setProgram(prog); a.engine.setWideHdrProgram(prog);   // the single receiver and, in Whole span, every carrier receiver
     }
-    if (!a.engine.running()) {   // forget the pictures of the last session
+    const int shown = carrier(a);
+    if (!a.engine.running() || shown != S.carrier) {   // forget the pictures of the last session or station: the next one uses the same numbers
+        S.carrier = shown;
         for (auto& kv : S.pics) delete kv.second.img;
         S.pics.clear();
         S.handled.clear();
@@ -642,6 +651,8 @@ void mapsView(App& a) {
     static Pic trafficPic, radarPic;
     static dect2::hdr::RadarInfo radar;
     static std::string radarStamp;
+    static int from = 0;
+    if (const int c = carrier(a); c != from) { from = c; seen.clear(); }   // another station: its files are new ones
     const HdrTelemetry& t = a.rx.hdr;
     for (const auto& l : t.lots) {
         if (!l.complete) continue;
@@ -651,7 +662,7 @@ void mapsView(App& a) {
         const bool isT = dect2::hdr::parseTrafficName(l.name, x, y, st), isR = dect2::hdr::parseRadarName(l.name, id, st), isI = l.name.rfind("DWRI_", 0) == 0;
         if (!isT && !isR && !isI) continue;
         std::vector<uint8_t> bytes;
-        if (!a.engine.hdr().lotBytes(l.port, l.lot, bytes) || bytes.empty()) continue;
+        if (!a.engine.hdrLotBytes(carrier(a), l.port, l.lot, bytes) || bytes.empty()) continue;
         seen[key] = l.version + 1;
         if (isI) { double c[4]; if (dect2::hdr::parseRadarInfo(std::string(bytes.begin(), bytes.end()), id, c)) { radar.valid = true; radar.id = id; memcpy(radar.corners, c, sizeof c); } continue; }
         int w = 0, h = 0; std::vector<uint8_t> rgba;
