@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // A source check of code that needs the whole interface to run: what runs for every receiver in every frame keeps no function-level memory (two
-// receivers would undo each other's settings) and pushes volume and mute.
+// receivers would undo each other's settings) and pushes volume and mute; a screen asks the receiver of the station on show.
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -30,5 +30,8 @@ int main() {
     CHECK(has(fm, "a.fmSent") && !has(fm, "static "), "fmHistory keeps one memory for all receivers");
     const std::string tick = body(source("ui/draw_ui.cpp"), "static void tickReceiver(App& a) {");
     CHECK(has(tick, "wideSync(a);") && has(tick, "soundSync(a);"), "volume and mute are not pushed for every receiver");
+    const std::string drm = source("drm/drm_ui.cpp");
+    for (const char* f : {"drm().selectService(", "drm().hasJournaline(", "drm().journaline("})
+        CHECK(!drm.empty() && !has(drm, f), "the DRM screen uses the single receiver, which is idle with Whole span on: %s", f);
     return testSummary("receiver_wiring");
 }

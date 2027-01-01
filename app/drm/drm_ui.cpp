@@ -38,6 +38,7 @@
 #include <deque>
 #include <map>
 #include "drm_filter_logic.h"
+#include "drm_service_pick.h"
 #include "dect2/common/version.h"
 
 bool freqStepArrow(const char* id, ImGuiDir dir);
@@ -61,7 +62,7 @@ struct State {
     float pushedVol = -1;
     bool pushedMute = false;
     int sel = -1;                     // short id the user picked, -1: the first audio service
-    int pushedSel = -2;
+    drmpick::ServicePick pick;        // which receiver was told
     int chanFilter = -1;              // 0 off, 1 10 kHz channel, 2 20 kHz channel (pref drmChanFilter); -1: not loaded yet
     int chanPushed = -1;
     int dataSel = -1;                 // short id of the data service shown instead of the audio one, -1 none
@@ -241,7 +242,12 @@ void tick(App& a) {
         a.engine.drm().setChannelFilterHz(drmfilter::passHz(S.chanFilter));
         S.chanPushed = S.chanFilter;
     }
-    if (!mdi && run && (!S.wasRunning || S.sel != S.pushedSel)) { a.engine.drm().selectService(S.sel); S.pushedSel = S.sel; }
+    if (!S.wasRunning) S.pick.stopped();
+    if (!mdi && run) {
+        const int carrier = drmCarrier(a);
+        if (S.pick.step(carrier, S.sel, [&](int sel) { return a.engine.withDrmReceiver(carrier, [&](dect2::DrmReceiver& rx) { rx.selectService(sel); return true; }); }))
+            S.dataSel = -1;   // the other station's data service
+    }
     S.wasRunning = run;
     if (!mdi && run && a.rx.standard == kStd) {   // slide show pictures go to the gallery (Decode > Recordings > Images), every one that completes
         int sid = 0;
@@ -1577,10 +1583,17 @@ void receiver(App& a) {
         if (s.alarm) { ImGui::SameLine(0, 6 * gUi); ImGui::TextColored(kBad, tr("ALARM")); }
         if (!s.text.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("    %s", s.text.c_str()); ImGui::PopTextWrapPos(); }
     }
-    if (mdiOn() ? mdiPlayer().hasJournaline() : a.engine.drm().hasJournaline()) {
+    const auto pages = [](dect2::JournalineDecoder& jl, int station) {
         static JlViewState jv;
+        static int from = 0;
+        if (station != from) { from = station; jv = JlViewState(); }   // another station: its pages use the same numbers
         sectionHeader(Ic::Doc, "Journaline");
-        journalineView("drmjl", mdiOn() ? mdiPlayer().journaline() : a.engine.drm().journaline(), jv, -1);
+        journalineView("drmjl", jl, jv, -1);
+    };
+    if (mdiOn()) { if (mdiPlayer().hasJournaline()) pages(mdiPlayer().journaline(), -1); }
+    else {
+        const int carrier = drmCarrier(a);
+        a.engine.withDrmReceiver(carrier, [&](dect2::DrmReceiver& rx) { if (rx.hasJournaline()) pages(rx.journaline(), carrier); return true; });
     }
     sectionHeader(Ic::Warning, "Not supported");
     ImGui::PushTextWrapPos(0);
