@@ -9,6 +9,7 @@
 // samples far above it would be most of the power that the sums are compared with, and hide any prefix.
 #pragma once
 #include "dect2/dvbt/dvbt.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -134,9 +135,10 @@ private:
         std::vector<double> s((size_t)kBins, 0.0);
         const size_t blocks = 64, step = n / blocks;
         if (step < (size_t)kBins) return 1.2;
+        const float* hann = dsp::hannTable((size_t)kBins);
         for (size_t b = 0; b < blocks; b++) {
             seg_.assign(x + b * step, x + b * step + kBins);
-            for (int i = 0; i < kBins; i++) seg_[(size_t)i] *= (float)(0.5 - 0.5 * std::cos(2 * M_PI * i / kBins));
+            for (int i = 0; i < kBins; i++) seg_[(size_t)i] *= hann[i];
             fft_.forward(seg_.data());
             for (int i = 0; i < kBins; i++) s[(size_t)i] += std::norm(seg_[(size_t)i]);
         }

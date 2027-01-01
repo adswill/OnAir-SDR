@@ -8,6 +8,7 @@
 //  - notch/band filters: the trapezoidal state-variable filter, A. Simper (Cytomic) "Linear Trapezoidal Integrated SVF"
 //  - biquads: R. Bristow-Johnson, "Audio EQ Cookbook"
 #include "dect2/audio/audio_cleanup.h"
+#include "dect2/dsp/dsp_compat.h"
 #include "dect2/audio/neural_nr.h"
 #include <algorithm>
 #include <cmath>
@@ -30,29 +31,10 @@ inline float softLim(float x) {
     return x < 0 ? -y : y;
 }
 
-struct Fft {   // radix-2, in place, forward (e^-j); the inverse is run(im, re) / n
+struct Fft {   // in place, forward (e^-j); the inverse is run(im, re) / n
     int n = 0, lg = 0;
-    std::vector<float> wr, wi;
-    std::vector<uint16_t> rev;
-    void init(int size) {
-        n = size; lg = 0; while ((1 << lg) < n) lg++;
-        wr.resize(n / 2); wi.resize(n / 2); rev.resize(n);
-        for (int i = 0; i < n / 2; i++) { wr[i] = std::cos(2 * kPi * i / n); wi[i] = -std::sin(2 * kPi * i / n); }
-        for (int i = 0; i < n; i++) { int r = 0; for (int b = 0; b < lg; b++) if (i & (1 << b)) r |= 1 << (lg - 1 - b); rev[i] = (uint16_t)r; }
-    }
-    void run(float* re, float* im) const {
-        for (int i = 0; i < n; i++) { const int j = rev[i]; if (j > i) { std::swap(re[i], re[j]); std::swap(im[i], im[j]); } }
-        for (int len = 2; len <= n; len <<= 1) {
-            const int half = len / 2, step = n / len;
-            for (int s = 0; s < n; s += len)
-                for (int k = 0; k < half; k++) {
-                    const float cr = wr[k * step], ci = wi[k * step];
-                    const int a = s + k, b = a + half;
-                    const float tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
-                    re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
-                }
-        }
-    }
+    void init(int size) { n = size; lg = 0; while ((1 << lg) < n) lg++; }
+    void run(float* re, float* im) const { fftSplit(re, im, lg, false); }
 };
 
 struct Svf {   // trapezoidal SVF: band-pass with peak gain 1/k; stable while its frequency moves

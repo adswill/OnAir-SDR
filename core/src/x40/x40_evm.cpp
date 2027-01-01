@@ -9,6 +9,7 @@
 // says "poor", not how poor; QAM, APSK, FSK and OFDM are not measured; the carrier must be alone in the 90 kHz of the channel. A reading of this signal as this radio receives it
 // (including its phase noise and clock), not a type-approval measurement. Receive only.
 #include "x40_dsp.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/x40/mer_const.h"
 #include <complex>
 #include <cstdlib>
@@ -67,7 +68,7 @@ private:
     }
     std::vector<float> spectrum(const std::vector<cf32>& z) const {      // Hann window, zero padded to nf_
         std::vector<cf32> a(nf_, cf32(0, 0)); const size_t N = z.size();
-        for (size_t i = 0; i < N; i++) a[i] = z[i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / N));
+        const float* w = dsp::hannTable(N); for (size_t i = 0; i < N; i++) a[i] = z[i] * w[i];
         fftx(a);
         std::vector<float> p(nf_); for (size_t i = 0; i < nf_; i++) p[i] = std::norm(a[i]);
         return p;

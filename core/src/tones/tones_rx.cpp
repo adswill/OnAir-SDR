@@ -3,6 +3,7 @@
 
 // Tone decoders on FM or sound-card audio: see tones_rx.h.
 #include "dect2/tones/tones_rx.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/dmr/dmr_dsp.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/packet/packet_demod.h"
@@ -63,27 +64,7 @@ double goertzel(const float* x, int n, double f, double fs) {
     return s1 * s1 + s2 * s2 - coeff * s1 * s2;
 }
 
-void fft(std::vector<std::complex<double>>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const std::complex<double> wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            std::complex<double> w(1, 0);
-            for (size_t j = 0; j < len / 2; j++) {
-                const auto u = a[i + j], v = a[i + j + len / 2] * w;
-                a[i + j] = u + v; a[i + j + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
+void fft(std::vector<std::complex<double>>& a) { dsp::fftAny(a); }
 
 std::string fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 // USB / LSB / AM front end (HF voice channels, SELCAL): the channel mixed to 0 Hz, decimated to 8 kHz complex, then the sideband

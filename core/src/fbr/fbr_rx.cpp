@@ -15,6 +15,7 @@
 //     The one column that repeats (period 3 .. 64 frames, 80% agreement) is taken for channel 0 (the sync channel).
 // Written to the engine's contract: feed() from the analysis thread, telemetry() and the setters from the interface thread.
 #include "dect2/fbr/fbr_rx.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/fbr/fbr_tel.h"
 #include <algorithm>
 #include <cmath>
@@ -36,27 +37,7 @@ constexpr double kTimingThresh = 0.015;
 
 const fbr::Carrier kCarriers[] = {{"250.450 MHz", 250.450}, {"250.550 MHz", 250.550}, {"250.650 MHz", 250.650}};
 
-void fft(std::vector<cd>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const cd wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            cd w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v; a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
+void fft(std::vector<cd>& a) { dsp::fftAny(a); }
 
 std::string hex64(const std::vector<uint8_t>& col) {   // the last 64 bits, oldest first
     const size_t n = col.size();

@@ -5,6 +5,7 @@
 // Nothing here knows a satellite: the scan finds carriers (centre, width, SNR), the classifier looks at 1.5 s of one carrier at 96 kHz and says
 // which of CW / AFSK / BPSK / FSK it is and at which baud rate, as a ranked list the demodulation chains are then tried in.
 #include "cubesat_blind.h"
+#include "dect2/dsp/window_table.h"
 #include <cstdio>
 #include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
@@ -246,9 +247,10 @@ ProbeResult classifyCarrier(const std::vector<cf32>& y, int forceMod, int forceB
     {
         Fft fft((int)N);
         std::vector<cf32> v(N);
+        const float* hann = dsp::hannTable(N);
         int blocks = 0;
         for (size_t s = 0; s + N <= n; s += N / 2) {
-            for (size_t i = 0; i < N; i++) v[i] = y[s + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * (double)i / N));
+            for (size_t i = 0; i < N; i++) v[i] = y[s + i] * hann[i];
             fft.forward(v.data());
             for (size_t i = 0; i < N; i++) psd[(i + N / 2) % N] += std::norm(v[i]);
             blocks++;

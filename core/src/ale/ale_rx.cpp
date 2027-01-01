@@ -3,6 +3,7 @@
 
 // HF ALE receiver (see ale_rx.h).
 #include "dect2/ale/ale_rx.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/automation/engine.h"
 #include "dect2/ale/ale_lqa.h"
 #include "dect2/results/results_io.h"
@@ -300,8 +301,9 @@ struct AleReceiver::Impl {
     void spectrum() {
         if (spRe.empty()) { spRe.resize(kSpecN); spIm.resize(kSpecN); if (spPow.empty()) spPow.assign(kSpecN, 0.f); }
         const int64_t s0 = na - kSpecN;
+        const float* hann = dsp::hannTable(kSpecN);
         for (int n = 0; n < kSpecN; n++) {
-            spRe[(size_t)n] = ring[(s0 + n) & (kAudioN - 1)] * (float)(0.5 - 0.5 * std::cos(2 * kPi * n / kSpecN));
+            spRe[(size_t)n] = ring[(s0 + n) & (kAudioN - 1)] * hann[n];
             spIm[(size_t)n] = 0;
         }
         fftSplit(spRe.data(), spIm.data(), kSpecLog2, false);

@@ -5,6 +5,7 @@
 // a symbol rate search, a matched filter that runs only at the two strobes of a symbol (dsp/strobe_bank.h) with loops that work on blocks of symbols, a soft-decision carrier detector with a narrowing loop, soft symbols scaled by a slow level, and the two-rail code.
 // The channel coding and the instrument frame layouts follow the open FY-3 decoders (SatDump's fengyun3 plug-in, GPL-3.0-or-later); see THIRD_PARTY.md.
 #include "dect2/common/bits.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/fy3/fy3_rx.h"
 #include "dect2/fy3/fy3_proto.h"
 #include "dect2/meteor/meteor_proto.h"
@@ -779,8 +780,9 @@ struct Fy3Receiver::Impl {
         double mean = 0;
         for (int i = 0; i < kRateN; i++) mean += rtRe[(size_t)i];
         mean /= kRateN;
+        const float* hann = dsp::hannTable(kRateN);
         for (int i = 0; i < kRateN; i++) {
-            const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kRateN));
+            const float w = hann[i];
             rtRe[(size_t)i] = (float)((rtRe[(size_t)i] - mean) * w); rtIm[(size_t)i] = 0;
         }
         fftSplit(rtRe.data(), rtIm.data(), kRateLog2, false);
@@ -837,7 +839,8 @@ struct Fy3Receiver::Impl {
         acqRe[(size_t)acqFill] = y.real(); acqIm[(size_t)acqFill] = y.imag();
         if (++acqFill < kAcqN) return;
         acqFill = 0;
-        for (int i = 0; i < kAcqN; i++) { const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kAcqN)); acqRe[(size_t)i] *= w; acqIm[(size_t)i] *= w; }
+        const float* hann = dsp::hannTable(kAcqN);
+        for (int i = 0; i < kAcqN; i++) { acqRe[(size_t)i] *= hann[i]; acqIm[(size_t)i] *= hann[i]; }
         fftSplit(acqRe.data(), acqIm.data(), kAcqLog2, false);
         for (int i = 0; i < kAcqN; i++) psd[(size_t)i] += acqRe[(size_t)i] * acqRe[(size_t)i] + acqIm[(size_t)i] * acqIm[(size_t)i];
         if (++acqBlocks < kAcqBlocks) return;
@@ -880,7 +883,8 @@ struct Fy3Receiver::Impl {
         if (++wFill < kWideN) return;
         wFill = 0;
         limit(wRe.data(), wIm.data(), kWideN);
-        for (int i = 0; i < kWideN; i++) { const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kWideN)); wRe[(size_t)i] *= w; wIm[(size_t)i] *= w; }
+        const float* hann = dsp::hannTable(kWideN);
+        for (int i = 0; i < kWideN; i++) { wRe[(size_t)i] *= hann[i]; wIm[(size_t)i] *= hann[i]; }
         fftSplit(wRe.data(), wIm.data(), kWideLog2, false);
         for (int i = 0; i < kWideN; i++) wpsd[(size_t)i] += wRe[(size_t)i] * wRe[(size_t)i] + wIm[(size_t)i] * wIm[(size_t)i];
         if (++wBlocks < kWideBlocks) return;

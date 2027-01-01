@@ -10,6 +10,7 @@
 // strong neighbour never pulls a receiver off a channel it can find by itself.
 #pragma once
 #include "dect2/common/ring.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <cstddef>
 #include <vector>
 
@@ -40,6 +41,7 @@ private:
     size_t fill_ = 0, seen_ = 0;
     bool decided_ = true, changed_ = false;
     double offset_ = 0, ph_ = 0, dph_ = 0;
+    dsp::BlockMixer mix_;
     bool retry_ = false;
     double dwell_ = 4;
     std::vector<double> cands_;          // the blocks to try, strongest first

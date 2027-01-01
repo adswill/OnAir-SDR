@@ -3,6 +3,7 @@
 
 // Meteor-M LRPT receiver (see meteor_rx.h).
 #include "dect2/common/bits.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/satweak/satweak_fec.h"
 #include "dect2/meteor/meteor_rx.h"
 #include "dect2/results/results_io.h"
@@ -280,7 +281,8 @@ struct MeteorReceiver::Impl {
         acqRe[(size_t)acqFill] = y.real(); acqIm[(size_t)acqFill] = y.imag();
         if (++acqFill < kAcqN) return;
         acqFill = 0;
-        for (int i = 0; i < kAcqN; i++) { const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kAcqN)); acqRe[(size_t)i] *= w; acqIm[(size_t)i] *= w; }
+        const float* hann = dsp::hannTable(kAcqN);
+        for (int i = 0; i < kAcqN; i++) { acqRe[(size_t)i] *= hann[i]; acqIm[(size_t)i] *= hann[i]; }
         fftSplit(acqRe.data(), acqIm.data(), kAcqLog2, false);
         for (int i = 0; i < kAcqN; i++) psd[(size_t)i] += acqRe[(size_t)i] * acqRe[(size_t)i] + acqIm[(size_t)i] * acqIm[(size_t)i];
         if (++acqBlocks < kAcqBlocks) return;
@@ -346,9 +348,10 @@ struct MeteorReceiver::Impl {
         lnZ[(size_t)lnFill] = z;
         if (++lnFill < kLineN) return;
         lnFill = 0;
+        const float* hann = dsp::hannTable(kLineN);
         for (int i = 0; i < kLineN; i++) {
             const cf32 q = lnZ[(size_t)i] * lnZ[(size_t)i];
-            const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kLineN));
+            const float w = hann[i];
             lnRe[(size_t)i] = q.real() * w; lnIm[(size_t)i] = q.imag() * w;
         }
         fftSplit(lnRe.data(), lnIm.data(), kLineLog2, false);

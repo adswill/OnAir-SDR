@@ -2,6 +2,7 @@
 // they share (FFT, fast Hadamard transform, Gray code, Viterbi decoder for the K = 7 / K = 15 codes, the text filter).
 #pragma once
 #include "dect2/hfdig/hfdig_gen.h"
+#include "dect2/dsp/dsp_compat.h"
 #include "dect2/hfdig/hfdig_kbd.h"
 #include <algorithm>
 #include <cmath>
@@ -60,33 +61,16 @@ class Fft {
 public:
     Fft() = default;
     explicit Fft(int n) { init(n); }
-    void init(int n) {
-        n_ = n;
-        tw_.resize(n / 2);
-        for (int i = 0; i < n / 2; i++) tw_[i] = cf((float)std::cos(2 * kPi * i / n), (float)-std::sin(2 * kPi * i / n));
-        rev_.assign(n, 0);
-        int lg = 0;
-        while ((1 << lg) < n) lg++;
-        for (int i = 0; i < n; i++) { int r = 0; for (int b = 0; b < lg; b++) if (i & (1 << b)) r |= 1 << (lg - 1 - b); rev_[i] = r; }
-    }
+    void init(int n) { n_ = n; lg_ = 0; while ((1 << lg_) < n) lg_++; re_.resize((size_t)n); im_.resize((size_t)n); }
     int size() const { return n_; }
     void run(cf* x) const {
-        const int n = n_;
-        for (int i = 0; i < n; i++) if (rev_[i] > i) std::swap(x[i], x[rev_[i]]);
-        for (int len = 2; len <= n; len <<= 1) {
-            const int half = len / 2, step = n / len;
-            for (int i = 0; i < n; i += len)
-                for (int j = 0; j < half; j++) {
-                    const cf t = x[i + j + half] * tw_[j * step];
-                    x[i + j + half] = x[i + j] - t;
-                    x[i + j] += t;
-                }
-        }
+        for (int i = 0; i < n_; i++) { re_[(size_t)i] = x[i].real(); im_[(size_t)i] = x[i].imag(); }
+        fftSplit(re_.data(), im_.data(), lg_, false);
+        for (int i = 0; i < n_; i++) x[i] = cf(re_[(size_t)i], im_[(size_t)i]);
     }
 private:
-    int n_ = 0;
-    std::vector<cf> tw_;
-    std::vector<int> rev_;
+    int n_ = 0, lg_ = 0;
+    mutable std::vector<float> re_, im_;   // the samples on their way through; an object belongs to one receiver
 };
 
 // Fast Hadamard transform (the order of fldigi's FHT) and its inverse

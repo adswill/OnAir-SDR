@@ -1,5 +1,6 @@
 // RTTY decoder of the HF digital receiver (see hfdig_rtty.h), and its test audio for the generator (hfdig_gen.h).
 #include "dect2/hfdig/hfdig_rtty.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/hfdig/hfdig_gen.h"
 #include "dect2/source/source.h"
 #include <algorithm>
@@ -41,27 +42,7 @@ const char kFigures[32] = {0, '3', '\n', '-', ' ', '\'', '8', '7', '\r', '$', '4
 constexpr int kFigsCode = 27, kLtrsCode = 31;
 
 // In-place radix 2 FFT.
-void fft(std::vector<std::complex<float>>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const std::complex<float> wl((float)std::cos(ang), (float)std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            std::complex<float> w(1.f, 0.f);
-            for (size_t k = 0; k < len / 2; k++) {
-                const std::complex<float> u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v; a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
+void fft(std::vector<std::complex<float>>& a) { dsp::fftAny(a); }
 
 // The two tones of a pair, already mixed to zero, integrated over one bit: which of them is there
 struct RttyTones {

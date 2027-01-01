@@ -4,22 +4,12 @@
 // A few DSP helpers shared by the second block of 4.0 signal decoders.
 #pragma once
 #include "x40_int.h"
+#include "dect2/dsp/fft_any.h"
 
 namespace dect2::x40 {
 
 // In-place radix-2 FFT of a power-of-two length
-inline void fftx(std::vector<cf32>& a) {
-    const int n = (int)a.size();
-    for (int i = 1, j = 0; i < n; i++) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(a[i], a[j]); }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / len;
-        const cf32 wl((float)std::cos(ang), (float)std::sin(ang));
-        for (int i = 0; i < n; i += len) {
-            cf32 w(1, 0);
-            for (int k = 0; k < len / 2; k++) { const cf32 u = a[i + k], v = a[i + k + len / 2] * w; a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl; }
-        }
-    }
-}
+inline void fftx(std::vector<cf32>& a) { dsp::fftAny(a); }
 
 // Is there a carrier? One narrow line of the complex baseband that holds a share of the channel's power which noise alone cannot give. The look is
 // one windowed FFT of about 0.2 - 0.4 s; the line is the strongest 5 bins (a Hann main lobe). Noise alone puts about 17 / n of the power in its

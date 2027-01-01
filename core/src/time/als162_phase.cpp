@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/time/als162_phase.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/time/time_proto.h"
 #include <algorithm>
@@ -17,27 +18,7 @@ constexpr double kAcquireHz = 900;   // below the 1 kHz at which the neighbourin
 constexpr double kE = 15.85;         // the metric of a clean element: 100 samples of 1 - cos(phase), phase uniform over +-1 rad
 
 // in place, radix 2
-void fft(std::vector<cf>& x) {
-    const size_t n = x.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(x[i], x[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        for (size_t k = 0; k < len / 2; k++) {
-            const cd t = std::polar(1.0, -2 * kPi * (double)k / (double)len);
-            const float wr = (float)t.real(), wi = (float)t.imag();
-            for (size_t i = k; i < n; i += len) {
-                const cf a = x[i], b = x[i + len / 2];
-                const cf v(b.real() * wr - b.imag() * wi, b.real() * wi + b.imag() * wr);
-                x[i] = a + v;
-                x[i + len / 2] = a - v;
-            }
-        }
-    }
-}
+void fft(std::vector<cf>& x) { dect2::dsp::fftAny(x); }
 
 // a sample against the carrier: 1 for the clean carrier, an impulse is held to 2
 inline cd against(cf z, const cd& c, double norm) {

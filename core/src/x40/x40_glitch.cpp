@@ -9,6 +9,7 @@
 // 4. Level steps: the power in 1 ms blocks against the median of the last 50 ms; a step of 1 dB or more that stays for 5 ms (an AGC or gain change, a switched attenuator, a relay).
 // Each event is a row with its time; totals are kept. A real signal that jumps in phase (a PSK transmitter) can look like a drop: the tone must be steady. Receive only.
 #include "x40_dsp.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/dsp/scalar_math.h"
 #include <deque>
 
@@ -63,7 +64,7 @@ private:
         else { pendN_++; pendSum_ += db; if (pendN_ >= 5) { const double m = pendSum_ / pendN_; if (std::fabs(m - pendBase_) >= 1.0 && std::fabs(db - pendBase_) >= 1.0) { nStep_++; out->row("Level step", fmt("%+.1f dB", m - pendBase_), fmt("at %.4f s: from %.1f to %.1f dB (power in 1 ms blocks)", pendT_, pendBase_, m), (float)m); pHist_.clear(); } pending_ = false; } }
     }
     void findTone() {
-        std::vector<cf32> a((size_t)kFft); for (int i = 0; i < kFft; i++) a[i] = buf_[i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kFft)); fftx(a);
+        std::vector<cf32> a((size_t)kFft); const float* w = dsp::hannTable(kFft); for (int i = 0; i < kFft; i++) a[i] = buf_[i] * w[i]; fftx(a);
         std::vector<float> p((size_t)kFft); for (int k = 0; k < kFft; k++) p[k] = std::norm(a[k]);
         int kp = 0; for (int k = 0; k < kFft; k++) if (p[k] > p[kp]) kp = k;
         std::vector<float> s(p); std::nth_element(s.begin(), s.begin() + kFft / 2, s.end()); const double med = std::max((double)s[kFft / 2], 1e-30);

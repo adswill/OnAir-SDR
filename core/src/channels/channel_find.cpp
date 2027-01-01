@@ -3,6 +3,7 @@
 
 // See channel_find.h.
 #include "dect2/channels/channel_find.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -36,7 +37,8 @@ void ChannelCentre::process(cf32* x, size_t n, bool locked) {
                 blk_[fill_++] = std::isfinite(v.real()) && std::isfinite(v.imag()) ? v : cf32(0, 0);
                 if (fill_ == (size_t)n_) {
                     Fft f(n_);
-                    for (int k = 0; k < n_; k++) blk_[(size_t)k] *= (float)(0.5 - 0.5 * std::cos(2 * M_PI * k / n_));
+                    const float* hann = dsp::hannTable((size_t)n_);
+                    for (int k = 0; k < n_; k++) blk_[(size_t)k] *= hann[k];
                     f.forward(blk_.data());
                     for (int k = 0; k < n_; k++) acc_[(size_t)k] += std::norm(blk_[(size_t)k]);
                     fill_ = 0;
@@ -67,11 +69,10 @@ void ChannelCentre::process(cf32* x, size_t n, bool locked) {
         }
     }
     if (dph_ != 0) {
-        for (size_t i = 0; i < n; i++) {
-            x[i] *= cf32((float)std::cos(ph_), (float)std::sin(ph_));
-            ph_ += dph_;
-            if (ph_ > M_PI) ph_ -= 2 * M_PI; else if (ph_ < -M_PI) ph_ += 2 * M_PI;
-        }
+        if (mix_.step != dph_) mix_.set(dph_);
+        mix_.ph = ph_;
+        mix_.mix(x, n, x);
+        ph_ = mix_.ph;
     }
 }
 

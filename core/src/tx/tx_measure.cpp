@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/tx/tx_measure.h"
+#include "dect2/dsp/fft_any.h"
 #include <algorithm>
 #include <cmath>
 #include <random>
@@ -12,29 +13,7 @@ namespace {
 const double kPi = 3.14159265358979323846;
 using cd = std::complex<double>;
 
-void fft(std::vector<cd>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const cd wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            cd w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wl;
-                if ((k & 63) == 63) w = cd(std::cos(ang * (double)(k + 1)), std::sin(ang * (double)(k + 1)));   // keep the twiddle exact on long runs
-            }
-        }
-    }
-}
+void fft(std::vector<cd>& a) { dsp::fftAny(a); }
 
 double uni(std::mt19937& g) { return ((double)g() + 0.5) / 4294967296.0; }
 double gauss(std::mt19937& g) { return std::sqrt(-2.0 * std::log(uni(g))) * std::cos(2 * kPi * uni(g)); }

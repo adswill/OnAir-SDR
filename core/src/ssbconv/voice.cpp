@@ -5,6 +5,7 @@
 // (voice activity with hang time, the syllabic depth and the 2.5 - 8 Hz modulation), pitch from the complex autocorrelation (a flat tone has the same
 // correlation at every lag; a voice has peaks at the pitch period), the audio spectrum (single lines, band share, tilt). See ssbconv.h.
 #include "dect2/ssbconv/ssbconv.h"
+#include "dect2/dsp/window_table.h"
 #include <algorithm>
 #include <cmath>
 #include "dsp_util.h"
@@ -86,10 +87,11 @@ WindowVoice VoiceAnalyzer::process(const cf* x, size_t n, double rate, double no
     // audio spectrum of the window (complex, 256 points, Hann, averaged): single line, band share, tilt
     const size_t N = 256;
     std::vector<double> P(N, 0.0);
+    const float* hann = dsp::hannTable(N);
     int blocks = 0;
     for (size_t s = 0; s + N <= n; s += N / 2) {
         std::vector<cf> b(N);
-        for (size_t i = 0; i < N; i++) b[i] = x[s + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * (double)i / (double)N));
+        for (size_t i = 0; i < N; i++) b[i] = x[s + i] * hann[i];
         fft(b);
         for (size_t i = 0; i < N; i++) P[i] += std::norm(b[i]);
         blocks++;

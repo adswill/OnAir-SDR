@@ -3,6 +3,7 @@
 
 // P25 Phase 2 receiver (see p25p2_rx.h; the protocol layout is in p25p2_proto.h and is this program's own reading of public descriptions).
 #include "../voice/call_audio.h"
+#include "dect2/dsp/window_table.h"
 #include "../voice/channel_front.h"
 #include "dect2/p25p2/p25p2_rx.h"
 #include "dect2/dsp/fftutil.h"
@@ -95,7 +96,8 @@ struct P25p2Receiver::Impl : voice::CallAudio {
     void specPush(cf32 z) {
         specBuf.push_back(z);
         if ((int)specBuf.size() < kSpecN) return;
-        for (int i = 0; i < kSpecN; i++) specBuf[(size_t)i] *= (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kSpecN));
+        const float* hann = dsp::hannTable(kSpecN);
+        for (int i = 0; i < kSpecN; i++) specBuf[(size_t)i] *= hann[i];
         specFft.forward(specBuf.data());
         for (int i = 0; i < kSpecN; i++) specPow[(size_t)i] += std::norm(specBuf[(size_t)i]);
         specBuf.clear();

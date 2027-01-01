@@ -51,11 +51,10 @@ void Modem::feed(const cf32* x, size_t n, std::vector<Burst>& out) {
     const double step = -2 * kPi * offsetHz_ / inputRate_;
     std::vector<cf32>& mixed = mixBuf_;
     mixed.resize(n);
-    for (size_t i = 0; i < n; i++) {
-        mixed[i] = x[i] * cf32((float)std::cos(phase_), (float)std::sin(phase_));
-        phase_ += step;
-        if (phase_ > kPi) phase_ -= 2 * kPi; else if (phase_ < -kPi) phase_ += 2 * kPi;
-    }
+    if (mix_.step != step) mix_.set(step);
+    mix_.ph = phase_;
+    mix_.mix(x, n, mixed.data());
+    phase_ = mix_.ph;
     inCount_ += (double)n;
     rsBuf_.clear();
     rs_.process(mixed.data(), n, rsBuf_);

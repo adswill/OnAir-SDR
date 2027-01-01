@@ -4,6 +4,7 @@
 // Audio control chain (audio_control.h, docs/AUDIO.md). Own code from textbook algorithms: RBJ "Audio EQ Cookbook" biquads, Goertzel tone
 // detection, NLMS adaptive line enhancer (B. Widrow et al.), FIR Hilbert frequency shifter, Golay(23,12) DCS words.
 #include "dect2/audio/audio_control.h"
+#include "dect2/dsp/dsp_compat.h"
 #include "dect2/audio/audio_cleanup.h"
 #include "dect2/tones/tones_proto.h"
 #include <algorithm>
@@ -192,25 +193,11 @@ float Meter::rmsDb() const { return 10.f * std::log10(std::max(rms2, 1e-18f)); }
 void spectrumDb(const float* x, int n, float* out) {
     n = std::min(4096, n);
     static thread_local float re[4096], im[4096];
-    for (int i = 0; i < n; i++) { re[i] = x[i] * (0.5f - 0.5f * std::cos(2 * kPi * (i + 0.5f) / n)); im[i] = 0; }
-    for (int i = 1, j = 0; i < n; i++) {   // bit reversal
-        int bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(re[i], re[j]);
-    }
-    for (int len = 2; len <= n; len <<= 1) {
-        const float ang = -2 * kPi / len, wr = std::cos(ang), wi = std::sin(ang);
-        for (int s = 0; s < n; s += len) {
-            float cr = 1, ci = 0;
-            for (int k = 0; k < len / 2; k++) {
-                const int a = s + k, b = a + len / 2;
-                const float tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
-                re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
-                const float nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
-            }
-        }
-    }
+    thread_local std::vector<float> w;
+    if ((int)w.size() != n) { w.resize((size_t)n); for (int i = 0; i < n; i++) w[(size_t)i] = 0.5f - 0.5f * std::cos(2 * kPi * (i + 0.5f) / n); }
+    for (int i = 0; i < n; i++) { re[i] = x[i] * w[(size_t)i]; im[i] = 0; }
+    int lg = 0; while ((1 << lg) < n) lg++;
+    fftSplit(re, im, lg, false);
     const float sc = 4.f / (float)n;   // a full-scale sine reads about 0 dBFS (Hann gain 0.5)
     for (int i = 0; i < n / 2; i++) out[i] = linToDb(std::sqrt(re[i] * re[i] + im[i] * im[i]) * sc);
 }

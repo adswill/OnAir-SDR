@@ -3,6 +3,7 @@
 
 // VOR / ILS receiver (see vor_rx.h).
 #include "dect2/vor/vor_rx.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/audio/audioout.h"
 #include "dect2/ils/ils.h"
 #include <algorithm>
@@ -75,26 +76,7 @@ struct Biquad {
     double run(double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
 };
 
-void fft(std::vector<cd>& a) {   // radix 2, in place, size a power of two
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const cd wl = std::polar(1.0, -kTwoPi / (double)len);
-        for (size_t i = 0; i < n; i += len) {
-            cd w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v; a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
+void fft(std::vector<cd>& a) { dsp::fftAny(a); }
 
 double circStdDeg(const std::deque<double>& v) {   // circular standard deviation of angles in degrees
     if (v.size() < 2) return 0;

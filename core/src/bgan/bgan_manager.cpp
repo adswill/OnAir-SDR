@@ -3,6 +3,7 @@
 
 // BGAN mode manager (bgan_manager.h).
 #include "dect2/bgan/bgan_manager.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/bgan/bgan_demod.h"
 #include "dect2/bgan/bgan_data.h"
 #include "dect2/bgan/bgan_phy.h"
@@ -30,15 +31,7 @@ std::vector<int> ratesForWidth(double w) {
 
 std::string plmnText(const Plmn& p) { char b[16]; snprintf(b, sizeof b, "%03d-%0*d", p.mcc, p.mncDigits, p.mnc); return b; }
 
-void fft(std::vector<cf32>& a) {
-    const int n = int(a.size());
-    for (int i = 1, j = 0; i < n; i++) { int b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) std::swap(a[i], a[j]); }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / len;
-        const cf32 w(float(std::cos(ang)), float(std::sin(ang)));
-        for (int i = 0; i < n; i += len) { cf32 c(1, 0); for (int j = 0; j < len / 2; j++) { const cf32 u = a[i + j], v = a[i + j + len / 2] * c; a[i + j] = u + v; a[i + j + len / 2] = u - v; c *= w; } }
-    }
-}
+void fft(std::vector<cf32>& a) { dsp::fftAny(a); }
 
 // the lines of filtered OQPSK in the squared signal at +-Rs/2 around twice the carrier: GMR-2 (135.4167 ksym/s)
 bool gmr2Lines(const std::vector<cf32>& x, double fs) {

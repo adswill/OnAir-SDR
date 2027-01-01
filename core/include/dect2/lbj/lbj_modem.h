@@ -8,6 +8,7 @@
 #pragma once
 #include "dect2/common/ring.h"
 #include "dect2/dsp/exact_resampler.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/lbj/lbj_pocsag.h"
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,7 @@ private:
 
     static constexpr size_t kRing = 1 << 16, kMask = kRing - 1;
     double inputRate_ = 0, offsetHz_ = 0, phase_ = 0;
+    dsp::BlockMixer mix_;
     bool ready_ = false;
     ExactResampler rs_;
     std::vector<cf32> rsBuf_, mixBuf_;

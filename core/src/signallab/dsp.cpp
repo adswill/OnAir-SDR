@@ -3,6 +3,7 @@
 
 // Signal Lab: small DSP helpers (FFT, Welch spectrum, mixer, channeliser). Self-contained so the library has no dependencies.
 #include "dect2/signallab/signallab.h"
+#include "dect2/dsp/fft_any.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,28 +12,8 @@ namespace dect2::signallab {
 size_t nextPow2(size_t n) { size_t p = 1; while (p < n) p <<= 1; return p; }
 
 void fft(std::vector<std::complex<double>>& a, bool inverse) {
-    const size_t n = a.size();
-    if (n < 2) return;
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = 2 * M_PI / (double)len * (inverse ? 1 : -1);
-        const std::complex<double> wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            std::complex<double> w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const std::complex<double> u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-    if (inverse) for (auto& v : a) v /= (double)n;
+    dsp::fftAny(a, inverse);
+    if (inverse) for (auto& v : a) v /= (double)a.size();
 }
 
 std::vector<double> psd(const cf* x, size_t n, size_t nfft) {

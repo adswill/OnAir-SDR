@@ -6,6 +6,7 @@
 // of Hz, 'a buzz') and the slow swing of the level (sporadic-E and tropospheric fading). Classes: steady, fading, aurora-like, none. A change of class is logged.
 // The class is a reading of the signal, not a forecast, and a transmitter that is not steady (keyed beacons, drifting oscillators) will read as something else.
 #include "x40_int.h"
+#include "dect2/dsp/fft_any.h"
 #include <deque>
 
 namespace dect2::x40 {
@@ -15,18 +16,7 @@ constexpr int kN = 2048;
 constexpr double kWorkTarget = 2400, kCut = 1000;
 constexpr int kEval = 5;                 // spectra per class decision (about 4 s)
 
-void fft(std::vector<cf32>& a) {
-    const int n = (int)a.size();
-    for (int i = 1, j = 0; i < n; i++) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(a[i], a[j]); }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / len;
-        const cf32 wl((float)std::cos(ang), (float)std::sin(ang));
-        for (int i = 0; i < n; i += len) {
-            cf32 w(1, 0);
-            for (int k = 0; k < len / 2; k++) { const cf32 u = a[i + k], v = a[i + k + len / 2] * w; a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl; }
-        }
-    }
-}
+void fft(std::vector<cf32>& a) { dsp::fftAny(a); }
 
 class BeaconDec : public Decoder {
 public:

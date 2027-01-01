@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/isdbt/isdbt_rx.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/isdbt/isdbt_resample.h"
 #include "dect2/common/stage_prof.h"
@@ -214,12 +215,11 @@ struct IsdbtReceiver::Impl {
         estBuf.insert(estBuf.end(), x, x + std::min(n, (size_t)F * kBlocks));
         if (estPow.empty()) estPow.assign(F, 0.0);
         Fft f(F);
+        const float* hann = dsp::hannTable(F);
         size_t used = 0;
         while (estBuf.size() - used >= (size_t)F && estBlocks < kBlocks) {
             std::vector<cf32> b(estBuf.begin() + (long)used, estBuf.begin() + (long)used + F);
-            for (int i = 0; i < F; i++) {
-                b[(size_t)i] *= (float)(0.5 - 0.5 * std::cos(2 * M_PI * i / F));
-            }
+            for (int i = 0; i < F; i++) b[(size_t)i] *= hann[i];
             f.forward(b.data());
             for (int i = 0; i < F; i++) estPow[(size_t)((i + F / 2) % F)] += std::norm(b[(size_t)i]);   // centred: bin F / 2 is 0 Hz
             used += F; estBlocks++;

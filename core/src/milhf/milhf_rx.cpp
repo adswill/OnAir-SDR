@@ -3,6 +3,7 @@
 
 // Military / government HF waveform identifier (see milhf_rx.h). Clean-room: written from the published physical-layer parameters only.
 #include "dect2/milhf/milhf_rx.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/dsp/scalar_math.h"
 #include <algorithm>
 #include <cmath>
@@ -16,27 +17,8 @@ using cd = std::complex<double>;
 constexpr double kPi = 3.14159265358979323846;
 
 void fft(std::vector<cd>& a, bool inv) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = 2 * kPi / (double)len * (inv ? 1 : -1);
-        const cd wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            cd w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-    if (inv) for (auto& v : a) v /= (double)n;
+    dsp::fftAny(a, inv);
+    if (inv) for (auto& v : a) v /= (double)a.size();
 }
 
 // Welch power spectrum, Hann window, 50 % overlap (nfft/2+1 bins, linear power)

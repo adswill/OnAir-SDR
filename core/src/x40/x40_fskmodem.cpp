@@ -12,6 +12,7 @@
 // A message row has the standard, the baud rate, the measured tones, the bytes in hex and as ASCII (non-printing as a dot), and the number of framing errors. It does not know the meaning of the bytes (the time code of CHU
 // has its own format: it is shown as the bytes). Receive only.
 #include "x40_dsp.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/x40/fskmodem_cfg.h"
 #include <algorithm>
 #include <deque>
@@ -118,7 +119,8 @@ private:
         constexpr int N = 1024; const double bh = rate_ / N;
         std::vector<double> psd(N, 0.0); int segs = 0;
         std::vector<cf32> a(N);
-        for (size_t o = 0; o + N <= b.size(); o += N / 2) { for (int i = 0; i < N; i++) a[i] = b[o + i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / N)); fftx(a); for (int k = 0; k < N; k++) psd[k] += std::norm(a[k]); segs++; }
+        const float* hann = dsp::hannTable(N);
+        for (size_t o = 0; o + N <= b.size(); o += N / 2) { for (int i = 0; i < N; i++) a[i] = b[o + i] * hann[i]; fftx(a); for (int k = 0; k < N; k++) psd[k] += std::norm(a[k]); segs++; }
         if (segs < 2) return false;
         // power in the band of the standards (600 - 2700 Hz) per sideband, and the noise: the median bin power at 3050 - 3400 Hz
         double pw[2] = {0, 0}; int nbs[2] = {0, 0}; std::vector<double> nz;

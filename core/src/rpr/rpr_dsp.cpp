@@ -11,6 +11,7 @@
 //    (D-QPSK); the carrier frequency error shows as a constant turn of d and is removed per carrier (the phase step index is then relative to the
 //    constellation axes: the phase convention of the real signal is not published).
 #include "dect2/rpr/rpr_dsp.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
@@ -24,25 +25,7 @@ using cd = std::complex<double>;
 constexpr int kSps = 160;   // samples per symbol at 8 kHz, 50 baud
 constexpr int kWin = 133;   // the active part of an OFDM symbol, 1 / 60 s: the window that nulls the neighbouring carriers (60 Hz spacing)
 
-void fft(std::vector<cd>& a) {
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const cd w = std::polar(1.0, -2 * kPi / (double)len);
-        for (size_t i = 0; i < n; i += len) {
-            cd t(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * t;
-                a[i + k] = u + v; a[i + k + len / 2] = u - v; t *= w;
-            }
-        }
-    }
-}
+void fft(std::vector<cd>& a) { dect2::dsp::fftAny(a); }
 
 // the comb centre from the spectrum: returns the template correlation contrast, centre in hz
 bool findComb(const float* x, size_t n, double& centre, double& contrast) {

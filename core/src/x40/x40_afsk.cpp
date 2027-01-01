@@ -9,6 +9,7 @@
 // range of the peak deviation. The tone level assumes the data keep both tones in use (as AX.25 flags and bit stuffing do); a burst of one tone only reads a twist that is not the radio's. It does not decode the packets (the packet mode does).
 // Receive only.
 #include "x40_dsp.h"
+#include "dect2/dsp/window_table.h"
 #include <deque>
 
 namespace dect2::x40 {
@@ -70,7 +71,7 @@ private:
         nBursts_++;
         int n = 1; while ((size_t)n * 2 <= burst_.size()) n *= 2; n = std::min(n, 1 << 15);
         const double bh = rate_ / n; std::vector<cf32> a((size_t)n);
-        for (int i = 0; i < n; i++) a[i] = cf32(burst_[i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / n)), 0);
+        const float* w = dsp::hannTable((size_t)n); for (int i = 0; i < n; i++) a[i] = cf32(burst_[i] * w[i], 0);
         fftx(a);
         // each tone: the power of its band, and the top of the hump of that band's spectrum (a boxcar of 120 Hz), the data spread the tone over about the baud rate on each side
         std::vector<double> ps((size_t)n / 2 + 1); for (int k = 0; k <= n / 2; k++) ps[k] = std::norm(a[k]);

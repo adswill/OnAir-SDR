@@ -5,6 +5,7 @@
 // Doppler shift for a fraction of a second to a few seconds. The carrier is the strongest steady line of the averaged spectrum (it follows the radio's
 // frequency error); an echo is a second peak near it that stands well above the noise floor in at least two spectra in a row. Receive only.
 #include "x40_int.h"
+#include "dect2/dsp/fft_any.h"
 #include "dect2/x40/graves_hours.h"
 
 namespace dect2::x40 {
@@ -15,18 +16,7 @@ constexpr double kWorkTarget = 2400, kCut = 1000;
 constexpr float kThrDb = 12.f;
 constexpr int kGuard = 5, kTrack = 4, kMissMax = 2;
 
-void fft(std::vector<cf32>& a) {
-    const int n = (int)a.size();
-    for (int i = 1, j = 0; i < n; i++) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(a[i], a[j]); }
-    for (int len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / len;
-        const cf32 wl((float)std::cos(ang), (float)std::sin(ang));
-        for (int i = 0; i < n; i += len) {
-            cf32 w(1, 0);
-            for (int k = 0; k < len / 2; k++) { const cf32 u = a[i + k], v = a[i + k + len / 2] * w; a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl; }
-        }
-    }
-}
+void fft(std::vector<cf32>& a) { dsp::fftAny(a); }
 
 class GravesDec : public Decoder {
 public:

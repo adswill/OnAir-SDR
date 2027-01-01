@@ -5,6 +5,7 @@
 // the part of the signal in phase with it. The carrier is sent in AM, USB, LSB and VSB alike and is the strongest line of the signal.
 #pragma once
 #include "atv_dsp.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/dsp/dsp_compat.h"
 #include <algorithm>
 #include <cmath>
@@ -80,8 +81,9 @@ private:
         re_.insert(re_.end(), i, i + take); im_.insert(im_.end(), q, q + take);
         if (re_.size() < N) return;
         double tot = 0;
+        const float* hann = dsp::hannTable(N);
         for (size_t k = 0; k < N; k++) {
-            const float w = (float)(0.5 - 0.5 * std::cos(2 * kPi * (double)k / (double)N));
+            const float w = hann[k];
             re_[k] *= w; im_[k] *= w; tot += re_[k] * re_[k] + im_[k] * im_[k];
         }
         fftSplit(re_.data(), im_.data(), log2n_, false);

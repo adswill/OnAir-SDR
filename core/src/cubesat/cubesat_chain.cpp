@@ -5,6 +5,7 @@
 // The FSK / AFSK slicers and the HDLC layer are the ones of the APRS and CubeSat receivers (packet_demod.h, packet_ax25.h); the AX100 / CCSDS
 // framings are cubesat_proto.h; the AO-40 FEC is cubesat_ao40.h.
 #include "dect2/cubesat/cubesat_chain.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/common/bits.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/cubesat/cubesat_ao40.h"
@@ -411,7 +412,8 @@ private:
         std::vector<cf32> v(sq_);
         sq_.clear();
         // Hann window
-        for (int i = 0; i < kAfc; i++) v[(size_t)i] *= (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kAfc));
+        const float* hann = dsp::hannTable((size_t)kAfc);
+        for (int i = 0; i < kAfc; i++) v[(size_t)i] *= hann[i];
         fft_->forward(v.data());
         std::vector<float> m((size_t)kAfc);
         float best = 0; int bk = 0;
@@ -524,7 +526,8 @@ private:
         if (buf_.size() == 1024) {
             std::vector<cf32> v(buf_);
             buf_.clear();
-            for (int i = 0; i < 1024; i++) v[(size_t)i] *= (float)(0.5 - 0.5 * std::cos(2 * kPi * i / 1024));
+            const float* hann = dsp::hannTable(1024);
+            for (int i = 0; i < 1024; i++) v[(size_t)i] *= hann[i];
             fft_->forward(v.data());
             float best = 0; int bk = 0;
             std::vector<float> m(1024);

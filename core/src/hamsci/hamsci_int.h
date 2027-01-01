@@ -4,6 +4,7 @@
 // Internal helpers of the ham science modes: a small FFT, a noise source, a Fano decoder for the K = 32 rate 1/2 code.
 #pragma once
 #include <algorithm>
+#include "dect2/dsp/fft_any.h"
 #include "dect2/common/bits.h"
 #include <cmath>
 #include <complex>
@@ -17,28 +18,7 @@ namespace detail {
 constexpr double kPi = 3.14159265358979323846;
 using cd = std::complex<double>;
 
-inline void fft(std::vector<cd>& a) {   // in place, size a power of two
-    const size_t n = a.size();
-    for (size_t i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(a[i], a[j]);
-    }
-    for (size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2 * kPi / (double)len;
-        const cd wl(std::cos(ang), std::sin(ang));
-        for (size_t i = 0; i < n; i += len) {
-            cd w(1, 0);
-            for (size_t k = 0; k < len / 2; k++) {
-                const cd u = a[i + k], v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wl;
-            }
-        }
-    }
-}
+inline void fft(std::vector<cd>& a) { dsp::fftAny(a); }
 inline size_t nextPow2(size_t n) { size_t p = 1; while (p < n) p <<= 1; return p; }
 
 struct Rng {   // xorshift + Box-Muller

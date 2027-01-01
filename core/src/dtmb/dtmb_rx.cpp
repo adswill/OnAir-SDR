@@ -5,6 +5,7 @@
 // tracking (timing, carrier offset, channel from the headers), header leakage removal and equalisation of the OFDM body, system information,
 // then the channel decoder. See docs/modes/dtmb.md.
 #include "dect2/dtmb/dtmb_rx.h"
+#include "dect2/dsp/window_table.h"
 #include "dect2/common/platform.h"
 #include "dect2/common/stage_pipeline.h"
 #include "dect2/common/stage_prof.h"
@@ -1085,7 +1086,8 @@ void DtmbReceiver::Impl::widthTick(const cf32* x, size_t n) {
         widthBuf.push_back(x[i]);
         if (widthBuf.size() < (size_t)kN) continue;
         Fft f(kN);
-        for (int k = 0; k < kN; k++) widthBuf[(size_t)k] *= (float)(0.5 - 0.5 * std::cos(2 * kPi * k / kN));
+        const float* hann = dsp::hannTable(kN);
+        for (int k = 0; k < kN; k++) widthBuf[(size_t)k] *= hann[k];
         f.forward(widthBuf.data());
         for (int k = 0; k < kN; k++) widthPow[(size_t)k] += std::norm(widthBuf[(size_t)k]);
         widthBuf.clear();
