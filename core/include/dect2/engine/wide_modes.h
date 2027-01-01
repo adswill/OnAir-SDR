@@ -92,6 +92,7 @@ public:
     void setP25Demodulator(int demod);
     void setDrmChannelFilterHz(int passHz);
     void setMptSyncMode(int mode);
+    void setAleDemod(int demod);
     void setEdacsLayout(bool extended, int esk);
     // test hook: the setting above that one carrier's receiver has now ("slot 2"); "" without the carrier
     std::string carrierSettings(int stdMode, int carrierId) const;

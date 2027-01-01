@@ -34,6 +34,12 @@ int main() {
     for (const char* f : {"drm().selectService(", "drm().hasJournaline(", "drm().journaline("})
         CHECK(!drm.empty() && !has(drm, f), "the DRM screen uses the single receiver, which is idle with Whole span on: %s", f);
     const std::string map = source("map/map_ui.cpp");
-    CHECK(has(map, "markersFromAprs(S.packetWide)") && has(map, "markersFromDmr(S.dmrWide)"), "the map reads APRS or DMR from the single receiver only");
+    CHECK(has(map, "markersFromAprs(heard.packet)") && has(map, "markersFromDmr(heard.dmr)"), "the map reads APRS or DMR from the single receiver only");
+    CHECK(has(tick, "mapKeepHeard(a);"), "Whole span stations are kept for the map only while it is drawn");
+    const std::string drmTick = body(drm, "void tick(App& a) {");
+    CHECK(has(drmTick, "a.drmPick.frame(") && !has(drm, "S.sel") && !has(drm, "S.dataSel") && !has(drm, "S.wasRunning") && !has(drm, "S.pick"), "the DRM picks of all receivers are in one place");
+    std::ifstream wf(DECT2_SOURCE_DIR "/core/src/engine/wide_modes.cpp", std::ios::binary);
+    std::stringstream wide_modes; wide_modes << wf.rdbuf();
+    CHECK(has(wide_modes.str(), "std::atomic<int> dmrSlot"), "the DMR slot is written and read by two threads");
     return testSummary("receiver_wiring");
 }

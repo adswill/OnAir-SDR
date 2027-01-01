@@ -17,6 +17,20 @@ template <class Tel> void keepWide(Tel& kept, bool wide, bool shown, bool runnin
     if (wide || !running) kept = list; else kept = Tel();
 }
 
+// What one receiver's carriers have heard, taken every frame whether the Map is drawn or not (once a second is enough for a map).
+// family: the mode chosen, which is ahead of the list for a moment after a change; that list says nothing about either mode.
+struct Heard {
+    dect2::PacketTelemetry packet;
+    dect2::DmrTelemetry dmr;
+    double at = -1e9;
+    void tick(double now, bool wide, int standard, int family, bool running, const dect2::PacketTelemetry& p, const dect2::DmrTelemetry& d) {
+        if (standard != family + 1 || (standard != 25 && standard != 10) || now - at < 1.0) return;
+        at = now;
+        keepWide(packet, wide, standard == 25, running, p);
+        keepWide(dmr, wide, standard == 10, running, d);
+    }
+};
+
 // adds the markers that are not there yet
 inline void addMissing(std::vector<dect2::MapMarker>& to, std::vector<dect2::MapMarker> more) {
     const size_t n = to.size();

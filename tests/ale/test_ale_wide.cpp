@@ -36,6 +36,18 @@ int main() {
         printf("CFO %.0f: %zu channels, %zu events, %zu stations\n", cfo, t.wide.size(), t.ale.events.size(), t.ale.stations.size());
         CHECK(t.ale.events.size() >= 8, "events from both channels %zu", t.ale.events.size());
         CHECK(!t.ale.stations.empty(), "stations");
+        // the demodulator of the ALE screen reaches the carriers: the ones there are, and the ones found later
+        const auto all = [&](WideModes& wm, const char* want, const char* when) {
+            RxTelemetry r; uint64_t s = 0; wm.telemetry(50, r, s);
+            CHECK(r.wide.size() == 2, "%s: %zu carriers", when, r.wide.size());
+            for (const auto& c : r.wide) CHECK(wm.carrierSettings(50, c.id) == want, "%s: '%s', want '%s'", when, wm.carrierSettings(50, c.id).c_str(), want);
+        };
+        w.setAleDemod(1);
+        all(w, "demodulator 1", "changed while it is decoded");
+        WideModes late; late.setCenterHz(centre); late.setExtraPriors({7102000.0, 7150000.0}); late.configure(50, rate, 0); late.setTuning(tun);
+        late.setAleDemod(3);
+        for (size_t i = 0; i < n; i += 8192) late.feed(50, x.data() + i, std::min<size_t>(8192, n - i));
+        all(late, "demodulator 3", "set before the carriers came");
     }
     return testSummary("ale_wide");
 }

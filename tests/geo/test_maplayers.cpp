@@ -50,6 +50,16 @@ int main() {
         DmrTelemetry dl, dk; DmrLocation l; l.hasFix = true; l.src = 7; l.lat = 1; l.lon = 2; dl.locations = {l};
         mappick::keepWide(dk, true, true, true, dl);
         CHECK(markersFromDmr(dk).size() == 1, "a DMR radio of a Whole span carrier is missing");
+        // heard with the Map closed, then another mode chosen, then the Map opened. Standard 25 is family 24 (APRS), 10 is family 9 (DMR)
+        mappick::Heard h;
+        h.tick(1, true, 25, 24, true, list, DmrTelemetry());
+        h.tick(3, false, 25, 2, true, PacketTelemetry(), DmrTelemetry());   // just changed: the list is still the old mode's
+        CHECK(markersFromAprs(h.packet).size() == 1, "a change of mode threw the stations away");
+        h.tick(5, false, 3, 2, true, PacketTelemetry(), DmrTelemetry());
+        h.tick(7, true, 10, 9, true, PacketTelemetry(), dl);
+        CHECK(markersFromAprs(h.packet).size() == 1 && markersFromDmr(h.dmr).size() == 1, "stations gone after other modes");
+        h.tick(9, false, 25, 24, true, list, DmrTelemetry());
+        CHECK(markersFromAprs(h.packet).empty(), "Whole span off: the single receiver's list alone");
     }
     {   // ADS-B: only aircraft with a position; callsign or address as label
         AdsbTelemetry t;

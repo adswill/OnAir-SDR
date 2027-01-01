@@ -2,30 +2,54 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The audio service picked in the DRM list, given to the receiver of the station on show. With Whole span on every station has a receiver of its
-// own, and a short id belongs to one station: each keeps its own pick. Tested by tests/app/test_drm_filter.cpp.
+// own, and a short id belongs to one station: each keeps its own pick. A station is known by its frequency, as a carrier found again after a
+// fade has a new id. Tested by tests/app/test_drm_filter.cpp.
 #pragma once
-#include <map>
+#include <cmath>
+#include <utility>
+#include <vector>
 
 namespace drmpick {
 
+constexpr double kSameHz = 2500;   // DRM channels are 4.5 kHz apart or more
+
 struct ServicePick {
-    int station = 0;             // the Whole span carrier the pick is for, 0: the single receiver
+    double station = 0;          // Hz of the Whole span station the pick is for, 0: the single receiver
     int sentTo = -1, sent = -2;  // the last receiver told, and what
-    std::map<int, int> kept;     // the picks of the other stations
+    std::vector<std::pair<double, int>> kept;   // the picks of the other stations, by Hz
 
     void stopped() { *this = ServicePick(); }
-    // Every frame while running. carrier: the one on show (0: none yet, or Whole span off); pick: the chosen short id, -1 the first audio service;
-    // tell(pick): false when that receiver is not there. True: another station is on show now (its own pick is back in `pick`).
-    template <class F> bool step(int carrier, int& pick, F tell) {
-        const bool moved = carrier > 0 && station > 0 && carrier != station;
+    // Every frame while running. carrier: the one on show (0: none yet, or Whole span off), hz: its frequency; pick: the chosen short id, -1 the
+    // first audio service; tell(pick): false when that receiver is not there. True: another station is on show now (its own pick is back in `pick`).
+    template <class F> bool step(int carrier, double hz, int& pick, F tell) {
+        const bool moved = carrier > 0 && station > 0 && std::fabs(hz - station) > kSameHz;
         if (moved) {
-            kept[station] = pick;
-            const auto it = kept.find(carrier);
-            pick = it == kept.end() ? -1 : it->second;
+            slot(station) = pick;
+            pick = slot(hz);
         }
-        if (carrier > 0) station = carrier;
+        if (carrier > 0 && (moved || station <= 0)) station = hz;
         if ((carrier != sentTo || pick != sent) && tell(pick)) { sentTo = carrier; sent = pick; }
         return moved;
+    }
+
+private:
+    int& slot(double hz) {
+        for (auto& k : kept) if (std::fabs(k.first - hz) <= kSameHz) return k.second;
+        kept.push_back({hz, -1});
+        return kept.back().second;
+    }
+};
+
+// what one receiver (RX 1 .. RX 4) has picked; each App has one, as every receiver is ticked in every frame
+struct Receiver {
+    int sel = -1;       // short id of the audio service, -1: the first
+    int dataSel = -1;   // short id of the data service shown instead of the audio one, -1 none
+    bool running = false;
+    ServicePick pick;
+    template <class F> void frame(bool run, int carrier, double hz, F tell) {
+        if (!running) pick.stopped();
+        if (run && pick.step(carrier, hz, sel, tell)) dataSel = -1;   // the other station's data service
+        running = run;
     }
 };
 

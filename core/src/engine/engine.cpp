@@ -782,6 +782,7 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
         if (a == 25) wide_.setPacketOptions(rxPacket_.fixBits(), rxPacket_.emphasis());                         // and fix bits / emphasis
         if (a == 10) wide_.setDmrListenSlot(rxDmr_.listenSlot());
         if (a == 32) wide_.setM17CanFilter(rxM17_.canFilter());
+        if (a == 50) wide_.setAleDemod(rxAle_.demod());
         if (a == 51) wide_.setP25Demodulator((int)rxP25_.demodulator());
         if (a == 11) wide_.setDrmChannelFilterHz(rxDrm_.channelFilterHz());
         if (a == 128) wide_.setMptSyncMode((int)rxMpt_.syncMode());

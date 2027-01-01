@@ -30,6 +30,7 @@
 #include "dect2/ale/ale_rx.h"
 #include "dect2/hdr/hdr_find.h"
 #include "dect2/hdr/hdr_rx.h"
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <type_traits>
@@ -165,9 +166,12 @@ struct WideModes::Impl {
     int packetFix = 0, packetEmph = 0;                // setPacketOptions: the packet receiver's fix bits and emphasis, for every carrier receiver
     int pagerProtos = 3, pagerBauds = 7; bool pagerSelcall = false; uint32_t pagerSelStd = 0xFFFFFFFFu;   // the single receiver's settings, copied to every carrier's receiver (setPagerOptions)
     WideBank<MptReceiver, MptTelemetry>* mpt = nullptr;
+    WideBank<AleReceiver, AleTelemetry>* ale = nullptr;
+    int aleDemod = 0;
     WideBank<EdacsReceiver, EdacsTelemetry>* edacs = nullptr;
-    int dmrSlot = 0, m17Can = -1, p25Demod = 0, drmFilterHz = 0, mptSync = (int)mpt1327::SyncMode::Auto, edacsExtended = 0, edacsEsk = 0;   // the single receivers' listening settings
-    template <class Bank, class F> static void give(Bank* b, int& kept, int v, F set) {   // to the carriers there are; setup gives it to new ones
+    std::atomic<int> dmrSlot{0};   // atomic: the voice hook reads it on the thread that polls the telemetry
+    int m17Can = -1, p25Demod = 0, drmFilterHz = 0, mptSync = (int)mpt1327::SyncMode::Auto, edacsExtended = 0, edacsEsk = 0;   // the single receivers' listening settings
+    template <class Bank, class T, class F> static void give(Bank* b, T& kept, int v, F set) {   // to the carriers there are; setup gives it to new ones
         if (v == kept) return;
         kept = v;
         b->forEach(set);
@@ -367,7 +371,7 @@ struct WideModes::Impl {
         WideOps<AleReceiver, AleTelemetry> al;
         al.outRate = std::max(aleTuning().minSampleRate, 48000.0); al.occupiedHz = 6000; al.preRollSec = kPreRoll; al.pinToPrior = true;
         al.log = [this](const std::string& line) { if (log) log(line); };
-        al.setup = [this](AleReceiver& r) { commonSetup(r, log); };
+        al.setup = [this](AleReceiver& r) { commonSetup(r, log); r.setDemod(aleDemod); };
         al.bind = [](AleReceiver& r, double absHz) { r.setDialHz(absHz); };
         al.clear = [](AleReceiver& r) { r.clearResults(); };
         al.clearLists = [](AleTelemetry& t) { t.words.clear(); t.events.clear(); t.stations.clear(); };
@@ -384,7 +388,7 @@ struct WideModes::Impl {
         };
         al.info = [](const AleTelemetry& t) { return t.stations.empty() ? std::string() : t.stations.front().address; };
         al.rowState = [](const AleTelemetry& t) { return t.state == 2 ? 2 : t.state; };
-        put(50, al, &RxTelemetry::ale);
+        ale = put(50, al, &RxTelemetry::ale);
 
         // pagers: one 25 kHz channel each; the carrier is brought to 192 ksps (the receiver's own front end takes it from there). Pages come in bursts,
         // so a carrier found late gets the half second before it was found, and a carrier stays for half a minute after its last burst.
@@ -723,6 +727,7 @@ void WideModes::setDmrListenSlot(int slot) { Impl::give(p_->dmr, p_->dmrSlot, sl
 void WideModes::setM17CanFilter(int can) { Impl::give(p_->m17, p_->m17Can, can, [can](M17Receiver& r) { r.setCanFilter(can); }); }
 void WideModes::setP25Demodulator(int d) { Impl::give(p_->p25, p_->p25Demod, d, [d](P25Receiver& r) { r.setDemodulator((P25Receiver::Demod)d); }); }
 void WideModes::setDrmChannelFilterHz(int hz) { Impl::give(p_->drm, p_->drmFilterHz, hz, [hz](DrmReceiver& r) { r.setChannelFilterHz(hz); }); }
+void WideModes::setAleDemod(int d) { Impl::give(p_->ale, p_->aleDemod, d, [d](AleReceiver& r) { r.setDemod(d); }); }
 void WideModes::setMptSyncMode(int m) { Impl::give(p_->mpt, p_->mptSync, m, [m](MptReceiver& r) { r.setSyncMode((mpt1327::SyncMode)m); }); }
 void WideModes::setEdacsLayout(bool extended, int esk) {
     const auto set = [extended, esk](EdacsReceiver& r) { r.setLayout({extended, esk}); };
@@ -737,6 +742,7 @@ std::string WideModes::carrierSettings(int m, int id) const {
     case 32: p_->m17->withCarrier(id, [&](M17Receiver& r) { s = fmt("CAN %d", r.canFilter()); return true; }); break;
     case 51: p_->p25->withCarrier(id, [&](P25Receiver& r) { s = fmt("demodulator %d", (int)r.demodulator()); return true; }); break;
     case 11: p_->drm->withCarrier(id, [&](DrmReceiver& r) { s = fmt("filter %d Hz", r.channelFilterHz()); return true; }); break;
+    case 50: p_->ale->withCarrier(id, [&](AleReceiver& r) { s = fmt("demodulator %d", r.demod()); return true; }); break;
     case 128: p_->mpt->withCarrier(id, [&](MptReceiver& r) { s = fmt("framing %d", (int)r.syncMode()); return true; }); break;
     case 131: p_->edacs->withCarrier(id, [&](EdacsReceiver& r) { const auto l = r.layout(); s = fmt("extended %d", l.extended) + fmt(", mask %d", l.esk); return true; }); break;
     }
