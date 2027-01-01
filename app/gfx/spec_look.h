@@ -223,6 +223,14 @@ inline float percentile(std::vector<float> v, double p) {
     return v[k];
 }
 
+// The bins of a spectrum between u0 and u1 of its width (0..1), at least one
+inline std::vector<float> inView(const std::vector<float>& v, double u0, double u1) {
+    if (v.empty()) return {};
+    const double n = (double)v.size();
+    const size_t i0 = (size_t)std::min(n - 1, std::max(0.0, u0 * n)), i1 = (size_t)std::min(n, std::max((double)i0 + 1, std::ceil(u1 * n)));
+    return std::vector<float>(v.begin() + (long)i0, v.begin() + (long)i1);
+}
+
 // The colour range from the noise floor (a low percentile of the spectrum) and the strongest signal: lo sits below dB under the floor,
 // hi headroom dB over the top but at most maxAbove over the floor, and the range is at least minSpan.
 inline void autoRange(float floorDb, float topDb, float below, float headroom, float maxAbove, float minSpan, float& lo, float& hi) {

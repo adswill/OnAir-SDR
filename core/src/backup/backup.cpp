@@ -153,7 +153,7 @@ std::vector<PrefItem> selectPrefs(const std::vector<PrefItem>& in, Mode mode, co
 // not known at all is treated like a confirm key. Update this table when a setting is added (the test checks that every key of the
 // table is classified and that unknown keys are never silently applied).
 static const char* const kRestoreSafe[] = {
-    "ac.adv", "adslZoom", "acarsChans", "acarsThr", "acarsZoom", "adsbLat", "adsbLon", "adsbMap", "adsbSources", "adsbSpeedUnit", "adsbSrcAny", "adsbUnits",
+    "ac.adv", "specSplit", "wfxTimelapse", "wfxFrameSec", "wfxTlSec", "adslZoom", "acarsChans", "acarsThr", "acarsZoom", "adsbLat", "adsbLon", "adsbMap", "adsbSources", "adsbSpeedUnit", "adsbSrcAny", "adsbUnits",
     "adsbWinds", "adsbZoom", "aeroSat", "aeroSnrSound", "aeroZoom", "airChans", "airHang", "airHold", "airNr", "airNrStr", "airOnlyActive",
     "airScan", "airSquelch", "aisZoom", "aleListen", "antWheelMm", "ardopListen", "astroCustom", "astroDeg", "astroFft", "astroInt", "astroLine",
     "astroXVel", "astroY", "atvAspect0", "atvAspect1", "atvAspect2", "atvAspect3", "atvDeint", "audioRecFmt", "audioRecGate", "audioRecKeep", "audioRecSplit", "bleHop", "bleHopSec", "bletrkMin", "clipMinSec",
@@ -201,6 +201,7 @@ static const char* const kRestoreSafe[] = {
     "startFreqMode", "startFreqMhz", "startFamily", "startSub", "autoStartRx", "confirmExit", "sessionRestore", "specDefLo", "specDefHi", "dbKeyStep", "aclDefAgc", "aclDefSq", "aclDefSqDb", "audioDevDefault", "recNamePattern", "recSplitMb", "recMinFreeMb", "notifySystem", "notifySound", "cueLock", "cueLost", "cueFound", "cuePass", "cueVol", "notifyBanner", "notifyBannerSec", "notifyQuiet", "notifyQuietFrom", "notifyQuietTo", "settingsProfile",
 };
 static const char* const kRestoreConfirm[] = {
+    "wfxDir",   // the folder the waterfall export writes into
     "mapTileUrl",   // 4.0: where the map tiles are fetched from (a network address)
     "adsbGpsJam", "aleNets", "antAnyNet", "apiLan", "apiOn", "apiPort", "apiToken", "astroTsys", "automationAllowRun", "backup.auto", "backup.keep",
     "backup.last", "catsHubOn", "clockSyncSource", "displayServer", "feedAcarsHost", "feedAcarsPort", "feedAisHost", "feedAisPort", "feedAprsCall",

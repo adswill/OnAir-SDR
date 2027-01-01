@@ -17248,3 +17248,7 @@ IQ recording ended: the radio was restarted	IQ 录制已结束：无线电已重
 Stop the recording to change the mode.	请先停止录制再切换模式。
 No such channel in this region	此地区没有该频道
 The preset's mode could not be opened (a recording keeps the mode)	无法打开该预设的模式（录制期间不能切换模式）
+Stop adding rows: the picture stays	停止添加行：画面保持不变
+Looking back works in the flat view: turn 3D view off.	回看仅在平面视图中可用：请关闭 3D 视图。
+Hold fall (dB per second)	保持线下落（每秒 dB）
+How fast the max-hold line falls and the min-hold line rises back. 0 keeps them until reset.	最大保持线下落、最小保持线回升的速度。0 表示保持到复位。

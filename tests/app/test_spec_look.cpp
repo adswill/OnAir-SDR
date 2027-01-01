@@ -17,6 +17,9 @@ static bool near(double a, double b, double e = 1e-9) { return std::fabs(a - b) 
 
 int main() {
     using namespace slook;
+    // "Fit dB range" looks at the part in view only
+    { const std::vector<float> v = {0, 1, 2, 3, 4, 5, 6, 7};
+      check(inView(v, 0.25, 0.5) == std::vector<float>({2, 3}) && inView(v, -1, 2) == v && inView(v, 0.99, 0.99).size() == 1, "bins in view"); }
     // 1-2-5 steps
     check(near(step125(0.7), 1) && near(step125(1), 1) && near(step125(1.3), 2) && near(step125(3), 5) && near(step125(6), 10) && near(step125(0.013), 0.02), "step125");
     check(near(nextStep125(1), 2) && near(nextStep125(2), 5) && near(nextStep125(5), 10), "next step");

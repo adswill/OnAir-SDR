@@ -24,6 +24,7 @@
 #include "../state/tune_worker.h"
 #include "../state/listen_freq.h"
 #include "view_span.h"
+#include "plot_view.h"
 #include "../general/general_panels.h"
 #include "../general/general_names.h"
 #include "dect2/channels/freq_db.h"
@@ -170,8 +171,7 @@ double clickTuneMhz(const App& a, double mhz, bool snap) {
 }
 
 bool hfdigKbdSpectrumClick(App& a, double& absMhz);   // hfdig_kbd_ui.cpp
-static double gXLo = 0, gXHi = 0;   // the frequency view the spectrum and the waterfall share
-static double gPendSpanMhz = 0, gPendUntil = 0;   // a span a recalled memory asked for, put back around the tuned frequency once the radio has settled
+static plotview::View& pv() { return plotview::of(plat::gPrefRx); }   // of the receiver being drawn (gfx/plot_view.h)
 
 // ---- drag to tune (drag_tune.h): a left press tunes there and the held drag keeps tuning, snapped; Shift or Ctrl: fine steps
 static struct { int plot = -1; bool moved = false, centreDefer = false, touch = false; double lastMhz = NAN, pressMhz = NAN; ImVec2 p0; } gDT;
@@ -240,10 +240,10 @@ static void centreClick(App& a, double mhz) {   // the target style's click: the
     const double oldC = radioCenterMhz(a);
     spectrumTune(a, mhz);
     const double newC = radioCenterMhz(a);
-    if (a.centreTuning && a.tuningMode != 1 && std::fabs(newC - oldC) > 1e-9 && gXHi > gXLo) {   // the radio moved to the click: the view follows, the signal in its middle
+    if (a.centreTuning && a.tuningMode != 1 && std::fabs(newC - oldC) > 1e-9 && pv().hi > pv().lo) {   // the radio moved to the click: the view follows, the signal in its middle
         const double fs = (a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate) / 1e6;
-        const tunedrag::View v = tunedrag::centreView(gXLo, gXHi, mhz, newC - fs / 2, newC + fs / 2);
-        gXLo = v.lo; gXHi = v.hi;
+        const tunedrag::View v = tunedrag::centreView(pv().lo, pv().hi, mhz, newC - fs / 2, newC + fs / 2);
+        pv().lo = v.lo; pv().hi = v.hi;
     }
 }
 static void dragTuneActive(App& a, int plotId) {
@@ -842,27 +842,19 @@ constexpr double kFreqSpanMinMhz = 0.001;   // 1 kHz at full zoom-in
 // The spectrum and the waterfall share one frequency axis: panning or zooming either moves both, and a retune brings both back to the band.
 static void setupFreqAxis(const App& a) {
     const double fs = (a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate) / 1e6;
-    static double lastC = 0, lastFs = 0;
     const double rc = radioCenterMhz(a);   // the axis shows the radio's real centre, so a signal sits at its true frequency
-    const double bLo = rc - fs / 2, bHi = rc + fs / 2, span = gXHi - gXLo;
-    if (lastFs != fs || !(gXHi > gXLo) || (lastC != rc && span >= lastFs * 0.999)) { gXLo = bLo; gXHi = bHi; }   // a new band, or a view that showed all of the old one
-    else if (lastC != rc) {   // a retune keeps the user's zoom (#238): the same view if the channel is still in it, else the same span around the channel
-        const double chan = a.freqMhz;
-        double lo = chan >= gXLo && chan <= gXHi ? gXLo : chan - span / 2;
-        lo = std::max(bLo, std::min(lo, bHi - span));
-        gXLo = lo; gXHi = lo + span;
-    }
-    if (gPendSpanMhz > 0) {   // a memory's span: put back while the recall retunes and restarts the radio, then left to the user
-        static double appliedC = 0, appliedFs = 0;
-        if (ImGui::GetTime() > gPendUntil) { gPendSpanMhz = 0; appliedC = appliedFs = 0; }
-        else if (appliedC != rc || appliedFs != fs) {
-            const viewspan::View v = viewspan::zoomAround(listenMhz(a), std::min(fs, gPendSpanMhz), bLo, bHi);
-            gXLo = v.lo; gXHi = v.hi; appliedC = rc; appliedFs = fs;
+    const double bLo = rc - fs / 2, bHi = rc + fs / 2;
+    plotview::View& w = pv();
+    w.followBand(rc, fs, a.freqMhz);
+    if (w.pendSpan > 0) {   // a memory's span: put back while the recall retunes and restarts the radio, then left to the user
+        if (ImGui::GetTime() > w.pendUntil) { w.pendSpan = 0; w.appliedC = w.appliedFs = 0; }
+        else if (w.appliedC != rc || w.appliedFs != fs) {
+            const viewspan::View v = viewspan::zoomAround(listenMhz(a), std::min(fs, w.pendSpan), bLo, bHi);
+            w.lo = v.lo; w.hi = v.hi; w.appliedC = rc; w.appliedFs = fs;
         }
     }
-    lastC = rc; lastFs = fs;
     plt::SetupAxisLimits(plt::X1, rc - fs / 2, rc + fs / 2, plt::Cond_Once);
-    plt::SetupAxisLinks(plt::X1, &gXLo, &gXHi);
+    plt::SetupAxisLinks(plt::X1, &pv().lo, &pv().hi);
     plt::SetupAxisFormat(plt::X1, "%freq");
     plt::SetupAxisConstraints(plt::X1, rc - fs / 2, rc + fs / 2);
     plt::SetupAxisSpan(plt::X1, std::min(kFreqSpanMinMhz, fs), fs);   // the wheel stops where the zoom slider does (#425, #442)
@@ -891,16 +883,16 @@ static void clampFreqViewToBand(const App& a) {
     const double fs = sampleRateMhz(a);
     const double rc = radioCenterMhz(a);
     const double bLo = rc - fs * 0.5, bHi = rc + fs * 0.5;
-    if (!(gXHi > gXLo)) { gXLo = bLo; gXHi = bHi; return; }
-    double span = std::min(fs, gXHi - gXLo);
-    double center = (gXLo + gXHi) * 0.5;
+    if (!(pv().hi > pv().lo)) { pv().lo = bLo; pv().hi = bHi; return; }
+    double span = std::min(fs, pv().hi - pv().lo);
+    double center = (pv().lo + pv().hi) * 0.5;
     double lo = center - span * 0.5, hi = center + span * 0.5;
     if (lo < bLo) { lo = bLo; hi = lo + span; }
     if (hi > bHi) { hi = bHi; lo = hi - span; }
     if (lo < bLo) lo = bLo;
     if (hi > bHi) hi = bHi;
-    gXLo = lo;
-    gXHi = hi;
+    pv().lo = lo;
+    pv().hi = hi;
 }
 
 // The Zoom slider and the zoom keys zoom around the tuned frequency (the VFO), not the middle of the view: it stays in the middle while the
@@ -908,7 +900,7 @@ static void clampFreqViewToBand(const App& a) {
 static void zoomViewTo(App& a, double spanMhz) {
     const double fs = sampleRateMhz(a), rc = radioCenterMhz(a);
     const viewspan::View v = viewspan::zoomAround(listenMhz(a), spanMhz, rc - fs * 0.5, rc + fs * 0.5);
-    gXLo = v.lo; gXHi = v.hi;
+    pv().lo = v.lo; pv().hi = v.hi;
     clampFreqViewToBand(a);
 }
 
@@ -920,24 +912,24 @@ static void applyFreqZoomSlider(App& a, float zoom) {
 
 static void syncSpecZoomFromFreqView(App& a) {
     specFreqViewUpdate(a);
-    if (gXHi > gXLo) a.specZoom = freqZoomFromSpan(a, gXHi - gXLo);
+    if (pv().hi > pv().lo) a.specZoom = freqZoomFromSpan(a, pv().hi - pv().lo);
 }
 
 static bool gFreqZoomSliderActive = false;
 
 // Target mode: the view keeps the tuner marker in its middle. Switching to it, or tuning in it, eases the view over (a drag or a pinned view stops it).
 static void followTunerMarker(App& a) {
-    static bool lastCentre = false, follow = false; static double lastMarker = 0;
+    bool &lastCentre = pv().lastCentre, &follow = pv().follow; double& lastMarker = pv().lastMarker;
     const bool centre = a.centreTuning && a.tuningMode != 1 && !a.fmMode;
     if (centre && (!lastCentre || std::fabs(a.freqMhz - lastMarker) > 1e-9)) follow = true;
     lastCentre = centre; lastMarker = a.freqMhz;
-    if (!centre || !follow || !(gXHi > gXLo)) { if (!centre) follow = false; return; }
+    if (!centre || !follow || !(pv().hi > pv().lo)) { if (!centre) follow = false; return; }
     if (ImGui::IsMouseDown(0)) { follow = false; return; }   // the user took the view
     const double fs = sampleRateMhz(a), rc = radioCenterMhz(a);
     const double k = a.specSmoothZoom ? 1.0 - std::exp(-std::min(0.1, (double)ImGui::GetIO().DeltaTime) * 18.0) : 1.0;
     bool done = false;
-    const tunedrag::View v = tunedrag::followMarker(gXLo, gXHi, a.freqMhz, rc - fs / 2, rc + fs / 2, k, done);
-    gXLo = v.lo; gXHi = v.hi;
+    const tunedrag::View v = tunedrag::followMarker(pv().lo, pv().hi, a.freqMhz, rc - fs / 2, rc + fs / 2, k, done);
+    pv().lo = v.lo; pv().hi = v.hi;
     if (done) follow = false;
 }
 
@@ -1079,7 +1071,7 @@ static void dbRangeSliders(App& a, ImVec2 colMin, float colW, float h) {
 // The frequency zoom of the Display section: 0 the whole capture, 1 the narrowest view. The text is the span in view.
 void freqZoomSlider(App& a) {
     float zoom = a.specZoom;
-    const std::string span = plt::formatFreqUnit(std::max(0.0, gXHi - gXLo));
+    const std::string span = plt::formatFreqUnit(std::max(0.0, pv().hi - pv().lo));
     const bool changed = ImGui::SliderFloat("##specfreqzoom", &zoom, 0.f, 1.f, span.c_str(), ImGuiSliderFlags_NoRoundToFormat | ImGuiSliderFlags_NoInput);
     if (changed) a.specZoom = zoom;
     if (ImGui::IsItemActive()) gFreqZoomSliderActive = true;
@@ -1089,10 +1081,10 @@ void freqZoomSlider(App& a) {
 
 // Ctrl+PageUp / Ctrl+PageDown: the view steps up or down in frequency by its own width
 static void freqPageKeys() {
-    if (!(gXHi > gXLo)) return;
-    const double span = gXHi - gXLo;
-    if (inputmap::pressed(inputmap::Action::PageUp, true)) { gXLo += span; gXHi += span; }
-    if (inputmap::pressed(inputmap::Action::PageDown, true)) { gXLo -= span; gXHi -= span; }
+    if (!(pv().hi > pv().lo)) return;
+    const double span = pv().hi - pv().lo;
+    if (inputmap::pressed(inputmap::Action::PageUp, true)) { pv().lo += span; pv().hi += span; }
+    if (inputmap::pressed(inputmap::Action::PageDown, true)) { pv().lo -= span; pv().hi -= span; }
 }
 
 // A small button in a corner of a plot that opens a popup (body draws it). rightUsed: the width of the buttons already at the right edge.
@@ -1120,25 +1112,25 @@ static float cornerPopup(App& a, const char* label, const char* popId, ImVec2 pl
 
 void specFreqViewUpdate(const App& a) {
     const double fs = (a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate) / 1e6;
-    static double lastC = 0, lastFs = 0;
+    double &lastC = pv().updC, &lastFs = pv().updFs;
     const double rc = radioCenterMhz(a);
-    if (lastC != rc || lastFs != fs || !(gXHi > gXLo)) { const auto v = tunedrag::viewAfterRetune(gXLo, gXHi, rc, fs, gXHi > gXLo && lastFs == fs); gXLo = v.lo; gXHi = v.hi; }
+    if (lastC != rc || lastFs != fs || !(pv().hi > pv().lo)) { const auto v = tunedrag::viewAfterRetune(pv().lo, pv().hi, rc, fs, pv().hi > pv().lo && lastFs == fs); pv().lo = v.lo; pv().hi = v.hi; }
     const double bLo = rc - fs / 2, bHi = rc + fs / 2;
-    if (gXLo < bLo) { const double s = gXHi - gXLo; gXLo = bLo; gXHi = gXLo + s; }
-    if (gXHi > bHi) { const double s = gXHi - gXLo; gXHi = bHi; gXLo = gXHi - s; }
+    if (pv().lo < bLo) { const double s = pv().hi - pv().lo; pv().lo = bLo; pv().hi = pv().lo + s; }
+    if (pv().hi > bHi) { const double s = pv().hi - pv().lo; pv().hi = bHi; pv().lo = pv().hi - s; }
     lastC = rc;
     lastFs = fs;
 }
 
 void specFreqViewRequestSpan(double spanMhz) {
     if (!(spanMhz > 0) || !std::isfinite(spanMhz)) return;
-    gPendSpanMhz = spanMhz;
-    gPendUntil = ImGui::GetTime() + 3.0;
+    pv().pendSpan = spanMhz;
+    pv().pendUntil = ImGui::GetTime() + 3.0;
 }
 
 void specFreqViewGet(double& loMhz, double& hiMhz) {
-    loMhz = gXLo;
-    hiMhz = gXHi;
+    loMhz = pv().lo;
+    hiMhz = pv().hi;
 }
 
 float specCornerPopup(App& a, const char* label, const char* popId, ImVec2 plotMin, ImVec2 plotSize, float rightUsed, float reserveLeft, float dropY, bool on, const char* tip, void (*body)(App&)) {
@@ -1304,13 +1296,23 @@ static void customGradientEditor(App& a) {
     if (done) setWaterfallMap(a, Waterfall::Custom);
 }
 
+bool dbRangeDrag(const App& a, const char* id, float& lo, float& hi) {
+    const float off = a.specDbm ? dbmOffset(a) : 0.f;   // shown as the colour scale shows it, kept in dBFS
+    float l = lo + off, h = hi + off;
+    const char* fmt = a.specDbm ? "%.0f dBm" : "%.0f";
+    if (!ImGui::DragFloatRange2(id, &l, &h, 1, -160 + off, 20 + off, fmt, fmt)) return false;
+    lo = l - off; hi = h - off;
+    return true;
+}
+
 // a slider with a double click back to its default
-static bool levelSlider(const char* id, float* v, float lo, float hi, const char* fmt, float def, const char* tip, int flags = 0) {
+static bool levelSlider(App& a, const char* id, float* v, float lo, float hi, const char* fmt, float def, const char* tip, int flags = 0) {
     ImGui::SetNextItemWidth(150 * gUi);
     bool ch = ImGui::SliderFloat(id, v, lo, hi, fmt, flags | ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", tr(tip));
-        if (ImGui::IsMouseDoubleClicked(0)) { *v = def; ch = true; }
+        // let go of the slider, or it writes the value under the mouse back on the next frame; saved here, as no edit ends
+        if (ImGui::IsMouseDoubleClicked(0)) { *v = def; ch = true; ImGui::ClearActiveID(); savePrefsSoon(a); }
     }
     return ch;
 }
@@ -1325,20 +1327,20 @@ void wfDisplayPopup(App& a) {
     // the levels first: they are what is changed most
     ImGui::TextDisabled("%s", tr("Intensity (dB)"));
     ImGui::SetNextItemWidth(170 * gUi);
-    if (ImGui::DragFloatRange2("##wfdbp", &a.wf.minDb, &a.wf.maxDb, 1, -160, 20, "%.0f", "%.0f")) a.wf.autoTrack = a.specAutoDb = false;
+    if (dbRangeDrag(a, "##wfdbp", a.wf.minDb, a.wf.maxDb)) a.wf.autoTrack = a.specAutoDb = false;
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
     ImGui::SameLine(0, 6 * gUi);
     wfAutoButton(a);
     bool lv = false;
-    lv |= levelSlider(tr("Brightness"), &a.wf.brightness, -0.5f, 0.5f, "%+.2f", 0.f, tr("Moves every level up or down the colour scale (double click: 0)"));
+    lv |= levelSlider(a, tr("Brightness"), &a.wf.brightness, -0.5f, 0.5f, "%+.2f", 0.f, tr("Moves every level up or down the colour scale (double click: 0)"));
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
-    lv |= levelSlider(tr("Contrast"), &a.wf.contrast, 0.25f, 4.f, "%.2fx", 1.f, tr("Spreads the levels apart (above 1) or together (below 1) around the middle (double click: 1)"), ImGuiSliderFlags_Logarithmic);
+    lv |= levelSlider(a, tr("Contrast"), &a.wf.contrast, 0.25f, 4.f, "%.2fx", 1.f, tr("Spreads the levels apart (above 1) or together (below 1) around the middle (double click: 1)"), ImGuiSliderFlags_Logarithmic);
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
-    lv |= levelSlider(tr("Gamma"), &a.wf.gamma, 0.4f, 2.5f, "%.2f", 1.f, tr("Below 1 lifts the weak signals, above 1 darkens the noise (double click: 1)"));
+    lv |= levelSlider(a, tr("Gamma"), &a.wf.gamma, 0.4f, 2.5f, "%.2f", 1.f, tr("Below 1 lifts the weak signals, above 1 darkens the noise (double click: 1)"));
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
     {   // shown as a percentage, stored as 0..2
         float pct = a.wf.sat * 100.f;
-        if (levelSlider(tr("Colour intensity"), &pct, 0.f, 200.f, "%.0f%%", 100.f, tr("How vivid the colours are, apart from the level range: 0 is grey, 100% the map as it is, 200% twice as saturated (double click: 100%)"))) { a.wf.sat = pct / 100.f; lv = true; }
+        if (levelSlider(a, tr("Colour intensity"), &pct, 0.f, 200.f, "%.0f%%", 100.f, tr("How vivid the colours are, apart from the level range: 0 is grey, 100% the map as it is, 200% twice as saturated (double click: 100%)"))) { a.wf.sat = pct / 100.f; lv = true; }
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
     if (lv) a.wf.palette();
@@ -1354,9 +1356,9 @@ void wfDisplayPopup(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Softens the speckle of the noise: each point is averaged with its neighbours across and in time. Off by default: it also softens the weakest narrow signals."));
     if (a.wf.autoTrack) {
         const slook::LookSet& L = curLook(a);
-        if (levelSlider(tr("Auto: under the floor"), &a.wf.autoBelow, 0.f, 40.f, "%.0f dB", L.wfBelow, tr("How far under the noise floor the colours start: more lifts the noise into brighter colours (the floor is followed over about 2 s; double click: the look's value)"))) a.wf.fitRange(a.smooth, true);
+        if (levelSlider(a, tr("Auto: under the floor"), &a.wf.autoBelow, 0.f, 40.f, "%.0f dB", L.wfBelow, tr("How far under the noise floor the colours start: more lifts the noise into brighter colours (the floor is followed over about 2 s; double click: the look's value)"))) a.wf.fitRange(a.smooth, true);
         if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
-        if (levelSlider(tr("Auto: range"), &a.wf.autoSpan, 20.f, 120.f, "%.0f dB", L.wfSpan, tr("How many dB the colours span from their start: a signal this far over the start is at the hot end (double click: the look's value)"))) a.wf.fitRange(a.smooth, true);
+        if (levelSlider(a, tr("Auto: range"), &a.wf.autoSpan, 20.f, 120.f, "%.0f dB", L.wfSpan, tr("How many dB the colours span from their start: a signal this far over the start is at the hot end (double click: the look's value)"))) a.wf.fitRange(a.smooth, true);
         if (ImGui::IsItemDeactivatedAfterEdit()) savePrefs(a);
     }
     if (ImGui::Checkbox(tr("Each mode keeps its own colours"), &a.wfPerMode)) {
@@ -1421,14 +1423,17 @@ void wfDisplayPopup(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The waterfall's time scale shows the time of day of each row instead of seconds ago"));
     ImGui::Separator();
     if (ImGui::Checkbox(tr("Pause"), &a.wf.paused)) { if (!a.wf.paused) a.wf.nextRowT = 0; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stop adding rows: the picture stays, and drag or the wheel on the waterfall scroll and zoom back through it"));
+    const bool flat = !a.wf.s3d.on;   // the 3D view has no looking back
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", flat ? tr("Stop adding rows: the picture stays, and drag or the wheel on the waterfall scroll and zoom back through it")
+                                                            : tr("Stop adding rows: the picture stays"));
     if (a.wf.back) { if (ImGui::Button(tr("Live##wfback"))) a.wf.goLive(); }
     else {
-        ImGui::BeginDisabled(!a.wf.hist.on() || a.wf.rows == 0);
+        ImGui::BeginDisabled(!flat || !a.wf.hist.on() || a.wf.rows == 0);
         if (ImGui::Button(tr("Look back"))) wfLookBack(a);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", tr("Stop the picture and scroll through minutes and hours of the waterfall (Shift and the wheel do the same). New rows are still recorded. The memory for it: Settings > Display > Waterfall history."));
+            ImGui::SetTooltip("%s", flat ? tr("Stop the picture and scroll through minutes and hours of the waterfall (Shift and the wheel do the same). New rows are still recorded. The memory for it: Settings > Display > Waterfall history.")
+                                         : tr("Looking back works in the flat view: turn 3D view off."));
     }
     wfExportPopup(a);
 }
@@ -1474,12 +1479,13 @@ void specDisplayPopup(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("A line at the noise floor of the view (the 20th percentile of the trace) with its level"));
     ImGui::SameLine(0, 8 * gUi);
     if (ImGui::SmallButton(tr("Fit dB range"))) {   // one go: the range from the noise floor to the strongest signal in view
-        std::vector<float> v(a.smooth);
-        if (v.size() > 16) {
+        if (a.smooth.size() > 16) {
+            const double fs = sampleRateMhz(a), left = radioCenterMhz(a) - fs / 2;
+            const std::vector<float> v = pv().hi > pv().lo ? slook::inView(a.smooth, (pv().lo - left) / fs, (pv().hi - left) / fs) : a.smooth;
             const float fl = slook::percentile(v, 0.2), top = *std::max_element(v.begin(), v.end());
             float lo = 0, hi = 0;
             slook::autoRange(fl, top, 12.f, 10.f, 100.f, 30.f, lo, hi);
-            a.yMin = lo; a.yMax = hi; save = true;
+            setLinkedDbRange(a, lo, hi); save = true;   // by hand now: the automatic range would move it again
         }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Set the dB range once: 12 dB under the noise floor to 10 dB over the strongest signal (the sliders on the right set it by hand)"));
@@ -1509,7 +1515,9 @@ void specDisplayPopup(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The unaveraged spectrum, faint, under the averaged line"));
     }
     if (ImGui::Checkbox(tr("Max hold"), &a.peakHold)) save = true;
-    if (a.peakHold) {
+    if (ImGui::Checkbox(tr("Min hold"), &a.minHold)) { a.minPk.clear(); save = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The lowest level of each bin: the noise floor under the signals (it rises back at the max-hold fall rate)"));
+    if (a.peakHold || a.minHold) {   // the fall rate and Reset work on both lines
         ImGui::SameLine(0, 8 * gUi);
         ImGui::SetNextItemWidth(110 * gUi);
         ImGui::SliderFloat("##hd", &a.holdDecay, 0.f, 30.f, a.holdDecay <= 0.01f ? tr("holds") : "%.1f dB/s", ImGuiSliderFlags_AlwaysClamp);
@@ -1517,10 +1525,6 @@ void specDisplayPopup(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How fast the max-hold line falls; 0: it stays until reset"));
         ImGui::SameLine(0, 8 * gUi);
         if (ImGui::SmallButton(tr("Reset"))) { a.peak = a.smooth; a.minPk.clear(); a.zd.peak = a.zd.smooth; }
-    }
-    if (ImGui::Checkbox(tr("Min hold"), &a.minHold)) { a.minPk.clear(); save = true; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The lowest level of each bin: the noise floor under the signals (it rises back at the max-hold fall rate)"));
-    if (a.peakHold || a.minHold) {
         ImGui::SameLine(0, 8 * gUi);
         ImGui::SetNextItemWidth(130 * gUi);
         const char* cur = a.holdColor < 0 ? tr("Grey") : tr(cmap::kTracePresets[a.holdColor].name);
@@ -1910,25 +1914,23 @@ static void specLookTip(const App& a, double mhz, double db, bool dbm, ImVec2 po
 // ---- View > Controls: the wheel and the extra key actions over the spectrum and waterfall (ui/input_map.h) ----
 static bool mouseOnScaleBar();   // the colour scale of the waterfall has its own wheel (wfScaleBarInput)
 static struct { std::string text; double until = 0; } gToast;   // a short note in the corner (the tuning step)
-static double gWfScrollLo = 0, gWfScrollHi = 0; static bool gWfScrollPending = false;   // the time view the wheel asks for (paused waterfall, or looking back)
-static double gWfFrac = 0;   // how far the live picture had slid when it was last drawn
 
 // Look back through the long history (gfx/wf_history.h): the picture stops as it stands. False when nothing is kept.
 static bool wfLookBack(App& a) {
     if (a.wf.back) return true;
-    if (!a.wf.lookBack(gWfFrac)) return false;
-    if (!(gWfScrollHi > gWfScrollLo)) { gWfScrollLo = -a.wf.shownRows(); gWfScrollHi = 0; }
-    gWfScrollPending = true;
+    if (!a.wf.lookBack(pv().wfFrac)) return false;
+    if (!(pv().wfHi > pv().wfLo)) { pv().wfLo = -a.wf.shownRows(); pv().wfHi = 0; }
+    pv().wfPending = true;
     return true;
 }
 // The time view moved by d rows (up: older), inside what is kept. Past the newest row the look back ends.
 static void wfScrollBy(App& a, double d, bool mayEnd) {
     const double oldest = a.wf.back ? a.wf.backOldest() : -Waterfall::H, newest = a.wf.back ? a.wf.backNewest() : 0;
-    double lo = gWfScrollHi > gWfScrollLo ? gWfScrollLo : -a.wf.shownRows(), hi = gWfScrollHi > gWfScrollLo ? gWfScrollHi : 0;
+    double lo = pv().wfHi > pv().wfLo ? pv().wfLo : -a.wf.shownRows(), hi = pv().wfHi > pv().wfLo ? pv().wfHi : 0;
     lo -= d; hi -= d;
     if (hi > newest) { if (a.wf.back && mayEnd) { a.wf.goLive(); return; } lo -= hi - newest; hi = newest; }
     if (lo < oldest) { hi += oldest - lo; lo = oldest; }
-    gWfScrollLo = lo; gWfScrollHi = hi; gWfScrollPending = true;
+    pv().wfLo = lo; pv().wfHi = hi; pv().wfPending = true;
 }
 
 // The tuning step in Hz: the setting, or the mode's own
@@ -2003,9 +2005,9 @@ static void wheelPolicy(App& a, inputmap::Area area, ImVec2 size) {
             break;
         }
         case Wheel::PanFreq:
-            if (gXHi > gXLo) {
-                const double d = (gXHi - gXLo) * 0.1 * wheel;
-                gXLo += d; gXHi += d;
+            if (pv().hi > pv().lo) {
+                const double d = (pv().hi - pv().lo) * 0.1 * wheel;
+                pv().lo += d; pv().hi += d;
                 clampFreqViewToBand(a);
             }
             break;
@@ -2013,7 +2015,7 @@ static void wheelPolicy(App& a, inputmap::Area area, ImVec2 size) {
             if (area == inputmap::Area::Waterfall) {
                 if (a.wf.hist.on()) { if (!a.wf.back && (wheel < 0 || !wfLookBack(a))) break; }   // the long history: rows are still written
                 else if (!a.wf.paused) { a.wf.paused = true; toast(tr("Waterfall paused: scroll back through the rows")); }
-                wfScrollBy(a, (gWfScrollHi > gWfScrollLo ? gWfScrollHi - gWfScrollLo : Waterfall::H) * 0.12 * wheel, true);   // wheel up: look back (older rows are further down)
+                wfScrollBy(a, (pv().wfHi > pv().wfLo ? pv().wfHi - pv().wfLo : Waterfall::H) * 0.12 * wheel, true);   // wheel up: look back (older rows are further down)
             }
             break;
         default: break;
@@ -2045,14 +2047,14 @@ static void extraInputActions(App& a, bool hov) {
     if (pressed(Action::StepPrev)) { st.stepHz = stepShift(st.stepHz, -1); save(); toast(std::string(tr("Tuning step")) + ": " + stepText(st.stepHz)); }
     }
     if (hov) {
-        if (gXHi > gXLo) {
-            const double sp = gXHi - gXLo;
+        if (pv().hi > pv().lo) {
+            const double sp = pv().hi - pv().lo;
             if (pressed(Action::ZoomIn, true)) zoomViewTo(a, sp * 0.8);    // around the tuned frequency (view_span.h)
             if (pressed(Action::ZoomOut, true)) zoomViewTo(a, sp * 1.25);
-            if (pressed(Action::PanLeft, true)) { gXLo -= sp * 0.25; gXHi -= sp * 0.25; clampFreqViewToBand(a); }
-            if (pressed(Action::PanRight, true)) { gXLo += sp * 0.25; gXHi += sp * 0.25; clampFreqViewToBand(a); }
+            if (pressed(Action::PanLeft, true)) { pv().lo -= sp * 0.25; pv().hi -= sp * 0.25; clampFreqViewToBand(a); }
+            if (pressed(Action::PanRight, true)) { pv().lo += sp * 0.25; pv().hi += sp * 0.25; clampFreqViewToBand(a); }
         }
-        if (pressed(Action::ZoomReset)) { const double fs = sampleRateMhz(a), rc = radioCenterMhz(a); gXLo = rc - fs / 2; gXHi = rc + fs / 2; }
+        if (pressed(Action::ZoomReset)) { const double fs = sampleRateMhz(a), rc = radioCenterMhz(a); pv().lo = rc - fs / 2; pv().hi = rc + fs / 2; }
         if (pressed(Action::WfPause)) a.wf.paused = !a.wf.paused;
     }
 }
@@ -2113,7 +2115,7 @@ static void spectrumPlot(App& a, ImVec2 size, int extraFlags) {
     const slook::LookSet& L = curLook(a);
     plt::SetNextPlotLook(plotLook(a, true));
     wheelPolicy(a, inputmap::Area::Spectrum, size);
-    if (a.specWheelAction == 0 && isGeneralFamily(a.family)) generalVfoWheel(a, ImGui::GetCursorScreenPos(), size, gXLo, gXHi);   // default: wheel over VFO tunes
+    if (a.specWheelAction == 0 && isGeneralFamily(a.family)) generalVfoWheel(a, ImGui::GetCursorScreenPos(), size, pv().lo, pv().hi);   // default: wheel over VFO tunes
     plt::SetNextZoomMarker(a.freqMhz, 10 * gUi);
     plt::SetNextDragTune(specDragTunes(a), std::round(ImGui::GetFontSize() * 1.5f));   // the frequency labels along the bottom edge are the scale that pans
     if (plt::BeginPlot("##spec", size, plt::Flags_NoLegend | plt::Flags_NoTitle | plt::Flags_Overlay | plt::Flags_NoDoubleReset | (a.specSmoothZoom ? plt::Flags_SmoothZoom : 0) | extraFlags | (((isGeneralFamily(a.family) && generalDragging(0)) || bandEdgeDragging(0) || fileBoxDragging(0)) ? plt::Flags_NoPan : 0) | (a.identifyTool ? plt::Flags_NoPan : 0) | (ImGui::GetIO().KeyShift ? plt::Flags_NoDrag : 0))) {
@@ -2123,8 +2125,10 @@ static void spectrumPlot(App& a, ImVec2 size, int extraFlags) {
         setupMainBandDrag(a);
         // The dB range follows the spectrum dB fields and the keys: a change there sets the axis at once (the plot otherwise keeps the
         // range the mouse dragged or zoomed to, and that range is written back into the fields, so the two never disagree) (#91)
-        static float setMin = 1, setMax = 0;
-        const bool rangeEdited = a.yMin != setMin || a.yMax != setMax;
+        float &setMin = pv().setMin, &setMax = pv().setMax;
+        // not drawn last frame: the plot may still hold another receiver's range
+        const bool rangeEdited = a.yMin != setMin || a.yMax != setMax || pv().specFrame < ImGui::GetFrameCount() - 1;
+        pv().specFrame = ImGui::GetFrameCount();
         plt::SetupAxisLimits(plt::Y1, a.yMin, a.yMax, rangeEdited ? plt::Cond_Always : plt::Cond_Once);
         if (rangeEdited) { setMin = a.yMin; setMax = a.yMax; }
         plt::SetupAxisConstraints(plt::Y1, kDbAbsLo, kDbAbsHi);   // the wheel stops at the range of the dB sliders, however far it turns (#425, #442)
@@ -2360,7 +2364,7 @@ static void spectrumPlot(App& a, ImVec2 size, int extraFlags) {
         ImGui::Separator();
         {   // the marker layer
             std::vector<double> m = markers(a);
-            const double perPx = (gXHi - gXLo) / std::max(1.0, (double)ImGui::GetMainViewport()->Size.x);
+            const double perPx = (pv().hi - pv().lo) / std::max(1.0, (double)ImGui::GetMainViewport()->Size.x);
             const int nearIdx = specaxis::markerNear(m, ctxMhz, perPx * 8 * gUi);
             if (ImGui::MenuItem(tr("Add a marker here"), nullptr, false, (int)m.size() < specaxis::kMaxMarkers)) { m.push_back(ctxMhz); a.specMarkers = specaxis::markersText(m); savePrefs(a); }
             if (nearIdx >= 0 && ImGui::MenuItem(tr("Remove this marker"))) { m.erase(m.begin() + nearIdx); a.specMarkers = specaxis::markersText(m); savePrefs(a); }
@@ -2432,7 +2436,7 @@ static void wfScaleBarInput(App& a) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
         const float wh = ImGui::GetIO().MouseWheel;
         if (wh != 0) { a.wf.autoTrack = a.specAutoDb = false; const float c = (a.wf.minDb + a.wf.maxDb) / 2, ns = std::max(10.f, std::min(150.f, span * (wh > 0 ? 0.9f : 1.1f))); a.wf.minDb = c - ns / 2; a.wf.maxDb = c + ns / 2; ImGui::GetIO().MouseWheel = 0; }
-        if (ImGui::IsMouseDoubleClicked(0)) { a.wf.autoTrack = true; a.wf.fitRange(a.smooth, true); }
+        if (ImGui::IsMouseDoubleClicked(0)) { a.wf.autoTrack = a.specAutoDb = true; a.wf.fitRange(a.smooth, true); ImGui::ClearActiveID(); savePrefs(a); }   // both, as the Auto button
         ImGui::SetTooltip("%s", a.wf.autoTrack ? tr("Waterfall colour range (automatic, on the noise floor). Drag to move it, scroll to widen or narrow it.")
                                                : tr("Waterfall colour range. Drag to move it, scroll to widen or narrow it, double click for automatic."));
     }
@@ -2464,9 +2468,9 @@ static void wfBackImage(App& a, const plt::Rect& vis, double pxH, int texW, int 
 static void wfBackTicks(const App& a, float height) {
     static std::vector<double> pos; static std::vector<std::string> lab; static std::vector<const char*> cstr;
     pos.clear(); lab.clear(); cstr.clear();
-    const double half = (gWfScrollHi - gWfScrollLo) / 2;   // from the view of the last frame, with room for a scroll
+    const double half = (pv().wfHi - pv().wfLo) / 2;   // from the view of the last frame, with room for a scroll
     const int want = std::max(4, (int)(2 * height / (ImGui::GetTextLineHeight() * 3)));
-    for (const auto& [row, t] : wfhist::timeTicks(a.wf.hist, gWfScrollLo - half + a.wf.backY0, gWfScrollHi + half + a.wf.backY0, want)) {
+    for (const auto& [row, t] : wfhist::timeTicks(a.wf.hist, pv().wfLo - half + a.wf.backY0, pv().wfHi + half + a.wf.backY0, want)) {
         const time_t tt = (time_t)std::llround(t);
         struct tm tmv {};
 #ifdef _WIN32
@@ -2484,19 +2488,19 @@ static void wfBackTicks(const App& a, float height) {
 static void wfBackControls(App& a, ImVec2 plotMin, ImVec2 plotSize, float rightUsed) {
     if (!a.wf.back) return;
     const ImVec2 keep = ImGui::GetCursorScreenPos();
-    const double oldest = a.wf.backOldest(), total = a.wf.backNewest() - oldest, span = std::min(total, gWfScrollHi - gWfScrollLo);
+    const double oldest = a.wf.backOldest(), total = a.wf.backNewest() - oldest, span = std::min(total, pv().wfHi - pv().wfLo);
     const float h = plotSize.y;
     if (total > 0 && span > 0 && h > 40 * gUi) {
         const float len = std::max(16 * gUi, (float)(span / total) * h), room = std::max(1.f, h - len);
         const double free = std::max(1e-9, total - span);
-        const float y = plotMin.y + (float)std::clamp((a.wf.backNewest() - gWfScrollHi) / free, 0.0, 1.0) * room;
+        const float y = plotMin.y + (float)std::clamp((a.wf.backNewest() - pv().wfHi) / free, 0.0, 1.0) * room;
         static float grab = 0;
         ImGui::SetCursorScreenPos(plotMin);
         ImGui::InvisibleButton("##wfpos", ImVec2(8 * gUi, h));
         const bool on = ImGui::IsItemHovered() || ImGui::IsItemActive();
         const float my = ImGui::GetIO().MousePos.y;
         if (ImGui::IsItemActivated()) grab = my >= y && my <= y + len ? my - y : len / 2;
-        if (ImGui::IsItemActive()) wfScrollBy(a, gWfScrollHi - (a.wf.backNewest() - std::clamp((my - grab - plotMin.y) / room, 0.f, 1.f) * free), false);
+        if (ImGui::IsItemActive()) wfScrollBy(a, pv().wfHi - (a.wf.backNewest() - std::clamp((my - grab - plotMin.y) / room, 0.f, 1.f) * free), false);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(plotMin, ImVec2(plotMin.x + 3 * gUi, plotMin.y + h), IM_COL32(5, 6, 8, 150));
         dl->AddRectFilled(ImVec2(plotMin.x, y), ImVec2(plotMin.x + 3 * gUi, y + len), on ? IM_COL32(235, 238, 242, 255) : IM_COL32(170, 175, 182, 230));
@@ -2518,7 +2522,7 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
     // The time scale is worked out once and kept until the plot changes size (or the first real measure of the row time is in),
     // so the labels never move while the picture scrolls under them.
     struct Scale { ImVec2 avail{-1, -1}; bool measured = false, clock = false; double dt = 0; long long clockSec = 0; std::vector<double> pos; std::vector<std::string> lab; std::vector<const char*> cstr; };
-    static Scale sc;
+    Scale& sc = perReceiver<Scale, 4>(a.rxId);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const bool measured = a.wf.timeKnown();
     // clock labels (#237): the positions stay, the texts are the time of day of those rows, made again when the newest row moves on a second
@@ -2554,7 +2558,7 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
     const bool look = lookOn(a);
     plt::SetNextPlotLook(plotLook(a, false));
     wheelPolicy(a, inputmap::Area::Waterfall, size);
-    if (a.specWheelAction == 0 && isGeneralFamily(a.family)) generalVfoWheel(a, ImGui::GetCursorScreenPos(), size, gXLo, gXHi);
+    if (a.specWheelAction == 0 && isGeneralFamily(a.family)) generalVfoWheel(a, ImGui::GetCursorScreenPos(), size, pv().lo, pv().hi);
     const int covered = a.wf.viewImg && a.wf.view.cols > 0 && a.wf.rows > 0 && !a.wf.back ? plt::Flags_NoBackground : 0;   // the picture hides it
     plt::SetNextZoomMarker(a.freqMhz, 10 * gUi);
     plt::SetNextDragTune(specDragTunes(a), 0);   // no frequency labels of its own: right or middle drag pans
@@ -2571,11 +2575,13 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
         // Paused, the view is free to scroll and zoom back through the rows (but not past the oldest or the newest), with ordinary tick labels.
         // Looking back it is the same with the rows of the long history, down to the oldest one kept.
         const bool still = a.wf.paused || a.wf.back;
-        static bool wasBack = false;
-        if (wasBack && !a.wf.back) { gWfScrollLo = -a.wf.shownRows(); gWfScrollHi = 0; gWfScrollPending = a.wf.paused; }   // live again (or the paused picture from its top)
+        bool& wasBack = pv().wasBack;
+        if (pv().wfFrame < ImGui::GetFrameCount() - 1 && still && pv().wfHi > pv().wfLo) pv().wfPending = true;   // back from another receiver: its own place
+        pv().wfFrame = ImGui::GetFrameCount();
+        if (wasBack && !a.wf.back) { pv().wfLo = -a.wf.shownRows(); pv().wfHi = 0; pv().wfPending = a.wf.paused; }   // live again (or the paused picture from its top)
         wasBack = a.wf.back;
         const double yOld = a.wf.back ? a.wf.backOldest() : -H, yNew = a.wf.back ? a.wf.backNewest() : 0;
-        if (gWfScrollPending && still) { plt::SetupAxisLimits(plt::Y1, gWfScrollLo, gWfScrollHi, plt::Cond_Always); gWfScrollPending = false; }   // the wheel scrolled the rows (View > Controls)
+        if (pv().wfPending && still) { plt::SetupAxisLimits(plt::Y1, pv().wfLo, pv().wfHi, plt::Cond_Always); pv().wfPending = false; }   // the wheel scrolled the rows (View > Controls)
         else plt::SetupAxisLimits(plt::Y1, -a.wf.shownRows(), 0, still ? plt::Cond_Once : plt::Cond_Always);
         if (still) { plt::SetupAxisConstraints(plt::Y1, yOld, yNew); plt::SetupAxisSpan(plt::Y1, std::min(8.0, (double)H), yNew - yOld); }   // at least a few rows stay in view
         plt::SetupAxisUnit(plt::Y1, sc.dt);
@@ -2584,14 +2590,14 @@ static void waterfallPlot(App& a, ImVec2 size, int extraFlags, bool movingView) 
         // rows arrive at the engine's ~30 Hz, the screen draws faster: slide down by the part of a row that is due since the last one,
         // so the picture moves at an even speed instead of jumping a row at a time (wf_scroll.h: also when the rows come unevenly)
         const double frac = a.wf.slidNow(glfwGetTime());
-        gWfFrac = frac;
+        pv().wfFrac = frac;
         const double slide = a.wf.slide(frac);   // looking back: the picture stands still while new rows come in above it
         // Drawn from the history made to the size of the plot (wf_view.h): the visible columns onto the pixel columns, the rows in groups
         // at least a pixel tall, so nothing is skipped by the texture sampling and the picture does not blink as it slides.
         const ImVec2 psz = plt::GetPlotSize();   // first: it finishes the setup, after which the limits are this frame's
         const plt::Rect vis = plt::GetPlotLimits();
         const ImVec2 fbs = ImGui::GetIO().DisplayFramebufferScale;
-        if (still) { gWfScrollLo = vis.Y.Min; gWfScrollHi = vis.Y.Max; } else { gWfScrollLo = gWfScrollHi = 0; }
+        if (still) { pv().wfLo = vis.Y.Min; pv().wfHi = vis.Y.Max; } else { pv().wfLo = pv().wfHi = 0; }
         // the history (8192 or finer) and the view texture (at most a pixel a column; no wider than the GPU takes: 4096 on a Pi, #284)
         const int W = a.wf.cols, texW = gGfx ? std::min(Waterfall::W, gGfx->maxImageSize()) : Waterfall::W;
         int c0 = 0, c1 = W;
@@ -2683,13 +2689,14 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
         hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
         if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
         if (ImGui::IsItemActive()) frac = plotsplit::safeFrac(plotsplit::safeFrac(frac) + ImGui::GetIO().MouseDelta.y / std::max(1.f, h));
+        if (ImGui::IsItemDeactivated() && &frac == &specWaterfallSplit()) savePrefs(a);
         ImGui::SetCursorScreenPos(p);
     }
     freqPageKeys();
     extraInputActions(a, ImGui::IsMouseHoveringRect(p, ImVec2(p.x + w, p.y + h), false) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem));
     specFreqZoomBeforePlots(a);
     {   // the ranges are kept when the mouse has let go of them (a drag or a wheel zoom changes them all the time)
-        static float sMin = 1e9f, sMax = 1e9f, wMin = 1e9f, wMax = 1e9f; static double sT = 0;
+        float &sMin = pv().sMin, &sMax = pv().sMax, &wMin = pv().wMin, &wMax = pv().wMax; double& sT = pv().savedAt;
         if (sMin == 1e9f) { sMin = a.yMin; sMax = a.yMax; wMin = a.wf.minDb; wMax = a.wf.maxDb; }
         const bool wfMoved = !a.wf.autoTrack && (a.wf.minDb != wMin || a.wf.maxDb != wMax);
         if ((a.yMin != sMin || a.yMax != sMax || wfMoved) && !ImGui::IsMouseDown(0) && glfwGetTime() - sT > 1.0) {
@@ -2737,7 +2744,7 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
     if (isGeneralFamily(a.family)) generalVfoMenu(a);   // a right click on the VFO band: the demodulators and the filter presets
     {   // the part of the band in view: the auto ranges follow its noise floor (a zoom onto a crowded part keeps its own floor dark)
         const double fsM = sampleRateMhz(a), lo = radioCenterMhz(a) - fsM / 2;
-        if (fsM > 0 && gXHi > gXLo) { a.wf.viewU0 = (gXLo - lo) / fsM; a.wf.viewU1 = (gXHi - lo) / fsM; }
+        if (fsM > 0 && pv().hi > pv().lo) { a.wf.viewU0 = (pv().lo - lo) / fsM; a.wf.viewU1 = (pv().hi - lo) / fsM; }
     }
     ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x, y), ImVec2(p.x + w, y), hot ? IM_COL32(200, 200, 200, 160) : IM_COL32(110, 110, 110, 110), hot ? 2.f : 1.f);
     if (sliderCol > 0) dbRangeSliders(a, ImVec2(p.x + w, p.y + stripH), sliderCol, std::max(40.f, h - stripH));
@@ -2754,8 +2761,8 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
         const ImGuiKey kCtrlMod = ImGuiMod_Ctrl;
 #endif
         const ImVec2 mid(p.x + w * 0.5f, p.y + hs * 0.5f);
-        auto snap = [&] { f0 = a.freqMhz; lo0 = gXLo; hi0 = gXHi; y0 = a.yMin; y1 = a.yMax; };
-        auto report = [&](const char* what) { fprintf(stderr, "wheeltest %s: freq %+.4f MHz, view span x%.3f, centre %+.4f MHz, dB range %+.1f / %+.1f\n", what, a.freqMhz - f0, (gXHi - gXLo) / std::max(1e-9, hi0 - lo0), (gXLo + gXHi) / 2 - (lo0 + hi0) / 2, a.yMin - y0, a.yMax - y1); };
+        auto snap = [&] { f0 = a.freqMhz; lo0 = pv().lo; hi0 = pv().hi; y0 = a.yMin; y1 = a.yMax; };
+        auto report = [&](const char* what) { fprintf(stderr, "wheeltest %s: freq %+.4f MHz, view span x%.3f, centre %+.4f MHz, dB range %+.1f / %+.1f\n", what, a.freqMhz - f0, (pv().hi - pv().lo) / std::max(1e-9, hi0 - lo0), (pv().lo + pv().hi) / 2 - (lo0 + hi0) / 2, a.yMin - y0, a.yMax - y1); };
         fr++;
         if (fr == 30) { io.AddMousePosEvent(mid.x, mid.y); snap(); }
         if (fr == 40 || fr == 42 || fr == 44) io.AddMouseWheelEvent(0, 1.f);
@@ -2875,7 +2882,7 @@ int dragTuneSelfTest(App& a) {
     static double lo0 = 0, hi0 = 0, f0 = 0, fPress = 0;
     ImGuiIO& io = ImGui::GetIO();
     auto check = [&](bool ok, const char* what) { printf("%s: %s\n", ok ? "ok" : "FAIL", what); if (!ok) fails++; };
-    auto span = [] { return gXHi - gXLo; };
+    auto span = [] { return pv().hi - pv().lo; };
     t++;
     if (phase == 0) {   // a pager receiver at 150 MHz, drag to tune on, the plain click style; the view zoomed to a quarter of the band
         const ModeDef* pager = nullptr;
@@ -2890,9 +2897,9 @@ int dragTuneSelfTest(App& a) {
     }
     const bool drawn = gSpecRect.frame >= ImGui::GetFrameCount() - 2 && gSpecRect.sz.x > 100 && gSpecRect.sz.y > 60;
     if (phase == 1) {
-        if (drawn && gXHi > gXLo && t > 20) {
-            const double c = (gXLo + gXHi) / 2, s = span() / 4;
-            gXLo = c - s / 2; gXHi = c + s / 2;
+        if (drawn && pv().hi > pv().lo && t > 20) {
+            const double c = (pv().lo + pv().hi) / 2, s = span() / 4;
+            pv().lo = c - s / 2; pv().hi = c + s / 2;
             phase = 2; t = 0; gi = 0;
         } else if (t > 600) { printf("SKIP: the spectrum is not on screen in this layout\n"); return 0; }
         return -1;
@@ -2918,7 +2925,7 @@ int dragTuneSelfTest(App& a) {
         if (gWaterfallRect.frame >= ImGui::GetFrameCount() - 2 && gWaterfallRect.sz.y > 60) {
             if (t == 1) {
                 wheelAction = a.specWheelAction; a.specWheelAction = 2;
-                lo0 = gXLo; hi0 = gXHi; f0 = a.freqMhz;
+                lo0 = pv().lo; hi0 = pv().hi; f0 = a.freqMhz;
                 io.AddMousePosEvent(gWaterfallRect.mn.x + gWaterfallRect.sz.x * 0.5f,
                                     gWaterfallRect.mn.y + gWaterfallRect.sz.y * 0.5f);
             }
@@ -2959,7 +2966,7 @@ int dragTuneSelfTest(App& a) {
     };
     auto py = [&](float fy) { return gSpecRect.mn.y + (fy < 0 ? scaleFy : fy) * gSpecRect.sz.y; };
     const int moveFrames = 12;
-    if (t == 1) { lo0 = gXLo; hi0 = gXHi; f0 = a.freqMhz; io.AddMousePosEvent(px(g.fx0), py(g.fy0)); return -1; }
+    if (t == 1) { lo0 = pv().lo; hi0 = pv().hi; f0 = a.freqMhz; io.AddMousePosEvent(px(g.fx0), py(g.fy0)); return -1; }
     if (t == 2) { io.AddMouseButtonEvent(g.button, true); return -1; }
     if (t == 5) fPress = a.freqMhz;
     if (t >= 4 && t < 4 + moveFrames) {
@@ -2974,8 +2981,8 @@ int dragTuneSelfTest(App& a) {
     const double s0 = hi0 - lo0, hzPerPx = s0 * 1e6 / gSpecRect.sz.x;
     const double coarse = dragtune::dragStepHz(0, 1000, hzPerPx, false) / 1e6, fine = dragtune::dragStepHz(0, 1000, hzPerPx, true) / 1e6;
     const double want0 = lo0 + g.fx0 * s0, want1 = lo0 + g.fx1 * s0;
-    const bool viewStill = std::fabs(gXLo - lo0) < s0 * 1e-6 && std::fabs(gXHi - hi0) < s0 * 1e-6;
-    const bool viewPanned = std::fabs((gXLo - lo0) - (g.fx0 - g.fx1) * s0) < s0 * 0.03;   // dragged left by a fifth: the view went up by a fifth
+    const bool viewStill = std::fabs(pv().lo - lo0) < s0 * 1e-6 && std::fabs(pv().hi - hi0) < s0 * 1e-6;
+    const bool viewPanned = std::fabs((pv().lo - lo0) - (g.fx0 - g.fx1) * s0) < s0 * 0.03;   // dragged left by a fifth: the view went up by a fifth
     char b[200];
     const int failsBefore = fails;
     switch (gi) {
@@ -3004,7 +3011,7 @@ int dragTuneSelfTest(App& a) {
         const ImGuiContext& gc = *ImGui::GetCurrentContext();
         printf("  state: down %d%d%d, popup %d, hovered window '%s', active id %u, view %.6f..%.6f (was %.6f..%.6f), mouse %.0f,%.0f, spectrum %.0f,%.0f %.0fx%.0f\n",
                io.MouseDown[0], io.MouseDown[1], io.MouseDown[2], ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel),
-               gc.HoveredWindow ? gc.HoveredWindow->Name : "-", (unsigned)gc.ActiveId, gXLo, gXHi, lo0, hi0, io.MousePos.x, io.MousePos.y,
+               gc.HoveredWindow ? gc.HoveredWindow->Name : "-", (unsigned)gc.ActiveId, pv().lo, pv().hi, lo0, hi0, io.MousePos.x, io.MousePos.y,
                gSpecRect.mn.x, gSpecRect.mn.y, gSpecRect.sz.x, gSpecRect.sz.y);
     }
     gi++; t = 0;
@@ -3025,7 +3032,7 @@ void plotInfoLine(App& a, float foldW) {
     char t[4][64] = {};
     const double fsM = sampleRateMhz(a), lo = radioCenterMhz(a) - fsM / 2;
     const std::vector<float>& db = a.spec.dbfs;
-    const double span = gXHi > gXLo ? gXHi - gXLo : fsM;
+    const double span = pv().hi > pv().lo ? pv().hi - pv().lo : fsM;
     if (span >= 1) snprintf(t[0], sizeof t[0], "span %.3f MHz", span); else snprintf(t[0], sizeof t[0], "span %.2f kHz", span * 1e3);
     if (fsM > 0 && !db.empty()) {
         const double hz = fsM * 1e6 / (double)db.size();
@@ -3035,7 +3042,7 @@ void plotInfoLine(App& a, float foldW) {
         if (owner != &a || ImGui::GetTime() - at > 0.25) {
             owner = &a; at = ImGui::GetTime();
             const double n = (double)db.size();
-            const size_t i0 = (size_t)std::clamp((gXLo - lo) / fsM * n, 0.0, n - 1), i1 = (size_t)std::clamp((gXHi - lo) / fsM * n, (double)i0 + 1, n);
+            const size_t i0 = (size_t)std::clamp((pv().lo - lo) / fsM * n, 0.0, n - 1), i1 = (size_t)std::clamp((pv().hi - lo) / fsM * n, (double)i0 + 1, n);
             const size_t best = (size_t)(std::max_element(db.begin() + (long)i0, db.begin() + (long)i1) - db.begin());
             peakDb = db[best]; peakMhz = lo + ((double)best + 0.5) / n * fsM;
         }
@@ -3043,7 +3050,7 @@ void plotInfoLine(App& a, float foldW) {
         const ImVec2 m = ImGui::GetIO().MousePos;   // the plots fill the pane under this line
         const float plotW = w;
         if (span > 0 && plotW > 60 && m.x >= p.x && m.x < p.x + plotW && m.y > p.y + h && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
-            const double f = gXLo + (m.x - p.x) / plotW * span;
+            const double f = pv().lo + (m.x - p.x) / plotW * span;
             const long i = (long)std::floor((f - lo) / fsM * (double)db.size());
             if (i >= 0 && i < (long)db.size()) snprintf(t[3], sizeof t[3], "cursor %.4f MHz %.1f dBFS", f, db[(size_t)i]);
         }
