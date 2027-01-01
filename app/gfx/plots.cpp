@@ -390,6 +390,7 @@ ChanWidth channelWidth(const App& a) {
     }
     if (!w.marker && w.mhz > 0 && dect2::sidebandBoxMode(a.family + 2)) {   // USB / LSB: the audio lies above / below the dial, so the box does too
         const int d = a.family + 2 == 27 ? dect2::hfDemodResolve(a.engine.hfdig().demod(), a.freqMhz) : (int)dect2::HfDemodUsb;
+        w.mhz = dect2::boxWidthMhz(a.family + 2, d, w.mhz);
         w.centreMhz = dect2::boxCentreOffsetMhz(a.family + 2, d, w.mhz);
     }
     return w;

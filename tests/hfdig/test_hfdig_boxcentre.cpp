@@ -34,6 +34,9 @@ int main() {
     }
     // no width, no box
     CHECK(boxCentreOffsetMhz(hf, HfDemodUsb, 0) == 0, "zero width");
+    CHECK(boxWidthMhz(hf, HfDemodUsb, bw) == bw && boxWidthMhz(hf, HfDemodLsb, bw) == bw, "sideband width");
+    CHECK(boxWidthMhz(hf, HfDemodNfm, bw) == 0.0125 && boxWidthMhz(hf, HfDemodAm, bw) == 0.006, "FM and AM width");
+    CHECK(boxWidthMhz(13, HfDemodNfm, 8.0) == 8.0, "another mode keeps its width");
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

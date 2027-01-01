@@ -39,6 +39,12 @@ inline int monitorDemodResolve(int d, double dialMhz, int family) { return hfDem
 inline bool sidebandBoxMode(int stdMode) {
     return stdMode == 27 || stdMode == 51 || stdMode == 142 || stdMode == 205 || stdMode == 207 || (stdMode >= 239 && stdMode <= 241);
 }
+// How wide the channel box is, in MHz: the mode's own width in USB / LSB; on FM the receiver's 12.5 kHz channel (SSTV from the space station on
+// 145.800 / 437.550 MHz showed 3 kHz, #1136), on AM both sidebands of its 3 kHz audio.
+inline double boxWidthMhz(int stdMode, int demod, double modeWidthMhz) {
+    if (!sidebandBoxMode(stdMode) || !(modeWidthMhz > 0)) return modeWidthMhz;
+    return demod == HfDemodNfm ? 0.0125 : demod == HfDemodAm ? 0.006 : modeWidthMhz;
+}
 // Where the channel box sits relative to the dial, in MHz: half its width above the dial in USB, below in LSB, 0 when the box is centred
 // (every other mode, and NFM / AM, which listen on both sides of the dial). `demod` is the resolved HfDemod.
 inline double boxCentreOffsetMhz(int stdMode, int demod, double widthMhz) {
