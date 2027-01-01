@@ -663,7 +663,8 @@ bool validTrashItem(const fs::path& trash, const TrashItem& item) {
     return n != 0 && n != std::string::npos && leaf.substr(n) == "_" + u8str(u8file(item.original).filename()) &&
            plainEntry(stored.parent_path(), true) && plainEntry(stored, false);
 }
-bool writeJournal(const std::string& d, const std::vector<TrashItem>& items, std::string& err) {
+// [bad]: the entries readJournal would not use; they stay in the journal as they were.
+bool writeJournal(const std::string& d, const std::vector<TrashItem>& items, const std::vector<js::Value>& bad, std::string& err) {
     js::Value root = js::Value::object(), arr = js::Value::array();
     for (const TrashItem& t : items) {
         js::Value v = js::Value::object();
@@ -671,6 +672,7 @@ bool writeJournal(const std::string& d, const std::vector<TrashItem>& items, std
         v.set("when", js::Value::number((double)t.when));
         arr.push(v);
     }
+    for (const js::Value& v : bad) arr.push(v);
     arr.type = js::Value::Arr;
     root.set("items", arr);
     const std::string path = journalPath(d);
@@ -694,7 +696,9 @@ bool moveFile(const fs::path& a, const fs::path& b, std::string& err) {
     dect2::saveRemove(b, ec);
     return false;
 }
-bool readJournal(const std::string& dir, std::vector<TrashItem>& items, std::string& err) {
+// An entry that does not check out (edited, foreign, or left from before the folder was moved) is never acted on; it goes to [bad], so
+// that it does not stop the others and nothing is lost.
+bool readJournal(const std::string& dir, std::vector<TrashItem>& items, std::vector<js::Value>& bad, std::string& err) {
     std::error_code ec;
     const auto path = journalPath(dir);
     const auto trash = u8file(dir);
@@ -707,9 +711,9 @@ bool readJournal(const std::string& dir, std::vector<TrashItem>& items, std::str
     if (!entries || entries->type != js::Value::Arr) { err = "invalid trash journal"; return false; }
     for (const auto& item : entries->a) {
         const double when = item.num("when", -1);
-        if (!(when >= 0 && when < 0x1p63)) { err = "invalid trash timestamp"; items.clear(); return false; }
+        if (!(when >= 0 && when < 0x1p63)) { bad.push_back(item); continue; }
         TrashItem t{item.str("group"), item.str("original"), item.str("stored"), (int64_t)when};
-        if (!validTrashItem(trash, t)) { err = "unsafe trash journal entry"; items.clear(); return false; }
+        if (!validTrashItem(trash, t)) { bad.push_back(item); continue; }
         items.push_back(std::move(t));
     }
     return true;
@@ -718,8 +722,9 @@ bool readJournal(const std::string& dir, std::vector<TrashItem>& items, std::str
 
 std::vector<TrashItem> listTrash(const std::string& dir) {
     std::vector<TrashItem> items;
+    std::vector<js::Value> bad;
     std::string err;
-    readJournal(dir, items, err);
+    readJournal(dir, items, bad, err);
     return items;
 }
 
@@ -730,7 +735,8 @@ bool moveToTrash(const std::vector<std::string>& files, const std::string& dir, 
     fs::create_directories(u8file(dir), ec);
     if (ec) { err = "cannot create the trash folder: " + ec.message(); return false; }
     std::vector<TrashItem> items, added;
-    if (!readJournal(dir, items, err)) return false;
+    std::vector<js::Value> bad;
+    if (!readJournal(dir, items, bad, err)) return false;
     const auto trash = u8file(dir);
     for (const auto& f : files) {
         if (!recordingPath(trash, f) || !fs::is_regular_file(u8file(f), ec)) { err = "unsafe recording path"; return false; }
@@ -747,7 +753,7 @@ bool moveToTrash(const std::vector<std::string>& files, const std::string& dir, 
         added.push_back({group, f, u8str(stored), now});
     }
     items.insert(items.end(), added.begin(), added.end());
-    if (writeJournal(dir, items, err)) return true;
+    if (writeJournal(dir, items, bad, err)) return true;
     for (const auto& item : added) {
         std::string why;
         if (!moveFile(u8file(item.stored), u8file(item.original), why)) err += "; " + why;
@@ -758,7 +764,8 @@ bool moveToTrash(const std::vector<std::string>& files, const std::string& dir, 
 bool restoreFromTrash(const std::string& dir, const std::string& group, std::string& err) {
     std::lock_guard<std::mutex> lock(trashMutex);
     std::vector<TrashItem> items, mine, rest;
-    if (!readJournal(dir, items, err)) return false;
+    std::vector<js::Value> bad;
+    if (!readJournal(dir, items, bad, err)) return false;
     for (auto& t : items) (t.group == group ? mine : rest).push_back(t);
     if (mine.empty()) { err = "nothing to restore"; return false; }
     std::error_code ec;
@@ -774,7 +781,7 @@ bool restoreFromTrash(const std::string& dir, const std::string& group, std::str
         if (!moveFile(u8file(item.stored), u8file(item.original), err)) break;
         ++moved;
     }
-    if (moved == mine.size() && writeJournal(dir, rest, err)) {
+    if (moved == mine.size() && writeJournal(dir, rest, bad, err)) {
         dect2::saveRemove(u8file(dir) / group, ec);
         return true;
     }
@@ -790,7 +797,8 @@ uint64_t purgeTrash(const std::string& dir, int days, int64_t now) {
     std::lock_guard<std::mutex> lock(trashMutex);
     std::vector<TrashItem> items, keep;
     std::string err;
-    if (!readJournal(dir, items, err) || items.empty()) return 0;
+    std::vector<js::Value> bad;
+    if (!readJournal(dir, items, bad, err) || items.empty()) return 0;
     uint64_t freed = 0;
     std::error_code ec;
     for (auto& t : items) {
@@ -800,7 +808,7 @@ uint64_t purgeTrash(const std::string& dir, int days, int64_t now) {
         freed += size;
         dect2::saveRemove(u8file(t.stored).parent_path(), ec);   // only when empty
     }
-    writeJournal(dir, keep, err);
+    writeJournal(dir, keep, bad, err);
     return freed;
 }
 

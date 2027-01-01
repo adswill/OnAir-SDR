@@ -238,7 +238,7 @@ int main() {
     CHECK(!renameEntry(rawEntry, "taken", np, err));                 // exists
     CHECK(renameEntry(rawEntry, "fresh_2.5Msps", np, err) && fs::exists(root / "iq" / "fresh_2.5Msps.cs8"));
 
-    // A shared journal is untrusted. Reject the entire batch before touching even the first valid entry.
+    // A shared journal is untrusted. A bad entry is left alone, and so is its file; the entries that check out keep working.
     {
         namespace json = dect2::automation::json;
         const auto library = root / "library", outside = root / "library-other";
@@ -254,12 +254,14 @@ int main() {
             json::Value data;
             CHECK(json::parse(good, data, err));
             data.o.at("items").a.at(1).set(field, json::Value::string(value));
-            const auto invalid = json::dump(data, true);
-            put(journal, invalid);
-            CHECK(purgeTrash(bin.string(), 0, 1100) == 0);
-            CHECK(!restoreFromTrash(bin.string(), group, err));
-            CHECK(get(journal) == invalid && get(external) == "keep" && get(saved) == "two");
-            CHECK(!fs::exists(file) && get(bin / group / "0_a.wav") == "one");
+            put(journal, json::dump(data, true));
+            CHECK(listTrash(bin.string()).size() == 1);   // only the good one
+            CHECK(restoreFromTrash(bin.string(), group, err) && get(file) == "one" && !fs::exists(other));
+            CHECK(get(external) == "keep" && get(saved) == "two");
+            CHECK(purgeTrash(bin.string(), 0, 1100) == 0 && get(external) == "keep" && get(saved) == "two");
+            json::Value left;
+            CHECK(json::parse(get(journal), left, err) && left.o.at("items").a.size() == 1 && left.o.at("items").a.at(0).str(field) == value);
+            fs::rename(file, bin / group / "0_a.wav");   // back into the trash for the next case
         };
         refuse("stored", external.string());
         refuse("stored", (bin / group / "0_a.wav").string());
@@ -275,7 +277,7 @@ int main() {
             fs::rename(bin / group, outside / "moved");
             fs::create_directory_symlink(outside / "moved", bin / group);
             CHECK(!restoreFromTrash(bin.string(), group, err) && purgeTrash(bin.string(), 0, 1100) == 0);
-            CHECK(get(journal) == good && get(saved) == "two");
+            CHECK(get(saved) == "two" && get(bin / group / "0_a.wav") == "one" && !fs::exists(file));
             fs::remove(bin / group);
             fs::rename(outside / "moved", bin / group);
         }
@@ -283,6 +285,20 @@ int main() {
         fs::remove(file.parent_path());
         CHECK(restoreFromTrash(bin.string(), group, err) && get(file) == "one" && get(other) == "two");
         CHECK(!moveToTrash({external.string()}, bin.string(), 1100, group, err) && get(external) == "keep");
+    }
+    // The folder was renamed: the journal's old paths no longer check out, but new deletes still work and the old entries stay.
+    {
+        const auto before = root / "shelf", after = root / "shelf-renamed";
+        put(before / "old.wav", "old");
+        std::string first, second;
+        CHECK(moveToTrash({(before / "old.wav").string()}, (before / ".trash").string(), 1000, first, err));
+        fs::rename(before, after);
+        const std::string bin = (after / ".trash").string();
+        put(after / "new.wav", "new");
+        CHECK(moveToTrash({(after / "new.wav").string()}, bin, 1100, second, err));
+        CHECK(listTrash(bin).size() == 1 && listTrash(bin)[0].group == second);
+        CHECK(purgeTrash(bin, 0, 1200) == 3);
+        CHECK(get(after / ".trash" / "journal.json").find(first) != std::string::npos && fs::exists(after / ".trash" / first));
     }
     // trash and undo
     const std::string trash = (root / ".trash").string();
