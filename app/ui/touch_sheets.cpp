@@ -166,7 +166,7 @@ void modePickerSheet(App& a, ImVec2 disp) {
     ImGui::SetNextItemWidth(kb > 0 ? -kb : -FLT_MIN);
     ImGui::InputTextWithHint("##tmodeq", tr("search (FT8, LoRa, APRS...)"), q, sizeof q);
     if (kb > 0) { ImGui::SameLine(); if (ImGui::Button(tr("Keyboard"), ImVec2(0, target()))) showSystemKeyboard(); }
-    if (a.engine.running()) ImGui::TextColored(pal::warnAmber(), "%s", tr("Stop the receiver to change the mode."));
+    if (a.engine.recordingStats().active) ImGui::TextColored(pal::warnAmber(), "%s", tr("Stop the recording to change the mode."));
     ImGui::BeginChild("##tmodes", ImVec2(0, 0), 0);
     const float w = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize, sp = ImGui::GetStyle().ItemSpacing.x;
     const int cols = std::max(2, (int)(w / (165 * dpi())));
@@ -182,7 +182,11 @@ void modePickerSheet(App& a, ImVec2 disp) {
             if (i++ % cols) ImGui::SameLine();
             ImGui::PushID(&m);
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            if (ImGui::InvisibleButton("##tile", ImVec2(tw, th))) { selectMode(a, m.family, m.subId); if (!a.engine.running()) closeSheet(); }
+            if (ImGui::InvisibleButton("##tile", ImVec2(tw, th))) {
+                const bool refused = a.engine.running() && a.engine.recordingStats().active;   // selectMode keeps the mode while recording
+                selectMode(a, m.family, m.subId);
+                if (!refused) closeSheet();
+            }
             uidrive::tagMode((int)(&m - kModes));
             const bool sel = modeSelected(a, m), held = ImGui::IsItemActive();
             dl->AddRectFilled(p, ImVec2(p.x + tw, p.y + th), shade(m.col, sel ? 0.55f : held ? 0.45f : 0.28f), 8.f * dpi());
