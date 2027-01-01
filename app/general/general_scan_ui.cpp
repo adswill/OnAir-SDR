@@ -12,6 +12,7 @@
 #include "../scan/scan_plan.h"
 #include "imgui.h"
 #include <GLFW/glfw3.h>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -23,6 +24,15 @@ bool gKeyToggle = false, gKeyLock = false;   // the / and L keys (generalShortcu
 double gDialSetMhz = 0;       // the dial after the scan's last tuneTo(); a move away from it by hand stops the scan
 void keyToggle(App&) { gKeyToggle = true; }
 void keyLock(App&) { gKeyLock = true; }
+
+// Priority and the resume delay are kept over a restart
+void loadScanPrefs() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    gSet.priorityOn = plat::prefs().getB("genScanPriority", gSet.priorityOn);
+    gSet.resumeSec = std::clamp(plat::prefs().getD("genScanResume", gSet.resumeSec), 0.0, 30.0);
+}
 
 std::string keyOf(const App& a) {
     for (int i = 0; i < kNumModes; i++) if (modeSelected(a, kModes[i])) return scanModeKey(kModes[i]);
@@ -75,6 +85,7 @@ static genscan::Settings scanSettings() {
 }
 
 void generalScanBar(App& a) {
+    loadScanPrefs();
     const double now = glfwGetTime();
     bool sqOn = true, open = false, isLive = false; double stepHz = 25e3;
     generalScanInfo(a, sqOn, open, isLive, stepHz);
@@ -140,11 +151,12 @@ void generalScanBar(App& a) {
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) wrapTooltip(380 * gUi, tr("Marks this memory as the priority channel (one at a time): it is looked at every few seconds while the scan runs."));
     ImGui::SameLine(0, 8 * gUi);
-    ImGui::Checkbox(tr("Priority"), &gSet.priorityOn);
+    if (ImGui::Checkbox(tr("Priority"), &gSet.priorityOn)) plat::prefs().setB("genScanPriority", gSet.priorityOn);
     ImGui::SameLine(0, 4 * gUi);
     ImGui::SetNextItemWidth(60 * gUi);
     float rs = (float)gSet.resumeSec;
     if (ImGui::DragFloat("##gscanresume", &rs, 0.1f, 0.f, 30.f, "%.1f s")) gSet.resumeSec = rs;
+    if (ImGui::IsItemDeactivatedAfterEdit()) plat::prefs().setD("genScanResume", gSet.resumeSec);
     if (ImGui::IsItemHovered()) wrapTooltip(380 * gUi, tr("Resume delay: how long after the squelch closes the scan stays before moving on."));
     ImGui::SameLine(0, 8 * gUi);
     const std::string line = running ? gScan.status() : genscan::rule(gSet, sqOn);
