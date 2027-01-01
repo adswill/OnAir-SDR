@@ -1012,6 +1012,8 @@ void Updater::runDownload() {
     if (r.sha256.size() != 64 && api_.compare(0, 7, "file://") != 0) { DIAG(844116, "The update release %s lists no checksum for its package, so the package is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "no checksum is listed for the package: not installing it"); return; }
     if (r.fromMirror && !r.officialVerified && !confirmed_) { DIAG(953471, "Only the mirror vouches for the update package %s and the user has not confirmed it, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "only the mirror vouches for this package: it needs your confirmation"); return; }
     if (r.fromMirror && r.size == 0) { DIAG(729712, "The mirror list gives no size for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "the mirror's list gives no size for the package: not installing it"); return; }
+    // "Check now" after Ready downloads again: the earlier package goes, unless a started helper is about to install it
+    if (!file_.empty() && !status().applying) { std::error_code ec; dect2::saveRemoveAll(std::filesystem::path(dirOf(file_)), ec); }
     file_ = newDownloadPath(kind_);
     if (file_.empty()) { DIAG(650067, "No folder could be made in the temporary directory for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "cannot create the update directory"); return; }
     // a failed or cancelled attempt takes its folder with it
