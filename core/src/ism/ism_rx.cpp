@@ -581,7 +581,8 @@ struct IsmReceiver::Impl {
             t.p.push_back({(float)(pl * us), j > last ? 1e6f : (float)((j - a) * us)});
         }
         fold(t);
-        if (ismDecode(t).empty()) {
+        const bool unread = ismDecode(t).empty();
+        if (unread) {
             // a fast ASK (EnOcean: 8 us chips) is smeared by the narrow envelope: slice the channel envelope itself and keep that train
             // only when a protocol reads it, so slow bursts and noise are not reported twice
             std::vector<float> magF(M);
@@ -605,7 +606,7 @@ struct IsmReceiver::Impl {
                 if (!ismDecode(t2).empty()) { handle(t2, fAbs, rssi, snr, 0, sec, from); return; }
             }
         }
-        if (ismDecode(t).empty() && (narrowTry() || (narrowRetry && fskPath(0.5, true)))) return;
+        if (unread && (narrowTry() || (narrowRetry && fskPath(0.5, true)))) return;
         handle(t, fAbs, rssi, snr, 0, sec, from);
     }
 
