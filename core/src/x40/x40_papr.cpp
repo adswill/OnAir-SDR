@@ -38,13 +38,14 @@ private:
     void block() {
         have_ = true; t_ += (double)kBlock / fs_;
         hist_.push_back(buf_); if (hist_.size() > (size_t)kKeepBlocks) hist_.pop_front();
-        if (++nTot_ % 16 != 0 && have2_) return;                  // the sort of a million samples is done every 16 blocks (about a quarter of a second at 1 Msps)
+        if (++nTot_ % 16 != 0 && have2_) return;                  // the look at a million samples is done every 16 blocks (about a quarter of a second at 1 Msps)
         have2_ = true;
         std::vector<float> all; all.reserve(hist_.size() * kBlock); for (auto& b : hist_) all.insert(all.end(), b.begin(), b.end());
         double mean = 0; float pk = 0; for (float v : all) { mean += v; pk = std::max(pk, v); } mean /= (double)all.size();
         if (mean < 1e-18) return;
-        std::sort(all.begin(), all.end());
-        auto q = [&](double tail) { const size_t i = std::min(all.size() - 1, (size_t)((1.0 - tail) * (double)all.size())); return 10 * std::log10(std::max((double)all[i], 1e-20) / mean); };
+        // only four places of the sorted list are read: each is put in its place, the next one is above it
+        size_t from = 0;
+        auto q = [&](double tail) { const size_t i = std::min(all.size() - 1, (size_t)((1.0 - tail) * (double)all.size())); std::nth_element(all.begin() + (long)from, all.begin() + (long)i, all.end()); from = i; return 10 * std::log10(std::max((double)all[i], 1e-20) / mean); };
         Res r; r.meanDb = 10 * std::log10(mean); r.peakDb = 10 * std::log10(std::max((double)pk, 1e-20)); r.crest = r.peakDb - r.meanDb; r.l10 = q(0.1); r.l1 = q(0.01); r.l01 = q(0.001); r.l001 = q(0.0001); r.n = (double)all.size();
         res_ = r;
         out->good((float)r.crest, 0);

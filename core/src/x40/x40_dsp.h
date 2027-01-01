@@ -11,6 +11,23 @@ namespace dect2::x40 {
 // In-place radix-2 FFT of a power-of-two length
 inline void fftx(std::vector<cf32>& a) { dsp::fftAny(a); }
 
+// The largest of n values, eight side by side
+inline float largest(const float* p, int n) {
+    float m[8] = {};
+    int i = 0;
+    for (; i + 8 <= n; i += 8) for (int j = 0; j < 8; j++) m[j] = p[i + j] > m[j] ? p[i + j] : m[j];
+    for (; i < n; i++) m[0] = std::max(m[0], p[i]);
+    return *std::max_element(m, m + 8);
+}
+
+// Is the median of the n values (the one in place n / 2 of the sorted list) above x? Counting answers it far faster than finding the median
+inline bool medianAbove(const float* p, int n, double x) {
+    const float lim = (float)x;
+    int below = 0;
+    for (int i = 0; i < n; i++) below += p[i] <= lim ? 1 : 0;
+    return below <= n / 2;
+}
+
 // Is there a carrier? One narrow line of the complex baseband that holds a share of the channel's power which noise alone cannot give. The look is
 // one windowed FFT of about 0.2 - 0.4 s; the line is the strongest 5 bins (a Hann main lobe). Noise alone puts about 17 / n of the power in its
 // best 5 bins (2e-3 at n = 8192), a carrier 15 dB under the rest of the channel 3e-2: the threshold 0.012 sits between. present() is the verdict of the last look

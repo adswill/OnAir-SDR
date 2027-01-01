@@ -49,12 +49,15 @@ private:
     struct Res { bool ok = false; double rate = 0, dwell = 0, guard = 0, spacing = 0, span = 0, lo = 0, hi = 0, db = 0; int channels = 0; bool grid = false; };
     std::string f(double hz) const { return centre_ > 0 ? fmt("%.4f MHz", (centre_ + hz) / 1e6) : fmt("%+.1f kHz", hz / 1000); }
     void frame() {
-        std::vector<cf32> a(kFft); for (int i = 0; i < kFft; i++) a[i] = ring_[(pos_ + (size_t)i) % kFft] * win_[i];
+        std::vector<cf32>& a = spec_; a.resize(kFft); for (int i = 0; i < kFft; i++) a[i] = ring_[(pos_ + (size_t)i) % kFft] * win_[i];
         fftx(a);
-        std::vector<float> p(kFft); for (int k = 0; k < kFft; k++) p[k] = std::norm(a[k]);
-        std::vector<float> s(p); std::nth_element(s.begin(), s.begin() + kFft / 2, s.end()); const double med = std::max((double)s[kFft / 2], 1e-30);
+        std::vector<float>& p = pow_; p.resize(kFft); for (int k = 0; k < kFft; k++) p[k] = std::norm(a[k]);
         int kp = 0; for (int k = 1; k < kFft; k++) if (p[k] > p[kp]) kp = k;
         const double t = (double)(++fr_) * dt_;
+        have_ = true;
+        // nothing stands out: known without the median
+        if (medianAbove(p.data(), kFft, p[kp] * 1.0001 / std::pow(10.0, kPresentDb / 10))) { if (active_ && ++miss_ > 1) closeDwell(); return; }
+        std::vector<float>& s = sort_; s = p; std::nth_element(s.begin(), s.begin() + kFft / 2, s.end()); const double med = std::max((double)s[kFft / 2], 1e-30);
         const double db = 10 * std::log10(p[kp] / med);
         const bool present = db > kPresentDb && std::abs(kp < kFft / 2 ? kp : kp - kFft) > 1;
         double fq = 0;
@@ -105,7 +108,7 @@ private:
         }
     }
     double fs_ = 1, binHz_ = 1, dt_ = 1, centre_ = 0, lastEval_ = -1e9, lastRate_ = 0; size_t pos_ = 0; int since_ = 0, curN_ = 0, miss_ = 0, nDwellAll_ = 0, lastN_ = 0; long fr_ = 0;
-    bool active_ = false, have_ = false, reported_ = false; Dwell cur_; Res res_; std::vector<float> win_; std::vector<cf32> ring_; std::vector<Dwell> dw_;
+    bool active_ = false, have_ = false, reported_ = false; Dwell cur_; Res res_; std::vector<float> win_, pow_, sort_; std::vector<cf32> ring_, spec_; std::vector<Dwell> dw_;
 };
 }
 

@@ -42,10 +42,12 @@ private:
     struct Rep { double hz = 0, period = 0, spread = 0; int n = 0; bool logged = false; };
     std::string f(double hz) const { return centre_ > 0 ? fmt("%.4f MHz", (centre_ + hz) / 1e6) : fmt("%+.1f kHz", hz / 1000); }
     void frame() {
-        std::vector<cf32> a(kFft); for (int i = 0; i < kFft; i++) a[i] = ring_[(pos_ + (size_t)i) % kFft] * win_[i];
+        std::vector<cf32>& a = spec_; a.resize(kFft); for (int i = 0; i < kFft; i++) a[i] = ring_[(pos_ + (size_t)i) % kFft] * win_[i];
         fftx(a);
-        std::vector<float> p(kFft); for (int k = 0; k < kFft; k++) p[k] = std::norm(a[k]);
-        std::vector<float> s(p); std::nth_element(s.begin(), s.begin() + kFft / 2, s.end()); const double med = std::max((double)s[kFft / 2], 1e-30);
+        std::vector<float>& p = pow_; p.resize(kFft); for (int k = 0; k < kFft; k++) p[k] = std::norm(a[k]);
+        // nothing stands out and nothing is being followed: the frame is done without the median
+        if (act_.empty() && medianAbove(p.data(), kFft, largest(p.data(), kFft) * 1.0001 / std::pow(10.0, kHotDb / 10))) { fr_++; have_ = true; evaluateIfDue(); return; }
+        std::vector<float>& s = sort_; s = p; std::nth_element(s.begin(), s.begin() + kFft / 2, s.end()); const double med = std::max((double)s[kFft / 2], 1e-30);
         const long fr = ++fr_; have_ = true;
         const double thr = med * std::pow(10.0, kHotDb / 10);
         // groups of hot bins in frequency order (bin index -> signed bin number)
@@ -75,8 +77,9 @@ private:
         for (size_t i = 0; i < act_.size();) { if (act_[i].miss > 2) { finish(act_[i]); act_.erase(act_.begin() + (long)i); } else i++; }
         // a burst that goes on for 3 s is not a burst: let it go (it is a carrier; the occupancy monitor is the tool for those)
         for (size_t i = 0; i < act_.size();) { if ((fr - act_[i].start) * dt_ > 3.0) act_.erase(act_.begin() + (long)i); else i++; }
-        if (hist_.size() >= 4 && fr_ - lastEval_ > (long)(0.5 / dt_)) { lastEval_ = fr_; evaluate(); }
+        evaluateIfDue();
     }
+    void evaluateIfDue() { if (hist_.size() >= 4 && fr_ - lastEval_ > (long)(0.5 / dt_)) { lastEval_ = fr_; evaluate(); } }
     static double medianOf(std::vector<float> v) { if (v.empty()) return 0; std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; }
     void finish(const Act& a) {
         if (a.n < 2) return;
@@ -108,7 +111,7 @@ private:
         repeats_ = reps;
     }
     double fs_ = 1, binHz_ = 1, dt_ = 1, centre_ = 0; size_t pos_ = 0; int since_ = 0, nAll_ = 0; long fr_ = 0, lastEval_ = 0; bool have_ = false;
-    std::vector<float> win_; std::vector<cf32> ring_; std::vector<Act> act_; std::deque<Hist> hist_; std::vector<Rep> repeats_;
+    std::vector<float> win_, pow_, sort_; std::vector<cf32> ring_, spec_; std::vector<Act> act_; std::deque<Hist> hist_; std::vector<Rep> repeats_;
 };
 }
 
