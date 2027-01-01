@@ -295,7 +295,7 @@ void synthGroupWindow(App& a) {
     if (editingLive) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr("stop the receiver to change a running group")); }
     ImGui::SameLine();
     ImGui::BeginDisabled(mem.empty() || !plan.ok);
-    if (ImGui::Button(tr("Tune the receiver to the centre"))) a.freqMhz = a.groupCenterMhz;
+    if (ImGui::Button(tr("Tune the receiver to the centre"))) tuneFreq(a, a.groupCenterMhz);
     ImGui::EndDisabled();
 
     // the running group (the one chosen in the radio list)
