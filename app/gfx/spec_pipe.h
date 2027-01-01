@@ -34,6 +34,14 @@ inline float noiseFloor(const float* s, size_t n, std::vector<float>& scratch) {
 struct FloorTracker {
     float floor = NAN;
     float tau = 2.f, snap = 15.f;
+    double lastT = 0;   // the last update (due)
+    // True four times a second, with the time since the last one. Here and not in a static: every receiver's spectrum has its own turn.
+    bool due(double now, float& dt) {
+        if (!(now - lastT > 0.25)) return false;
+        dt = lastT > 0 ? (float)std::min(2.0, now - lastT) : 0.25f;
+        lastT = now;
+        return true;
+    }
     float update(float f, float dt) {
         if (!std::isfinite(f)) return floor;
         if (!std::isfinite(floor) || std::fabs(f - floor) > snap) floor = f;

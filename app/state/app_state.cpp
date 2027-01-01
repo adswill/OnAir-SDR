@@ -793,10 +793,7 @@ void ingestSpectrum(App& a) {
         a.wf.trackT = now; a.wf.fitRange(a.smooth, false, tdt);
     }
     // the spectrum's own dB range on the floor of the view (specAutoDb): the look puts the floor specBelow dB over the bottom, the span stays
-    static double specT = 0;
-    if (a.specAutoDb && now - specT > 0.25 && n >= 64) {
-        const float tdt = specT > 0 ? (float)std::min(2.0, now - specT) : 0.25f;
-        specT = now;
+    if (float tdt = 0; a.specAutoDb && n >= 64 && a.specFloor.due(now, tdt)) {
         size_t i0 = (size_t)(std::max(0.0, std::min(1.0, a.wf.viewU0)) * n), i1 = (size_t)(std::max(0.0, std::min(1.0, a.wf.viewU1)) * n);
         if (i1 < i0 + 32) { i0 = 0; i1 = n; }
         static std::vector<float> scratch;
