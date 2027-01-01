@@ -186,7 +186,10 @@ bool parseBinary(const uint8_t* p, int n, const Tables& t, Packet& out) {
     k.payloadId = v2 ? endian::loadLe16(p) : p[0];
     k.seq = endian::loadLe16(p + 1 + o);
     k.hour = p[3 + o]; k.minute = p[4 + o]; k.second = p[5 + o];
+    if (k.hour >= 24 || k.minute >= 60 || k.second >= 61) return false;
     k.lat = lef(p + 6 + o); k.lon = lef(p + 10 + o);
+    if (!std::isfinite(k.lat) || !std::isfinite(k.lon)) { k.lat = 0; k.lon = 0; }
+    if (k.lat < -90.0 || k.lat > 90.0 || k.lon < -180.0 || k.lon > 180.0) return false;
     k.altM = endian::loadLe16(p + 14 + o);
     k.speedKmh = p[16 + o]; k.sats = p[17 + o]; k.tempC = int8_t(p[18 + o]);
     k.battV = p[19 + o] * 5.0 / 255.0;
@@ -201,7 +204,6 @@ bool parseBinary(const uint8_t* p, int n, const Tables& t, Packet& out) {
             k.custom.push_back({"custom", h});
         }
     }
-    if (!std::isfinite(k.lat) || !std::isfinite(k.lon)) { k.lat = 0; k.lon = 0; }
     k.sentence = buildSentence(k);
     out = std::move(k);
     return true;

@@ -300,17 +300,19 @@ void Deframer::push(int sym, const float* e, const Tables& t, double baud, std::
     float mx = e[sym], others = 0;
     for (int k = 0; k < 4; k++) if (k != sym) others += e[k];
     sig_.push_back({mx, others / 3.f});
-    const int64_t need = (int64_t)(frameBytes(kV3MaxBytes) - 2) * 8;
-    const uint32_t sync = 0x1B2424;   // the last preamble byte and the unique word
+    const uint32_t sync24 = 0x1B2424u;   // the last preamble byte and the unique word
+    const uint32_t uw16 = 0x2424u;       // horus_api.c matches the 16-bit '$$' unique word with <= 1 bit error (any preamble, #835)
     for (int b = 0; b < 2; b++) {
         const int64_t bit = (base_ + (int64_t)syms_.size() - 1) * 2 + b;
         for (int v = 0; v < 4; v++) {
-            reg_[(size_t)v] = ((reg_[(size_t)v] << 1) | (uint32_t)bitOf(v, bit)) & 0xFFFFFF;
-            uint32_t d = reg_[(size_t)v] ^ sync; int err = 0;
-            for (; d; d &= d - 1) err++;
-            if (err <= 3) {
+            reg_[(size_t)v] = ((reg_[(size_t)v] << 1u) | (uint32_t)bitOf(v, bit)) & 0xFFFFFFu;
+            uint32_t d24 = reg_[(size_t)v] ^ sync24; int err24 = 0;
+            for (; d24; d24 &= d24 - 1) err24++;
+            uint32_t d16 = (reg_[(size_t)v] & 0xFFFFu) ^ uw16; int err16 = 0;
+            for (; d16; d16 &= d16 - 1) err16++;
+            if (err16 <= 1 || err24 <= 3) {
                 bool dup = false;
-                for (const auto& p : pend_) if (p.start == bit + 1) dup = true;
+                for (const auto& p : pend_) if (p.start == bit + 1 && p.variant == v) dup = true;
                 if (!dup) { pend_.push_back({v, bit + 1}); syncs_++; }
             }
         }
@@ -456,33 +458,56 @@ double Channel::toneSpacing() const {
 }
 constexpr double kNewSignalHz = 15;   // tones that moved further than this are another signal, not the drift of this one
 constexpr double kPastSec = 12;       // the longest frame (128 bytes) takes 10.4 s
+bool selectFourTones(const double* pf, const float* pd, int np, double* bestF) {
+    double bestScore = 0;
+    bool found4 = false;
+    for (int a = 0; a < np; a++)
+        for (int b = a + 1; b < np; b++)
+            for (int c = b + 1; c < np; c++)
+                for (int e = c + 1; e < np; e++) {
+                    const double q[4] = {pf[a], pf[b], pf[c], pf[e]};
+                    const double meanGap = (q[3] - q[0]) / 3.0;
+                    if (meanGap <= 0) continue;
+                    const double worst = std::max({std::fabs(q[1] - q[0] - meanGap), std::fabs(q[2] - q[1] - meanGap), std::fabs(q[3] - q[2] - meanGap)});
+                    if (worst >= 0.25 * meanGap) continue;
+                    // Preserve the strongest four whenever they meet the original
+                    // spacing tolerance, even if weaker peaks are spaced more evenly.
+                    const double score = (double)pd[a] + pd[b] + pd[c] + pd[e];
+                    if (!found4 || score > bestScore) {
+                        found4 = true; bestScore = score;
+                        std::copy_n(q, 4, bestF);
+                    }
+                }
+    return found4;
+}
+
 void Channel::updateTones() {
     const double maxHz = 0.40 * filt_.outRate();
-    double f[4]; float d[4];
-    const int n4 = est_.peaks(4, 80, maxHz, f, d);
-    double meanGap = (f[3] - f[0]) / 3, worst = 0;
-    for (int i = 0; n4 == 4 && i < 3; i++) worst = std::max(worst, std::fabs(f[i + 1] - f[i] - meanGap));
-    if (n4 == 4 && worst < 0.25 * meanGap) {   // four tones evenly spaced (the RTTY pair with two noise peaks is not)
+    // Search among up to 8 strongest peaks so an unrelated spur or adjacent carrier inside +-4 kHz cannot mask the 4FSK comb (#835)
+    double pf[8]; float pd[8];
+    const int np = est_.peaks(8, 80, maxHz, pf, pd);
+    double bestF[4] = {};
+    if (selectFourTones(pf, pd, np, bestF)) {   // four tones evenly spaced (the RTTY pair with two noise peaks is not)
         // a fresh set only when it moved: retuning the correlators costs one symbol
         double most = 0, again = 0;
         for (int i = 0; i < 4; i++) {
-            most = std::max(most, fsk_.hasTones() ? std::fabs(f[i] - fsk_.tones()[i]) : 1e9);
-            again = std::max(again, std::fabs(f[i] - newTones_[i]));
-            newTones_[i] = f[i];
+            most = std::max(most, fsk_.hasTones() ? std::fabs(bestF[i] - fsk_.tones()[i]) : 1e9);
+            again = std::max(again, std::fabs(bestF[i] - newTones_[i]));
+            newTones_[i] = bestF[i];
         }
         if (most <= kNewSignalHz) {
-            if (most > 0.25 * est_.binHz() + 1.5) fsk_.setTones(f);
+            if (most > 0.25 * est_.binHz() + 1.5) fsk_.setTones(bestF);
         } else if (again < kNewSignalHz) {
             // Another frequency, seen twice: a balloon that sends one short frame now and then has sent most or all of it by now. The
             // kept samples are read again with the right tones, or the first frame after every retune and drift would be lost.
             fsk_.reset();
-            fsk_.setTones(f);
+            fsk_.setTones(bestF);
             def_.reset();
             readAgain_ = true;
         }
     }
-    double g[2];
-    if (est_.peaks(2, 80, maxHz, g, d) == 2 && g[1] - g[0] < 1300) {
+    double g[2]; float gd[2];
+    if (est_.peaks(2, 80, maxHz, g, gd) == 2 && g[1] - g[0] < 1300) {
         if (!rtty_.hasTones() || std::fabs(g[0] - rttyTones[0]) > 3 || std::fabs(g[1] - rttyTones[1]) > 3) { rtty_.setTones(g[0], g[1]); rttyTones[0] = g[0]; rttyTones[1] = g[1]; }
     }
 }
@@ -492,7 +517,7 @@ void Channel::feed(const cf32* x, size_t n, const Tables& t, double dialHz, std:
     if (y_.empty()) return;
     est_.push(y_.data(), y_.size());
     t_ += (double)y_.size() / filt_.outRate();
-    if (t_ >= nextEst_ && est_.primed()) { nextEst_ = t_ + 0.5; updateTones(); }
+    if (t_ >= nextEst_ && est_.primed()) { nextEst_ = t_ + (fsk_.hasTones() ? 0.5 : 0.25); updateTones(); }
     const size_t first = out.size();
     const auto symbol = [&](int s, const float* e) { def_.push(s, e, t, 100, out); };
     past_.insert(past_.end(), y_.begin(), y_.end());

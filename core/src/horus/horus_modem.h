@@ -61,6 +61,9 @@ private:
     std::vector<cf32> tmp_, mixed_;
 };
 
+// Choose four evenly spaced tones from frequency-sorted peaks and their levels in dB.
+bool selectFourTones(const double* pf, const float* pd, int np, double* bestF);
+
 // Averaged power spectrum of the channel (Hann, 50 % overlap, about 2 s memory) and the tone search on it
 class ToneEstimator {
 public:

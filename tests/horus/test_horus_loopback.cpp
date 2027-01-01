@@ -6,7 +6,9 @@
 // at the SNRs where the modes must work. "--sweep" prints a finer table. Sound-card rate (48 kHz) so the test stays quick.
 #include "dect2/horus/horus_gen.h"
 #include "dect2/horus/horus_rx.h"
+#include "dect2/horus/horus_v3.h"
 #include "../common/test_util.h"
+#include "../../core/src/horus/horus_modem.h"
 #include <cmath>
 #include <cstring>
 #include <random>
@@ -75,6 +77,86 @@ const char* name(int w) { static const char* n[] = {"Binary v2", "Binary v1", "R
 
 int main(int argc, char** argv) {
     const bool sweep = argc > 1 && !std::strcmp(argv[1], "--sweep");
+    {
+        const double peaks[] = {-300, 0, 300, 600, 918.75};
+        const float levels[] = {19.5f, 20, 20, 20, 20};
+        double tones[4] = {};
+        CHECK(selectFourTones(peaks, levels, 5, tones) && tones[0] == 0 && tones[3] == 918.75,
+              "a weaker, more evenly spaced spur cannot displace the strongest four");
+    }
+    // Two heavily corrected v2 frames must be delivered in order without waiting for more symbols.
+    {
+        Deframer def;
+        Tables tables;
+        std::vector<Packet> out;
+        for (int seq : {0, 1}) {
+            const auto packet = simPacket(2, seq, 4.0);
+            auto bits = airBits(buildBinary(packet, 2));
+            // Flip one or two data bits per full Golay word before interleaving (27 total).
+            for (int i = 0; i < 27; i++) {
+                const unsigned dataBit = (i % 21) * 12 + i / 21;
+                const unsigned wireBit = ((dataBit ^ 7u) * 389) % (63 * 8);
+                bits[80 + (wireBit ^ 7u)] ^= 1u;
+            }
+            for (size_t i = 0; i < bits.size(); i += 2) {
+                const int sym = 2 * bits[i] + bits[i + 1];
+                float energy[4] = {};
+                energy[sym] = 1;
+                def.push(sym, energy, tables, 100, out);
+            }
+            CHECK(out.size() == (size_t)seq + 1 && out.back().seq == packet.seq && out.back().corrected == 27,
+                  "immediate weak v2 packet %d", seq);
+        }
+    }
+    // Sparse but valid v2 telemetry can resemble the padding in a longer frame.
+    for (int errors : {9, 27}) {
+        std::vector<uint8_t> payload(32);
+        if (errors == 9) payload[29] = 2;
+        const auto crc = crc16(payload.data(), 30);
+        payload[30] = uint8_t(crc);
+        payload[31] = uint8_t(crc >> 8);
+        auto bits = airBits(payload);
+        auto flip = [&](unsigned i) { bits[80 + ((i * 389 % 504) ^ 7u)] ^= 1u; };
+        if (errors == 9) {
+            for (unsigned i : {0, 2, 233, 241, 242, 476, 485, 488, 493}) flip(i);
+        } else {
+            for (unsigned i : {0, 2, 5, 8, 10, 16, 24, 27, 29, 32, 33, 35, 49, 52, 54, 65, 66, 68, 74, 76, 77,
+                               242, 472, 483, 488, 493, 494}) flip(i);
+        }
+        Deframer def;
+        Tables tables;
+        std::vector<Packet> out;
+        for (size_t i = 0; i < bits.size(); i += 2) {
+            const int sym = 2 * bits[i] + bits[i + 1];
+            float energy[4] = {};
+            energy[sym] = 1;
+            def.push(sym, energy, tables, 100, out);
+        }
+        CHECK(out.size() == 1 && out[0].raw == payload && out[0].corrected == errors, "recover sparse weak v2 with %d errors", errors);
+    }
+    // Distribute 48 or 49 errors across the 32 complete words of a v3-48 frame.
+    for (int errors : {48, 49}) {
+        Packet p = simPacket(3, 123, 4.0);
+        p.callsign = "VK3FUR";
+        const auto payload = buildV3(p, 48);
+        auto bits = airBits(payload);
+        const int body = frameBytes(48) - 2;
+        for (int i = 0; i < errors; ++i) {
+            const int data = (i % 32) * 12 + i / 32;
+            const int wire = ((data ^ 7) * interleaverStep(body)) % (body * 8);
+            bits[80 + (wire ^ 7)] ^= 1u;
+        }
+        Deframer def;
+        Tables tables;
+        std::vector<Packet> out;
+        for (size_t i = 0; i < bits.size(); i += 2) {
+            const int sym = 2 * bits[i] + bits[i + 1];
+            float energy[4] = {};
+            energy[sym] = 1;
+            def.push(sym, energy, tables, 100, out);
+        }
+        CHECK(out.size() == 1 && out[0].seq == p.seq && out[0].corrected == errors, "recover v3-48 with %d errors", errors);
+    }
     // decode share against SNR, with 1.2 kHz frequency error and 1000 ppm clock error
     const std::vector<double> snrs = sweep ? std::vector<double>{-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6, 10, 20} : std::vector<double>{-6, -3, 0, 3, 6, 10, 20};
     printf("decoded packets (%%) against SNR in 3 kHz, offset +1.2 kHz, clock +1000 ppm\n%-14s", "");
@@ -138,6 +220,121 @@ int main(int argc, char** argv) {
         HorusTelemetry t; rx.telemetry(t, 0);
         CHECK(t.packets.size() == 5, "single frames on moving frequencies%s: %zu of 5", cats ? " after wide FSK" : "", t.packets.size());
         for (const auto& q : t.packets) CHECK(std::fabs(q.offsetHz - centre[q.seq % 5]) < 40, "frame %u at %.0f Hz", q.seq, q.offsetHz);
+    }
+    // #835: non-0x1B preamble (16-bit UW '$$' detection) + strong adjacent CW spur inside +-4 kHz channel
+    {
+        const double rate = 48000.0, spacing = 270.0;
+        const int baud = 100;
+        const double symLen = rate / baud;
+        constexpr double kPi = 3.14159265358979323846;
+        Packet p = simPacket(2, 7, 4.0);
+        const auto pl = buildBinary(p, 2);
+        const auto frame = encodeFrame(pl.data(), (int)pl.size());
+        std::vector<uint8_t> air;
+        air.reserve(8 + frame.size());
+        for (int i = 0; i < 8; i++) air.push_back(0x55);   // non-0x1B preamble: only 16-bit UW 0x2424 precedes the frame
+        air.insert(air.end(), frame.begin(), frame.end());
+        std::vector<int> syms;
+        for (uint8_t b : air) for (int k = 6; k >= 0; k -= 2) syms.push_back(int((unsigned(b) >> unsigned(k)) & 3u));
+        for (int i = 0; i < baud; i++) syms.push_back(-1);
+
+        HorusReceiver rx;
+        rx.configure(rate);
+        rx.setSignalOffset(0.0);
+        rx.setWideSearch(false);
+        double ph = 0, spPh = 0;
+        std::vector<cf32> buf(4800);
+        size_t pos = 0;
+        for (int rep = 0; rep < 3; rep++) {
+            for (int sym : syms) {
+                const int ns = (int)std::lround(symLen);
+                const double f = sym >= 0 ? (sym - 1.5) * spacing : 0.0;
+                for (int i = 0; i < ns; i++) {
+                    cf32 s(0.f, 0.f);
+                    if (sym >= 0) {
+                        ph = std::remainder(ph + 2 * kPi * f / rate, 2 * kPi);
+                        s += cf32((float)(0.25 * std::cos(ph)), (float)(0.25 * std::sin(ph)));
+                    }
+                    // Strong unrelated CW spur at +3000 Hz (stronger than each 4FSK tone) inside the +-4 kHz channel
+                    spPh = std::remainder(spPh + 2 * kPi * 3000.0 / rate, 2 * kPi);
+                    s += cf32((float)(0.35 * std::cos(spPh)), (float)(0.35 * std::sin(spPh)));
+                    buf[pos++] = s;
+                    if (pos == buf.size()) { rx.feed(buf.data(), pos); pos = 0; }
+                }
+            }
+        }
+        if (pos > 0) rx.feed(buf.data(), pos);
+        HorusTelemetry tel;
+        rx.telemetry(tel, 0);
+        bool allGood = !tel.packets.empty();
+        for (const auto& pk : tel.packets) if (pk.seq != p.seq || pk.kind != 2) allGood = false;
+        CHECK(allGood, "non-0x1B preamble + strong +3 kHz spur: decoded %zu packets", tel.packets.size());
+    }
+    // #835: wide tone spacing (1200 Hz) must not be rejected by tone comb search, and a clean v3-128 frame must not emit spurious v1/v2 collisions
+    {
+        SynthConfig sc; sc.snrDb = 20; sc.modeOpt[0] = 0; sc.modeOpt[1] = 1200; sc.modeOpt[3] = 3;
+        auto g = makeHorusSynth(sc, 48000);
+        HorusReceiver rx; rx.configure(48000); rx.setSignalOffset(synthDialHz(48000)); rx.setWideSearch(false);
+        std::vector<cf32> buf(4800);
+        for (size_t done = 0; done < (size_t)(25 * 48000); done += buf.size()) { g->generate(buf.data(), buf.size()); rx.feed(buf.data(), buf.size()); }
+        HorusTelemetry tel; rx.telemetry(tel, 0);
+        CHECK(tel.packets.size() >= 4, "wide 1200 Hz 4FSK spacing decoded %zu packets", tel.packets.size());
+    }
+    {
+        // Regressions for spurious v1/v2/v3-64 CRC collisions & preemption inside clean v3-128 frames (#835)
+        const double rate = 48000.0, spacing = 270.0;
+        constexpr double kPi = 3.14159265358979323846;
+        for (int idx : {68, 8887, 71774}) {
+            Packet p = simPacket(3, idx, 4.0);
+            p.callsign = "VK3FUR";
+            const auto pl = buildV3(p, 128);
+            const auto bits = airBits(pl);
+            HorusReceiver rx; rx.configure(rate); rx.setSignalOffset(0.0); rx.setWideSearch(false);
+            double ph = 0;
+            std::vector<cf32> buf(4800); size_t pos = 0;
+            for (int rep = 0; rep < 2; rep++) {
+                for (size_t i = 0; i + 1 < bits.size(); i += 2) {
+                    const int sym = bits[i] * 2 + bits[i + 1];
+                    const double f = (sym - 1.5) * spacing;
+                    for (int k = 0; k < 480; k++) {
+                        ph = std::remainder(ph + 2 * kPi * f / rate, 2 * kPi);
+                        buf[pos++] = cf32((float)(0.25 * std::cos(ph)), (float)(0.25 * std::sin(ph)));
+                        if (pos == buf.size()) { rx.feed(buf.data(), pos); pos = 0; }
+                    }
+                }
+                for (int k = 0; k < 48000; k++) { buf[pos++] = cf32(0, 0); if (pos == buf.size()) { rx.feed(buf.data(), pos); pos = 0; } }
+            }
+            if (pos > 0) rx.feed(buf.data(), pos);
+            HorusTelemetry tel; rx.telemetry(tel, 0);
+            CHECK(tel.packets.size() == 1 && tel.packets[0].kind == 3 && tel.packets[0].seq == (p.seq & 0xFFFFu) && tel.packets[0].callsign == p.callsign,
+                  "clean v3-128 idx=%d emits exactly 1 v3 packet (got %zu)", idx, tel.packets.size());
+        }
+        // Damaged v3-128 frame (4 uncorrectable flips in the tail) must NOT emit a spurious 64B packet (#835)
+        {
+            Packet p = simPacket(3, 8887, 4.0);
+            p.callsign = "VK3FUR";
+            const auto pl = buildV3(p, 128);
+            auto bits = airBits(pl);
+            for (int off : {1413, 1690, 1216, 1317}) bits[80 + (size_t)off] ^= 1u;
+            HorusReceiver rx; rx.configure(rate); rx.setSignalOffset(0.0); rx.setWideSearch(false);
+            double ph = 0;
+            std::vector<cf32> buf(4800); size_t pos = 0;
+            for (int rep = 0; rep < 2; rep++) {
+                for (size_t i = 0; i + 1 < bits.size(); i += 2) {
+                    const int sym = bits[i] * 2 + bits[i + 1];
+                    const double f = (sym - 1.5) * spacing;
+                    for (int k = 0; k < 480; k++) {
+                        ph = std::remainder(ph + 2 * kPi * f / rate, 2 * kPi);
+                        buf[pos++] = cf32((float)(0.25 * std::cos(ph)), (float)(0.25 * std::sin(ph)));
+                        if (pos == buf.size()) { rx.feed(buf.data(), pos); pos = 0; }
+                    }
+                }
+                for (int k = 0; k < 48000; k++) { buf[pos++] = cf32(0, 0); if (pos == buf.size()) { rx.feed(buf.data(), pos); pos = 0; } }
+            }
+            if (pos > 0) rx.feed(buf.data(), pos);
+            HorusTelemetry tel; rx.telemetry(tel, 0);
+            CHECK(tel.packets.empty(), "damaged v3-128 idx=8887 emits 0 spurious packets (got %zu)", tel.packets.size());
+        }
     }
     // noise only: nothing decodes
     {

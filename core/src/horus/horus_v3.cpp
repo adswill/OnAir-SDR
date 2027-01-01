@@ -28,7 +28,11 @@ struct Bits {
     }
 };
 int bitsFor(int64_t range) { int b = 0; while (((int64_t)1 << b) < range) b++; return b; }
-int64_t cint(Bits& r, int64_t lo, int64_t hi) { return lo + (int64_t)r.get(bitsFor(hi - lo + 1)); }
+int64_t cint(Bits& r, int64_t lo, int64_t hi) {
+    const uint32_t u = r.get(bitsFor(hi - lo + 1));
+    if ((uint64_t)u > (uint64_t)(hi - lo)) { r.bad = true; return lo; }
+    return lo + (int64_t)u;
+}
 // unconstrained length determinant (< 16384)
 int lenDet(Bits& r) {
     if (!r.get(1)) return (int)r.get(7);
@@ -170,12 +174,18 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
             for (int i = 0; i < na; i++) has.push_back(r.get(1));
             for (int i = 0; i < na && !r.bad; i++) if (has[(size_t)i]) {
                 const int m = lenDet(r), at = r.pos;
-                if (i == 0 && m >= 1) k.custom.push_back({"via", std::to_string(r.get(3))});
+                if (m < 0 || at + m * 8 > r.n) { r.bad = true; break; }
+                if (i == 0) {
+                    if (m != 1) return false;
+                    k.custom.push_back({"via", std::to_string(r.get(3))});
+                    if (r.get(5) != 0) return false;   // padding inside this open type
+                }
                 r.pos = at + m * 8;
             }
         }
     }
     if (r.bad) return false;
+    while (r.pos < r.n) if (r.get(1)) return false;   // UPER trailing padding in fixed-size Horus v3 frames is zero (#835)
     out = std::move(k);
     return true;
 }

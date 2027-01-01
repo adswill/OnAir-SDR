@@ -63,6 +63,10 @@ int main() {
     Packet p2;
     CHECK(decodeV3Uper(r2.data(), (int)r2.size(), p2) && p2.callsign == "a" && p2.altM == -1000 && p2.hour == 0 && field(p2, "custom_data") == "6D656F776D656F77" && field(p2, "via") == "1", "customData and via decode");
 
+    auto badVia = r2;
+    badVia[26] ^= 0x04u;
+    CHECK(!decodeV3Uper(badVia.data(), (int)badVia.size(), p2), "non-zero padding inside the via open type");
+
     // v1 and v2 still decode
     Tables t;
     const auto v2 = hex("00015F000C223800000000000000000000000000000152069E3FC87BD20429BE");
