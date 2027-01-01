@@ -825,11 +825,14 @@ void topBar(App& a, ImVec2 disp) {
             rule(x, w.y + 6 * gUi, w.y + rowH - 7 * gUi);
             x += gap;
             at(x - 6 * gUi, w.y);
+            const ImVec2 usualPad = ImGui::GetStyle().WindowPadding;
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, menuPadY()));
             ImGui::PushStyleColor(ImGuiCol_MenuBarBg, kRail);
             ImGui::BeginChild("##menurow", ImVec2(w.x + disp.x - ImGui::GetCursorScreenPos().x, menuH), 0, ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, usualPad);   // the row has none, but the menus it opens do (#1155)
             if (ImGui::BeginMenuBar()) { menuRow(a); ImGui::EndMenuBar(); }
+            ImGui::PopStyleVar();
             ImGui::EndChild();
             ImGui::PopStyleColor();
             ImGui::PopStyleVar(2);
