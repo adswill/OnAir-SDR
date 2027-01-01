@@ -200,7 +200,7 @@ void status(App& a) {
     };
     char b[64];
     if (!on) { ro("State", run ? "starting" : "stopped"); return; }
-    ro("State", t.state == 2 ? "Receiving" : t.state == 1 ? "Mode S only" : "Searching");
+    ro("State", t.state == 2 ? "Receiving" : t.state == 1 ? N_("Mode S only") : "Searching");
     snprintf(b, sizeof b, "%.1f /s", (double)t.repliesPerSec); ro("Replies", b);
     snprintf(b, sizeof b, "%u (%u)", t.codeCount, t.matched); ro("Codes", b);
     snprintf(b, sizeof b, "%u", t.adsb.aircraftCount); ro("Aircraft", b);

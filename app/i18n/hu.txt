@@ -1046,7 +1046,6 @@ Touch interface	Érintőképernyős felület
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Táblagépekhez és érintőképernyőkhöz: nagy gombok, képernyő-számbillentyűzet a frekvenciához, teljes képernyős módválasztó.
 now %s MHz	most %s MHz
 Tuning step	Hangolási lépés
-Stop the receiver to change the mode.	A mód váltásához állítsd le a vevőt.
 Menu	Menü
 Desktop interface	Asztali felület
 Volume	Hangerő

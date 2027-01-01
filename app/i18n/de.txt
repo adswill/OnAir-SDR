@@ -1060,7 +1060,6 @@ Touch interface	Touch-Oberfläche
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Für Tablets und Touchscreens: große Schaltflächen, ein Bildschirm-Tastenfeld für die Frequenz, eine Vollbild-Modusauswahl.
 now %s MHz	jetzt %s MHz
 Tuning step	Abstimmschritt
-Stop the receiver to change the mode.	Stoppe den Empfänger, um den Modus zu wechseln.
 Menu	Menü
 Desktop interface	Desktop-Oberfläche
 Volume	Lautstärke

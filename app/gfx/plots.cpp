@@ -25,6 +25,7 @@
 #include "../state/listen_freq.h"
 #include "view_span.h"
 #include "plot_view.h"
+#include "../state/receivers.h"
 #include "../general/general_panels.h"
 #include "../general/general_names.h"
 #include "dect2/channels/freq_db.h"
@@ -1122,15 +1123,17 @@ void specFreqViewUpdate(const App& a) {
     lastFs = fs;
 }
 
-void specFreqViewRequestSpan(double spanMhz) {
+void specFreqViewRequestSpan(App& a, double spanMhz) {
     if (!(spanMhz > 0) || !std::isfinite(spanMhz)) return;
-    pv().pendSpan = spanMhz;
-    pv().pendUntil = ImGui::GetTime() + 3.0;
+    plotview::View& v = plotview::of(a.rxId);   // a memory can be recalled for another receiver than the one being drawn
+    v.pendSpan = spanMhz;
+    v.pendUntil = ImGui::GetTime() + 3.0;
 }
 
-void specFreqViewGet(double& loMhz, double& hiMhz) {
-    loMhz = pv().lo;
-    hiMhz = pv().hi;
+void specFreqViewGet(const App& a, double& loMhz, double& hiMhz) {
+    const plotview::View& v = plotview::of(a.rxId);
+    loMhz = v.lo;
+    hiMhz = v.hi;
 }
 
 float specCornerPopup(App& a, const char* label, const char* popId, ImVec2 plotMin, ImVec2 plotSize, float rightUsed, float reserveLeft, float dropY, bool on, const char* tip, void (*body)(App&)) {
@@ -2689,7 +2692,7 @@ void spectrumWaterfall(App& a, float& frac, bool drag) {
         hot = ImGui::IsItemHovered() || ImGui::IsItemActive();
         if (hot) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
         if (ImGui::IsItemActive()) frac = plotsplit::safeFrac(plotsplit::safeFrac(frac) + ImGui::GetIO().MouseDelta.y / std::max(1.f, h));
-        if (ImGui::IsItemDeactivated() && &frac == &specWaterfallSplit()) savePrefs(a);
+        if (ImGui::IsItemDeactivated() && &frac == &specWaterfallSplit()) if (App* first = receiverById(1)) { ReceiverScope rs(*first); savePrefs(*first); }   // shared by all receivers: receiver 1 saves it
         ImGui::SetCursorScreenPos(p);
     }
     freqPageKeys();

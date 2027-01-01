@@ -1060,7 +1060,6 @@ Touch interface	Jutiklinė sąsaja
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Planšetėms ir jutikliniams ekranams: dideli mygtukai, ekrano skaičių klaviatūra dažniui, viso ekrano režimo parinkiklis.
 now %s MHz	dabar %s MHz
 Tuning step	Derinimo žingsnis
-Stop the receiver to change the mode.	Sustabdykite imtuvą, kad pakeistumėte režimą.
 Menu	Meniu
 Desktop interface	Darbalaukio sąsaja
 Volume	Garsumas

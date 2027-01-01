@@ -1505,8 +1505,8 @@ void plotInfoLine(App& a, float foldW);   // the line over the spectrum: span, R
 bool livePlotShown();   // the spectrum or the waterfall was drawn in the last frame (the frame rate follows it, ui/frame_pace.h)
 void spectrumWaterfall(App& a, float& frac, bool drag);   // the spectrum on top of the waterfall, one panel
 void specFreqViewUpdate(const App& a);                                     // plots.cpp: keep linked frequency pan/zoom in sync with the radio
-void specFreqViewGet(double& loMhz, double& hiMhz);
-void specFreqViewRequestSpan(double spanMhz);   // plots.cpp: a recalled memory's frequency span, put back around the tuned frequency
+void specFreqViewGet(const App& a, double& loMhz, double& hiMhz);
+void specFreqViewRequestSpan(App& a, double spanMhz);   // plots.cpp: a recalled memory's frequency span, put back around the tuned frequency
 void channelWidthButton(App& a, ImVec2 plotMin, ImVec2 plotSize, const char* yLabel);
 void wideSwitch(App& a, ImVec2 plotMin, ImVec2 plotSize);
 void multiSwitch(App& a, ImVec2 plotMin, ImVec2 plotSize);   // the "Whole span" switch of the TV standards (wholeSpanTvState in plots.cpp)

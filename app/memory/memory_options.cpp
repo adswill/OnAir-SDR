@@ -38,8 +38,8 @@ struct Builtin {
         // the view (dl9ndw): the frequency span of the spectrum and the waterfall and both dB ranges. Every mode; a memory saved before 5.4
         // has none of these keys and keeps the view as it is
         auto all = [](const App&) { return true; };
-        add({"viewSpanMhz", all, [](const App&) { double lo = 0, hi = 0; specFreqViewGet(lo, hi); char b[32]; snprintf(b, sizeof b, "%.6g", hi > lo ? hi - lo : 0.0); return std::string(b); },
-             [](App&, const std::string& v) { specFreqViewRequestSpan(atof(v.c_str())); }});
+        add({"viewSpanMhz", all, [](const App& a) { double lo = 0, hi = 0; specFreqViewGet(a, lo, hi); char b[32]; snprintf(b, sizeof b, "%.6g", hi > lo ? hi - lo : 0.0); return std::string(b); },
+             [](App& a, const std::string& v) { specFreqViewRequestSpan(a, atof(v.c_str())); }});
         add({"specDb", all, [](const App& a) { char b[64]; snprintf(b, sizeof b, "%d,%.1f,%.1f", a.specAutoDb ? 1 : 0, a.yMin, a.yMax); return std::string(b); },
              [](App& a, const std::string& v) { int au = 1; float lo = 0, hi = 0; if (sscanf(v.c_str(), "%d,%f,%f", &au, &lo, &hi) == 3 && hi > lo) { a.specAutoDb = au != 0; if (!a.specAutoDb) { a.yMin = lo; a.yMax = hi; } } }});
         add({"wfDb", all, [](const App& a) { char b[64]; snprintf(b, sizeof b, "%d,%.1f,%.1f", a.wf.autoTrack ? 1 : 0, a.wf.minDb, a.wf.maxDb); return std::string(b); },

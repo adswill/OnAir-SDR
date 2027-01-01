@@ -1056,7 +1056,6 @@ Touch interface	触控界面
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	适用于平板和触摸屏：大按钮、用于输入频率的屏幕数字键盘、全屏模式选择。
 now %s MHz	当前 %s MHz
 Tuning step	调谐步进
-Stop the receiver to change the mode.	请先停止接收机再切换模式。
 Menu	菜单
 Desktop interface	桌面界面
 Volume	音量

@@ -1060,7 +1060,6 @@ Touch interface	タッチ操作画面
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	タブレットやタッチ画面向け：大きなボタン、周波数用の画面テンキー、全画面のモード選択。
 now %s MHz	現在 %s MHz
 Tuning step	チューニングステップ
-Stop the receiver to change the mode.	モードを変えるには受信を停止してください。
 Menu	メニュー
 Desktop interface	デスクトップ画面
 Volume	音量

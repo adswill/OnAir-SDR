@@ -1060,7 +1060,6 @@ Touch interface	Aanraakinterface
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Voor tablets en aanraakschermen: grote knoppen, een schermtoetsenbord voor de frequentie, een modekeuze op volledig scherm.
 now %s MHz	nu %s MHz
 Tuning step	Afstemstap
-Stop the receiver to change the mode.	Stop de ontvanger om de modus te wisselen.
 Menu	Menu
 Desktop interface	Desktopinterface
 Volume	Volume

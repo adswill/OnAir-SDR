@@ -1035,7 +1035,6 @@ Touch interface	Dokunmatik arayüz
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Tabletler ve dokunmatik ekranlar için: büyük düğmeler, frekans için ekran tuş takımı, tam ekran mod seçici.
 now %s MHz	şimdi %s MHz
 Tuning step	Ayar adımı
-Stop the receiver to change the mode.	Modu değiştirmek için alıcıyı durdurun.
 Menu	Menü
 Desktop interface	Masaüstü arayüzü
 Volume	Ses

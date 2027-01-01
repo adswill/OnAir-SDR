@@ -413,7 +413,8 @@ void ServerHost::saveState() {
     cfg_.setNum("capture_bw_mhz", captureBwMhz_);
     cfg_.setNum("gain_db", gainDb_);
     cfg_.set("audio_demod", demodName(demod_));
-    if (devIdx_ >= 0 && devIdx_ < (int)devices_.size() && devices_[(size_t)devIdx_].kind != DeviceInfo::Synthetic) cfg_.set("device", devices_[(size_t)devIdx_].name);
+    if (!lostName_.empty()) cfg_.set("device", lostName_);   // unplugged for the moment: still the chosen one
+    else if (devIdx_ >= 0 && devIdx_ < (int)devices_.size() && devices_[(size_t)devIdx_].kind != DeviceInfo::Synthetic) cfg_.set("device", devices_[(size_t)devIdx_].name);
     else if (devIdx_ >= 0 && devIdx_ < (int)devices_.size()) cfg_.set("device", "test");
     cfg_.set("autostart", wantRun_ ? "1" : "0");   // what was running stays running after a restart of the service
     dirty_ = true;
@@ -498,8 +499,14 @@ bool ServerHost::start(int dev, std::string& err) {
     refreshDevices(false);
     if (dev >= (int)devices_.size()) { err = "no such device (see /api/v1/devices)"; return false; }
     if (dev >= 0 && dev != devIdx_) { stopLocked(); devIdx_ = dev; radioSeq_++; }   // another radio, or another input of the same one
-    lostName_.clear();
     wantRun_ = true;
+    if (dev >= 0) lostName_.clear();
+    else if (!lostName_.empty()) {   // the unplugged radio, not whichever took its place in the list; supervise() starts it when it is back
+        size_t i = 0;
+        while (i < devices_.size() && devices_[i].name != lostName_) i++;
+        if (i == devices_.size()) { err = err_ = "radio disconnected"; saveState(); return false; }
+        devIdx_ = (int)i; lostName_.clear();
+    }
     const bool ok = startLocked(err);
     if (ok) err_.clear(); else err_ = err;
     saveState();

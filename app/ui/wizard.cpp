@@ -309,7 +309,8 @@ void setupWizardOpen(App& a) {
     snprintf(a.setupCountry, sizeof a.setupCountry, "%s", plat::prefs().getS("setupCountry", "").c_str());
     // a position set since (Settings > Location) wins over the one of the last setup, or Finish would put the old one back
     double lat, lon;
-    if (parseLoc(a.setupLoc, lat, lon) && receiverLocationSet()) {
+    plat::Prefs& bp = plat::basePrefs();   // not receiverLocationSet(): it says no while the position is hidden for a stream
+    if (parseLoc(a.setupLoc, lat, lon) && bp.has("adsbLat") && bp.has("adsbLon") && !bp.getB("adsbLocCleared", false)) {
         const double sLat = plat::basePrefs().getD("adsbLat", lat), sLon = plat::basePrefs().getD("adsbLon", lon);
         if (setup::positionMoved(lat, lon, sLat, sLon)) {
             snprintf(a.setupLoc, sizeof a.setupLoc, "%.4f, %.4f", sLat, sLon);

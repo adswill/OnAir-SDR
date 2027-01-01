@@ -838,7 +838,7 @@ void WideSession::wait() {
 std::vector<WsEntry> WideSession::entries() const { std::lock_guard<std::mutex> lk(p_->snapMu); return p_->snap; }
 WsStatus WideSession::status() const { std::lock_guard<std::mutex> lk(p_->snapMu); return p_->snapSt; }
 
-void WideSession::setEnabled(int id, bool on) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].enabled = on; }
+void WideSession::setEnabled(int id, bool on) { if (!on) p_->unlisten(id); std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].enabled = on; }
 void WideSession::setPinned(int id, bool on) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].pinned = on; }
 void WideSession::setPriority(int id, int adj) { std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].priority = adj; }
 int WideSession::addManual(double offsetHz, double bandwidthHz, WsKind k) {

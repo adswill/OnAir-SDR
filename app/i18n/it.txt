@@ -1044,7 +1044,6 @@ Touch interface	Interfaccia touch
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Per tablet e schermi touch: pulsanti grandi, un tastierino numerico a schermo per la frequenza, un selettore di modo a schermo intero.
 now %s MHz	ora %s MHz
 Tuning step	Passo di sintonia
-Stop the receiver to change the mode.	Ferma il ricevitore per cambiare modo.
 Menu	Menu
 Desktop interface	Interfaccia desktop
 Volume	Volume

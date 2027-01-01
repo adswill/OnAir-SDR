@@ -1041,7 +1041,6 @@ Touch interface	Сенсорный интерфейс
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Для планшетов и сенсорных экранов: крупные кнопки, экранная цифровая клавиатура для частоты, полноэкранный выбор режима.
 now %s MHz	сейчас %s МГц
 Tuning step	Шаг настройки
-Stop the receiver to change the mode.	Остановите приёмник, чтобы сменить режим.
 Menu	Меню
 Desktop interface	Интерфейс для ПК
 Volume	Громкость

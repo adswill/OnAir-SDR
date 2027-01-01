@@ -140,7 +140,7 @@ void waterfall3dPlot(App& a, ImVec2 size) {
     const double x0 = specaxis::imageLo(radioCenterMhz(a), fs, a.smooth.empty() ? (size_t)a.wf.cols : a.smooth.size());
     const int W = a.wf.cols;
     double lo = 0, hi = 0;
-    specFreqViewGet(lo, hi);
+    specFreqViewGet(a, lo, hi);
     if (!(hi > lo)) { lo = x0; hi = x0 + fs; }
     int c0 = 0, c1 = W;
     specaxis::visibleCols(lo, hi, x0, fs, W, c0, c1);

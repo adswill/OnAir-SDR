@@ -1060,7 +1060,6 @@ Touch interface	Interface tactile
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Pour tablettes et écrans tactiles : gros boutons, un pavé numérique à l'écran pour la fréquence, un sélecteur de mode plein écran.
 now %s MHz	actuellement %s MHz
 Tuning step	Pas d'accord
-Stop the receiver to change the mode.	Arrêtez le récepteur pour changer de mode.
 Menu	Menu
 Desktop interface	Interface bureau
 Volume	Volume

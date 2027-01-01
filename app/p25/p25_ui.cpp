@@ -503,6 +503,7 @@ void trunkTick(App& a) {
         S.demod = (int)pf.getI("p25.demod", 0);
         T.ctl.tgs.setScanOnly(pf.getB("p25follow.scanonly", false));
     }
+    if (T.dirty) { T.dirty = false; tgSave(tgFile()); }   // also while stopped or not following: a removed talkgroup stays removed
     if (T.on && !T.owner && live(a) && p25Family(a)) T.owner = a.rxId;   // on by default: the first running P25 receiver owns the follower
     if (T.owner && a.rxId != T.owner) return;   // the follower belongs to another receiver; this one (the voice radio) only decodes
     // Following without whole-span decoding: the whole-span bank runs for the granted Phase 1 channels only (a decoder per call, none for the rest)
@@ -670,7 +671,6 @@ void trunkTick(App& a) {
             if (best) { a.wideSel = best->id; T.forcedSel = best->id; }
         } else if (T.forcedSel) { a.wideSel = 0; T.forcedSel = 0; }
     }
-    if (T.dirty) { T.dirty = false; tgSave(tgFile()); }
 }
 
 

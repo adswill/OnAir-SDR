@@ -1060,7 +1060,6 @@ Touch interface	Interfejs dotykowy
 For tablets and touch screens: big buttons, an on-screen keypad for the frequency, a full-screen mode picker.	Dla tabletów i ekranów dotykowych: duże przyciski, ekranowa klawiatura numeryczna do częstotliwości, pełnoekranowy wybór trybu.
 now %s MHz	teraz %s MHz
 Tuning step	Krok strojenia
-Stop the receiver to change the mode.	Zatrzymaj odbiornik, aby zmienić tryb.
 Menu	Menu
 Desktop interface	Interfejs pulpitu
 Volume	Głośność
