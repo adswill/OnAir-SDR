@@ -319,7 +319,7 @@ void wideAllWindow(App& a) {
             ImGui::Text("%.4f", e.absHz > 0 ? e.absHz / 1e6 : radioCenterMhz(a) + e.offsetHz / 1e6);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("%+.1f kHz from the capture centre, %.1f kHz wide"), e.offsetHz / 1e3, e.bandwidthHz / 1e3);
             ImGui::TableNextColumn();
-            if (wsIsTv(e.kind) || wsIsRadio(e.kind)) ImGui::TextUnformatted(wsKindName(e.kind));
+            if (wsIsTv(e.kind) || wsIsRadio(e.kind) || wsIsService(e.kind)) ImGui::TextUnformatted(wsKindName(e.kind));
             else {   // the mode picker: automatic (what the identifier said) or one chosen by hand
                 int cur = 0;
                 if (byHand(e)) for (int i = 0; i < kPickN; i++) if (kPick[i] == e.kind) cur = i + 1;
@@ -335,7 +335,7 @@ void wideAllWindow(App& a) {
             ImGui::TextColored(stateColour(e.state, e.locked), "%s%s", stateText(e.state), e.locked && e.state == WsState::Running ? " *" : "");
             if (!e.why.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.why.c_str());
             ImGui::TableNextColumn();
-            if (wsIsRadio(e.kind)) {   // the station, then what it says
+            if (wsIsRadio(e.kind) || wsIsService(e.kind)) {   // the station, then what it says
                 const std::string t = e.identity + (e.identity.empty() || e.info.empty() ? "" : ": ") + e.info;
                 ImGui::TextUnformatted(t.c_str());
                 if (!t.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", t.c_str());

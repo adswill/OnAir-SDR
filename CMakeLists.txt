@@ -4133,6 +4133,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_wide_session_radio tests/engine/test_wide_session_radio.cpp)   # FM, DAB and AM stations in the whole-band list
   target_link_libraries(test_wide_session_radio PRIVATE dect2core)
   add_test(NAME wide_session_radio COMMAND test_wide_session_radio)
+  add_executable(test_wide_session_services tests/engine/test_wide_session_services.cpp)   # AIS, ADS-B, ACARS, VDL2 and radiosondes in the whole-band list
+  target_link_libraries(test_wide_session_services PRIVATE dect2core)
+  add_test(NAME wide_session_services COMMAND test_wide_session_services)
   add_executable(test_wide_multi tests/engine/test_wide_multi.cpp)   # wide session: TETRA span decoder, signals marked by hand, impairment sweep (edges, DC, off-raster, 2 rates)
   target_link_libraries(test_wide_multi PRIVATE dect2core)
   add_test(NAME wide_multi COMMAND test_wide_multi)

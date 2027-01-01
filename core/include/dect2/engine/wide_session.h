@@ -42,12 +42,14 @@ enum class WsKind : int {
     Tetra, Inmarsat,    // span decoders: one receiver takes the whole capture and finds and decodes every carrier of its system itself
     NoDecoder,          // identified, but nothing here decodes it (TETRA, ISDB-T, ATSC ...); identity says what it is
     FmRadio, DabRadio, AmRadio,   // broadcast radio: one finder per band takes the whole capture (FmCensus, DabCensus, AmCensus)   (new kinds at the end: the numbers are on disk)
+    Ais, Adsb, Acars, Vdl2, Sonde,   // services at known frequencies: one receiver each takes the whole capture while its band is in view
     Count
 };
 const char* wsKindName(WsKind k);
 inline bool wsIsTv(WsKind k) { return k == WsKind::DvbT || k == WsKind::DvbT2; }
 inline bool wsIsRadio(WsKind k) { return k == WsKind::FmRadio || k == WsKind::DabRadio || k == WsKind::AmRadio; }
-inline bool wsCanListen(WsKind k) { return !wsIsTv(k) && k != WsKind::DabRadio; }   // the others need their own screen for sound
+inline bool wsIsService(WsKind k) { return k >= WsKind::Ais && k <= WsKind::Sonde; }
+inline bool wsCanListen(WsKind k) { return !wsIsTv(k) && !wsIsService(k) && k != WsKind::DabRadio; }   // DAB and TV need their own screen for sound, a service has none
 int wsKindStdMode(WsKind k);   // the WideModes mode of a bank kind (10 DMR, 51 P25 ...), 0 for the others
 
 enum class WsState : int {
@@ -107,6 +109,7 @@ struct WsConfig {
     int identAttempts = 3;
     bool blockingTv = false;     // the TV receivers wait for each other (files, tests); false: a slow one loses blocks (a live radio)
     bool broadcast = true;       // FM, DAB and AM radio stations (a known centre frequency, 1 Msps or more)
+    bool services = true;        // AIS, ADS-B, ACARS, VDL2 and radiosondes (a known centre frequency)
     bool airband = true;         // an unidentified or analogue narrow carrier between 118 and 137 MHz is AM
 };
 
