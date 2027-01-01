@@ -59,7 +59,31 @@ static std::shared_ptr<goes::Product> find(const Result& r, int kind) {
     return nullptr;
 }
 
+// A product that has left the list (80 newer ones) is freed although its (VC, APID) never carries another file
+static void testMemory() {
+    GoesTestFile admin;
+    for (const auto& f : goesTestFiles()) if (goes::classify(f.h) == goes::KAdmin) admin = f;
+    CHECK(!admin.file.empty(), "no admin file in the test set");
+    goes::Mux mux(0x7E);
+    const int count = 100;
+    for (int i = 0; i < count; i++) { GoesTestFile f = admin; f.apid = 100 + i; mux.addFile(f.vcid, goesFileOut(f, (uint16_t)i)); }
+    goes::Assembler a;
+    std::weak_ptr<goes::Product> first;
+    int files = 0;
+    a.onFile = [&](const std::vector<uint8_t>& f, int, int) {
+        files++;
+        CHECK(f == admin.file, "file %d not byte exact", files);
+        if (files == 1) first = a.products().front();
+    };
+    uint8_t v[goes::kVcduBytes];
+    while (mux.next(v)) a.push(v);
+    CHECK(files == count, "%d of %d files", files, count);
+    CHECK(a.products().size() == 80, "%zu products listed", a.products().size());
+    CHECK(first.expired(), "the first product is still in memory after it left the list");
+}
+
 int main() {
+    testMemory();
     // headers both ways
     {
         goes::Headers h;
