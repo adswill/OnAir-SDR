@@ -104,7 +104,7 @@ struct WsConfig {
     bool tv = true;              // wide TV channels (only when the span can hold one)
     std::vector<double> tvWidthsMhz = {8, 7};   // channel widths tried
     double cpuBudget = 0.8;      // 0: none
-    int maxNarrow = 24;          // carriers followed at most
+    int maxNarrow = 128;         // carriers followed at most (the CPU limit pauses the lowest ranked ones long before, on a small computer)
     double identSec = 1.2;       // how long a carrier is watched before it is classified
     int identAttempts = 3;
     bool blockingTv = false;     // the TV receivers wait for each other (files, tests); false: a slow one loses blocks (a live radio)

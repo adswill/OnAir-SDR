@@ -371,6 +371,7 @@ struct WideSession::Impl {
         worker = std::thread([this] { run(); });
         WideTuning t;
         t.cpuBudget = 0;   // the session has one guard for everything
+        t.maxCarriers = 128;   // and one limit: with the 8 of a mode on its own, the ninth DMR channel never started
         wm.setTuning(t);
     }
     ~Impl() {
@@ -905,12 +906,16 @@ struct WideSession::Impl {
         // a pinned or listened-to entry is never left dropped (it can have been dropped before the user chose it)
         for (WsEntry* e : all) if ((e->pinned || e->id == listen) && dropped.count(e->id)) { dropped.erase(e->id); lastChange = clock; }
         if (load > b && clock - lastChange >= 1.5) {
-            WsEntry* v = nullptr;
-            for (WsEntry* e : all) {
-                if (e->state != WsState::Running || e->pinned || e->id == listen) continue;
-                if (!v || e->rank < v->rank) v = e;
+            std::vector<WsEntry*> run;
+            for (WsEntry* e : all) if (e->state == WsState::Running && !e->pinned && e->id != listen) run.push_back(e);
+            std::sort(run.begin(), run.end(), [](const WsEntry* x, const WsEntry* y) { return x->rank < y->rank; });
+            // one at a time, more when a hundred of them are too much: until what was dropped makes up for the excess
+            const size_t most = 1 + run.size() / 16;
+            double saved = 0;
+            for (size_t i = 0; i < run.size() && i < most && (i == 0 || saved < load - b); i++) {
+                saved += run[i]->cost;
+                dropped.insert(run[i]->id); run[i]->state = WsState::Dropped; lastChange = clock; dropEvents++;
             }
-            if (v) { dropped.insert(v->id); v->state = WsState::Dropped; lastChange = clock; dropEvents++; }
         } else if (load < 0.5 * b && !dropped.empty() && clock - lastChange >= 5.0) {
             WsEntry* best = nullptr;
             for (WsEntry* e : all) if (dropped.count(e->id) && e->enabled && (!best || e->rank > best->rank)) best = e;

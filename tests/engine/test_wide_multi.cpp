@@ -139,6 +139,49 @@ int main() {
         CHECK(carriers >= 2, "the Inmarsat decoder found %d carriers", carriers);
     }
 
+    // ---- 1c. a crowded band: more DMR channels than a mode on its own follows (8), and more carriers than the old limit of 24
+    {
+        const double fs = 2.4e6;
+        WideSession ws;
+        WsConfig cfg; cfg.spanRate = fs; cfg.centerHz = 440.0e6; cfg.cpuBudget = 0; cfg.tv = false;
+        ws.configure(cfg);
+        ws.useFrequencyDatabase(false);
+        SynthConfig cd; cd.snrDb = 40;
+        auto syn = makeDmrSynth(cd, fs);
+        const size_t blk = (size_t)(fs * 0.05);
+        std::vector<cf32> one(blk), x(blk);
+        std::vector<std::pair<double, bool>> chs;   // offset, DMR (else a tone-modulated FM carrier)
+        for (int i = 0; i < 12; i++) chs.push_back({-1000000 + i * 60000, true});
+        for (int i = 0; i < 20; i++) chs.push_back({-250000 + i * 62500, false});
+        size_t pos = 0;
+        std::minstd_rand rn(3); std::uniform_real_distribution<float> u(-1e-4f, 1e-4f);
+        for (int b = 0; b < 400; b++) {
+            syn->generate(one.data(), blk);
+            for (cf32& v : x) v = cf32(u(rn), u(rn));
+            for (const auto& c : chs) {
+                const double w = 2 * M_PI * c.first / fs;
+                std::complex<double> ph = std::polar(1.0, std::fmod(w * (double)pos, 2 * M_PI)); const std::complex<double> st = std::polar(1.0, w);
+                for (size_t i = 0; i < blk; i++) {
+                    const cf32 p((float)ph.real(), (float)ph.imag());
+                    if (c.second) x[i] += one[i] * p * 0.03f;
+                    else { const float m = 2.5f * (float)std::sin(2 * M_PI * 1000.0 * (double)(pos + i) / fs); x[i] += p * cf32(std::cos(m), std::sin(m)) * 0.01f; }
+                    ph *= st;
+                }
+            }
+            ws.feed(x.data(), blk); ws.wait(); pos += blk;
+        }
+        int dmr = 0, locked = 0, found = 0;
+        const auto es = ws.entries();
+        for (const auto& c : chs) for (const WsEntry& e : es) if (std::fabs(e.offsetHz - c.first) < 4000) {
+            found++;
+            if (c.second) { dmr += e.kind == WsKind::Dmr; locked += e.locked; }
+            break;
+        }
+        printf("crowded band: %zu entries, %d of 32 found, %d DMR, %d locked, load %.2f\n", es.size(), found, dmr, locked, ws.status().load);
+        CHECK(found == 32, "%d of 32 carriers are listed", found);
+        CHECK(dmr == 12 && locked == 12, "%d of 12 DMR channels recognised, %d decoded", dmr, locked);
+    }
+
     // ---- 2. a signal marked by hand
     {
         const double fs = 2.4e6, centre = 440.0e6;

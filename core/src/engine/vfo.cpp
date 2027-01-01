@@ -4,6 +4,7 @@
 // Multi-VFO: see vfo.h.
 #include "dect2/engine/vfo.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/threadpool.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/engine/channelizer.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -290,11 +291,9 @@ void VfoBank::feed(const cf32* x, size_t n) {
     if (chans.empty() || rate <= 0 || !n) return;
     const double t0 = steadyNowSec();
     bool anyAudio = false;
-    for (auto& c : chans) {
-        if (c->chRate <= 0 || !c->enabled.load()) continue;
-        c->process(x, n);
-        anyAudio = anyAudio || c->audioKind();
-    }
+    std::vector<Chan*> run;
+    for (auto& c : chans) if (c->chRate > 0 && c->enabled.load()) { run.push_back(c.get()); anyAudio = anyAudio || c->audioKind(); }
+    ThreadPool::shared().parallelFor(run.size(), [&](size_t i) { run[i]->process(x, n); });   // each channel only touches its own state
     if (anyAudio && sink) {
         const int solo = p_->audioSolo.load(std::memory_order_relaxed);
         size_t frames = SIZE_MAX;
