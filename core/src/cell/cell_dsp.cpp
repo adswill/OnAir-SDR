@@ -72,12 +72,23 @@ void Resampler::run(const cf32* x, size_t n, double start, double step, cf32* ou
 double mixDown(cf32* x, size_t n, double hz, double rate, double phase0) {
     const double w = -2 * M_PI * hz / rate;
     double ph = phase0;
-    // re-anchor the oscillator every 1024 samples so rounding never builds up
-    for (size_t i = 0; i < n; i += 1024) {
-        const size_t m = std::min<size_t>(1024, n - i);
+    // the turns of one block of 1024 samples once, then every block by them from a fresh start: rounding never builds up, and the loop over the
+    // samples runs several at a time
+    constexpr size_t kBlk = 1024;
+    float tc[kBlk], ts[kBlk];
+    {
         const std::complex<double> st(std::cos(w), std::sin(w));
-        std::complex<double> o(std::cos(ph), std::sin(ph));
-        for (size_t k = 0; k < m; k++) { x[i + k] *= cf32((float)o.real(), (float)o.imag()); o *= st; }
+        std::complex<double> o(1, 0);
+        for (size_t k = 0; k < std::min(kBlk, n); k++) { tc[k] = (float)o.real(); ts[k] = (float)o.imag(); o *= st; }
+    }
+    for (size_t i = 0; i < n; i += kBlk) {
+        const size_t m = std::min(kBlk, n - i);
+        const float c0 = (float)std::cos(ph), s0 = (float)std::sin(ph);
+        float* p = reinterpret_cast<float*>(x + i);
+        for (size_t k = 0; k < m; k++) {
+            const float c = c0 * tc[k] - s0 * ts[k], s = c0 * ts[k] + s0 * tc[k], re = p[2 * k], im = p[2 * k + 1];
+            p[2 * k] = re * c - im * s; p[2 * k + 1] = re * s + im * c;
+        }
         ph = std::fmod(ph + w * (double)m, 2 * M_PI);
     }
     return ph;

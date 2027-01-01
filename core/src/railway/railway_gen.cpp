@@ -3,6 +3,7 @@
 
 // KLW / TDCS test signal: one demonstration frame, repeated.
 #include "dect2/railway/railway_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/gen_util.h"
 #include <cmath>
 
@@ -79,9 +80,9 @@ public:
         for (size_t i = 0; i < n; i++) {
             const size_t bit = size_t(double(pos_) * 1200.0 / rate_);
             if (bit < bits_.size()) {
-                audio_ = std::fmod(audio_ + kTwoPi * (bits_[bit] ? 1200.0 : 1800.0) / rate_, kTwoPi);
+                audio_ = math::wrapPhase(audio_ + kTwoPi * (bits_[bit] ? 1200.0 : 1800.0) / rate_);
                 const double hz = carrierHz_ + deviationHz_ * double(genutil::fastPolar(audio_).imag());
-                phase_ = std::fmod(phase_ + kTwoPi * hz / rate_, kTwoPi);
+                phase_ = math::wrapPhase(phase_ + kTwoPi * hz / rate_);
                 out[i] = kAmplitude * genutil::fastPolar(phase_);
             } else {
                 out[i] = cf32(0, 0);

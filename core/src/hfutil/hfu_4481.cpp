@@ -1,5 +1,6 @@
 // STANAG 4481 FSK (single channel +-425 Hz, multi-channel +-42.5 Hz sub-carriers) receiver and test generator; see hfu_4481.h.
 #include "dect2/hfutil/hfu_4481.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/hfdig/hfdig_sitor.h"
 #include <algorithm>
 #include <array>
@@ -149,7 +150,7 @@ std::vector<cf32> genStanag4481(const S4481GenCfg& c, const std::vector<S4481Con
             const size_t a = (size_t)t, b = std::min(N, (size_t)(t + sg.second));
             for (size_t i = a; i < b; i++) { ph += 2 * kPi * f / kFs; out[i] += cf32((float)std::cos(ph), (float)std::sin(ph)); }
             t += sg.second;
-            if (ph > 1e6) ph = std::fmod(ph, 2 * kPi);
+            if (ph > 1e6) ph = math::wrapPhase(ph);
         }
     }
     const float g = 0.3f / (float)std::sqrt((double)std::max<size_t>(1, chans.size()));

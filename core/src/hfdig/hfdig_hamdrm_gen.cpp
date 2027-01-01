@@ -2,6 +2,7 @@
 // OFDM frame, built at 12 kHz with the decoder's own layout (hfdig_hamdrm_int.h) and brought to 8 kHz. Its output has not been checked
 // against another receiver.
 #include "dect2/hfdig/hfdig_hamdrm.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/hfdig/hfdig_gen.h"
 #include "dect2/drm/drm_fft.h"
 #include "dect2/source/source.h"
@@ -143,7 +144,7 @@ private:
             fft_.inverse(x.data());
             for (int i = 0; i < g.len(); i++) {
                 const cf32 v = x[(size_t)((i - g.tg + g.tu) % g.tu)];
-                const double ph = std::fmod(w * (double)(n12_++), 2 * hfdig::kPi);
+                const double ph = math::wrapPhase(w * (double)(n12_++));
                 re.push_back(std::clamp(amp_ * (float)(v.real() * std::cos(ph) - v.imag() * std::sin(ph)), -1.f, 1.f));
             }
         }

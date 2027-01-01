@@ -6,6 +6,7 @@
 // symbols -> belief propagation, then ordered-statistics decoding (order 2) -> CRC-24. Not done: the 8-symbol combination, multi-pass
 // subtraction, a-priori (AP) information. Reference: WSJT-X lib/fst4/*.f90, lib/fst4_decode.f90 (K1JT, G4WJS, GPL-3).
 #include "hfdig_wsjt_int.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -131,7 +132,7 @@ void addFst4(const std::vector<int>& tones, double period, double f0, double amp
         else if (t > total - q) env = 0.5 * (1 - std::cos(M_PI * (total - t) / q));
         out[(size_t)n] += (float)(amp * env * std::sin(ph));
         ph += 2 * M_PI * (f0 + baud * dev) / rate;
-        if (ph > 1e5) ph = std::fmod(ph, 2 * M_PI);
+        if (ph > 1e5) ph = math::wrapPhase(ph);
     }
 }
 

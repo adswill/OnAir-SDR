@@ -6,6 +6,7 @@
 // (non-coherent likelihoods) -> LDPC / CRC (FT) or deinterleaving and Fano (WSPR) -> the message; each decoded signal is rebuilt and
 // subtracted from the slot, and the search runs again on what is left.
 #include "dect2/common/thread_name.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/hfdig/hfdig_ftx.h"
 #include "dect2/net/pskreporter.h"
@@ -134,6 +135,35 @@ std::vector<int> ftxTones(int mode, const uint8_t* b77) {
     return t;
 }
 
+// The Gaussian frequency pulse of a symbol, from a table with linear interpolation (x in symbols from its centre, |x| < 3)
+struct PulseTab {
+    static constexpr int kTab = 1 << 13;
+    static constexpr double kLim = 3.0;
+    const float* tab = nullptr;
+    explicit PulseTab(double bt) {
+        static std::mutex mu;
+        static std::map<double, std::vector<float>> tabs;
+        if (bt <= 0) return;
+        std::lock_guard<std::mutex> lk(mu);
+        auto& t = tabs[bt];
+        if (t.empty()) {
+            const double c = hfdig::kPi * std::sqrt(2.0 / std::log(2.0));
+            t.resize(kTab + 2);
+            for (int i = 0; i < kTab + 2; i++) {
+                const double x = -kLim + 2 * kLim * i / kTab;
+                t[(size_t)i] = (float)(0.5 * (std::erf(c * bt * (x + 0.5)) - std::erf(c * bt * (x - 0.5))));
+            }
+        }
+        tab = t.data();
+    }
+    double operator()(double x) const {
+        const double q = (x + kLim) * (kTab / (2 * kLim));
+        const int i = (int)q;
+        const float f = (float)(q - i);
+        return tab[i] + f * (tab[i + 1] - tab[i]);
+    }
+};
+
 void addWave(int mode, const std::vector<int>& tones, double f0, double amp, double rate, double start, bool mirrored, double phase,
              std::vector<float>& out) {
     const Spec& s = spec(mode);
@@ -145,8 +175,7 @@ void addWave(int mode, const std::vector<int>& tones, double f0, double amp, dou
         i = std::max(0, std::min(nsym - 1, i));
         return (double)tones[(size_t)i];
     };
-    const double c = hfdig::kPi * std::sqrt(2.0 / std::log(2.0));
-    auto pulse = [&](double x) { return 0.5 * (std::erf(c * s.bt * (x + 0.5)) - std::erf(c * s.bt * (x - 0.5))); };
+    const PulseTab pulse(s.bt);
     const long n0 = std::max(0L, (long)std::ceil(start)), n1 = std::min((long)out.size(), (long)std::floor(start + total * T * rate));
     double ph = phase;
     // the phase from the transmission start to n0 is not needed (an arbitrary starting phase)
@@ -170,7 +199,7 @@ void addWave(int mode, const std::vector<int>& tones, double f0, double amp, dou
         }
         out[(size_t)n] += (float)(amp * env * std::cos(ph));
         ph += 2 * hfdig::kPi * (f0 + sg * s.spacing * dev) / rate;
-        if (ph > 1e4) ph = std::fmod(ph, 2 * hfdig::kPi);
+        if (ph > 1e4) ph = math::wrapPhase(ph);
     }
 }
 
@@ -181,30 +210,7 @@ void addWaveIQ(int mode, const std::vector<int>& tones, double f0, double rate, 
     const int lead = (mode == kFt4 || mode == kFt2) ? 1 : 0;
     const int nsym = (int)tones.size(), total = nsym + 2 * lead;
     const double T = s.symSec, sg = mirrored ? -1.0 : 1.0;
-    constexpr int kTab = 1 << 13;
-    constexpr double kLim = 3.0;
-    static std::mutex mu;
-    static std::map<double, std::vector<float>> tabs;
-    const float* tab = nullptr;
-    if (s.bt > 0) {
-        std::lock_guard<std::mutex> lk(mu);
-        auto& t = tabs[s.bt];
-        if (t.empty()) {
-            const double c = hfdig::kPi * std::sqrt(2.0 / std::log(2.0));
-            t.resize(kTab + 2);
-            for (int i = 0; i < kTab + 2; i++) {
-                const double x = -kLim + 2 * kLim * i / kTab;
-                t[(size_t)i] = (float)(0.5 * (std::erf(c * s.bt * (x + 0.5)) - std::erf(c * s.bt * (x - 0.5))));
-            }
-        }
-        tab = t.data();
-    }
-    auto pulse = [&](double x) {
-        const double q = (x + kLim) * (kTab / (2 * kLim));
-        const int i = (int)q;
-        const float f = (float)(q - i);
-        return tab[i] + f * (tab[i + 1] - tab[i]);
-    };
+    const PulseTab pulse(s.bt);
     std::vector<double> tv((size_t)nsym + 8);   // tone of transmission symbol k, the ends held, at index k + 2
     for (int k = -2; k < nsym + 6; k++) tv[(size_t)(k + 2)] = (double)tones[(size_t)std::max(0, std::min(nsym - 1, k - lead))];
     const long n0 = std::max(0L, (long)std::ceil(start)), n1 = std::min((long)re.size(), (long)std::floor(start + total * T * rate));
@@ -232,7 +238,7 @@ void addWaveIQ(int mode, const std::vector<int>& tones, double f0, double rate, 
         re[(size_t)n] += (float)(env * cs);
         im[(size_t)n] += (float)(env * sn);
         ph += 2 * hfdig::kPi * (f0 + sg * s.spacing * dev) / rate;
-        if (ph > 1e4) ph = std::fmod(ph, 2 * hfdig::kPi);
+        if (ph > 1e4) ph = math::wrapPhase(ph);
     }
 }
 
@@ -469,7 +475,17 @@ double logI0(double x) {   // log of the modified Bessel function I0
     const double t = 3.75 / x;
     const double p = 0.39894228 + t * (0.01328592 + t * (0.00225319 + t * (-0.00157565 + t * (0.00916281 + t * (-0.02057706 +
                      t * (0.02635537 + t * (-0.01647633 + t * 0.00392377)))))));
-    return x - 0.5 * std::log(x) + std::log(p);
+    return x + 0.5 * std::log(p * p / x);
+}
+
+double i0Scaled(double x) {   // I0(x) e^-x for x >= 0: no logarithm, for sums of likelihoods
+    if (x < 3.75) {
+        const double t = (x / 3.75) * (x / 3.75);
+        return std::exp(-x) * (1 + t * (3.5156229 + t * (3.0899424 + t * (1.2067492 + t * (0.2659732 + t * (0.0360768 + t * 0.0045813))))));
+    }
+    const double t = 3.75 / x;
+    return (0.39894228 + t * (0.01328592 + t * (0.00225319 + t * (-0.00157565 + t * (0.00916281 + t * (-0.02057706 +
+            t * (0.02635537 + t * (-0.01647633 + t * 0.00392377)))))))) / std::sqrt(x);
 }
 
 // "K1ABC FN42 37", "PJ4/K1ABC 30", "<K1ABC> FN42AX 37" -> the call and the grid
@@ -737,11 +753,15 @@ private:
 
     void twiddles(double base, double dfr, int nspsb, double fsb, std::vector<cd>& w) const {
         w.resize((size_t)(L_.nt * nspsb));
-        for (int c = 0; c < L_.nt; c++)
+        for (int c = 0; c < L_.nt; c++) {   // (turned on sample by sample; a fresh sine every 16)
+            const double a = -2 * hfdig::kPi * (c * L_.sp + base + dfr) / fsb, sr = std::cos(a), si = std::sin(a);
+            double re = 1, im = 0;
             for (int n = 0; n < nspsb; n++) {
-                const double ph = -2 * hfdig::kPi * (c * L_.sp + base + dfr) * n / fsb;
-                w[(size_t)(c * nspsb + n)] = cd(std::cos(ph), std::sin(ph));
+                if (n && n % 16 == 0) { re = std::cos(a * n); im = std::sin(a * n); }
+                w[(size_t)(c * nspsb + n)] = cd(re, im);
+                const double t = re * sr - im * si; im = re * si + im * sr; re = t;
             }
+        }
     }
 
     double syncMetric(const std::vector<cf32>& y, int tt, const std::vector<cd>& w, int nspsb) const {
@@ -942,16 +962,13 @@ private:
             int bi = 0;
             const uint8_t* gray = L_.nt == 8 ? kFt8Gray : kFt4Gray;
             for (int k : L_.data) {
-                double li[8];
-                for (int t = 0; t < L_.nt; t++) li[t] = logI0(kx * amp[(size_t)k * L_.nt + t]);
+                double li[8], xm = 0;   // the likelihoods of the tones, all over e^(the largest argument)
+                for (int t = 0; t < L_.nt; t++) xm = std::max(xm, kx * amp[(size_t)k * L_.nt + t]);
+                for (int t = 0; t < L_.nt; t++) { const double x = kx * amp[(size_t)k * L_.nt + t]; li[t] = i0Scaled(x) * std::exp(x - xm); }
                 for (int b = 0; b < L_.bits; b++) {
-                    double m1 = -1e300, m0 = -1e300;
-                    for (int v = 0; v < L_.nt; v++) {
-                        const double l = li[gray[v]];
-                        double& m = ((v >> (L_.bits - 1 - b)) & 1) ? m1 : m0;
-                        m = m > l ? m + std::log1p(std::exp(l - m)) : l + std::log1p(std::exp(m - l));
-                    }
-                    llr[bi++] = (float)std::max(-25.0, std::min(25.0, m1 - m0));
+                    double m[2] = {1e-300, 1e-300};
+                    for (int v = 0; v < L_.nt; v++) m[(v >> (L_.bits - 1 - b)) & 1] += li[gray[v]];
+                    llr[bi++] = (float)std::max(-25.0, std::min(25.0, std::log(m[1] / m[0])));
                 }
             }
             uint8_t cw[kN];

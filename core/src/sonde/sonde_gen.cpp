@@ -3,6 +3,7 @@
 
 // Radiosonde test signal (see sonde_gen.h).
 #include "dect2/sonde/sonde_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/gen_util.h"
 #include "dect2/sonde/sonde_bits.h"
 #include "dect2/sonde/sonde_geo.h"
@@ -190,7 +191,7 @@ public:
                 }
                 const double mag = std::abs(osc);
                 ph += dph * (double)m;
-                s.nco = std::fmod(ph, 2 * M_PI);
+                s.nco = math::wrapPhase(ph);
                 (void)mag;
             }
             noise_.add(out + base, m, noiseSigma_);
@@ -269,7 +270,7 @@ private:
         s.lp1 += a * (level - s.lp1);
         s.lp2 += a * (s.lp1 - s.lp2);
         s.phi += 2 * M_PI * s.spec.devHz * s.lp2 / kFl;
-        if (s.phi > 1e6) s.phi = std::fmod(s.phi, 2 * M_PI);
+        if (s.phi > 1e6) s.phi = math::wrapPhase(s.phi);
         // carrier on and off with a ramp of about 0.5 ms
         s.env += (target - s.env) * (1.0 - std::exp(-1.0 / (0.0005 * kFl)));
         const float amp = (float)(s.ampl * s.env);

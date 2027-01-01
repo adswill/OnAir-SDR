@@ -731,7 +731,7 @@ struct Dvbc2Receiver::Impl : Reception {
         // oscillator is at carrier k_LO sees a common phase step of -2 pi k_LO N_s / N per symbol (the fractional part of k_LO is the
         // carrier offset the oscillator above removes; the integer part is known once the window's carrier index is)
         if (haveKBase) ncoPhase += 2 * math::kPi * (double)(((kBase + kFft / 2) * (int64_t)ns) % kFft) / kFft;
-        if (ncoPhase > 1e6 || ncoPhase < -1e6) ncoPhase = std::fmod(ncoPhase, 2 * math::kPi);
+        if (ncoPhase > 1e6 || ncoPhase < -1e6) ncoPhase = math::wrapPhase(ncoPhase);
         fft.forward(t.data());
         Y.resize(kFft);
         std::copy(t.begin(), t.begin() + kFft / 2, Y.begin() + kFft / 2);

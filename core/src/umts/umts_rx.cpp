@@ -4,6 +4,7 @@
 #include "dect2/umts/umts_rx.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/engine/engine.h"
+#include "dect2/cell/cell_dsp.h"
 #include "dect2/dsp/resampler.h"
 #include <algorithm>
 #include <atomic>
@@ -88,7 +89,7 @@ void UmtsReceiver::feed(const cf32* x, size_t n) {
     Impl& I = *p_;
     if (!I.rsOk) return;
     I.temp.assign(x, x + n);
-    if (I.offset != 0) { const double w = -2 * 3.14159265358979323846 * I.offset / I.fs; for (auto& v : I.temp) { v *= cf32((float)std::cos(I.mixPh), (float)std::sin(I.mixPh)); I.mixPh = std::fmod(I.mixPh + w, 2 * 3.14159265358979323846); } }
+    if (I.offset != 0) I.mixPh = cell::mixDown(I.temp.data(), I.temp.size(), I.offset, I.fs, I.mixPh);
     std::vector<cf32> o; o.reserve(n + 64);
     I.rs.process(I.temp.data(), I.temp.size(), o);
     if (I.skip > 0) { const size_t d = std::min<size_t>((size_t)I.skip, o.size()); I.skip -= (int)d; o.erase(o.begin(), o.begin() + (ptrdiff_t)d); }

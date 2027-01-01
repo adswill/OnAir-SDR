@@ -44,7 +44,7 @@ public:
             if (pcm_ && (demod_ == GenNfm || demod_ == GenWfm)) {   // the phase is the running integral of the deviation, in time with the sound
                 const double dev = frac_ * (demod_ == GenNfm ? 5000.0 : 75000.0);
                 fmPh_ += 2 * kPi * dev * tone * dt;
-                if (fmPh_ > 1e6) fmPh_ = std::fmod(fmPh_, 2 * kPi);
+                if (fmPh_ > 1e6) fmPh_ = math::wrapPhase(fmPh_);
                 ph += fmPh_;
                 out[i] = quiet_ ? cf32(0, 0) : cf32((float)(amp * std::cos(ph)), (float)(amp * std::sin(ph)));
                 t_ += dt;

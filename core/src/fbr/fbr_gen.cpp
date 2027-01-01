@@ -3,6 +3,7 @@
 
 // Fleet Broadcast test signal (simulated, see fbr_gen.h).
 #include "dect2/fbr/fbr_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/fbr/fbr_rx.h"
 #include <algorithm>
 #include <cmath>
@@ -114,7 +115,7 @@ void FbrGenerator::generate(cf32* out, size_t n) {
     for (size_t i = 0; i < n; i++) {
         const double f = c.offsetHz + c.dopplerHzPerS * s.t;
         s.carPh += 2 * kPi * f / c.rate;
-        if (s.carPh > 1e6) s.carPh = std::fmod(s.carPh, 2 * kPi);
+        if (s.carPh > 1e6) s.carPh = math::wrapPhase(s.carPh);
         double g = 1.0;
         if (c.fadeDepthDb > 0) g = (1 + gmin) / 2 + (1 - gmin) / 2 * std::cos(2 * kPi * 0.5 * s.t);
         std::complex<double> sig(0, 0);

@@ -131,7 +131,7 @@ std::vector<cf32> modulate(const std::vector<uint8_t>& bits, double rate, double
         else if (tb > nb) a *= 0.5 - 0.5 * std::cos(kPi * std::max(0.0, nb + ramp - tb) / ramp);
         out[j] = cf32((float)(a * std::cos(ph)), (float)(a * std::sin(ph)));
         ph += 2 * kPi * (freqHz + kDeviationHz * f) / rate;
-        if (ph > 1e6 || ph < -1e6) ph = std::fmod(ph, 2 * kPi);
+        if (ph > 1e6 || ph < -1e6) ph = math::wrapPhase(ph);
     }
     return out;
 }

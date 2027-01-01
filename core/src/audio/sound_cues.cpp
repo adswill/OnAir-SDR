@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/audio/sound_cues.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -56,7 +57,7 @@ std::vector<float> tune(Cue c, int rate) {
             phase += 2.0 * 3.14159265358979 * n.hz / rate;
             pcm.push_back(v); pcm.push_back(v);
         }
-        if (phase > 1e6) phase = std::fmod(phase, 2 * 3.14159265358979);
+        if (phase > 1e6) phase = math::wrapPhase(phase);
     }
     return pcm;
 }

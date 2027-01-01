@@ -92,7 +92,7 @@ FskBaud measureFskBaud(const float* x, size_t n, double fs, double lowHz, double
     for (size_t i = 0; i < n; i++) {
         const std::complex<float> ma(x[i] * (float)std::cos(pa), -x[i] * (float)std::sin(pa));
         const std::complex<float> mb(x[i] * (float)std::cos(pb), -x[i] * (float)std::sin(pb));
-        pa = std::fmod(pa + wa, 2 * kPi); pb = std::fmod(pb + wb, 2 * kPi);
+        pa = math::wrapPhase(pa + wa); pb = math::wrapPhase(pb + wb);
         sa += ma - ba[(size_t)bi]; ba[(size_t)bi] = ma;
         sb += mb - bb[(size_t)bi]; bb[(size_t)bi] = mb;
         if (++bi >= len) bi = 0;

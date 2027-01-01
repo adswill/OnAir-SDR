@@ -3,6 +3,7 @@
 
 // TETRA TEDS identity and signalling (tetra_teds.h).
 #include "dect2/tetra/tetra_teds.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/tetra/tetra_phy.h"
 #include "dect2/dsp/dsp_compat.h"
 #include <algorithm>
@@ -296,7 +297,7 @@ void QamGen::push(int symbols, std::vector<cf32>& out) {
                 const double fm = (0.5625 - (M_ / 2.0 - m) * 1.125) * kQamSymRate;
                 double& ph = ph_[(size_t)m];
                 y += acc * cf32((float)std::cos(ph), (float)std::sin(ph));
-                ph = std::fmod(ph + 2 * M_PI * fm / kQamGenRate, 2 * M_PI);
+                ph = math::wrapPhase(ph + 2 * M_PI * fm / kQamGenRate);
             }
             out.push_back(y);
         }

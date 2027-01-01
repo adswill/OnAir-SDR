@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/sigreader/sigreader_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/crc.h"
 #include <cstring>
 
@@ -101,11 +102,11 @@ void TestSignal::generate(std::complex<float>* out, size_t n) {
         }
         cf y(re, im);
         if (m.w != Frames) {
-            m.ph = std::fmod(m.ph + 2 * kPi * re * m.shift / m.fs, 2 * kPi);
+            m.ph = math::wrapPhase(m.ph + 2 * kPi * re * m.shift / m.fs);
             y = cf((float)std::cos(m.ph), (float)std::sin(m.ph));
             if (m.w == Bursts && std::fmod((double)m.i / m.fs, 0.120) >= 0.050) y = cf(0, 0);
         }
-        m.rot = std::fmod(m.rot + 2 * kPi * m.offset / m.fs, 2 * kPi);
+        m.rot = math::wrapPhase(m.rot + 2 * kPi * m.offset / m.fs);
         const float ni = g(m.rng), nq = g(m.rng);   // in this order on every compiler
         out[j] = y * cf((float)std::cos(m.rot), (float)std::sin(m.rot)) + cf(ni, nq);
     }

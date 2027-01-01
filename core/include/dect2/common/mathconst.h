@@ -5,6 +5,7 @@
 // Only exact, full-precision values live here; modes that deliberately use a different pi (e.g. IS-GPS-200's
 // 3.1415926535898) keep their own constant.
 #pragma once
+#include <cmath>
 
 namespace dect2 {
 namespace math {
@@ -15,6 +16,10 @@ inline constexpr double kPi = 3.14159265358979323846;
 inline constexpr float k1OverSqrt2f = 0.70710678f;
 // Speed of light in vacuum, m/s (exact, SI definition).
 inline constexpr double kSpeedOfLight = 299792458.0;
+
+// A running phase brought back into 0 .. 2 pi. For loops over samples: std::fmod there is a library call that clang makes for every sample,
+// also where the code asks for it only once the phase has grown large.
+inline double wrapPhase(double ph) { return ph - 2 * kPi * std::floor(ph / (2 * kPi)); }
 
 } // namespace math
 } // namespace dect2

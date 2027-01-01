@@ -3,6 +3,7 @@
 // frame and the carrier offset. Each frame: the channel from the scattered pilots (interpolated in time, then in frequency), the FAC, then
 // the data cells through the cell deinterleaver and the multilevel decoder; one packet per frame builds the MOT header and body segments.
 #include "dect2/hfdig/hfdig_hamdrm.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/drm/drm_fft.h"
 #include "hfdig_hamdrm_int.h"
 #include <algorithm>
@@ -126,7 +127,7 @@ struct HfdigHamdrm::Impl {
         up.process(x, n, a12);
         const double w = 2 * hfdig::kPi * kMixHz / kRate;
         for (float v : a12) {
-            const double ph = std::fmod(w * (double)(nMix++), 2 * hfdig::kPi);
+            const double ph = math::wrapPhase(w * (double)(nMix++));
             const cf32 m((float)(v * std::cos(ph)), (float)(-v * std::sin(ph)));
             lpHist[(size_t)lpPos] = m; lpHist[(size_t)(lpPos + kLpTaps)] = m;
             if (++lpPos >= kLpTaps) lpPos = 0;
@@ -206,7 +207,7 @@ struct HfdigHamdrm::Impl {
         const int64_t w0 = a + g.tg - back;
         std::vector<cf32> x((size_t)g.tu);
         const double dw = derotStep();
-        phase = std::fmod(phase + dw * (double)(w0 - phaseAt), 2 * hfdig::kPi);
+        phase = math::wrapPhase(phase + dw * (double)(w0 - phaseAt));
         phaseAt = w0;
         cf32 rot((float)std::cos(phase), (float)std::sin(phase));
         const cf32 step((float)std::cos(dw), (float)std::sin(dw));

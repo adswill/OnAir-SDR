@@ -3,6 +3,7 @@
 
 // The sound carrier of analog TV, any raster: see atv_nbtv_sound.h.
 #include "dect2/atv/atv_nbtv_sound.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/atv/atv_card.h"
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,7 @@ void NbtvSoundGen::add(cf32* out, size_t n) {
         double amp = c_.level;
         if (am) { amp = c_.level * (1 + c_.depth * x) / (1 + c_.depth); ph_ += carrierStep_; }
         else ph_ += carrierStep_ + devStep * x;
-        if (ph_ > kTau || ph_ < -kTau) ph_ = std::fmod(ph_, kTau);
+        if (ph_ > kTau || ph_ < -kTau) ph_ = math::wrapPhase(ph_);
         out[i] += cf32((float)(amp * std::cos(ph_)), (float)(amp * std::sin(ph_)));
     }
     if (pos_ > 4800) { a48_.erase(a48_.begin(), a48_.begin() + (long)pos_); pos_ = 0; }

@@ -3,6 +3,7 @@
 
 // TETRA test signal (tetra_gen.h).
 #include "dect2/tetra/tetra_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/tetra/tetra_sds.h"
 #include "dect2/tetra/tetra_teds.h"
 #include "dect2/common/stable_random.h"
@@ -253,13 +254,13 @@ public:
             const double w = 2 * M_PI * b.offHz / out_;
             for (size_t i = 0; i < n; i++) {
                 o[i] += tmp[i] * b.c.amp * cf32((float)std::cos(b.ph), (float)std::sin(b.ph));
-                b.ph = std::fmod(b.ph + w, 2 * M_PI);
+                b.ph = math::wrapPhase(b.ph + w);
             }
         }
         dect2::normal_distribution<float> nd(0.f, 1.f);
         const double wc = 2 * M_PI * cfo_ / out_;
         for (size_t i = 0; i < n; i++) {
-            if (cfo_ != 0) { o[i] *= cf32((float)std::cos(cph_), (float)std::sin(cph_)); cph_ = std::fmod(cph_ + wc, 2 * M_PI); }
+            if (cfo_ != 0) { o[i] *= cf32((float)std::cos(cph_), (float)std::sin(cph_)); cph_ = math::wrapPhase(cph_ + wc); }
             if (noise_ > 0) o[i] += cf32{noise_ * nd(rng_), noise_ * nd(rng_)};
         }
     }

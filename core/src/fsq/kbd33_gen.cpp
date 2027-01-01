@@ -59,14 +59,14 @@ struct Sender {
         while ((double)(m + 1) * T <= t) newSymbol();
         const double f = s.centreHz + (tone - 16) * spec.spacingHz + s.driftHzPerMin * t / 60;
         ph += 2 * kPi * f / kFg;
-        if (ph > 1e6) ph = std::fmod(ph, 2 * kPi);
+        if (ph > 1e6) ph = math::wrapPhase(ph);
         std::complex<float> out(0, 0);
         // a 5 ms raised-cosine key-up and key-down at the start and the end of the text, instead of a step that splatters
         env = active ? std::min(1.0, env + 1.0 / kRamp) : std::max(0.0, env - 1.0 / kRamp);
         if (env > 0) {
             double g = amp * (0.5 - 0.5 * std::cos(kPi * env));
             if (s.fadeDepth > 0) g *= 1 - s.fadeDepth * (0.5 - 0.5 * std::cos(2 * kPi * s.fadeHz * t));
-            out = std::polar((float)g, (float)std::fmod(ph, 2 * kPi));
+            out = std::polar((float)g, (float)math::wrapPhase(ph));
         }
         if (echoLen) {
             const std::complex<float> d = echo[echoPos];

@@ -3,6 +3,7 @@
 
 // BTSC stereo and SAP: see atv_btsc.h. Compander values from FCC OET Bulletin 60, section B(c).
 #include "dect2/atv/atv_btsc.h"
+#include "dect2/common/mathconst.h"
 #include "atv_fm_kernels.h"
 #include "atv_sound_kernels.h"
 #include "dect2/common/stable_random.h"
@@ -348,8 +349,8 @@ struct BtscTx::Impl {
             const double th = 2 * kPi * kFh * t;
             double d = main0 * kMainDev;
             if (c.stereo) d += kPilotDev * std::cos(th) + y * kSubDev * std::cos(2 * th);
-            if (c.sap) { const double f5 = 5 * kFh + sapY * kSapDev; sapPh = std::fmod(sapPh + 2 * kPi * f5 / c.rate, 2 * kPi); d += 15000 * std::cos(sapPh); }
-            ph = std::fmod(ph + 2 * kPi * (d + c.carrierHz) / c.rate, 2 * kPi);
+            if (c.sap) { const double f5 = 5 * kFh + sapY * kSapDev; sapPh = math::wrapPhase(sapPh + 2 * kPi * f5 / c.rate); d += 15000 * std::cos(sapPh); }
+            ph = math::wrapPhase(ph + 2 * kPi * (d + c.carrierHz) / c.rate);
             cf32 v((float)std::cos(ph), (float)std::sin(ph));
             if (sigma > 0) v += cf32(nd(rng) * sigma, nd(rng) * sigma);
             out.push_back(v);

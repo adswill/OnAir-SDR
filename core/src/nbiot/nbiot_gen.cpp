@@ -3,6 +3,7 @@
 
 // NB-IoT test signal (nbiot_gen.h, nbiot_phy.h).
 #include "dect2/nbiot/nbiot_gen.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/stable_random.h"
 #include "dect2/cell/cell_dsp.h"
 #include "dect2/source/source.h"
@@ -240,7 +241,7 @@ public:
         const double w = 2 * M_PI * cfo_ / out_;
         for (size_t i = 0; i < n; i++) {
             o[i] *= cf32((float)std::cos(ph_), (float)std::sin(ph_));
-            ph_ = std::fmod(ph_ + w, 2 * M_PI);
+            ph_ = math::wrapPhase(ph_ + w);
             if (noise_ > 0) o[i] += cf32{noise_ * nd(rng_), noise_ * nd(rng_)};
         }
     }
