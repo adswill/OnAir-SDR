@@ -139,16 +139,17 @@ void timeMachineUi(App& a) {
     // the rewind slider over the ring: how much of what is in memory a save keeps
     const double have = st.enabled ? st.filledSeconds : 0;
     const int maxPre = std::max(1, (int)std::floor(std::min<double>(st.enabled ? st.windowSeconds : S.seconds, std::max(1.0, have))));
-    S.pre = std::max(0, std::min(S.pre, st.enabled ? maxPre : S.seconds));
+    S.pre = std::max(0, std::min(S.pre, S.seconds));   // what is wished for: a filling memory must not shorten it for good
+    int pre = std::min(S.pre, maxPre);                 // what is there now
     ImGui::SetNextItemWidth(260 * gUi);
-    if (ImGui::SliderInt(tr("Save the last (s)"), &S.pre, 0, maxPre)) ch = true;
+    if (ImGui::SliderInt(tr("Save the last (s)"), &pre, 0, maxPre)) { S.pre = pre; ch = true; }
     {   // the bar: the ring's fill, and the part a save keeps
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float w = 260 * gUi, h = 8 * gUi;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const double win = st.enabled ? std::max(1.0, st.windowSeconds) : std::max(1.0, (double)S.seconds);
         dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(60, 64, 72, 255), 2);
-        const float fill = (float)std::min(1.0, have / win), keep = (float)std::min<double>(fill, S.pre / win);
+        const float fill = (float)std::min(1.0, have / win), keep = (float)std::min<double>(fill, pre / win);
         dl->AddRectFilled(ImVec2(p.x + w * (1 - fill), p.y), ImVec2(p.x + w, p.y + h), IM_COL32(90, 130, 190, 255), 2);
         dl->AddRectFilled(ImVec2(p.x + w * (1 - keep), p.y), ImVec2(p.x + w, p.y + h), IM_COL32(110, 200, 130, 255), 2);
         ImGui::Dummy(ImVec2(w, h + 4 * gUi));
