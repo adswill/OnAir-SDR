@@ -255,6 +255,7 @@ struct CarrierCal {
     bool have = false;
     std::string msg;
     float mhz = 0;
+    std::string radioKey;   // of the radio it measures
 };
 CarrierCal& carrierCal() { static CarrierCal c; return c; }
 
@@ -300,6 +301,7 @@ void carrierStart(App& a) {
     const double hz = (double)s.mhz * 1e6;
     t.centerHz = hz;
     s.cancel = false; s.running = true; s.msg.clear(); s.have = false;
+    s.radioKey = radioKeyOf(dev);
     s.th = dect2::namedThread("onair-carrier", carrierWorker, dev, t, hz);
 }
 
@@ -517,6 +519,13 @@ bool calibrateDialog(App& a, const DeviceInfo& d) {
 }
 
 }   // namespace
+
+bool carrierReleaseRadio(const std::string& radioKey) {
+    CarrierCal& s = carrierCal();
+    if (!s.running.load() || s.radioKey != radioKey) return false;
+    carrierStop();
+    return true;
+}
 
 // Analyse > Calibrate frequency: opens the dialog; calibrateFrequencyDraw() (once per frame, draw_ui.cpp) draws it for the selected radio
 void calibrateFrequencyOpen(App&) { cal().open = true; }

@@ -33,6 +33,7 @@ struct State {
     int modeIdx = -1;
     // run state
     dect2::StaticThread th;
+    std::string radioKey;   // of the radio the sweep holds
     std::atomic<bool> cancel{false}, running{false};
     std::mutex mu;
     Sweep last, base;
@@ -102,9 +103,10 @@ const dect2::exitstop::AtExit gStop(stopSweep);
 
 void startSweep(App& a) {
     stopSweep();
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("pick a radio first (the test signal and files cannot sweep)"); return; }   // playback goes on
     if (a.engine.running()) a.engine.stop();
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("pick a radio first (the test signal and files cannot sweep)"); return; }
     DeviceInfo dev = a.devices[a.devIdx];
+    S.radioKey = radioKeyOf(dev);
     TuneSettings t = a.tune;
     static const double kRates[4] = {20e6, 10e6, 5e6, 2.4e6};
     t.sampleRate = kRates[std::min(3, std::max(0, S.rateIdx))];
@@ -264,6 +266,12 @@ void surveyPanel(App& a) {
 }
 
 } // namespace
+
+bool sweepReleaseRadio(const std::string& radioKey) {
+    if (!S.running.load() || S.radioKey != radioKey) return false;
+    stopSweep();
+    return true;
+}
 
 void surveyTab(App& a) {
     S.shown = ImGui::GetFrameCount();

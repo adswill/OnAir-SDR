@@ -10,6 +10,7 @@
 namespace fastscanui {
 bool running();
 void stop();
+bool release(const std::string& radioKey);   // stops the scan when it holds this radio
 void controls(App& a);   // the profile bar: preset, bands, thresholds, recording, start / stop
 void body(App& a);       // spectrum, waterfall and the hits table
 }  // namespace fastscanui

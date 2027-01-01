@@ -1493,6 +1493,11 @@ inline double boxCentre(const App& a, const ChanWidth& cw) { return a.freqMhz + 
 std::string widthText(double mhz);   // "7 MHz", "1.536 MHz", "12.5 kHz"
 bool onlyTunedHere(const App& a);     // "Tuned channel only" (#1061) is on and this mode has a channel to keep to
 void channelWidthPopup(App& a);      // automatic or manual where the mode allows, otherwise what fixes the width
+// Start takes the radio back: each stops its own scan when that holds the radio of this key (radioKeyOf), and says so
+bool sweepReleaseRadio(const std::string& radioKey);      // sweep_ui.cpp
+bool panoramaReleaseRadio(const std::string& radioKey);   // panorama_ui.cpp
+bool rfiReleaseRadio(const std::string& radioKey);        // rfi_ui.cpp
+bool carrierReleaseRadio(const std::string& radioKey);    // radio_ui.cpp
 void panoramaStrip(App& a);                      // panorama_ui.cpp: the 5/10/20 MHz overview strip above the spectrum (#658), when it is on
 void panoramaButton(App& a, ImVec2 p, float w);  // panorama_ui.cpp: the one button that turns it on (a radio below 10 Msps only)
 void plotInfoLine(App& a, float foldW);   // the line over the spectrum: span, RBW, peak, cursor; foldW is kept free at its right end

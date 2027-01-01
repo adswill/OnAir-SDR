@@ -27,6 +27,7 @@ struct Pano {
     std::string msg;
     int spanIdx = 1;   // 10 MHz
     bool on = false;
+    std::string radioKey;   // of the radio the strip holds
 };
 Pano P;
 
@@ -67,6 +68,7 @@ void begin(App& a) {
     SweepConfig c = panoramaConfig(centre, kPanoramaSpansMhz[std::min(2, std::max(0, P.spanIdx))] * 1e6);
     { std::lock_guard<std::mutex> l(P.mu); P.last = Sweep(); P.msg.clear(); }
     P.cancel = false; P.running = true; P.on = true;
+    P.radioKey = radioKeyOf(dev);
     P.th = dect2::namedThread("onair-panorama", worker, dev, t, c);
 }
 
@@ -77,6 +79,13 @@ void finish(App& a, double tuneHz) {   // leaves the panorama and starts the rec
     startReceiver(a);
 }
 } // namespace
+
+bool panoramaReleaseRadio(const std::string& radioKey) {
+    if (!P.running.load() || P.radioKey != radioKey) return false;
+    stopWorker();
+    P.on = false;
+    return true;
+}
 
 // Called at the top of the spectrum panel: the strip, when the panorama is on. It sits in the layout, so everything under it makes room.
 void panoramaStrip(App& a) {

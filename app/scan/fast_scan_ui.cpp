@@ -71,6 +71,7 @@ struct St {
     bool selActive = false;
     ImVec2 clickPos{0, 0};
     std::string lockedText, prioText;       // MHz lists, comma separated
+    std::string radioKey;                   // of the radio the scan holds
     char lockBuf[512] = "";
     bool fitOnce = true;
 } S;
@@ -231,10 +232,11 @@ RadioProfile radioOf(const App& a) {
 void startScan(App& a) {
     fastscanui::stop();
     fromBuffers();
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("Pick a radio first (the test signal and files cannot scan)."); return; }   // nothing is stopped for nothing
     scannerControl(a, 0);
     if (a.engine.running()) a.engine.stop();
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isRadio()) { S.msg = tr("Pick a radio first (the test signal and files cannot scan)."); return; }
     const DeviceInfo dev = a.devices[a.devIdx];
+    S.radioKey = radioKeyOf(dev);
     S.radio = profileForBoard(dev.board + " " + dev.name, dev.maxRateHz);
     if (S.autoParams && !parseRanges(S.prof.bands).empty()) {
         // one-button mode: the step, dwell and threshold follow from the radio and the width of the span
@@ -346,6 +348,11 @@ void presetEdit() {
 }  // namespace
 
 namespace fastscanui {
+bool release(const std::string& radioKey) {
+    if (!S.running.load() || S.radioKey != radioKey) return false;
+    stop();
+    return true;
+}
 
 bool running() { return S.running.load(); }
 
