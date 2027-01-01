@@ -110,6 +110,7 @@ void Engine::forgetT2mi() {
     std::lock_guard<std::mutex> lk(tsMu_);
     t2miIn_.reset();
     t2miInner_.clear();
+    t2miLostSecs_ = 0;
     if (std::fabs(hz - t2miHz_.load()) > 0.5 || stdMode_.load() != t2miStd_.load()) t2miUse_ = -1;
 }
 TsSnapshot Engine::tsSnapshot() { std::lock_guard<std::mutex> lk(tsMu_); return tsSnap_; }

@@ -931,6 +931,7 @@ private:
     // declared before the receivers: their worker threads call onTsPackets until they are joined in the receivers' destructors
     Tr290Monitor tr290_; double tr290T_ = 0;
     T2miIngest t2miIn_; std::vector<uint8_t> t2miInner_; std::atomic<int> t2miUse_{-1};   // -1 off, else the PLP of the T2-MI stream shown instead of the outer stream
+    double t2miLostSecs_ = 0;   // stream time without the chosen feed since it was last forgotten; under tsMu_
     std::atomic<double> t2miHz_{0}; std::atomic<int> t2miStd_{0};   // where that PLP was chosen
     void forgetT2mi();   // the stream may be another one: the T2-MI feed is looked for again, the chosen PLP goes with the frequency or the mode
     OutputManager outputs_;

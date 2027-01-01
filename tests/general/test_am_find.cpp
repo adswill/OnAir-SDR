@@ -90,10 +90,29 @@ static void onlyWhereShown() {
     CHECK(pager == 0 && pagerAgain == 0, "the AM finder runs in a mode that does not show it");
     CHECK(general > 0.5 && e.amFindOn(), "the AM finder does not run in General");
 }
+// General as the second mode has the same tab with the same switch: the finder runs there too, beside a first mode that shows nothing of it
+static void shownBySecondMode() {
+    Engine e;
+    e.general().setMuted(true);
+    e.setAmFind(true);
+    e.setStandard(29);   // VDL Mode 2
+    CHECK(e.setSecondaryHz(57, 10e6), "second mode General refused: %s", e.secondaryNote().c_str());
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.centerHz = 10e6; t.sampleRate = 2e6; t.bandwidthMhz = 1;
+    t.synth.mode = 25; t.synth.pace = enginetest::kFastPace;
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "second mode: the engine did not start"); return; }
+    CHECK(e.secondaryRunning(), "second mode General does not run: %s", e.secondaryNote().c_str());
+    enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > 1.0; });
+    e.stop();
+    printf("AM finder with General as the second mode: %.2f s\n", e.amFindClockSec());
+    CHECK(e.amFindClockSec() > 0.5, "the AM finder does not run with General as the second mode");
+}
 
 int main() {
     Tally T;
     onlyWhereShown();
+    shownBySecondMode();
     // medium wave, 9 kHz raster: strong, medium and weak AM, a birdie, an SSB voice, a data pair
     { Span s(1e6, 1.0e6, 22, -70); s.am(603e3, 50, 3500); s.am(639e3, 38, 2500); s.am(711e3, 28, 4500); s.am(891e3, 40, 3000); s.tone(765e3, 40); s.ssb(1017e3 - 20e3, 40); s.data(543e3, 40);
       AmFinder f; AmFindConfig c; c.rasterHz = 9e3; auto r = run(s, c, f);

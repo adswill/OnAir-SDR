@@ -645,7 +645,9 @@ void Engine::onTsPackets(const uint8_t* pk, size_t n, double secs) {
         t2miIn_.setSink([this](int plp, const uint8_t* p) { if (plp == t2miUse_.load()) t2miInner_.insert(t2miInner_.end(), p, p + 188); });
         for (size_t i = 0; i < n; i++) t2miIn_.feed(pk + i * 188);
     }
-    const bool innerOnly = t2miUse_.load() >= 0 && t2miIn_.found();
+    // After a reset on the same channel the feed is looked for again: until it is found nothing goes on, or the outer stream would land in the
+    // recording of the chosen PLP. A stream that has no feed after all is shown after a few seconds
+    const bool innerOnly = t2miUse_.load() >= 0 && (t2miIn_.found() || (t2miLostSecs_ += secs) < 3.0);
     if (innerOnly) { pk = t2miInner_.data(); n = t2miInner_.size() / 188; }
     for (size_t i = 0; i < n; i++) {
         const uint8_t* q = pk + i * 188;
@@ -756,7 +758,10 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
         if (!dabCensusReady_ || c != dabCensusC_ || r != dabCensusR_) { dabCensusC_ = c; dabCensusR_ = r; dabCensusReady_ = dabCensus_.configure(r, c); }
         if (dabCensusReady_) dabCensus_.feed(x, n);
     }
-    const bool amScreen = a == 56 || a == 213 || a == 11;   // General, Shortwave and DRM show what the two AM searches find; elsewhere they rest, the switches stay
+    // General, Shortwave and DRM show what the two AM searches find, as the first mode or the second; elsewhere they rest, the switches stay.
+    // As the second mode it is this thread that still feeds them: the capture here is not shifted
+    const auto amShows = [](int r) { return r == 56 || r == 213 || r == 11; };
+    const bool amScreen = amShows(a) || amShows(secAct_.load(std::memory_order_relaxed));
     if (all && amScreen && amCensusOn_.load(std::memory_order_relaxed)) {   // the AM census: every carrier of the capture, analysis only
         const double c = captureCentreHz(), r = rate_.load();
         if (!amCensusReady_ || c != amCensusC_ || r != amCensusR_) { amCensusC_ = c; amCensusR_ = r; amCensusReady_ = amCensus_.configure(r, c); }
@@ -948,6 +953,7 @@ void Engine::autoSelect(const RxTelemetry& t, bool tLocked) {
                 setSecNote("suspended: the first mode is now the same receiver");
                 configureReceiver(activeStd_.load(), rate_.load());
                 placeReceiverAsPrimary(activeStd_.load());
+                secReady_ = false;   // now set for the capture's rate: the second mode sets it up again when it resumes
             }
             resetReceiver(activeStd_.load());
             forgetT2mi();

@@ -10,6 +10,7 @@
 #include "dect2/engine/engine.h"
 #include "dect2/engine/engine_testkit.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -92,10 +93,17 @@ static void channelChange() {
     if (play(feed, 500e6)) {
         CHECK(service(11), "the channel's own service is missing");
         choose();
+        // what a recording or an output gets over the reset: only the inner stream, never a packet of the outer one (PID 0x1000 carries the T2-MI)
+        std::atomic<int> outer{0};
+        e.setPacketTap([&](const uint8_t* pk, size_t n, const TsSnapshot*, double) {
+            for (size_t i = 0; i < n; i++) if ((((pk[i * 188 + 1] & 0x1F) << 8) | pk[i * 188 + 2]) == 0x1000) outer++;
+        });
         e.setDecodeShiftHz(1);   // resets the receiver on the same channel
         const double t0 = enginetest::signalSecs(e);
         enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > t0 + 0.5; });
         CHECK(e.t2miPlp() == 0 && service(77), "a reset on the same channel lost the chosen PLP (%d)", e.t2miPlp());
+        e.setPacketTap({});
+        CHECK(outer == 0, "%d packets of the outer stream went on after a reset with a PLP chosen", outer.load());
         e.stop();
         if (play(plain, 506e6)) {
             CHECK(service(12), "an ordinary channel after a T2-MI feed shows no services");

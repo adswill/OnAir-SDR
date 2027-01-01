@@ -149,6 +149,35 @@ static void besideCaptureUsers(CaptureUser u) {
     if (u == kVfo) CHECK(onSignal > onNothing + 10, "VFO channels: %.1f dB on the pagers, %.1f dB where the capture is empty", (double)onSignal, (double)onNothing);
 }
 
+// The first mode takes the second's receiver (a live change to ACARS) and gives it back: the second mode must be set up for its own rate again
+static void takenAndGivenBack() {
+    const double acars = 131.5e6, first = 131.0e6;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.sampleRate = 4e6; t.bandwidthMhz = 0.4; t.centerHz = first;
+    t.synth.mode = 18; t.synth.snrDb = 30; t.synth.cfoHz = acars - first; t.synth.modeVal[0] = 4; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    CHECK(e.setSecondaryHz(18, acars), "given back: refused: %s", e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "given back: start"); return; }
+    const auto onward = [&] { const double s0 = enginetest::signalSecs(e); enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > s0 + 0.5; }); };
+    onward();
+    e.setStandard(18);
+    CHECK(enginetest::waitFor(30, [&] { return !e.secondaryNote().empty(); }), "given back: the second mode was not suspended");
+    e.setStandard(29);
+    onward();
+    for (double hz : {first + 25e3, first}) { t.centerHz = hz; CHECK(e.retune(t), "given back: retune"); }
+    CHECK(e.secondaryRunning(), "given back: not resumed: %s", e.secondaryNote().c_str());
+    onward();
+    RxTelemetry r; uint64_t seq = 0;
+    if (e.latestRx2(r, 0)) seq = r.seq;
+    const uint64_t base = r.acars.blocksOk;
+    const bool more = enginetest::waitFor(90, [&] { if (e.latestRx2(r, seq)) seq = r.seq; return r.acars.blocksOk >= base + 5; });
+    e.stop();
+    printf("second mode after the first took its receiver: %llu blocks, then %llu\n", (unsigned long long)base, (unsigned long long)r.acars.blocksOk);
+    CHECK(more, "given back: no ACARS blocks after the second mode resumed");
+}
+
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
@@ -184,6 +213,7 @@ int main() {
     }
     placedOnItsOwn(false);
     placedOnItsOwn(true);
+    takenAndGivenBack();
     for (CaptureUser u : {kVfo, kWideAll, kWholeSpan}) besideCaptureUsers(u);
     for (int sm : modes) {
         const ModeTuning* mt = modeTuning(sm);
