@@ -32,6 +32,11 @@ uint32_t golay24Encode(uint32_t data12);
 void ambeData49(const char fr[4][24], uint8_t d[49]);
 void ambeFrameFrom49(const uint8_t d[49], char fr[4][24]);
 
+// A P25 IMBE frame (c0..c7 as mbelib takes it: 4 Golay (23,12) words, 3 Hamming (15,11) words, 7 plain bits, c1..c6 whitened from the c0 data):
+// XORs a key stream onto its 88 data bits (u0 first, each word's highest bit first; ks bit 7 of byte 0 first) without decoding the frame.
+// Both codes are linear, so the result is the frame of the changed data with the same transmission errors, for the codec to correct.
+void imbeXor88(char fr[8][23], const uint8_t ks[11]);
+
 struct Decoded {
     uint32_t data = 0;      // 12 data bits
     uint32_t word = 0;      // the chosen code word (23 or 24 bits)

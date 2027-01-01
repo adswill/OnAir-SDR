@@ -57,11 +57,13 @@ std::vector<uint8_t> lduHex(const uint8_t* data, int k) {
     return d;
 }
 
-void ldu(FrameBuilder& fb, int duid, const std::vector<uint8_t>& hexD, uint32_t& vfn) {
+void ldu(FrameBuilder& fb, int duid, const std::vector<uint8_t>& hexD, uint32_t& vfn, const P25GenTx& tx) {
     std::vector<uint8_t> p;
     auto vc = [&] {
         uint8_t bits[144]; char fr[8][23]; uint8_t dib[72];
-        p25KnownVoice(vfn++, bits);
+        p25KnownVoice(vfn, bits);
+        if (tx.voice) tx.voice(vfn, bits);
+        vfn++;
         p25::imbeUnflatten(bits, fr);
         p25::imbeInterleave(fr, dib);
         p.insert(p.end(), dib, dib + 72);
@@ -139,7 +141,8 @@ void p25TxSymbols(const P25GenTx& tx, std::vector<int8_t>& sym) {
     fb.statusSym = 1;   // "01": busy
     p25::Crypto cr;
     cr.algId = tx.algId; cr.keyId = tx.keyId; cr.tg = tx.group ? tx.dst : 0;
-    if (tx.algId != p25::kAlgClear) for (int i = 0; i < 9; i++) cr.mi[i] = (uint8_t)(0x11 * (i + 1));
+    if (!tx.mis.empty()) memcpy(cr.mi, tx.mis[0].data(), 9);
+    else if (tx.algId != p25::kAlgClear) for (int i = 0; i < 9; i++) cr.mi[i] = (uint8_t)(0x11 * (i + 1));
     if (!tx.noHeader) {
         uint8_t h[36] = {};
         p25::hduHexbits(cr, h);
@@ -154,13 +157,23 @@ void p25TxSymbols(const P25GenTx& tx, std::vector<int8_t>& sym) {
     lc.lco = tx.group ? p25::kLcGroup : p25::kLcUnit;
     lc.svcOpts = (tx.emergency ? 0x80 : 0) | (tx.algId != p25::kAlgClear ? 0x40 : 0) | 4;
     lc.tg = tx.dst; lc.dst = tx.dst; lc.src = tx.src;
-    uint8_t lch[12], esh[16];
+    uint8_t lch[12];
     p25::lcHexbits(lc, lch);
-    p25::esHexbits(cr, esh);
-    const std::vector<uint8_t> lcD = lduHex(lch, 12), esD = lduHex(esh, 16);
+    const std::vector<uint8_t> lcD = lduHex(lch, 12);
     const int n = std::max(1, (int)std::lround(tx.durSec / ldu2Sec));
     uint32_t vfn = 0;
-    for (int f = 0; f < n; f++) { ldu(fb, p25::kLdu1, lcD, vfn); ldu(fb, p25::kLdu2, esD, vfn); }
+    for (int f = 0; f < n; f++) {
+        const size_t at = sym.size();
+        ldu(fb, p25::kLdu1, lcD, vfn, tx);
+        if (f == 0 && tx.skipFirstLdu1) sym.resize(at);
+        if (f == tx.lostLdu1At) for (size_t i = at; i < sym.size(); i++) sym[i] = i % 2 ? 1 : -1;
+        if ((size_t)f + 1 < tx.mis.size()) memcpy(cr.mi, tx.mis[(size_t)f + 1].data(), 9);
+        uint8_t esh[16];
+        p25::esHexbits(cr, esh);
+        std::vector<uint8_t> esD = lduHex(esh, 16);
+        if (f == tx.badEsAt) for (size_t i = 0; i < esD.size(); i++) esD[i] = (uint8_t)((i * 7 + i / 5) & 3);
+        ldu(fb, p25::kLdu2, esD, vfn, tx);
+    }
     if (tx.noTerm) return;
     p25::Lc t; t.lco = p25::kLcTerm; t.dst = tx.dst;
     uint8_t th[24] = {};

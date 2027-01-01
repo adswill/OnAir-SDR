@@ -68,7 +68,7 @@ void Decryptor::setIv(const uint8_t* iv, size_t n) {
     std::memcpy(ofbFb_, iv_, 16);
     if (hyt_) { if (alg_ == Algorithm::HyteraEnhanced && n >= 5) hyt_->setMessageIndicator(iv_); return; }
     if (alg_ == Algorithm::Rc4) {
-        // RC4 re-keyed with key || IV, as the P25 ADP profile derives its key schedule from the key and the message indicator.
+        // RC4 re-keyed with key || IV (P25 ADP has its own layout: p25Superframe)
         std::vector<uint8_t> seed = key_.key;
         seed.insert(seed.end(), iv_, iv_ + std::min(n, (size_t)9));
         rc4_.setKey(seed.data(), seed.size());
@@ -145,6 +145,52 @@ Lookup lookupForCall(const CallKeyInfo& info, bool encrypted, int frameBits, con
     out.status = out.decryptor->status();
     out.keyName = k.name;
     return out;
+}
+
+void p25NextMi(uint8_t mi[9]) {
+    uint64_t l = 0;
+    for (int i = 0; i < 8; i++) l = (l << 8) | mi[i];
+    for (int i = 0; i < 64; i++) l = (l << 1) | (((l >> 63) ^ (l >> 61) ^ (l >> 45) ^ (l >> 37) ^ (l >> 26) ^ (l >> 14)) & 1);
+    for (int i = 7; i >= 0; i--) { mi[i] = (uint8_t)l; l >>= 8; }
+    mi[8] = 0;
+}
+
+bool Decryptor::p25Superframe(const uint8_t mi[9], uint8_t* out) const {
+    if (status_ == DecryptStatus::Unsupported) return false;
+    const size_t n = (size_t)kP25SuperframeBytes;
+    if (alg_ == Algorithm::Rc4) {
+        // ADP: the 40-bit key (zeros in front of a shorter one) and the first 8 bytes of the message indicator
+        if (key_.key.empty() || key_.key.size() > 5) return false;
+        uint8_t k[13] = {};
+        std::memcpy(k + 5 - key_.key.size(), key_.key.data(), key_.key.size());
+        std::memcpy(k + 5, mi, 8);
+        Rc4 rc;
+        rc.setKey(k, sizeof k);
+        rc.discard(256);
+        rc.keystream(out, n);
+        return true;
+    }
+    if (alg_ == Algorithm::DesOfb) {
+        uint8_t fb[8], o[8];
+        des_.encryptBlock(mi, fb);              // the first block is dropped
+        for (size_t i = 0; i < n; i++) {
+            if (i % 8 == 0) { des_.encryptBlock(fb, o); std::memcpy(fb, o, 8); }
+            out[i] = fb[i % 8];
+        }
+        return true;
+    }
+    if (alg_ == Algorithm::Aes128Ofb || alg_ == Algorithm::Aes256Ofb) {
+        // the 128-bit start value: the message indicator, then the one that follows it
+        uint8_t iv[16], next[9], ks[16 + kP25SuperframeBytes];
+        std::memcpy(next, mi, 9);
+        p25NextMi(next);
+        std::memcpy(iv, mi, 8);
+        std::memcpy(iv + 8, next, 8);
+        aesOfbKeystream(key_.key.data(), key_.key.size(), iv, ks, sizeof ks);
+        std::memcpy(out, ks + 16, n);           // the first block is dropped
+        return true;
+    }
+    return false;
 }
 
 void dmrRc4Superframe(const uint8_t key5[5], uint32_t mi, uint8_t out[kDmrRc4SuperframeBytes]) {
