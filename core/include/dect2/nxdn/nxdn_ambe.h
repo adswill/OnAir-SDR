@@ -27,9 +27,12 @@ public:
     void decodeFrSoft(const char fr[4][24], const uint8_t rel[4][24], int16_t pcm[160]);
     void fecCounts(int* frames, int* repaired, int* concealed) const;   // the four code words already de-interleaved (P25 Phase 2 has its own bit order)
     // Optional: called with the 49 data bits of every frame (after the correction, before the codec) to change them in place; the DMR
-    // receiver decrypts with the user's key here (voicekeys). Empty: the frame goes to the codec as it is.
+    // and NXDN receivers decrypt with the user's key here (voicekeys). Not called for a frame that is replaced by the one before it, which is
+    // repeated as it went to the codec. Empty: the frame goes to the codec as it is.
     std::function<void(uint8_t d49[49])> data49;
 private:
+    void toCodec(const char fr[4][24], int16_t pcm[160]);
+    void applyData49(char fr[4][24]);
     struct Impl;
     std::unique_ptr<Impl> p_;
 };

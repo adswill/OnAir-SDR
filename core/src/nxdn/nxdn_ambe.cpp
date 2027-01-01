@@ -25,6 +25,8 @@ struct NxdnAmbe::Impl {
     std::shared_ptr<mbe::State> s = std::make_shared<mbe::State>();
     std::unique_ptr<codec::SpeechCodec> plug;   // the user's codec plug-in "ambe2" (docs/CODECS.md); preferred over mbelib
     voicefec::AmbeProtector prot;               // soft-decision correction and concealment in front of the codec
+    char lastClear[4][24] = {};                 // the last good frame as it went to the codec, for the concealment
+    bool haveLast = false;
     int perm[96];
     bool permOk = false;
 };
@@ -61,7 +63,12 @@ void NxdnAmbe::decodeFrSoft(const char fr[4][24], const uint8_t rel[4][24], int1
     if (!voicefec::enabled()) { decodeFr(fr, pcm); return; }
     char out[4][24];
     const voicefec::FrameInfo fi = p_->prot.process(fr, rel, out);
-    decodeFr(out, pcm);
+    if (!fi.concealed) {
+        applyData49(out);
+        memcpy(p_->lastClear, out, sizeof out);
+        p_->haveLast = true;
+    } else if (p_->haveLast) memcpy(out, p_->lastClear, sizeof out);   // not the encrypted frame again: its key stream was another one
+    toCodec(out, pcm);
     if (fi.gain != 1.f) for (int i = 0; i < 160; i++) pcm[i] = (int16_t)(pcm[i] * fi.gain);
 }
 
@@ -71,11 +78,23 @@ void NxdnAmbe::fecCounts(int* frames, int* repaired, int* concealed) const {
     if (concealed) *concealed = p_->prot.concealedFrames;
 }
 
+void NxdnAmbe::applyData49(char fr[4][24]) {
+    if (!data49) return;
+    uint8_t d[49];
+    voicefec::ambeData49(fr, d); data49(d); voicefec::ambeFrameFrom49(d, fr);
+}
+
 void NxdnAmbe::decodeFr(const char frIn[4][24], int16_t pcm[160]) {
+    char fr[4][24];
+    std::copy_n(&frIn[0][0], 4 * 24, &fr[0][0]);
+    applyData49(fr);
+    toCodec(fr, pcm);
+}
+
+void NxdnAmbe::toCodec(const char frIn[4][24], int16_t pcm[160]) {
     if (!p_->a && !p_->plug) { memset(pcm, 0, 160 * sizeof(int16_t)); return; }
     char fr[4][24];
     std::copy_n(&frIn[0][0], 4 * 24, &fr[0][0]);
-    if (data49) { uint8_t d[49]; voicefec::ambeData49(fr, d); data49(d); voicefec::ambeFrameFrom49(d, fr); }
     if (p_->plug) {
         const std::vector<int16_t> v = p_->plug->decode(codec::packCodeWords(&fr[0][0], 4, 24));
         memset(pcm, 0, 160 * sizeof(int16_t));
