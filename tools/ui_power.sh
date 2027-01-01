@@ -52,6 +52,9 @@ for st in "${STATES[@]}"; do
     if [ -s "$home/ui.data" ]; then   # which part of the window: each function with everything it calls (100 % = the window's thread)
       { echo; echo "$name, $label: the window's thread, with callees"; timeout 240 perf report -i "$home/ui.data" --stdio --children -g none --percent-limit 1.2 --sort symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | grep '\[\.\]' | grep -v ' 0x0000' | head -110 | cut -c1-150; } >> "$busy"
     fi
+    if [ -n "${PROFILE:-}" ]; then   # where the memory is: the program file, the libraries, the heaps (one line each, largest first)
+      { echo; echo "$name, $label: memory in MB (resident)"; awk '/^[0-9a-f]+-[0-9a-f]+ / {n = $6 == "" ? "(anonymous)" : $6; sub(/.*\//, "", n); k = n " " $2} /^Rss:/ {r[k] += $2; t += $2} END {printf "%8.1f total\n", t / 1024; for (k in r) if (r[k] >= 1500) printf "%8.1f %s\n", r[k] / 1024, k}' "/proc/$pid/smaps" 2>/dev/null | sort -rn | head -16; } >> "$busy"
+    fi
     frames=$(grep -a '^perf:' "$home/out.log" | tail -1 | sed -E 's/^perf: ([^;]*), process.*/\1/')
     echo "| $name | $label | $(( (t1 - t0) * 100 / HZ / SPAN )) | $(( (t1 - t0) * 100 / HZ / SPAN - draw )) | $draw | $(( $(kb $pid VmRSS) / 1024 )) | $(( $(kb $pid VmHWM) / 1024 )) | $(kb $pid Threads) | $frames |"
     kill $pid 2>/dev/null
