@@ -65,7 +65,18 @@ int main() {
 
     auto badVia = r2;
     badVia[26] ^= 0x04u;
-    CHECK(!decodeV3Uper(badVia.data(), (int)badVia.size(), p2), "non-zero padding inside the via open type");
+    CHECK(decodeV3Uper(badVia.data(), (int)badVia.size(), p2) && p2.odd && field(p2, "via") == "1", "non-zero padding inside the via open type is read and marked");
+
+    // a tracker that encodes into an uncleared buffer: old bytes after the message, a right CRC
+    {
+        auto f = buildV3(q, 48);
+        Packet r;
+        CHECK(parseFrame(f.data(), 48, Tables(), r) && !r.odd, "zero padding is the normal case");
+        for (size_t i = 40; i < f.size(); i++) f[i] = (uint8_t)(0x5A + i);
+        const uint16_t c = crc16(f.data() + 2, f.size() - 2);
+        f[0] = uint8_t(c); f[1] = uint8_t(c >> 8);
+        CHECK(parseFrame(f.data(), 48, Tables(), r) && r.odd && r.callsign == "VK3FUR" && r.seq == 1234, "non-zero padding after the message");
+    }
 
     // v1 and v2 still decode
     Tables t;

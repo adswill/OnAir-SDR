@@ -30,6 +30,7 @@ constexpr int kMaxPayloads = 64;
 
 // the packet's time of day on the receive date (UTC); a time just before midnight heard just after it is yesterday's
 double packetUnix(const horus::Packet& p) {
+    if (!p.timeKnown) return (double)p.wallTime;
     const time_t now = (time_t)p.wallTime;
     struct tm g;
 #ifdef _WIN32

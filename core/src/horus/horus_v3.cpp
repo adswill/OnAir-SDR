@@ -127,6 +127,7 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
     if (r.bad || k.callsign.empty()) return false;
     // the schema allows -1 (unknown) .. 86400; the reference record sends 86400
     if (tod >= 0 && tod < 86400) { k.hour = tod / 3600; k.minute = tod / 60 % 60; k.second = tod % 60; }
+    else k.timeKnown = false;
     if (opt[0]) sensors(r, k);
     if (opt[1]) k.speedKmh = (int)cint(r, 0, 512);
     if (opt[2]) k.sats = (int)cint(r, 0, 31);
@@ -178,14 +179,14 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
                 if (i == 0) {
                     if (m != 1) return false;
                     k.custom.push_back({"via", std::to_string(r.get(3))});
-                    if (r.get(5) != 0) return false;   // padding inside this open type
+                    if (r.get(5) != 0) k.odd = true;   // padding inside this open type
                 }
                 r.pos = at + m * 8;
             }
         }
     }
     if (r.bad) return false;
-    while (r.pos < r.n) if (r.get(1)) return false;   // UPER trailing padding in fixed-size Horus v3 frames is zero (#835)
+    while (r.pos < r.n) if (r.get(1)) k.odd = true;   // the padding is normally zero (#835); a tracker may leave old bytes there, the CRC covers them
     out = std::move(k);
     return true;
 }
@@ -201,9 +202,15 @@ bool parseV3(const uint8_t* p, int n, Packet& out) {
 
 bool parseFrame(const uint8_t* p, int n, const Tables& t, Packet& out) {
     if (n == kV1Bytes) return parseBinary(p, n, t, out);
-    if (n == kV2Bytes && parseBinary(p, n, t, out)) return true;
-    for (int s : kV3Sizes) if (s == n) return parseV3(p, n, out);
-    return false;
+    const bool v2 = n == kV2Bytes && parseBinary(p, n, t, out);
+    if (v2 && !out.odd) return true;
+    for (int s : kV3Sizes) if (s == n) {
+        Packet k;
+        if (!parseV3(p, n, k) || (v2 && k.odd)) break;
+        out = std::move(k);
+        return true;
+    }
+    return v2;
 }
 
 namespace {

@@ -157,6 +157,38 @@ int main(int argc, char** argv) {
         }
         CHECK(out.size() == 1 && out[0].seq == p.seq && out[0].corrected == errors, "recover v3-48 with %d errors", errors);
     }
+    // A right CRC with old bytes in the padding, or with filler for the time and position: a real frame, also a damaged one.
+    for (int kind : {3, 2}) for (int errors : {0, 20}) {
+        Packet p = simPacket(kind, 321, 4.0);
+        p.callsign = "VK3FUR";
+        auto payload = kind == 3 ? buildV3(p, 48) : buildBinary(p, 2);
+        if (kind == 3) {
+            for (size_t i = 40; i < payload.size(); i++) payload[i] = (uint8_t)(0x5A + i);
+            const auto crc = crc16(payload.data() + 2, payload.size() - 2);
+            payload[0] = uint8_t(crc); payload[1] = uint8_t(crc >> 8);
+        } else {
+            for (size_t i = 4; i < 7; i++) payload[i] = 0xFF;
+            const auto crc = crc16(payload.data(), 30);
+            payload[30] = uint8_t(crc); payload[31] = uint8_t(crc >> 8);
+        }
+        auto bits = airBits(payload);
+        const int n = (int)payload.size(), body = frameBytes(n) - 2;
+        for (int i = 0; i < errors; i++) {
+            const int wire = (((i * 12) ^ 7) * interleaverStep(body)) % (body * 8);
+            bits[80 + (size_t)(wire ^ 7)] ^= 1u;
+        }
+        Deframer def;
+        Tables tables;
+        std::vector<Packet> out;
+        for (size_t i = 0; i < bits.size() + 2000; i += 2) {
+            const int sym = i < bits.size() ? 2 * bits[i] + bits[i + 1] : 0;
+            float energy[4] = {};
+            energy[sym] = 1;
+            def.push(sym, energy, tables, 100, out);
+        }
+        CHECK(out.size() == 1 && out[0].kind == kind && out[0].seq == (p.seq & 0xFFFFu) && out[0].corrected == errors,
+              "v%d with odd contents and %d errors: %zu packets", kind, errors, out.size());
+    }
     // decode share against SNR, with 1.2 kHz frequency error and 1000 ppm clock error
     const std::vector<double> snrs = sweep ? std::vector<double>{-7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6, 10, 20} : std::vector<double>{-6, -3, 0, 3, 6, 10, 20};
     printf("decoded packets (%%) against SNR in 3 kHz, offset +1.2 kHz, clock +1000 ppm\n%-14s", "");

@@ -246,7 +246,8 @@ void detailCard(const App& a) {
     kv(tr("signal"), b);
     snprintf(b, sizeof b, "%.1f dB in 3 kHz", k.snrDb); kv(tr("SNR"), b);
     if (k.payloadId >= 0) kv(tr("payload ID"), std::to_string(k.payloadId));
-    snprintf(b, sizeof b, "%u at %02d:%02d:%02d UTC", k.seq, k.hour, k.minute, k.second); kv(tr("packet"), b);
+    if (k.timeKnown) snprintf(b, sizeof b, "%u at %02d:%02d:%02d UTC", k.seq, k.hour, k.minute, k.second); else snprintf(b, sizeof b, "%u", k.seq);
+    kv(tr("packet"), b);
     snprintf(b, sizeof b, "%.5f, %.5f", k.lat, k.lon); kv(tr("position"), b);
     snprintf(b, sizeof b, "%.0f m (highest %.0f m)", k.altM, sp->maxAltM); kv(tr("altitude"), b);
     if (sp->hasAscent) { snprintf(b, sizeof b, "%+.1f m/s", sp->ascentMs); kv(tr("climb"), b); }

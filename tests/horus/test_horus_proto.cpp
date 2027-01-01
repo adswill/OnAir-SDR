@@ -110,6 +110,34 @@ int main() {
         std::vector<uint8_t> dec3(64);
         decodeFrame(refV3.data() + 2, 64, dec3.data(), &fx);
         CHECK(dec3 == v3 && fx == 0, "decode horus_l2.c v3-64 frame (fx=%d)", fx);
+
+        std::vector<uint8_t> v4(128); for (int i = 0; i < 128; i++) v4[i] = (uint8_t)(0x35 + i * 29); v4[127] = 0xB6;
+        const auto refV4 = hex("2424DB0C80D6F5A82986D6C4637D1FFFD0DC89DD618F937115AF57E47B0760F3DCA0BE99BBD53A545D67666C1D01EC5EF4A190F1E849A078D0539D2BE51A55851A8C5FBC85D34D81A4CD79916FCA465B4C11F8454CA73CE9B2E7E5AAC6DFF9CD7F5C58DFD2745755D167CC743FFF9B68D7DBFDC1926D0B06CB8AC92439C05EA024B905A2F8EC60DC96857A2E885AD99770A0935F8C4AA0F26E88104FF922ED8B46F638F99546AC98A151D2F73D0AA496A9229F7654F59D9DB633A9F8BED5C3AD0153BE302CFC745911CF8836D8E8BEAB7905078228FE5A58412E3718D71E64566522A1B50A783FF2171F6A55810F7585B1E8D32450F2CBD163");
+        CHECK(encodeFrame(v4.data(), 128) == refV4, "v3 (128B, rem=4) frame matches the standard alignment bit-for-bit");
+        std::vector<uint8_t> dec4(128);
+        decodeFrame(refV4.data() + 2, 128, dec4.data(), &fx);
+        CHECK(dec4 == v4 && fx == 0, "decode standard v3-128 frame (fx=%d)", fx);
+    }
+
+    // a tracker without a GPS fix may send filler: the packet stays, the impossible time or position is unknown
+    for (int v : {1, 2}) {
+        const size_t o = v == 2 ? 1 : 0;
+        Packet q;
+        q.payloadId = 7; q.seq = 55; q.hour = 12; q.minute = 34; q.second = 56; q.lat = 54.5; q.lon = 23.5; q.altM = 1200; q.sats = 0; q.battV = 2.5;
+        const auto good = buildBinary(q, v);
+        const auto with = [&](size_t at, std::vector<uint8_t> bytes) {
+            auto b = good;
+            std::copy(bytes.begin(), bytes.end(), b.begin() + (std::ptrdiff_t)(at + o));
+            const uint16_t c = crc16(b.data(), b.size() - 2);
+            b[b.size() - 2] = uint8_t(c); b[b.size() - 1] = uint8_t(c >> 8);
+            return b;
+        };
+        Packet r;
+        CHECK(parseBinary(good.data(), (int)good.size(), t, r) && r.timeKnown && !r.odd, "v%d good packet", v);
+        const auto noTime = with(3, {0xFF, 0xFF, 0xFF});
+        CHECK(parseBinary(noTime.data(), (int)noTime.size(), t, r) && r.seq == 55 && !r.timeKnown && r.hour == 0 && r.odd && std::fabs(r.lat - 54.5) < 1e-6, "v%d filler time", v);
+        const auto noPos = with(6, {0x00, 0x00, 0x7A, 0x44, 0x00, 0x00, 0x7A, 0x44});   // 1000.0, 1000.0
+        CHECK(parseBinary(noPos.data(), (int)noPos.size(), t, r) && r.seq == 55 && r.timeKnown && r.hour == 12 && r.odd && r.lat == 0 && r.lon == 0 && r.altM == 1200, "v%d filler position", v);
     }
 
     // RTTY sentences

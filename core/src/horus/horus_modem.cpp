@@ -280,7 +280,9 @@ bool Deframer::tryDecode(const Pend& p, int bytes, const Tables& t, double baud,
         int fx = 0;
         decodeFrame(body.data(), payload, pl, &fx);
         Packet k;
-        if (parseFrame(pl, payload, t, k)) {
+        // A long frame read at a shorter length passes the CRC now and then, with odd contents. The Golay code then "corrects" 1.7 to 3 bits
+        // per word in what are not its words (20000 frames of each size); an odd packet with at most 1.5 per word is a real one.
+        if (parseFrame(pl, payload, t, k) && !(k.odd && 2 * fx > 3 * ((8 * payload + 11) / 12))) {
             k.corrected = fx;
             k.baud = (int)std::lround(baud);
             // SNR in 3 kHz from the tone energies over the frame: (max - others) / others is the SNR in the symbol bandwidth
