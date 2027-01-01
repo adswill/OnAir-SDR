@@ -11,7 +11,9 @@
 #include "dect2/sarsat/sgb_proto.h"
 #include "dect2/sarsat/sgb_rx.h"
 #include <algorithm>
+#include <chrono>
 #include <functional>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -72,6 +74,14 @@ static int countFound(const SarsatTelemetry& t, const char* what) {
     }
     CHECK(stray == 0, "%s: %d messages that were not sent", what, stray);
     return found;
+}
+
+// Background searches are finished and their results taken over by the next samples (one is enough)
+static void settle(SarsatReceiver& rx) {
+    for (int i = 0; i < 60000 && rx.searchBusy(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(!rx.searchBusy(), "the background search ends");
+    const cf32 silence{};
+    rx.feed(&silence, 1);
 }
 
 int main() {
@@ -345,10 +355,13 @@ int main() {
             rx.feed(sig.data(), sig.size());
             rx.setWideSearch(true);
             rx.feed(sig.data(), 1);
+            SarsatTelemetry tel;
+            // #771: with the search in the background the change of channels hands the last look over and does not wait for it
+            if (async) CHECK(rx.telemetry(tel, 0) && tel.blocksOk == 0, "the change of channels searched on the feeding thread");
             rx.setWideSearch(false);
             std::vector<cf32> silence((size_t)(2 * fs));
             rx.feed(silence.data(), silence.size());
-            SarsatTelemetry tel;
+            settle(rx);
             rx.telemetry(tel, 0);
             CHECK(tel.blocksOk == 1 && tel.log.size() == 1 && tel.log.front().b.hexId == ref.hexId &&
                   std::fabs(tel.log.front().timeSec - 1.4) < 0.15, "retire before first FFT async=%d count=%zu", async, tel.log.size());
@@ -369,6 +382,7 @@ int main() {
             rx.setWideSearch(true);
             const cf32 silence{};
             rx.feed(&silence, 1);
+            settle(rx);
             SarsatTelemetry tel;
             rx.telemetry(tel, 0);
             CHECK(tel.blocksOk == 1 && tel.log.size() == 1 && tel.log.front().b.hexId == ref.hexId,
@@ -389,12 +403,14 @@ int main() {
             rx.feed(sig.data(), sig.size());
             rx.setWideSearch(k == 0);
             rx.feed(sig.data(), 1);
+            settle(rx);
             SarsatTelemetry tel;
             rx.telemetry(tel, 0);
             CHECK(tel.blocksOk == 1 && tel.log.size() == 1 && tel.log.front().b.hexId == ref.hexId &&
                   std::fabs(tel.log.front().timeSec - 1.4) < 0.15, "async channel handoff k=%d count=%zu", k, tel.log.size());
             rx.setWideSearch(k != 0);
             rx.feed(sig.data(), 1);
+            settle(rx);
             rx.telemetry(tel, 0);
             CHECK(tel.blocksOk == 1, "no duplicate after async channel handoff k=%d", k);
             // Replaying the same burst on a new input stream is a separate hit.
@@ -402,6 +418,7 @@ int main() {
             rx.feed(sig.data(), sig.size());
             rx.setWideSearch(k == 0);
             rx.feed(sig.data(), 1);
+            settle(rx);
             rx.telemetry(tel, 0);
             CHECK(tel.blocksOk == 2 && tel.log.size() == 2 && tel.log.front().b.hexId == ref.hexId,
                   "same SGB after configure k=%d count=%zu", k, tel.log.size());
