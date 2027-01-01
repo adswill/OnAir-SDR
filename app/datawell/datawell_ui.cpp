@@ -304,7 +304,7 @@ void list(App& a) {
         if (ImGui::Selectable(ch[i].name, std::fabs(a.freqMhz - ch[i].mhz) < 0.0005, ImGuiSelectableFlags_SpanAllColumns)) {
             a.freqMhz = ch[i].mhz;
             a.tune.centerHz = ch[i].mhz * 1e6;
-            a.engine.retune(a.tune);
+            retuneDial(a);
         }
         ImGui::TableNextColumn(); ImGui::TextDisabled("%.4f", ch[i].mhz);
         ImGui::PopID();

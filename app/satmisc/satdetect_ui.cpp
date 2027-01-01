@@ -86,7 +86,7 @@ void pushElements(App& a) {
 void openAs(App& a, int family, double mhz) {
     setFamily(a, family);
     a.freqMhz = mhz;
-    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; a.engine.retune(a.tune); }
+    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; retuneDial(a); }
 }
 
 // the protocol an ISS channel hands to
@@ -267,7 +267,7 @@ void tick(App& a) {
     S.lastHop = now;
     a.freqMhz = dect2::satmisc::issNextCentreMhz(a.freqMhz);
     a.tune.centerHz = a.freqMhz * 1e6;
-    a.engine.retune(a.tune);
+    retuneDial(a);
 }
 
 void receiver(App& a) {

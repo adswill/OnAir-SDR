@@ -1058,6 +1058,7 @@ void tuneToChannel(App& a, const SavedChannel& c) {
     a.freqMhz = c.freqMhz;
     for (int k = 0; k < (int)(sizeof(kBw) / sizeof(kBw[0])); k++) if (kBw[k].mhz == c.bwMhz) a.bwIdx = k;
     a.tune.centerHz = a.freqMhz * 1e6;
+    a.engine.setDecodeShiftHz(0);   // the radio goes to the channel: the shift of an earlier click no longer applies
     applyBandwidth(a);
     a.engine.player().select(-1);
     a.selService = -1;

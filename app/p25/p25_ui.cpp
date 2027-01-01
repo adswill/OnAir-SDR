@@ -6,6 +6,7 @@
 // messages, and a "?" about the mbelib library the voice needs (docs/CODECS.md). Receive only; encrypted calls are only reported.
 #include "dect2/common/incognito.h"
 #include "../d40/d40_ui.h"
+#include "../state/receivers.h"
 #include "../ui/typography.h"
 #include "dect2/common/time_fmt.h"
 #include "ui/kit/export.h"
@@ -416,7 +417,7 @@ void voiceRelease() {
 
 // Makes receiver b a P25 receiver (one click from the panel): the mode is set and, if it was not running, started
 void voiceSetup(App& b) {
-    PrefRx ps(b.rxId);
+    ReceiverScope rs(b);
     if (!p25Family(b)) selectMode(b, 50);
     if (!b.engine.running()) startReceiver(b);
 }

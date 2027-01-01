@@ -233,7 +233,7 @@ void identifyAt(App& a, double clickMhz) {
 void identifyTuned(App& a, double freqHz, double bwHz) {
     I = IdState();
     a.freqMhz = freqHz / 1e6;
-    if (a.engine.running()) { a.tune.centerHz = freqHz; a.engine.retune(a.tune); } else startReceiver(a);
+    if (a.engine.running()) { a.tune.centerHz = freqHz; retuneDial(a); } else startReceiver(a);
     I.open = true; I.placed = false;
     I.anchor = ImGui::GetMousePos();
     I.pendingAt = ImGui::GetTime() + 0.8; I.pendHz = freqHz; I.pendBw = bwHz;

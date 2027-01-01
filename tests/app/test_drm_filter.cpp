@@ -33,6 +33,8 @@ int main() {
         sel = 2; frame(5, f5); frame(7, f7);
         CHECK(frame(9, f5 - 400) && sel == 2 && rx.at(9) == 2);        // the first station faded and came back as a new carrier
         CHECK(!frame(12, f5) && sel == 2 && rx.at(12) == 2);           // and again while on show
+        CHECK(!frame(12, f5 + 50e3) && sel == 2);      // a retune: for a moment the same carrier is reported a step away
+        CHECK(!frame(12, f5) && sel == 2);
         CHECK(!frame(0, 0) && rx.at(0) == 2);           // Whole span off: the single receiver gets it
     }
     {   // two receivers, both ticked in every frame, whose stations carry the same carrier id

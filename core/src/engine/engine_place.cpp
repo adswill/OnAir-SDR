@@ -388,8 +388,8 @@ void Engine::configureReceiver(int a, double r) {
     }
 }
 
+// Only for the second mode's receiver: the whole-span bank is the first mode's and keeps its sound
 void Engine::muteReceiver(int a, bool m) {
-    if (WideModes::supports(a)) wide_.setMuted(m);
     switch (a) {
     case 10: rxDmr_.setMuted(m); break;
     case 181: rxP25p2_.setMuted(m); break;

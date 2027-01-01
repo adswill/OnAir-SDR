@@ -569,7 +569,7 @@ const Sat* satByNorad(int norad) {
 
 void retuneTo(App& a, double mhz) {
     a.freqMhz = mhz;
-    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; a.engine.retune(a.tune); }
+    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; retuneDial(a); }
 }
 
 dect2::RadioCaps radioCaps(App& a) {

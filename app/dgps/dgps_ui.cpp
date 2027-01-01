@@ -115,7 +115,7 @@ void scanTick(App& a, const dect2::DgpsTelemetry& t) {
     const double khz = sc::channelKhz(p, SC.step);
     a.freqMhz = khz / 1000.0;
     a.tune.centerHz = khz * 1000.0;   // the dial: the engine puts the radio the mode's tune offset above it
-    a.engine.retune(a.tune);   // no reset: the list stays
+    retuneDial(a);   // no reset: the list stays
     SC.tuned = true; SC.dwellStart = now; SC.blocksAtStart = t.blocksOk;
 }
 

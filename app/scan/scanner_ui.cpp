@@ -131,7 +131,7 @@ void tuneTo(App& a, const scanlist::Target& t) {
     if (tuneMemory(a, t)) {}
     else if (modeSelected(a, md)) {
         a.freqMhz = t.mhz;
-        if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; a.engine.retune(a.tune); }
+        if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; retuneDial(a); }
         else startReceiver(a);
     } else {
         if (a.engine.running()) a.engine.stop();

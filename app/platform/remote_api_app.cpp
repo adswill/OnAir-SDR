@@ -459,7 +459,7 @@ struct Host : RemoteApiHost {
                 a.tune.lnaDb = g.lna; a.tune.vgaDb = g.vga; a.tune.ampOn = g.amp;
             }
             a.agcOn = false;   // a gain that was set by hand is not the AGC's to change
-            if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; a.engine.retune(a.tune); }
+            if (a.engine.running()) { a.tune.centerHz = settingsRetuneCentreHz(a); a.engine.retune(a.tune); }   // the gain alone: the radio stays put under a clicked signal
             savePrefs(a);
             return true;
         }, err);

@@ -691,7 +691,7 @@ public:
     bool t2miFound() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.found(); }
     int t2miPid() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.pid(); }
     std::vector<int> t2miPlps() { std::lock_guard<std::mutex> k(tsMu_); return t2miIn_.plps(); }
-    void setT2miPlp(int plp) { t2miUse_ = plp; }   // -1: back to the outer stream
+    void setT2miPlp(int plp);   // -1: back to the outer stream; the choice belongs to the frequency and mode it was made on
     int t2miPlp() const { return t2miUse_.load(); }
     UmtsReceiver& umts() { return rxUmts_; }   // UMTS cells (family 480)
     CdmaReceiver& cdma() { return rxCdma_; }   // CDMA2000 cells (family 660)
@@ -933,6 +933,9 @@ private:
     // declared before the receivers: their worker threads call onTsPackets until they are joined in the receivers' destructors
     Tr290Monitor tr290_; double tr290T_ = 0;
     T2miIngest t2miIn_; std::vector<uint8_t> t2miInner_; std::atomic<int> t2miUse_{-1};   // -1 off, else the PLP of the T2-MI stream shown instead of the outer stream
+    double t2miLostSecs_ = 0;   // stream time without the chosen feed since it was last forgotten; under tsMu_
+    std::atomic<double> t2miHz_{0}; std::atomic<int> t2miStd_{0};   // where that PLP was chosen
+    void forgetT2mi();   // the stream may be another one: the T2-MI feed is looked for again, the chosen PLP goes with the frequency or the mode
     OutputManager outputs_;
     std::function<void(const uint8_t*, size_t, const TsSnapshot*, double secs)> tap_;
     std::function<void(const uint8_t*, size_t, const TsSnapshot*, double secs)> rtap_;
@@ -1324,15 +1327,15 @@ private:
     void bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tLocked);
     void changeBandwidth(double mhz);
     void feedRx(int a, const cf32* x, size_t n);
-    void feedReceiver(int a, const cf32* x, size_t n);   // the receiver of active standard a; an exception in it resets the receivers (5.2)
-    void feedReceiverImpl(int a, const cf32* x, size_t n);
+    void feedReceiver(int a, const cf32* x, size_t n, bool second = false);   // second: the second mode's thread. The receiver of active standard a; an exception in it resets the receivers (5.2)
+    void feedReceiverImpl(int a, const cf32* x, size_t n, bool second);
 public:
     uint64_t receiverRestarts() const { return rxRestarts_.load(std::memory_order_relaxed); }   // 5.2: receivers reset after an exception (Copy diagnostics)
 private:
     std::atomic<uint64_t> rxRestarts_{0};
     int64_t rxRestartLogNs_ = 0;
     void noteReceiverFault(int a, const char* what);
-    void resetReceiver(int a);
+    void resetReceiver(int a, bool second = false);
     template <class F> void visitReceivers(int a, F&& f);   // the receivers active standard a feeds (engine.cpp)
     void wantReceivers();                     // start(): which receivers it sets up
     void ensureReceiver(int a, bool first);   // sets up one that start() left out; under secFeedMu_
@@ -1344,7 +1347,7 @@ private:
     std::map<int, uint64_t> ranAt_;           // active standard -> resets_ when its receiver was last reset or run
     bool ensuring_ = false;
     // the report of the receiver of active standard a for the modes from DVB-S on: 1 = a new one in t, 0 = none new, -1 = not one of them
-    int pollMode(int a, RxTelemetry& t, uint64_t* seqs);
+    int pollMode(int a, RxTelemetry& t, uint64_t* seqs, bool second = false);
     // the second mode (setSecondary): the queue to its thread, the receiver's placement in the capture
     void secondaryLoop(int a);
     void startSecondary();                    // start(): the second mode asked for, suspended when it does not fit
@@ -1352,6 +1355,8 @@ private:
     bool startSecondaryLocked(bool keep);     // under secCtlMu_; keep: a pair that does not fit stays asked for (suspended)
     void stopSecondaryLocked();
     void refreshSecondary(bool force);        // after a retune: placed again (force: the radio moved), suspended or resumed
+    void setUpSecondary(int a);
+    bool secReady_ = false;                   // the second receiver was set up for its rate; under secFeedMu_
     bool placeSecondary(std::string& why);   // checks the pair with the current tuning and shifts the receiver there; false = refused
     void setVoiceChannel(int a, double hz);
     void placeReceiver(int a, double sigOffHz, double centreHz, double dialHz, double chanHz, bool setOffset = true);

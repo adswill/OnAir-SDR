@@ -88,6 +88,7 @@ void receiversSelfTest(App& a) {
 
     // nor its noise blanker, and receiver 1 alone switches the verbose log
     const bool nb = a.nbOn, verbose = a.verboseLog;
+    b.nbOn = !a.nbOn; b.nbThr = a.nbThr + 1; b.specOverlap = a.specOverlap < 0 ? 0.5f : -1.f;   // another choice than receiver 1's: shared memory would show
     syncSpectrumEngine(a);
     a.engine.setNoiseBlanker(!nb, a.nbThr, a.nbWidthUs);
     syncSpectrumEngine(b); syncSpectrumEngine(a);

@@ -130,7 +130,7 @@ std::string reportText(const dect2::SarsatEntry& e) {
 void details(App& a, const dect2::SarsatEntry& e) {
     const sarsat::Beacon& b = e.b;
     kvRow(a, tr("Hex ID"), "%s", b.hexId.c_str());
-    kvRow(a, tr("Type"), "%s%s", typeName(b), *sarsat::testNote(b) ? tr(sarsat::testNote(b)) : "");
+    kvRow(a, tr("Type"), "%s%s", typeName(b), b.selfTest ? tr(" (self-test burst)") : b.testProto ? tr(" (test protocol)") : "");
     kvRow(a, tr("Country"), "%s (MID %d)", b.country.empty() ? tr("unknown") : b.country.c_str(), b.mid);
     kvRow(a, tr("Protocol"), "%s", b.protoName.c_str());
     kvRow(a, tr("Identification"), "%s", b.idText.c_str());

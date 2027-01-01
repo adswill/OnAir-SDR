@@ -651,7 +651,7 @@ void tick(App& a) {
             if (std::fabs(a.tune.centerHz - f) > 1) {
                 a.freqMhz = f / 1e6;
                 a.tune.centerHz = f;
-                a.engine.retune(a.tune);
+                retuneDial(a);
             }
         }
     }

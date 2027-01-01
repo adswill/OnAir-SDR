@@ -577,7 +577,7 @@ void iqStreamFollow(App& a) {
     if (moved) snprintf(b, sizeof b, "IQ stream: the sender is on %.6f MHz", st.centreHz / 1e6);
     else snprintf(b, sizeof b, "IQ stream: it stays on %.6f MHz, its sender has the receiver (tune it there)", st.centreHz / 1e6);
     a.engine.log(b);
-    a.engine.retune(a.tune);
+    retuneDial(a);   // the sender's frequency is the dial now: no clicked shift on top of it
     a.peak.clear();
     savePrefs(a);
 }
@@ -592,7 +592,7 @@ void hamlibFollowRig(App& a) {
     if (st.seq == a.hamlibRigSeq) return;
     a.hamlibRigSeq = st.seq;
     bool changed = false;
-    if (st.hz > 0 && std::fabs(st.hz - a.freqMhz * 1e6) > 1.0) { a.freqMhz = st.hz / 1e6; a.tune.centerHz = st.hz; changed = true; }
+    if (st.hz > 0 && std::fabs(st.hz - a.freqMhz * 1e6) > 1.0) { a.freqMhz = st.hz / 1e6; a.tune.centerHz = st.hz; a.engine.setDecodeShiftHz(0); changed = true; }
     for (const auto& m : hamlibModeChoices())
         if (hamlibSameMode(m, st.mode)) {
             std::string& cur = a.tune.radio["hamlib_mode"];

@@ -128,7 +128,7 @@ void tuneTo(App& a, double hz) {
         if (!modeSelected(a, md)) { if (a.engine.running()) a.engine.stop(); setMode(a, md.family, subIndexOf(md.subId)); }
     }
     a.freqMhz = hz / 1e6;
-    if (a.engine.running()) { a.tune.centerHz = hz; a.engine.retune(a.tune); } else startReceiver(a);
+    if (a.engine.running()) { a.tune.centerHz = hz; retuneDial(a); } else startReceiver(a);
 }
 
 void csvButtons(App& a) {

@@ -247,7 +247,7 @@ bool listenTo(App& a, uint32_t id) {
     if (std::fabs(c.dialHz - centre) > rate / 2 - 3500) {   // outside the captured span: the radio has to move
         const double nc = rate >= 150000 ? c.dialHz - 25000 : c.dialHz;
         a.freqMhz = nc / 1e6; a.tune.centerHz = nc;
-        a.engine.retune(a.tune);
+        retuneDial(a);
         centre = nc;
         S.note = tr("The conversation was outside the captured span: the radio was retuned.");
     } else S.note.clear();
@@ -547,7 +547,7 @@ void ssbConvWindow(App& a) {
             if (S.sweep && now - S.sweepT > 1.0) {
                 S.sweepT = now;
                 int act = 0; { std::lock_guard<std::mutex> lk(S.mu); sc::Filter f; f.activeOnly = true; act = (int)S.book.list(now, f).size(); }
-                if (S.sweep->update(now, act)) { a.freqMhz = S.sweep->centreHz() / 1e6; a.tune.centerHz = S.sweep->centreHz(); a.engine.retune(a.tune); }
+                if (S.sweep->update(now, act)) { a.freqMhz = S.sweep->centreHz() / 1e6; a.tune.centerHz = S.sweep->centreHz(); retuneDial(a); }
             }
         }
     } else if (S.tapSet) {

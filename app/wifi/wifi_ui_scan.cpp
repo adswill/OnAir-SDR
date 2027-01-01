@@ -51,7 +51,7 @@ void tuneChannel(App& a, int band, int ch) {
     if (mhz <= 0) return;
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);
+    retuneDial(a);
 }
 
 // Why this radio cannot listen: out of its specified frequency range, or too slow a sample rate for a 20 MHz channel.

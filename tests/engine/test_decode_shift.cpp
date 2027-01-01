@@ -70,6 +70,27 @@ static void wideRowsStay() {
     e.stop();
 }
 
+// A recording played with the tune box off its centre, then a radio (the test signal here): the recording's offset must not shift the radio's signal
+static void recordingThenRadio(const std::string& path, double rate) {
+    Engine e;
+    DeviceInfo file; file.kind = DeviceInfo::File;
+    TuneSettings t; t.sampleRate = rate; t.centerHz = 220.2e6; t.bandwidthMhz = 1.536;
+    FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = rate; fo.loop = true; fo.centreHz = 220e6;
+    e.setStandard(3);   // DAB
+    CHECK(e.start(file, t, fo), "recording then radio: the recording did not start");
+    CHECK(std::fabs(e.decodeShiftHz() - 200e3) < 1, "a recording tuned 200 kHz off its centre: decode shift %.0f Hz", e.decodeShiftHz());
+    e.stop();
+    DeviceInfo radio;
+    t.synth.mode = 25;
+    CHECK(e.start(radio, t, FileOptions()), "recording then radio: the radio did not start");
+    CHECK(e.decodeShiftHz() == 0, "the radio starts with the recording's shift of %.0f Hz", e.decodeShiftHz());
+    // a shift made on the radio stays over a restart on the same dial (another bandwidth): the app takes it out when it opens the radio on the click
+    e.setDecodeShiftHz(50e3);
+    e.stop();
+    CHECK(e.start(radio, t, FileOptions()) && std::fabs(e.decodeShiftHz() - 50e3) < 1, "a radio's own shift after a restart: %.0f Hz", e.decodeShiftHz());
+    e.stop();
+}
+
 int main() {
     const double rate = 2.048e6, toneHz = 400e3, shiftHz = -600e3;
     const std::string path = "decode_shift_test.cf32";
@@ -105,6 +126,7 @@ int main() {
     CHECK(std::fabs(hz - toneHz) < bin, "with a decode shift of %+.0f Hz the tone shows at %+.0f Hz, expected it to stay at %+.0f Hz", shiftHz, hz, toneHz);
     CHECK(std::fabs(e.decodeShiftHz() - shiftHz) < 1, "decodeShiftHz %.0f", e.decodeShiftHz());
     e.stop();
+    recordingThenRadio(path, rate);
     std::remove(path.c_str());
     wideRowsStay();
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }

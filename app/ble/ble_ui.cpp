@@ -236,7 +236,7 @@ void hopTo(App& a, int ch) {
     const double mhz = dect2::ble::channelMhz(ch);
     a.freqMhz = mhz;
     a.tune.centerHz = mhz * 1e6;
-    a.engine.retune(a.tune);   // no reset: the device table stays
+    retuneDial(a);   // no reset: the device table stays
 }
 
 // ---------------------------------------------------------------- hooks

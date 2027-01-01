@@ -5,9 +5,12 @@
 // own test signal is written as a recording; it must decode (a) as the first mode alone and (b) as the second mode beside VDL Mode 2 (which only sees
 // noise in it), through latestRx2(), with the same kind of result. Modes that stay refused must say why. SEC_MODES="65 67" limits the run.
 #include "dect2/engine/engine.h"
+#include "dect2/engine/engine_testkit.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/engine/modes.h"
+#include "dect2/engine/vfo.h"
+#include "dect2/pager/pager_rx.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -78,6 +81,103 @@ static bool run(const std::string& path, int sm, double rate, bool asSecond, dou
     return ok;
 }
 
+// On a source with a tuning (the test signal here, a radio in life) the second receiver works at its own frequency, not at the first mode's: ACARS on
+// 131.5 MHz beside VDL Mode 2 dialled 500 kHz below. late: the pair does not fit at the start and a retune brings the channel into the capture.
+static void placedOnItsOwn(bool late) {
+    const double acars = 131.5e6, first = 131.0e6;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.sampleRate = 4e6; t.bandwidthMhz = 0.4; t.centerHz = late ? 120e6 : first;
+    t.synth.mode = 18; t.synth.snrDb = 30; t.synth.cfoHz = acars - first; t.synth.modeVal[0] = 4; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    CHECK(e.setSecondaryHz(18, acars), "placement: refused: %s", e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "placement: start"); return; }
+    if (late) {
+        CHECK(!e.secondaryNote().empty(), "placement: 11.5 MHz away in a 4 Msps capture, but not suspended");
+        t.centerHz = first;
+        CHECK(e.retune(t), "placement: retune");
+        CHECK(e.secondaryNote().empty(), "placement: still suspended: %s", e.secondaryNote().c_str());
+    }
+    RxTelemetry r; uint64_t seq = 0;
+    enginetest::waitFor(90, [&] { if (e.latestRx2(r, seq)) seq = r.seq; return r.acars.blocksOk >= 5; });
+    e.stop();
+    printf("second mode at its own frequency%s: %llu blocks\n", late ? ", fits after a retune" : "", (unsigned long long)r.acars.blocksOk);
+    CHECK(r.acars.blocksOk >= 5, "placement%s: %llu ACARS blocks", late ? " after a retune" : "", (unsigned long long)r.acars.blocksOk);
+    for (const auto& c : r.acars.channels) {
+        if (!c.messages) continue;
+        bool known = false;
+        for (double hz : {131.525e6, 131.725e6, 131.825e6}) known |= std::fabs(c.freqHz - hz) < 3e3;
+        CHECK(known, "placement%s: messages on %.4f MHz, where nothing was sent", late ? " after a retune" : "", c.freqHz / 1e6);
+    }
+}
+
+// What works on the whole capture (extra VFO channels, "Everything in view", Whole span) belongs to the first mode: the second mode's samples, shifted
+// to its own frequency, do not go there, and its receiver still gets them. Pagers 250 kHz above the centre beside VDL Mode 2; the shift puts them at
+// -50 kHz in the second mode's samples, where the capture is empty.
+enum CaptureUser { kVfo, kWideAll, kWholeSpan };
+static void besideCaptureUsers(CaptureUser u) {
+    static const char* const names[] = {"VFO channels", "everything in view", "whole span"};
+    const double centre = 466e6, pagers = centre + 250e3, off = pagerTuning().tuneOffsetHz;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.centerHz = centre; t.sampleRate = 2e6; t.bandwidthMhz = 0.4;
+    t.synth.mode = 25; t.synth.snrDb = 30; t.synth.cfoHz = pagers + off - centre; t.synth.modeOpt[2] = kPocsag512 + 1; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    e.setVfoSound(false);
+    if (u == kVfo) {
+        VfoConfig a, b;
+        a.id = 1; a.mode = VfoMode::Pager; a.offsetHz = pagers - centre;
+        b.id = 2; b.mode = VfoMode::Pager; b.offsetHz = -off;
+        e.setVfoChannels({a, b});
+    }
+    if (u == kWideAll) e.setWideAll(true);
+    if (u == kWholeSpan) e.setWideVoice(true);
+    CHECK(e.setSecondaryHz(25, pagers), "%s: refused: %s", names[u], e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "%s: start", names[u]); return; }
+    RxTelemetry r; uint64_t seq = 0;
+    float onSignal = -200, onNothing = -200;
+    const bool ok = enginetest::waitFor(60, [&] {
+        if (e.latestRx2(r, seq)) seq = r.seq;
+        for (const auto& s : e.vfoStatus()) { float& most = s.id == 1 ? onSignal : onNothing; most = std::max(most, s.levelDb); }
+        return r.standard == 24 && decoded(r) && enginetest::signalSecs(e) > 5;
+    });
+    e.stop();
+    printf("second mode beside %s: %s\n", names[u], ok ? "decodes" : "no result");
+    CHECK(ok, "the second mode decodes nothing beside %s", names[u]);
+    if (u == kVfo) CHECK(onSignal > onNothing + 10, "VFO channels: %.1f dB on the pagers, %.1f dB where the capture is empty", (double)onSignal, (double)onNothing);
+}
+
+// The first mode takes the second's receiver (a live change to ACARS) and gives it back: the second mode must be set up for its own rate again
+static void takenAndGivenBack() {
+    const double acars = 131.5e6, first = 131.0e6;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.sampleRate = 4e6; t.bandwidthMhz = 0.4; t.centerHz = first;
+    t.synth.mode = 18; t.synth.snrDb = 30; t.synth.cfoHz = acars - first; t.synth.modeVal[0] = 4; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    CHECK(e.setSecondaryHz(18, acars), "given back: refused: %s", e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "given back: start"); return; }
+    const auto onward = [&] { const double s0 = enginetest::signalSecs(e); enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > s0 + 0.5; }); };
+    onward();
+    e.setStandard(18);
+    CHECK(enginetest::waitFor(30, [&] { return !e.secondaryNote().empty(); }), "given back: the second mode was not suspended");
+    e.setStandard(29);
+    onward();
+    for (double hz : {first + 25e3, first}) { t.centerHz = hz; CHECK(e.retune(t), "given back: retune"); }
+    CHECK(e.secondaryRunning(), "given back: not resumed: %s", e.secondaryNote().c_str());
+    onward();
+    RxTelemetry r; uint64_t seq = 0;
+    if (e.latestRx2(r, 0)) seq = r.seq;
+    const uint64_t base = r.acars.blocksOk;
+    const bool more = enginetest::waitFor(90, [&] { if (e.latestRx2(r, seq)) seq = r.seq; return r.acars.blocksOk >= base + 5; });
+    e.stop();
+    printf("second mode after the first took its receiver: %llu blocks, then %llu\n", (unsigned long long)base, (unsigned long long)r.acars.blocksOk);
+    CHECK(more, "given back: no ACARS blocks after the second mode resumed");
+}
+
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
@@ -111,6 +211,10 @@ int main() {
         CHECK(!Engine::secondaryAllowed(sm), "mode %d must stay refused", sm);
         CHECK(Engine::secondaryCheck(29, sm, 100e6, 20e6, 100e6).find("cannot run as a second mode") != std::string::npos, "mode %d: no reason", sm);
     }
+    placedOnItsOwn(false);
+    placedOnItsOwn(true);
+    takenAndGivenBack();
+    for (CaptureUser u : {kVfo, kWideAll, kWholeSpan}) besideCaptureUsers(u);
     for (int sm : modes) {
         const ModeTuning* mt = modeTuning(sm);
         if (!mt) { CHECK(false, "no tuning for mode %d", sm); continue; }

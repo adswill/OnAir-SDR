@@ -15,6 +15,7 @@ constexpr double kSameHz = 2500;   // DRM channels are 4.5 kHz apart or more
 
 struct ServicePick {
     double station = 0;          // Hz of the Whole span station the pick is for, 0: the single receiver
+    int id = 0;                  // its carrier id
     int sentTo = -1, sent = -2;  // the last receiver told, and what
     std::vector<std::pair<double, int>> kept;   // the picks of the other stations, by Hz
 
@@ -22,12 +23,13 @@ struct ServicePick {
     // Every frame while running. carrier: the one on show (0: none yet, or Whole span off), hz: its frequency; pick: the chosen short id, -1 the
     // first audio service; tell(pick): false when that receiver is not there. True: another station is on show now (its own pick is back in `pick`).
     template <class F> bool step(int carrier, double hz, int& pick, F tell) {
-        const bool moved = carrier > 0 && station > 0 && std::fabs(hz - station) > kSameHz;
+        // the same id is the same station: after a retune its frequency is off by the step for a moment
+        const bool moved = carrier > 0 && carrier != id && station > 0 && std::fabs(hz - station) > kSameHz;
         if (moved) {
             slot(station) = pick;
             pick = slot(hz);
         }
-        if (carrier > 0 && (moved || station <= 0)) station = hz;
+        if (carrier > 0) { if (moved || station <= 0 || carrier == id) station = hz; id = carrier; }
         if ((carrier != sentTo || pick != sent) && tell(pick)) { sentTo = carrier; sent = pick; }
         return moved;
     }

@@ -213,8 +213,8 @@ int poll81(Rx& rx, RxTelemetry& t, uint64_t* seqs) {
 // 0 = none new, -1 = a is not one of them
 static_assert(horus::kActiveStandard < Engine::kPollSeqSlots, "the Horus poll slot is its active standard");
 static_assert(kHfuHdrFamily + 1 == 604 && kHfuAle3gFamily + 1 == 605 && kHfuLink11Family + 1 == 606 && kHfu4481Family + 1 == 607, "the HF military case labels in pollMode");   // literal labels: tools/gen_web_schema.py reads them
-int Engine::pollMode(int a, RxTelemetry& t, uint64_t* seqs) {
-    if (wideOn_.load(std::memory_order_relaxed) && !onlyOn_.load(std::memory_order_relaxed) && WideModes::supports(a)) return wide_.telemetry(a, t, wideSeq_[a & 255]) ? 1 : 0;
+int Engine::pollMode(int a, RxTelemetry& t, uint64_t* seqs, bool second) {
+    if (!second && wideOn_.load(std::memory_order_relaxed) && !onlyOn_.load(std::memory_order_relaxed) && WideModes::supports(a)) return wide_.telemetry(a, t, wideSeq_[a & 255]) ? 1 : 0;
     t.wide.clear();
     switch (a) {
     case 7: return pollStd(rxDvbs_, 7, t, seqs[0], &RxTelemetry::dvbs);

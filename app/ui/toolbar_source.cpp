@@ -118,6 +118,7 @@ void startReceiver(App& a) {
     const bool isFile = a.devices[a.devIdx].kind == DeviceInfo::File;
     a.tune.centerHz = a.freqMhz * 1e6;
     fileStartPrep(a);   // a recording keeps its centre; the frequency box is the tune box (VFO)
+    if (!isFile) a.engine.setDecodeShiftHz(0);   // the radio opens on the frequency box itself: a click's shift is in it already
     applyBandwidth(a);
     if (isFile && a.file.offsetBytes == 0) { const double r = guessSampleRate(a.file.path); if (r > 0) a.file.sampleRate = r; } // the name says the rate (a SigMF / WAV file says it itself)
     if (isFile && a.file.path.empty()) a.engine.log("choose an IQ file first");

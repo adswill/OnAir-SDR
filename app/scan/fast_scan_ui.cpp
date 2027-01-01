@@ -266,7 +266,7 @@ void tuneTo(App& a, double hz) {
     const int mi = scanModeIndex(mode);
     if (mi >= 0 && !modeSelected(a, kModes[mi])) { if (a.engine.running()) a.engine.stop(); selectMode(a, kModes[mi].family, kModes[mi].subId); }
     a.freqMhz = hz / 1e6;
-    if (a.engine.running()) { a.tune.centerHz = hz; a.engine.retune(a.tune); } else startReceiver(a);
+    if (a.engine.running()) { a.tune.centerHz = hz; retuneDial(a); } else startReceiver(a);
 }
 
 void saveToMemory(const Hit& h) {

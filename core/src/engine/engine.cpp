@@ -606,6 +606,7 @@ void Engine::applyReset() {
     analyzer_.reset();
     zoom_.reset();   // the zoom spectrum's samples belong to the old tuning too (its plan stays: the screen asks again each frame)
     analyzer_.setFastRows(0, 0); analyzer_.setFastRows(fastRps_.load(), rate_.load());   // the sample rate may have changed: the hop and the row transform follow
+    forgetT2mi();
     {
         std::lock_guard<std::mutex> lk(tsMu_);
         demux_.reset();
@@ -644,7 +645,9 @@ void Engine::onTsPackets(const uint8_t* pk, size_t n, double secs) {
         t2miIn_.setSink([this](int plp, const uint8_t* p) { if (plp == t2miUse_.load()) t2miInner_.insert(t2miInner_.end(), p, p + 188); });
         for (size_t i = 0; i < n; i++) t2miIn_.feed(pk + i * 188);
     }
-    const bool innerOnly = t2miUse_.load() >= 0 && t2miIn_.found();
+    // After a reset on the same channel the feed is looked for again: until it is found nothing goes on, or the outer stream would land in the
+    // recording of the chosen PLP. A stream that has no feed after all is shown after a few seconds
+    const bool innerOnly = t2miUse_.load() >= 0 && (t2miIn_.found() || (t2miLostSecs_ += secs) < 3.0);
     if (innerOnly) { pk = t2miInner_.data(); n = t2miInner_.size() / 188; }
     for (size_t i = 0; i < n; i++) {
         const uint8_t* q = pk + i * 188;
@@ -722,8 +725,8 @@ void Engine::vfoCloseSound() { std::lock_guard<std::mutex> lk(vfoOutMu_); vfoOut
 
 // 5.2: a receiver that throws on input it cannot handle (a bad length, an allocation that fails, an index out of range) must not end the
 // program or the sample path: the block is dropped, the receivers are reset on the analysis thread, and the log says so (at most once in 10 s).
-void Engine::feedReceiver(int a, const cf32* x, size_t n) {
-    try { feedReceiverImpl(a, x, n); return; }
+void Engine::feedReceiver(int a, const cf32* x, size_t n, bool second) {
+    try { feedReceiverImpl(a, x, n, second); return; }
     catch (const std::exception& ex) { noteReceiverFault(a, ex.what()); }
     catch (...) { noteReceiverFault(a, "unknown error"); }
 }
@@ -737,12 +740,14 @@ void Engine::noteReceiverFault(int a, const char* what) {
     log("The receiver (mode " + std::to_string(a) + ") stopped on input it could not handle (" + std::string(what ? what : "") + ") and was started again.");
 }
 
-void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
+void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
     if (a >= 1001) {   // a plugin mode (mode_tuning.h kPluginStdBase): the plugin host takes the samples
         if (auto sink = std::atomic_load(&pluginSink_)) (*sink)(reinterpret_cast<const float*>(x), n, rate_.load());
         return;
     }
-    const bool all = !onlyOn_.load(std::memory_order_relaxed);   // "Only the tuned channel": the searches and the whole-span decoders rest
+    // the searches and the whole-span decoders take the capture from the first mode's thread only: the second mode's samples are shifted to its own
+    // frequency and rate, and come from another thread. With "Only the tuned channel" they rest
+    const bool all = !second && !onlyOn_.load(std::memory_order_relaxed);
     if (all && fmCensusOn_.load(std::memory_order_relaxed) && a == 6) {   // the FM census: every station in the capture, beside the listened one
         const double c = captureCentreHz(), r = rate_.load();
         if (!fmCensusReady_ || c != fmCensusC_ || r != fmCensusR_) { fmCensusC_ = c; fmCensusR_ = r; fmCensusReady_ = fmCensus_.configure(r, c); }
@@ -753,12 +758,16 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
         if (!dabCensusReady_ || c != dabCensusC_ || r != dabCensusR_) { dabCensusC_ = c; dabCensusR_ = r; dabCensusReady_ = dabCensus_.configure(r, c); }
         if (dabCensusReady_) dabCensus_.feed(x, n);
     }
-    if (all && amCensusOn_.load(std::memory_order_relaxed)) {             // the AM census: every carrier of the capture, analysis only
+    // General, Shortwave and DRM show what the two AM searches find, as the first mode or the second; elsewhere they rest, the switches stay.
+    // As the second mode it is this thread that still feeds them: the capture here is not shifted
+    const auto amShows = [](int r) { return r == 56 || r == 213 || r == 11; };
+    const bool amScreen = amShows(a) || amShows(secAct_.load(std::memory_order_relaxed));
+    if (all && amScreen && amCensusOn_.load(std::memory_order_relaxed)) {   // the AM census: every carrier of the capture, analysis only
         const double c = captureCentreHz(), r = rate_.load();
         if (!amCensusReady_ || c != amCensusC_ || r != amCensusR_) { amCensusC_ = c; amCensusR_ = r; amCensusReady_ = amCensus_.configure(r, c); }
         if (amCensusReady_) amCensus_.feed(x, n);
     }
-    if (all && amFindOn_.load(std::memory_order_relaxed)) {               // the AM signal finder: every AM carrier of the capture, analysis only
+    if (all && amScreen && amFindOn_.load(std::memory_order_relaxed)) {     // the AM signal finder: every AM carrier of the capture, analysis only
         const double c = captureCentreHz(), r = rate_.load();
         if (!amFindReady_ || c != amFindC_ || r != amFindR_) {
             amFindC_ = c; amFindR_ = r; amFindCfgRaster_ = amFindRaster_; amFindSamples_ = 0;
@@ -775,7 +784,7 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
     if (all && smartCubeOn_.load(std::memory_order_relaxed) && a == 62) { smartCube_.feed(x, n); return; }   // Smart CubeSat takes the capture
     if (all && wideAllOn_.load(std::memory_order_relaxed)) { wideAll_.feed(x, n); return; }   // decode everything in view: the session takes the capture
     if (all && vfoN_.load(std::memory_order_relaxed)) vfoFeed(x, n);   // multi-VFO: the extra channels on the same capture (the mode's own receiver still gets the samples below)
-    if (mtvActive_.load(std::memory_order_relaxed) && mtvMatches(a)) { if (auto m = mtvGet()) { m->feed(x, n); return; } }   // multi-channel TV: one receiver per channel of the span
+    if (!second && mtvActive_.load(std::memory_order_relaxed) && mtvMatches(a)) { if (auto m = mtvGet()) { m->feed(x, n); return; } }   // multi-channel TV: one receiver per channel of the span
     if (all && wideOn_.load(std::memory_order_relaxed) && WideModes::supports(a)) {
         if (a == 24) wide_.setPagerOptions(rxPager_.protocols(), rxPager_.pocsagBauds(), rxPager_.selcall(), rxPager_.selcallStandards());   // the screens' POCSAG / FLEX / baud choice reaches every carrier
         if (a == 24 || a == 25) wide_.setNarrowChannels(rxPager_.narrowChannel(), rxPacket_.narrowChannel());   // the 12.5 / 25 kHz choice too
@@ -865,8 +874,8 @@ void Engine::bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tL
 }
 
 // A fresh start of the receiver of active standard a (the first mode switching to it, the second mode starting)
-void Engine::resetReceiver(int a) {
-    if (WideModes::supports(a)) wide_.reset();
+void Engine::resetReceiver(int a, bool second) {
+    if (!second && WideModes::supports(a)) wide_.reset();
     if (a == 152) return;   // ASTERIX keeps its tracks over a retune
     if (a >= 341 && a <= 348) rxChv_.setService((chv::Service)(a - 341));   // a mode change: its service
     visitReceivers(a, [](auto& r) { r.reset(); });
@@ -956,8 +965,10 @@ void Engine::autoSelect(const RxTelemetry& t, bool tLocked) {
                 setSecNote("suspended: the first mode is now the same receiver");
                 configureReceiver(activeStd_.load(), rate_.load());
                 placeReceiverAsPrimary(activeStd_.load());
+                secReady_ = false;   // now set for the capture's rate: the second mode sets it up again when it resumes
             }
             resetReceiver(activeStd_.load());
+            forgetT2mi();
             if (lastDev_.kind != DeviceInfo::File) placeReceiverAsPrimary(activeStd_.load(), false);   // it may have missed retunes while idle
             for (auto& q : modeSeq_) q = 0;   // the fresh receiver numbers its reports from 0 again
         }

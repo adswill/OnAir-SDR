@@ -303,7 +303,7 @@ void tick(App& a) {
             if (mi >= 0 && !modeSelected(a, kModes[mi])) { if (a.engine.running()) a.engine.stop(); selectMode(a, kModes[mi].family, kModes[mi].subId); }
             a.freqMhz = lk.freqHz / 1e6;
             a.tune.centerHz = lk.freqHz;
-            if (a.engine.running()) a.engine.retune(a.tune); else startReceiver(a);
+            if (a.engine.running()) retuneDial(a); else startReceiver(a);
             a.engine.primeIq(prerollForDecoder(S.ho.takePreroll(), lk.rateHz, lk.offHz, a.tune.sampleRate));
             startHit(a, lk);
             S.parkedAt = now; S.held = S.skip = false;

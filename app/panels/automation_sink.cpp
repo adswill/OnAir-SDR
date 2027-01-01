@@ -218,7 +218,7 @@ std::pair<bool, std::string> doOnUi(App& a, const Pending& p) {
             return {true, "tuned"};
         }
         a.freqMhz = mhz;
-        if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; a.engine.retune(a.tune); }
+        if (a.engine.running()) { a.tune.centerHz = mhz * 1e6; retuneDial(a); }
         return {true, "tuned"};
     }
     if (p.kind == "memory") {
