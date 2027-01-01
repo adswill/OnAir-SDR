@@ -4713,3 +4713,4 @@ Not needed with Whole span on: every channel is decoded at the same time.
 IQ recording ended: the radio was restarted
 Stop the recording to change the mode.
 No such channel in this region
+The preset's mode could not be opened (a recording keeps the mode)

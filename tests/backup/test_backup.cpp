@@ -3,6 +3,8 @@
 
 // Backup and restore: manifest, selection, safe extraction (malicious archives), encryption wrapper, automatic backup naming.
 #include "dect2/backup/backup.h"
+#include "dect2/channels/memory_bank.h"
+#include "dect2/presets/preset.h"
 #include "dect2/mesh/mesh_crypto.h"
 #include <cstdio>
 #include <cstring>
@@ -163,6 +165,31 @@ static void testSelection() {
     plan = planRestore(m, ids, Mode::Merge, ex);
     CHECK(plan.size() == 2 && plan[0].kind == PlanOp::SkipExisting && plan[1].kind == PlanOp::Write);
     CHECK(planRestore(m, {}, Mode::Replace, ex).empty());
+
+    {   // Merge adds the missing entries of a list file instead of keeping the whole file
+        const fs::path dir = fs::temp_directory_path() / "onair_backup_test_merge";
+        fs::remove_all(dir); fs::create_directories(dir);
+        auto bank = [](std::initializer_list<uint64_t> hz) { dect2::MemoryBank b; for (uint64_t f : hz) { dect2::Memory x; x.freqHz = f; x.mode = "fm"; x.name = std::to_string(f); b.add(x); } return b.toJson(); };
+        auto store = [](std::initializer_list<const char*> names) { dect2::presets::Store s; for (const char* n : names) { dect2::presets::Preset p; p.name = n; p.mode = "fm"; const std::string id = s.add(p); s.setFavourite(id, true); s.setDefault("fm", id); } return dect2::presets::storeText(s); };
+        auto put = [&](const char* n, const std::string& t) { std::ofstream(dir / n, std::ios::binary) << t; };
+        auto get = [&](const char* n) { std::ifstream i(dir / n, std::ios::binary); return std::string((std::istreambuf_iterator<char>(i)), std::istreambuf_iterator<char>()); };
+        put("memories.json", bank({1000000})); put("presets.json", store({"mine"}));
+        const std::vector<Entry> ent = {{"data/memories.json", bank({1000000, 2000000, 3000000})}, {"data/presets.json", store({"theirs", "mine"})}};
+        Manifest lm; lm.files = {{"memories.json", 1, "memories"}, {"presets.json", 1, "presets"}};
+        const auto lp = planRestore(lm, {"memories", "presets"}, Mode::Merge, {"memories.json", "presets.json"});
+        CHECK(lp.size() == 2 && lp[0].kind == PlanOp::Merge && lp[1].kind == PlanOp::Merge);
+        CHECK(extractTo(dir.string(), ent, lp, true).written == 2);
+        CHECK(get("memories.json").find("2000000") == std::string::npos);   // a dry run writes nothing
+        CHECK(extractTo(dir.string(), ent, lp, false).written == 2);
+        dect2::MemoryBank got; got.fromJson(get("memories.json"));
+        CHECK(got.size() == 3);
+        dect2::presets::Store ps; std::string err;
+        CHECK(dect2::presets::loadStoreText(get("presets.json"), ps, err) && ps.user.size() == 2 && ps.favourite.size() == 2);
+        CHECK(ps.find(ps.defaultFor["fm"]) && ps.find(ps.defaultFor["fm"])->name == "mine");   // the default here stays
+        const ExtractReport again = extractTo(dir.string(), ent, lp, false);
+        CHECK(again.written == 0 && again.skipped == 2);
+        fs::remove_all(dir);
+    }
 
     std::vector<PrefItem> in = {{"freqMhz", 'D', "100.5"}, {"mode", 'S', "a\tb\nc\\d"}, {"channel", 'C', "1|2|x"}};
     std::vector<PrefItem> back;

@@ -94,8 +94,8 @@ VersionState checkVersion(const Manifest& m, const std::string& thisApp, std::st
 int compareVersions(const std::string& a, const std::string& b);   // numeric parts, <0 a older, 0 equal, >0 a newer
 
 // ---- restore planning ----
-enum class Mode { Merge, Replace };   // Merge keeps what exists and adds what is missing; Replace overwrites with the archive's copy
-struct PlanOp { std::string name; enum Kind { Write, SkipExisting } kind; bool existed; };
+enum class Mode { Merge, Replace };   // Merge keeps what exists and adds what is missing (inside the list files too); Replace overwrites with the archive's copy
+struct PlanOp { std::string name; enum Kind { Write, SkipExisting, Merge } kind; bool existed; };
 // ids = the ticked items. existing = the data-folder paths that exist now. Only manifest files of ticked, non-"settings" items.
 std::vector<PlanOp> planRestore(const Manifest& m, const std::set<std::string>& ids, Mode mode, const std::set<std::string>& existing);
 // Settings merge: Merge adds only keys that are missing (haveKeys), Replace takes all.

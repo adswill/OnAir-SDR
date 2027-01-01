@@ -34,6 +34,7 @@ struct U {
     int target = 0;               // 0: the receiver on screen, else the receiver id
     std::set<std::string> folded; // groups folded (by path), kept in the settings
     memgroups::Undo undo; dect2::ListSet undoLists; bool haveUndo = false; double undoT = 0;   // the last delete or move, with "My lists" as they were
+    bool undoAtStar = false;      // that delete was made outside the panel: offer the Undo under the star too
     std::string pendingDelGroup, renameFrom; char renameTo[256] = ""; bool renameAsk = false;
     std::string msg; double msgT = 0; bool msgBad = false;
 } u;
@@ -82,17 +83,50 @@ void saveCurrentInto(App& a, uint64_t id) {
     if (b.update(id, m)) { memoryChanged(); say(std::string(tr("Saved the current settings into ")) + title + "."); }
 }
 
+void keepUndo(memgroups::Undo x, const dect2::ListSet& lists) { u.undo = std::move(x); u.undoLists = lists; u.haveUndo = !u.undo.empty(); u.undoAtStar = false; u.undoT = ImGui::GetTime(); }
+bool removeOne(MemoryBank& b, uint64_t id) {
+    memgroups::Undo x;
+    Memory m; size_t pos = 0;
+    if (!b.remove(id, &m, &pos)) return false;
+    x.removed.emplace_back(pos, std::move(m));
+    keepUndo(std::move(x), memui::memoryLists());
+    memoryChanged();
+    return true;
+}
+void undoLast(MemoryBank& b) {
+    memgroups::undo(b, u.undo);
+    memui::memoryListsPut(u.undoLists);
+    if (!u.undo.removed.empty()) u.sel = u.undo.removed.front().second.id;
+    u.haveUndo = false;
+    memoryChanged();
+}
+
 }  // namespace
 
-// The star at the top bar: one press stores, the next removes; the name is the station's or the band's, no dialog.
+void memoryRemoveWithUndo(uint64_t id) { if (removeOne(memoryBank(), id)) u.undoAtStar = true; }
+
+void memoryUndoUnderStar(float x, float y) {
+    if (!u.haveUndo || !u.undoAtStar || ImGui::GetTime() - u.undoT > 20) return;
+    ImGui::SetNextWindowPos(ImVec2(x, y));
+    if (ImGui::Begin("##starundo", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
+        if (ImGui::Button(tr("Undo delete"))) undoLast(memoryBank());
+    ImGui::End();
+}
+
+// The star at the top bar: one press stores, the next removes; the name is the station's or the band's, no dialog. Both act on the receiver
+// on screen (the one whose star it is), not the Memory panel's target.
 void memoryStoreQuick(App& a) {
-    App* t = targetApp(a);
+    const Memory now = memoryCapture(a);
+    if (const Memory* have = bookmarks::find(memoryBank(), now.freqHz, now.mode)) {   // the whole memory goes: with an Undo
+        memoryRemoveWithUndo(have->id);
+        say(tr("Bookmark removed."));
+        return;
+    }
     std::string band, svc; double w = 0;
-    bandPlanServiceAt(*t, (double)memoryCurrentFreqHz(*t), svc, w, band);
-    const bookmarks::Toggle r = bookmarks::toggle(memoryBank(), memoryCapture(*t), memoryStationName(*t), band, 0);
+    bandPlanServiceAt(a, (double)memoryCurrentFreqHz(a), svc, w, band);
+    const bookmarks::Toggle r = bookmarks::toggle(memoryBank(), now, memoryStationName(a), band, 0);
     if (r.changed) memoryChanged();
     if (r.added) say(tr("Bookmark stored."));
-    else if (r.changed) say(tr("Bookmark removed."));
 }
 
 std::string memoryNameAt(double hz, double tolHz) {
@@ -124,15 +158,6 @@ bool memoryQuickStarred(const App& a) {
 
 namespace {
 
-void keepUndo(memgroups::Undo x, const dect2::ListSet& lists) { u.undo = std::move(x); u.undoLists = lists; u.haveUndo = !u.undo.empty(); u.undoT = ImGui::GetTime(); }
-void removeOne(MemoryBank& b, uint64_t id) {
-    memgroups::Undo x;
-    Memory m; size_t pos = 0;
-    if (!b.remove(id, &m, &pos)) return;
-    x.removed.emplace_back(pos, std::move(m));
-    keepUndo(std::move(x), memui::memoryLists());
-    memoryChanged();
-}
 void saveFolds() {
     std::set<std::string> there{std::string()};
     for (const auto& n : dect2::grouppath::tree(memoryBank().groups())) there.insert(n.path);
@@ -423,13 +448,7 @@ void panelBody(App& a, bool inWindow) {
     ImGui::EndDisabled();
     if (u.haveUndo) {
         ImGui::SameLine();
-        if (ImGui::Button(u.undo.removed.empty() ? tr("Undo") : tr("Undo delete"))) {
-            memgroups::undo(b, u.undo);
-            memui::memoryListsPut(u.undoLists);
-            if (!u.undo.removed.empty()) u.sel = u.undo.removed.front().second.id;
-            u.haveUndo = false;
-            memoryChanged();
-        }
+        if (ImGui::Button(u.undo.removed.empty() ? tr("Undo") : tr("Undo delete"))) undoLast(b);
     }
     {   // the receiver a recall goes to
         const std::vector<App*> rs = receiversAll();

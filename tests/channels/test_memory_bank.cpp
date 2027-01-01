@@ -263,6 +263,12 @@ int main() {
         Memory bare = mk("bare", 5000000, "");
         r = memoryRecall(h, bare);
         CHECK(r.ok && h.calls.size() == 1, "a memory without a mode is a frequency only");
+        auto rate0 = [&](bool captured) {
+            Memory x = mk("auto", 5000000); x.hasGain = captured; h.calls.clear(); memoryRecall(h, x);
+            return std::find(h.calls.begin(), h.calls.end(), "rate:0") != h.calls.end();
+        };
+        CHECK(rate0(true), "a stored Auto rate goes back to Auto");
+        CHECK(!rate0(false), "an imported entry leaves the rate alone");
     }
     // the demodulator is set before the options that belong to it (std::map would put genAgc and genDeemph first)
     {

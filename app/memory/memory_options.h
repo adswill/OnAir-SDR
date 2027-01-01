@@ -31,6 +31,8 @@ std::string memoryStationName(const App& a);                    // the station n
 uint64_t memoryCurrentFreqHz(const App& a);                     // the frequency a store would keep
 std::string memoryCurrentModeKey(const App& a);                 // the mode key a store would keep
 void memoryStoreQuick(App& a);                                  // the star: store the current frequency, mode and filter named, no dialog; stored already: remove it
+void memoryRemoveWithUndo(uint64_t id);                         // delete one memory, keeping it for "Undo delete"
+void memoryUndoUnderStar(float x, float y);                     // every frame: the Undo of such a delete, in a small box at (x, y)
 bool memoryQuickStarred(const App& a);                          // a bookmark exists at the current frequency and mode
 void bookmarksList(App& a);                                   // bookmarks_ui.cpp: the bookmarks list of the General sidebar
 // Applies a memory to a receiver. withMode false: the frequency only. A running receiver is retuned (and restarted when the mode or the sample rate

@@ -22,6 +22,8 @@
 #include "../state/presets_app.h"
 #include "../codec/speech_codec_ui.h"
 
+namespace adsbui { void unitsFromPrefs(); }   // adsb_ui.cpp: the aircraft units again from the preferences
+
 
 namespace {
 
@@ -305,6 +307,15 @@ void setupWizardOpen(App& a) {
     a.setupAntenna = (int)std::max(0L, std::min((long)learn::AntCount - 1, plat::prefs().getI(learn::prefAntenna(), learn::AntWhip)));
     snprintf(a.setupLoc, sizeof a.setupLoc, "%s", plat::prefs().getS("setupLoc", "").c_str());
     snprintf(a.setupCountry, sizeof a.setupCountry, "%s", plat::prefs().getS("setupCountry", "").c_str());
+    // a position set since (Settings > Location) wins over the one of the last setup, or Finish would put the old one back
+    double lat, lon;
+    if (parseLoc(a.setupLoc, lat, lon) && receiverLocationSet()) {
+        const double sLat = plat::basePrefs().getD("adsbLat", lat), sLon = plat::basePrefs().getD("adsbLon", lon);
+        if (setup::positionMoved(lat, lon, sLat, sLon)) {
+            snprintf(a.setupLoc, sizeof a.setupLoc, "%.4f, %.4f", sLat, sLon);
+            a.setupCountry[0] = 0;   // the position decides the country
+        }
+    }
     a.setupQuery[0] = 0;
     a.setupUnits = (int)std::max(0L, std::min(2L, plat::prefs().getI("setupUnits", 0)));
     if (!plat::prefs().getB("setupDone", false)) saveStep(a);   // the step key marks an unfinished setup, so it resumes even when the settings are saved at exit
@@ -358,14 +369,17 @@ bool regionPresetRow(const std::string& current, std::string& picked) {
 }
 
 // everything a place or a regional preset sets (the same for the wizard and Settings > Region preset)
-static void setupApplyRegion(App& a, const setup::Derived& d, int units) {
+static void setupApplyRegion(App& a, const setup::Derived& d, int units, bool pickedPreset = false) {
     if (!d.havePosition) return;
     a.setupRegion = d.region;
     const learn::Region& r = learn::regions(nullptr)[a.setupRegion];
     const setup::RegionDefaults rd = setup::regionDefaults(d);
     a.fmDeemph = r.fmDeemphUs;
     if (!d.bandPlan.empty()) a.bandPlan = d.bandPlan;
-    plat::prefs().setB("unitsImperial", setup::useImperial(units, d));
+    if (setup::writeUnits(plat::prefs().has("adsbUnits"), units, (int)plat::prefs().getI("setupUnits", 0), pickedPreset)) {
+        plat::prefs().setI("adsbUnits", setup::useImperial(units, d) ? 0 : 1);   // 0 aviation (kt, ft, nm), 1 metric
+        adsbui::unitsFromPrefs();
+    }
     plat::prefs().setI("setupUnits", units);
     plat::prefs().setI("fmStepKhz", d.fmStepKhz);
     plat::prefs().setS("locCountry", d.country);
@@ -377,6 +391,23 @@ static void setupApplyRegion(App& a, const setup::Derived& d, int units) {
         plat::basePrefs().setD("adsbLon", d.lon);
     }
     plat::prefs().setI("setupRegion", a.setupRegion);
+}
+
+// Settings > General > Region preset: the same buttons as the location screen, applied at once. The station position stays.
+void regionPresetSetting(App& a) {
+    const std::string cur = plat::prefs().getS("setupLoc", "").empty() ? setup::presetOfCountry(plat::prefs().getS("setupCountry", "")) : std::string();
+    std::string picked;
+    if (!regionPresetRow(cur, picked)) return;
+    const setup::RegionPreset* p = setup::regionPresetById(picked);
+    const setup::Country* c = p ? setup::countryOrEu(p->country) : nullptr;
+    if (!c) return;
+    setup::Derived d = setup::derive(c, c->lat, c->lon, true);
+    d.approx = true;
+    setupApplyRegion(a, d, (int)plat::prefs().getI("setupUnits", 0), true);
+    plat::prefs().setS("setupLoc", "");
+    plat::prefs().setS("setupCountry", p->country);
+    savePrefs(a);
+    plat::prefs().flush();
 }
 
 // how = 0 skip (change nothing), 1 finish

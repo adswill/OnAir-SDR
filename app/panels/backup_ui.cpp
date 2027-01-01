@@ -14,6 +14,7 @@
 #include "dect2/common/u8file.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -363,7 +364,14 @@ std::string doRestore(State& s, bool dryRun) {
             haveChannels = true;
         } else { applyPref(p); nPref++; }
     }
-    if (haveChannels && (mode == bk::Mode::Replace || b.getChannels().empty())) b.setChannels(chans);
+    if (haveChannels) {
+        if (mode == bk::Mode::Merge) {   // what is here stays; the channels of the backup that are missing are added
+            std::vector<plat::Channel> all = b.getChannels();
+            for (const plat::Channel& c : chans) if (std::none_of(all.begin(), all.end(), [&](const plat::Channel& h) { return std::fabs(h.freqMhz - c.freqMhz) < 0.001 && h.mode == c.mode; })) all.push_back(c);
+            chans = std::move(all);
+        }
+        b.setChannels(chans);
+    }
     b.flush();
     std::string o = std::to_string(r.written) + " " + tr("files restored") + ", " + std::to_string(nPref) + " " + tr("settings set") + ". " + prefNote + " " +
                     tr("Close OnAir SDR and start it again now, without changing anything first: a running OnAir SDR would write its old settings over the restored ones.");

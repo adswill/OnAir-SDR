@@ -17247,3 +17247,4 @@ Not needed with Whole span on: every channel is decoded at the same time.	全带
 IQ recording ended: the radio was restarted	IQ 录制已结束：无线电已重启
 Stop the recording to change the mode.	请先停止录制再切换模式。
 No such channel in this region	此地区没有该频道
+The preset's mode could not be opened (a recording keeps the mode)	无法打开该预设的模式（录制期间不能切换模式）

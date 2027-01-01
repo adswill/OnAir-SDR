@@ -3,6 +3,7 @@
 
 #include "dect2/common/incognito.h"
 #include "presets_app.h"
+#include "preset_mode.h"
 #include "../app.h"
 #include "../platform/platform.h"
 #include "dect2/engine/mode_tuning.h"
@@ -35,6 +36,26 @@ RadioCaps capsOf(const App& a) {
     return c;
 }
 
+std::string subIdOf(const App& a) { const dect2::SubMode* s = curSub(a); return s ? s->id : ""; }
+
+// A preset from Recent or Favourites can be for another mode: go there first. False: still not there (a recording runs, or no such mode).
+bool enterMode(App& a, const std::string& presetMode) {
+    const std::string key = dect2::liveModeId(presetMode);
+    auto there = [&] { return presetFits(key, modeKey(a), subIdOf(a)); };
+    if (there()) return true;
+    int fam = 0, tvStd = -1;
+    if (const dect2::SubMode* s = dect2::subModeById(key)) selectMode(a, s->stdMode - 2, s->id);
+    else if (plainModeKey(key, fam, tvStd)) {
+        selectMode(a, fam);
+        if (a.family == 0 && tvStd >= 0 && a.stdMode != tvStd) {   // DVB-T or T2, as the Standard box sets it
+            a.stdMode = tvStd; a.engine.setStandard(tvStd);
+            if (a.engine.running()) a.engine.retune(a.tune);
+            savePrefs(a);
+        }
+    } else if (const dect2::ModeTuning* t = dect2::modeTuningById(key)) selectMode(a, t->stdMode - 2);
+    return there();
+}
+
 }  // namespace
 
 void registerProvider(Provider p) {
@@ -57,7 +78,8 @@ std::string modeKey(const App& a) {
 
 Preset capture(App& a, const std::string& name) {
     Preset p;
-    p.name = name; p.mode = modeKey(a);
+    const std::string sub = subIdOf(a);   // the protocol entry when one is selected: recalling the preset comes back to it
+    p.name = name; p.mode = sub.empty() ? modeKey(a) : sub;
     p.values["freqMhz"] = Value::n(a.freqMhz);
     p.values["sampleRate"] = Value::n(a.tune.sampleRate);
     p.values["bandwidthMhz"] = Value::n(a.tune.bandwidthMhz);
@@ -125,7 +147,8 @@ void resetModeToDefaults(App& a) {
 
 void applyModeDefault(App& a) {
     Store& s = store();
-    auto it = s.defaultFor.find(modeKey(a));
+    auto it = s.defaultFor.find(subIdOf(a));   // the protocol entry's own default, else the receiver's
+    if (it == s.defaultFor.end()) it = s.defaultFor.find(modeKey(a));
     if (it == s.defaultFor.end()) return;
     if (const Preset* p = s.find(it->second)) { apply(a, *p); s.touch(p->id); }
 }
@@ -134,13 +157,27 @@ void toolbarButton(App& a) {
     Store& s = store();
     static char name[64] = "";
     static std::string msg;
+    static double msgUntil = 0;
+    auto say = [&](const std::string& m) { msg = m; msgUntil = ImGui::GetTime() + 5; };
     if (ImGui::Button(tr("Presets"))) ImGui::OpenPopup("##presets");
-    if (!ImGui::BeginPopup("##presets")) return;
-    const std::string mode = modeKey(a);
+    const ImVec2 under(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
+    if (!ImGui::BeginPopup("##presets")) {
+        if (!msg.empty() && ImGui::GetTime() < msgUntil) {   // a menu click closes the popup: the result shows under the button
+            ImGui::SetNextWindowPos(under);
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30);
+            ImGui::TextUnformatted(tr(msg.c_str()));
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+        return;
+    }
+    const std::string mode = modeKey(a), sub = subIdOf(a);
     auto run = [&](const Preset& p) {
+        if (!enterMode(a, p.mode)) { say(tr("The preset's mode could not be opened (a recording keeps the mode)")); return; }
         const ApplyResult r = apply(a, p);
         s.touch(p.id); save();
-        msg = r.notes.empty() ? "" : r.notes.front() + (r.notes.size() > 1 ? " (+" + std::to_string(r.notes.size() - 1) + " more)" : "");
+        say(r.notes.empty() ? "" : r.notes.front() + (r.notes.size() > 1 ? " (+" + std::to_string(r.notes.size() - 1) + " more)" : ""));
     };
     ImGui::SetNextItemWidth(160 * gUi);
     ImGui::InputTextWithHint("##pname", tr("name"), name, sizeof name);
@@ -148,10 +185,12 @@ void toolbarButton(App& a) {
     if (ImGui::Button(tr("Save as...")) && name[0]) {
         s.add(capture(a, name)); save(); name[0] = 0; msg.clear();
     }
-    const auto here = s.forMode(mode);
+    auto here = s.forMode(mode);
+    if (!sub.empty()) for (const Preset* p : s.forMode(sub)) here.push_back(p);
+    auto isDefault = [&](const Preset& p) { auto d = s.defaultFor.find(p.mode); return d != s.defaultFor.end() && d->second == p.id; };
     if (ImGui::BeginMenu(tr("Presets for this mode"), !here.empty())) {
         for (const Preset* p : here) {
-            std::string lbl = (s.isFavourite(p->id) ? "* " : "") + p->name + (s.defaultFor.count(mode) && s.defaultFor[mode] == p->id ? "  (default)" : "");
+            std::string lbl = (s.isFavourite(p->id) ? "* " : "") + p->name + (isDefault(*p) ? "  (default)" : "");
             if (ImGui::MenuItem(lbl.c_str())) run(*p);
         }
         ImGui::EndMenu();
@@ -169,12 +208,12 @@ void toolbarButton(App& a) {
             if (!ImGui::BeginMenu(p->name.c_str())) continue;
             const bool fav = s.isFavourite(p->id);
             if (ImGui::MenuItem(fav ? tr("Remove from favourites") : tr("Add to favourites"))) { s.setFavourite(p->id, !fav); save(); }
-            const bool isDef = s.defaultFor.count(mode) && s.defaultFor[mode] == p->id;
-            if (ImGui::MenuItem(isDef ? tr("Not the default for this mode") : tr("Default for this mode"))) { s.setDefault(mode, isDef ? "" : p->id); save(); }
+            const bool isDef = isDefault(*p);
+            if (ImGui::MenuItem(isDef ? tr("Not the default for this mode") : tr("Default for this mode"))) { s.setDefault(p->mode, isDef ? "" : p->id); save(); }
             if (!p->builtin) {
-                if (ImGui::MenuItem(tr("Rename to the name above"), nullptr, false, name[0] != 0)) { if (s.rename(p->id, name)) { name[0] = 0; save(); } else msg = tr("That name is taken"); }
+                if (ImGui::MenuItem(tr("Rename to the name above"), nullptr, false, name[0] != 0)) { if (s.rename(p->id, name)) { name[0] = 0; save(); } else say(tr("That name is taken")); }
                 if (ImGui::MenuItem(tr("Update with the current settings"))) {
-                    Preset np = capture(a, p->name); np.id = p->id; mergeUnknown(np, *p);
+                    Preset np = capture(a, p->name); np.id = p->id; np.mode = p->mode; mergeUnknown(np, *p);
                     for (auto& q : s.user) if (q.id == p->id) q = np;
                     save();
                 }
@@ -185,7 +224,7 @@ void toolbarButton(App& a) {
                 const std::string path = plat::dataDir() + "/" + suggestedFileName(*p);
                 dect2::SaveStream f(path, std::ios::binary);
                 f << exportText(*p);
-                msg = std::string(tr("Saved ")) + path;
+                say(std::string(tr("Saved ")) + path);
             }
             if (!p->builtin && ImGui::MenuItem(tr("Delete"))) { const std::string id = p->id; ImGui::EndMenu(); s.remove(id); save(); break; }
             ImGui::EndMenu();
@@ -195,8 +234,8 @@ void toolbarButton(App& a) {
     if (ImGui::MenuItem(tr("Import from the clipboard"))) {
         Preset p; std::string err;
         const char* t = ImGui::GetClipboardText();
-        if (t && importText(t, p, err)) { s.add(p); save(); msg = err.empty() ? tr("Imported") : err; }
-        else msg = err.empty() ? tr("Nothing to import") : err;
+        if (t && importText(t, p, err)) { s.add(p); save(); say(err.empty() ? tr("Imported") : err); }
+        else say(err.empty() ? tr("Nothing to import") : err);
     }
     if (ImGui::MenuItem(tr("Reset mode to defaults"))) { resetModeToDefaults(a); msg.clear(); }
     if (!msg.empty()) ImGui::TextWrapped("%s", tr(msg.c_str()));
