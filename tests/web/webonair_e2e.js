@@ -200,7 +200,8 @@ async function stopServer(p) { p.kill('SIGTERM'); for (let i = 0; i < 60 && p.ex
       const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
       const page = await (await browser.newContext()).newPage();
       const errors = []; page.on('pageerror', (e) => errors.push(e.message));
-      await page.goto(url, { waitUntil: 'load', timeout: 20000 });
+      // The root can redirect to /app/. This test serves the classic listener through the relay.
+      await page.goto(new URL('/index.html', url).href, { waitUntil: 'load', timeout: 20000 });
       await page.waitForSelector('#loginPw', { state: 'visible', timeout: 15000 });
       await page.fill('#loginPw', 'wrong-pw-here'); await page.click('#loginGo'); await sleep(1200);
       const again = await page.evaluate(() => !document.getElementById('login').hidden);

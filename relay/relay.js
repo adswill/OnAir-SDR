@@ -32,22 +32,37 @@ function verifyEd25519(pubHex, msg, sigHex) {
 }
 
 // ---- minimal server-side WebSocket (only what the host link needs)
+const HELLO_BYTES = 4096, MESSAGE_BYTES = 4 << 20, MAX_FRAGMENTS = 1024;
 class WS {
   constructor(sock, onMsg, onClose) {
     this.sock = sock; this.buf = Buffer.alloc(0); this.onMsg = onMsg; this.onClose = onClose; this.closed = false;
-    this.frag = []; this.fragOp = 0; this.lastRx = Date.now();
-    sock.on('data', (d) => { this.lastRx = Date.now(); this.buf = Buffer.concat([this.buf, d]); this.pump(); });
+    this.maxBytes = HELLO_BYTES; this.resetMessage(); this.lastRx = Date.now();
+    sock.on('data', (d) => { if (this.closed) return; this.lastRx = Date.now(); this.buf = Buffer.concat([this.buf, d]); this.pump(); });
     sock.on('close', () => this.fin()); sock.on('error', () => this.fin());
   }
-  fin() { if (!this.closed) { this.closed = true; this.onClose(); } }
+  resetMessage() { this.frag = []; this.fragOp = 0; this.fragBytes = 0; }
+  fin() {
+    if (this.closed) return;
+    this.closed = true;
+    this.buf = Buffer.alloc(0);
+    this.resetMessage();
+    this.onClose();
+  }
   pump() {
-    for (;;) {
+    while (!this.closed) {
       const b = this.buf; if (b.length < 2) return;
       const op = b[0] & 15, fin = !!(b[0] & 128), masked = !!(b[1] & 128);
       let len = b[1] & 127, o = 2;
       if (len === 126) { if (b.length < 4) return; len = b.readUInt16BE(2); o = 4; }
       else if (len === 127) { if (b.length < 10) return; len = Number(b.readBigUInt64BE(2)); o = 10; }
-      if (!masked || len > (4 << 20)) return this.close();
+      if (!masked || (b[0] & 0x70)) return this.close();
+      // Reject from the header, before waiting for the payload or retaining another fragment.
+      if (op >= 8) {
+        if (!fin || len > 125 || op > 10) return this.close();
+      } else {
+        if (op > 2 || (op === 0) !== (this.fragOp !== 0)) return this.close();
+        if (len > this.maxBytes - this.fragBytes || this.frag.length >= MAX_FRAGMENTS) return this.close();
+      }
       if (b.length < o + 4 + len) return;
       const mask = b.subarray(o, o + 4), p = Buffer.from(b.subarray(o + 4, o + 4 + len));
       for (let i = 0; i < p.length; i++) p[i] ^= mask[i & 3];
@@ -55,8 +70,15 @@ class WS {
       if (op === 8) return this.close();
       if (op === 9) { this.send(10, p); continue; }
       if (op === 10) continue;
-      if (op === 1 || op === 2) { this.fragOp = op; this.frag = [p]; } else if (op === 0) this.frag.push(p); else return this.close();
-      if (fin) { const m = Buffer.concat(this.frag); this.frag = []; this.onMsg(this.fragOp === 1 ? m.toString('utf8') : m); }
+      if (op !== 0) this.fragOp = op;
+      this.frag.push(p);
+      this.fragBytes += p.length;
+      if (fin) {
+        const text = this.fragOp === 1;
+        const message = this.frag.length === 1 ? p : Buffer.concat(this.frag, this.fragBytes);
+        this.resetMessage();
+        this.onMsg(text ? message.toString('utf8') : message);
+      }
     }
   }
   send(op, payload) {
@@ -69,7 +91,13 @@ class WS {
     return this.sock.write(Buffer.concat([h, p]));
   }
   text(o) { return this.send(1, JSON.stringify(o)); }
-  close() { if (!this.closed) { try { this.send(8, Buffer.alloc(0)); } catch {} this.sock.end(); setTimeout(() => this.sock.destroy(), 500).unref(); } }
+  close() {
+    if (this.closed) return;
+    try { this.send(8, Buffer.alloc(0)); } catch {}
+    this.fin();
+    this.sock.end();
+    setTimeout(() => this.sock.destroy(), 500).unref();
+  }
 }
 
 const frame = (t, id, payload) => { const h = Buffer.alloc(5); h[0] = t; h.writeUInt32BE(id >>> 0, 1); return payload && payload.length ? Buffer.concat([h, payload]) : h; };
@@ -142,7 +170,7 @@ function createRelay(opt = {}) {
 
     function onMsg(m) {
       if (state === 'hello') {
-        if (typeof m !== 'string' || m.length > 4096) return fail('protocol', 'bad hello');
+        if (typeof m !== 'string' || m.length > HELLO_BYTES) return fail('protocol', 'bad hello');
         let h; try { h = JSON.parse(m); } catch { return fail('protocol', 'bad hello'); }
         if (!h || h.type !== 'hello') return fail('protocol', 'bad hello');
         if (h.v !== 1) return fail('version', 'this relay speaks protocol 1');
@@ -162,7 +190,7 @@ function createRelay(opt = {}) {
         room = { id: h.id, label, ws, name: clean(h.name, 60), pub: h.pub, listed: h.public === true, client: clean(h.client, 40),
           maxConns: Math.max(1, Math.min(o.maxConnsPerHost, parseInt(h.max_conns, 10) || o.maxConnsPerHost)),
           conns: new Map(), nextId: 1, since: Math.floor(o.now() / 1000), bytes: 0, total: 0, winStart: 0, winBytes: 0, maxBps: o.maxBytesPerSecHost };
-        rooms.set(label, room); byId.set(h.id, room); state = 'ready'; clearTimeout(helloTimer);
+        rooms.set(label, room); byId.set(h.id, room); state = 'ready'; ws.maxBytes = MESSAGE_BYTES; clearTimeout(helloTimer);
         const port = o.publicPort ? ':' + o.publicPort : '';
         room.url = `${o.scheme}://${label}.${o.domain}${port}/`;
         ws.text({ type: 'ready', url: room.url, max_conns: room.maxConns });
