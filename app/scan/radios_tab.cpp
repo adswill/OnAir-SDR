@@ -5,6 +5,7 @@
 // picker (Scan / Listen / Decode / Off), the task it is doing now, and the Auto roles switch. What is shown is decided in radios_vm.h
 // (tests/scan/test_scan_radios_vm.cpp); the pool that holds the roles is radiosvm::Board.
 #include "radios_vm.h"
+#include "hunt_run.h"
 #include "../app.h"
 #include "../ui/kit/kit.h"
 #include "../ui/ui_common.h"
@@ -42,7 +43,7 @@ const char* taskWord(radiosvm::Card::Task t) {
 }
 
 // one segment per role: the chosen one has the selection fill and a 2 px accent underline
-void roleSelector(const radiosvm::Card& c, float width) {
+void roleSelector(App& a, const radiosvm::Card& c, float width) {
     const kit::Tokens& k = kit::tokens();
     for (int i = 0; i < 4; i++) {
         const dect2::scan::RadioRole r = kRoles[i];
@@ -57,18 +58,23 @@ void roleSelector(const radiosvm::Card& c, float width) {
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p0.x, p1.y - kit::px(2)), p1, kit::u32(k.accent));
         }
         ImGui::PopID();
-        if (hit) gBoard.setRole(c.id, r);
+        if (hit) {
+            gBoard.setRole(c.id, r);
+            // the Hunt sweeps with this radio
+            if (r == dect2::scan::RadioRole::Scan && c.id >= 0 && c.id < (int)a.devices.size())
+                plat::prefs().setS("huntSweepDev", huntrun::sweepKey(a.devices[c.id]));
+        }
     }
 }
 
-void radioColumn(const radiosvm::Card& c) {
+void radioColumn(App& a, const radiosvm::Card& c) {
     const kit::Tokens& k = kit::tokens();
     ImGui::PushID(c.id);
     ImGui::TextUnformatted(c.name.c_str());
     if (!c.serial.empty()) ImGui::TextDisabled("%s", c.serial.c_str());
     kit::statusText(kit::Status::Ok, tr("connected"));
     ImGui::Spacing();
-    roleSelector(c, ImGui::GetContentRegionAvail().x);
+    roleSelector(a, c, ImGui::GetContentRegionAvail().x);
     ImGui::Spacing();
     // now: the task in one line
     if (c.task == radiosvm::Card::Task::Parked || c.task == radiosvm::Card::Task::Decoding || c.task == radiosvm::Card::Task::Listening) {
@@ -102,7 +108,7 @@ void radiosTab(App& a) {
     if (autoOn != before) gBoard.setAuto(autoOn);
     ImGui::SameLine(0, kit::px(4));
     ImGui::TextDisabled("(?)");
-    kit::tooltip(tr("The fastest radio scans. The others listen or decode what it finds. Pick a role yourself to turn this off."));
+    kit::tooltip(tr("Auto roles marks the fastest radio as the scanner on this screen. The Hunt sweeps with the radio you click Scan on; until then it uses the receiver's radio."));
     const char* find = tr("Find radios");
     const float w = ImGui::CalcTextSize(find).x + ImGui::GetStyle().FramePadding.x * 2 + kit::px(16);
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - w);
@@ -119,7 +125,7 @@ void radiosTab(App& a) {
     if (ImGui::BeginTable("##radiocols", n, ImGuiTableFlags_BordersInnerV)) {
         for (int i = 0; i < n; i++) {
             ImGui::TableNextColumn();
-            radioColumn(cards[i]);
+            radioColumn(a, cards[i]);
         }
         ImGui::EndTable();
     }

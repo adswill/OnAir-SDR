@@ -162,12 +162,18 @@ void turnOn(App& a) {
     s.on = true;
 }
 
-void turnOff(App& a) {
+// Transmit goes back to where it went before SimTX
+void restoreTxDest() {
     State& s = st();
     txui::TxUi& t = txui::ui();
-    s.poll.stop();
     t.destKind = s.prevDest; t.netSimtx = s.prevSimtx;
     if (!s.prevHost.empty()) snprintf(t.netHost, sizeof t.netHost, "%s", s.prevHost.c_str());
+}
+
+void turnOff(App& a) {
+    State& s = st();
+    s.poll.stop();
+    restoreTxDest();
     int idx = -1;
     for (int i = 0; i < (int)a.devices.size(); i++) if (a.devices[i].name == s.prevRadio && a.devices[i].board != "simtx") { idx = i; break; }
     const bool running = a.engine.running();
@@ -314,7 +320,7 @@ void simtxSwitch(App& a, float rowH) {
     if (s.on) {
         const int idx = simtxIndex(a);
         if (idx < 0 && !a.devicesDirty) a.devices.push_back(dect2::simtxRadioDevice(serverHost(), serverPort()));   // a rescan dropped it
-        if (idx >= 0 && a.devIdx != idx) { s.on = false; s.poll.stop(); }   // another radio was picked by hand: back to Real
+        if (idx >= 0 && a.devIdx != idx) { s.on = false; s.poll.stop(); restoreTxDest(); }   // another radio was picked by hand: back to Real
     }
     const bool txBusy = txui::ui().session.running();
     const kit::Tokens& t = kit::tokens();
