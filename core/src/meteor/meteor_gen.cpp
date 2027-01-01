@@ -86,7 +86,8 @@ struct MeteorGenerator::Impl {
             const int ch = a - meteor::kFirstApid;
             for (int k = 0; k < meteor::kMcuPerLine / meteor::kMcuPerPacket; k++) {
                 for (int y = 0; y < 8; y++)
-                    for (int x = 0; x < meteor::kMcuPerPacket * 8; x++) strip[y][x] = meteorTestPixel(ch, k * 112 + x, row * 8 + y);
+                    for (int x = 0; x < meteor::kMcuPerPacket * 8; x++) strip[y][x] = c.picture.empty() ? meteorTestPixel(ch, k * 112 + x, row * 8 + y)
+                                                   : c.picture[(size_t)(row * 8 + y) * meteor::kMcuPerLine * 8 + (size_t)(k * 112 + x)];
                 mux.add(a, seq, meteor::encodeImagePacket(strip, k * meteor::kMcuPerPacket, c.quality, day, ms));
                 seq = (seq + 1) & 0x3FFF;
             }

@@ -30,6 +30,7 @@ struct MeteorGenConfig {
     int quality = 80;
     int rows = 40;               // rows of 8 lines in the picture, then it starts again
     uint32_t seed = 1;
+    std::vector<uint8_t> picture; // own grey picture, 1568 wide and rows x 8 high, on every channel; empty: the test picture
 };
 
 class MeteorGenerator {

@@ -81,7 +81,11 @@ struct HrptGenerator::Impl {
         l.day = 20000 & 0x1FF; l.ms = (uint32_t)(36000000 + std::llround(n * hrpt::kLineMs));
         if (!bpsk) l.day = 20000;
         for (int ch = 0; ch < kHrptChannels; ch++)
-            for (int x = 0; x < kHrptWidth; x++) l.px[(size_t)ch * kHrptWidth + (size_t)x] = hrptTestPixel(ch, x, n);
+            for (int x = 0; x < kHrptWidth; x++) {
+                const size_t at = (size_t)n * kHrptWidth + (size_t)x;
+                const int own = c.picture.empty() ? -1 : c.picture[at];
+                l.px[(size_t)ch * kHrptWidth + (size_t)x] = own < 0 ? hrptTestPixel(ch, x, n) : (uint16_t)(own << 2 | own >> 6);
+            }
         return l;
     }
 

@@ -31,6 +31,7 @@ struct HrptGenConfig {
     double amp = 0.25;
     int lines = 60;              // lines in the picture, then it starts again
     uint32_t seed = 1;
+    std::vector<uint8_t> picture; // own grey picture, 2048 wide and `lines` high, on every channel; empty: the test picture
 };
 
 class HrptGenerator {
