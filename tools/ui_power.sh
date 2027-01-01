@@ -5,12 +5,13 @@
 # the processor time holds the work a graphics card would do: the columns "drawing" (Mesa's llvmpipe threads) and "program" (all the others)
 # keep the two apart, and the busiest threads of each state follow the table.
 #   tools/ui_power.sh <label>=<program> [<label>=<program>...]
-# Needs an X display (xvfb-run). Prints a Markdown table.
+# Needs an X display (xvfb-run). Prints a Markdown table. PROFILE=1 (Linux perf): the busiest functions of each state too.
 set -u
 SETTLE=${SETTLE:-25}; SPAN=${SPAN:-30}
 STATES=(
   "idle|"
   "FM|--pick FM --autostart"
+  "DRM|--pick DRM --autostart"
   "DVB-T2|--pick DVB --autostart"
   "ADS-B|--pick ADS-B --autostart"
   "FT8|--pick FT8 --autostart"
@@ -34,11 +35,15 @@ for st in "${STATES[@]}"; do
     pid=$!
     sleep "$SETTLE"
     if ! kill -0 $pid 2>/dev/null; then echo "| $name | $label | stopped | | | | | | |"; tail -5 "$home/out.log" >&2; rm -rf "$home"; continue; fi
+    if [ -n "${PROFILE:-}" ]; then perf record -F 499 -g -o "$home/perf.data" -p $pid -- sleep 12 > /dev/null 2>&1; fi   # before the figures: recording costs time too
     threads $pid > "$home/a"; t0=$(ticks $pid); sleep "$SPAN"; t1=$(ticks $pid); threads $pid > "$home/b"
     # shellcheck disable=SC2016
     LC_ALL=C join -j 1 "$home/a" "$home/b" -o 1.2,2.2,2.3,2.4,2.5 | awk -v k="$HZ" -v s="$SPAN" '{p = ($2 - $1) * 100 / k / s; $1 = $2 = ""; sub(/^ +/, ""); sub(/ +$/, ""); if (p >= 0.5) printf "%.1f\t%s\n", p, $0}' | sort -rn > "$home/t"
     draw=$(awk -F'\t' '$2 ~ /llvmpipe/ {n += $1} END {printf "%d", n}' "$home/t")
     { echo; echo "$name, $label:"; head -12 "$home/t" | awk -F'\t' '{printf "  %5.1f %%  %s\n", $1, $2}'; grep -a '^painted:' "$home/out.log" | tail -1; } >> "$busy"
+    if [ -s "$home/perf.data" ]; then   # which functions, per thread, without the software drawing
+      { echo; echo "$name, $label: functions (share of all samples)"; perf report -i "$home/perf.data" --stdio --no-children -g none --percent-limit 0.4 --sort comm,symbol 2>/dev/null | grep -v '^#' | grep -v '^$' | grep -v llvmpipe | head -70 | cut -c1-170; } >> "$busy"
+    fi
     frames=$(grep -a '^perf:' "$home/out.log" | tail -1 | sed -E 's/^perf: ([^;]*), process.*/\1/')
     echo "| $name | $label | $(( (t1 - t0) * 100 / HZ / SPAN )) | $(( (t1 - t0) * 100 / HZ / SPAN - draw )) | $draw | $(( $(kb $pid VmRSS) / 1024 )) | $(( $(kb $pid VmHWM) / 1024 )) | $(kb $pid Threads) | $frames |"
     kill $pid 2>/dev/null

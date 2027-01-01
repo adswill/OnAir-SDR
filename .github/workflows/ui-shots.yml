@@ -102,7 +102,7 @@ jobs:
       - uses: ./.github/actions/linux-deps
         with: { extra: "xvfb libgl1-mesa-dri fonts-dejavu-core", set-name: uishots }
       - uses: actions/download-artifact@v7
-        with: { name: dect2-bin, path: dist, run-id: "${{ inputs.bin_run || github.run_id }}", github-token: "${{ github.token }}" }
+        with: { pattern: "*-bin", merge-multiple: true, path: dist, run-id: "${{ inputs.bin_run || github.run_id }}", github-token: "${{ github.token }}" }
       - name: Processor time, memory and frame rate, idle and receiving
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -110,6 +110,9 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/dist${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           mkdir old && gh release download -R "$GITHUB_REPOSITORY" -p '*linux-x86_64-portable.tar.gz' -D old && tar -xzf old/*.tar.gz -C old
           OLD=$(find old -path '*bin/onair' | head -1); echo "last release: $OLD"
+          sudo apt-get install -y -o Acquire::Retries=5 linux-tools-common "linux-tools-$(uname -r)" || true
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          export PROFILE=1
           xvfb-run -a -s "-screen 0 1664x1064x24" tools/ui_power.sh "last release=$PWD/$OLD" "this build=$PWD/dist/dect2" | tee power.md
           cat power.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
