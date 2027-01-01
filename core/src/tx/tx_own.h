@@ -25,6 +25,7 @@ struct Table { const Mode* modes; size_t count; };
 Table textModes();      // tx_own_text.cpp: keyboard text
 Table pictureModes();   // tx_own_picture.cpp: pictures
 Table dataModes();      // tx_own_data.cpp: packets with an address and data
+Table sensorModes();    // tx_own_sensor.cpp: sensors, meters, platforms and text messages
 
 const Mode* find(const std::string& id);   // nullptr: the mode is not in a table
 

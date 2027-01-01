@@ -30,6 +30,7 @@ struct AntGenSensor {
     bool sweep = true;                // the heart rate walks between 60 and 99
     int powerW = 180, cadenceRpm = 85; // power meter
     double speedKmh = 25;             // speed and cadence sensor
+    double temperatureC = -1000;      // environment sensor: above -1000 it sends this temperature (page 1)
     int badCrcEvery = 0;              // every n-th frame gets a bad CRC (0: never)
 };
 

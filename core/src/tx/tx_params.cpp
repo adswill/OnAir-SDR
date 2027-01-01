@@ -1089,7 +1089,7 @@ void digitalVoiceRows(std::vector<D>& v, const TxModeSpec& m, const std::string&
             text("m17.text", "Packet text", "Sent as a packet when there is no live voice.", TxPField::Text),
         });
     }
-    // TETRA: the downlink test pattern only; nothing to type
+    else if (id == "tetra") { if (const txown::Mode* own = txown::find(id)) own->rows(v); }   // a text message in the built-in downlink
     if (!txCanEncodeVoice(m)) analogSwitch(v, c);
     else { audioSource(v); }
     for (auto& d : v) if (!d.probeSec) d.probeSec = 0.6;

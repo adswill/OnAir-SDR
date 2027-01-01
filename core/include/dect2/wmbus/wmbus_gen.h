@@ -10,6 +10,7 @@
 #include "dect2/engine/mode_synth.h"
 #include "wmbus_proto.h"
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace dect2 {
@@ -26,6 +27,8 @@ struct WmbusGenConfig {
     bool silent = false;             // noise only (tests)
     bool encryptedMeter = true;      // one meter sends an encrypted payload
     uint32_t seed = 1;
+    // set: only this meter, in mode T1. Returns the frame (with CRCs) of transmission number count
+    std::function<std::vector<uint8_t>(uint32_t count)> own;
 };
 
 class WmbusGenerator {

@@ -117,13 +117,13 @@ struct WmbusGenerator::Impl {
             const double n250 = c.amp * c.amp / std::pow(10.0, c.snrDb / 10);
             sigma = (float)std::sqrt(n250 * c.rate / 250e3 / 2);
         }
-        nextAt = (int64_t)(0.1 * c.rate);
+        nextAt = (int64_t)((c.own ? 0.05 : 0.1) * c.rate);
     }
     void schedule() {
         for (int tries = 0; tries < 16; tries++) {
-            const int mi = next++ % meterCount();
-            Phy ph;
-            auto air = WmbusGenerator::meterFrame(mi, counts[mi], ph, c.encryptedMeter);
+            const int mi = c.own ? 0 : next++ % meterCount();
+            Phy ph = Phy::T1;
+            auto air = c.own ? c.own(counts[mi]) : WmbusGenerator::meterFrame(mi, counts[mi], ph, c.encryptedMeter);
             const bool is169 = ph == Phy::N1 || ph == Phy::N24;
             if (is169 != (c.plan == 1)) continue;
             if (c.onlyPhy >= 0 && (int)ph != c.onlyPhy) continue;
@@ -137,7 +137,7 @@ struct WmbusGenerator::Impl {
             default: freq = 169.43125e6; break;
             }
             Burst b;
-            b.chips = encodeChips(ph, air, 20, kMeters[mi % meterCount()].wize ? kSyncNFormatB : 0);
+            b.chips = encodeChips(ph, air, 20, !c.own && kMeters[mi % meterCount()].wize ? kSyncNFormatB : 0);
             b.chipRate = sp.chipRate; b.dev = sp.devHz; b.offHz = freq - c.centreHz + c.cfoHz;
             b.start = nextAt; b.end = nextAt + (int64_t)((double)b.chips.size() / sp.chipRate * c.rate) + (int64_t)(4 * c.rate / sp.chipRate);
             b.amp = c.amp;

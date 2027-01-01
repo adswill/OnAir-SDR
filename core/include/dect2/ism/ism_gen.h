@@ -34,9 +34,12 @@ enum class IsmTx {
 };
 const char* ismTxName(IsmTx p);
 
+// Values of a user's own weather sensor, in place of the built-in ones (Nexus, Tx141th and AcuriteTower only)
+struct IsmOwnValues { bool on = false; int id = 1; double tempC = 20; int humidity = 50; };
+
 // One frame (with the repeats the device sends in one burst) as a pulse train. k: the transmission number; the temperature (or the
 // pressure, the power) of some devices steps with it, so the history moves.
-IsmTrain ismEncode(IsmTx p, int k);
+IsmTrain ismEncode(IsmTx p, int k, const IsmOwnValues* own = nullptr);
 
 // What the receiver must report for a device's transmission k: the model, the ID and one field. ismTruthMatches() checks a reading.
 struct IsmTruth { const char* model; const char* id; const char* field; double value; double tol; };
@@ -53,6 +56,7 @@ struct IsmGenDevice {
     double devHz = 0;            // FSK deviation (0: the protocol's usual)
     double period = 4, phase = 0;   // first sent at phase, then every period seconds
     double truncate = 1;         // fraction of each burst sent (below 1: the rest is cut off, as a packet that was not heard to its end)
+    IsmOwnValues own;
 };
 
 struct IsmGenConfig {

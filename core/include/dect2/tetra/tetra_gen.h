@@ -70,5 +70,7 @@ constexpr int kTetraTedsQamKHz = 50, kTetraTedsQamOrder = 16;
 }
 
 std::unique_ptr<ModeSynth> makeTetraSynth(const SynthConfig& cfg, double sampleRate);
+// One cell of the caller's making instead of the built-in scenes, at its carrier's offset from kTetraTestCentreHz
+std::unique_ptr<ModeSynth> makeTetraCellSynth(const TetraCellCfg& cell, const SynthConfig& cfg, double sampleRate);
 
 } // namespace dect2

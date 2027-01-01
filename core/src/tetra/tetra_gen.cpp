@@ -209,14 +209,14 @@ namespace {
 
 class TetraSynth : public ModeSynth {
 public:
-    TetraSynth(const SynthConfig& c, double rate) : out_(rate), cfo_(c.cfoHz), ppm_(c.sroPpm), rng_(31) {
-        const int scene = c.modeOpt[0] == 0 && rate >= 4e6 ? 2 : c.modeOpt[0];   // a capture of 4 Msps or more holds a stretch of the band: the default test signal becomes the wide scene
-        const int n = scene == 2 ? std::max(1, c.modeOpt[1] > 0 ? c.modeOpt[1] : 12) : tetraTestCells(scene);
+    TetraSynth(const SynthConfig& c, double rate, const TetraCellCfg* own = nullptr) : out_(rate), cfo_(c.cfoHz), ppm_(c.sroPpm), rng_(31) {
+        const int scene = own ? 1 : c.modeOpt[0] == 0 && rate >= 4e6 ? 2 : c.modeOpt[0];   // a capture of 4 Msps or more holds a stretch of the band: the default test signal becomes the wide scene
+        const int n = own ? 1 : scene == 2 ? std::max(1, c.modeOpt[1] > 0 ? c.modeOpt[1] : 12) : tetraTestCells(scene);
         double pmax = 0;
         for (int i = 0; i < n; i++) {
             Bts b;
             if (scene == 2) { const TetraWideCell w = tetraWideCell(i, n, out_); b.c = w.cfg; b.offHz = w.offHz + w.errHz; }   // (a wide capture: each cell with its own tuning error)
-            else b.c = tetraTestCell(scene, i);
+            else b.c = own ? *own : tetraTestCell(scene, i);
             if (scene != 2) b.offHz = tetra::dlCarrierHz(b.c.si.band, b.c.si.mainCarrier, b.c.si.offset) - kTetraTestCentreHz;
             b.rs.reset(new cell::Resampler(std::min(0.5, 0.5 * out_ / b.rate) * 0.95));
             b.abs = b.c.startSlot;
@@ -295,5 +295,8 @@ private:
 } // namespace
 
 std::unique_ptr<ModeSynth> makeTetraSynth(const SynthConfig& cfg, double sampleRate) { return std::unique_ptr<ModeSynth>(new TetraSynth(cfg, sampleRate)); }
+std::unique_ptr<ModeSynth> makeTetraCellSynth(const TetraCellCfg& cell, const SynthConfig& cfg, double sampleRate) {
+    return std::unique_ptr<ModeSynth>(new TetraSynth(cfg, sampleRate, &cell));
+}
 
 } // namespace dect2

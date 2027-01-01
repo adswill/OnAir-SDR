@@ -133,11 +133,12 @@ IsmTrain ismEncodeZwave(int rate, uint32_t home, uint8_t src, uint8_t dst, const
     return zwFrame(rate, home, src, dst, payload, k, badCheck);
 }
 
-IsmTrain ismEncode(IsmTx p, int k) {
+IsmTrain ismEncode(IsmTx p, int k, const IsmOwnValues* own) {
+    if (own && !own->on) own = nullptr;
     switch (p) {
     case IsmTx::Nexus: {   // nexus.c: [id0][id1][flags][temp0][temp1][temp2][const][humi0][humi1], PPM 500 us pulses, 1000 / 2000 / 4000 us gaps
-        const int t = (int)std::lround(nexusT(k) * 10) & 0xfff, hum = 45;
-        const uint8_t b[5] = {0x5A, (uint8_t)(0x90 | (t >> 8)), (uint8_t)(t & 0xff), (uint8_t)(0xF0 | (hum >> 4)), (uint8_t)((hum & 0xf) << 4)};
+        const int t = (int)std::lround((own ? own->tempC : nexusT(k)) * 10) & 0xfff, hum = own ? own->humidity : 45;
+        const uint8_t b[5] = {(uint8_t)(own ? own->id : 0x5A), (uint8_t)(0x90 | (t >> 8)), (uint8_t)(t & 0xff), (uint8_t)(0xF0 | (hum >> 4)), (uint8_t)((hum & 0xf) << 4)};
         Pwm w;
         for (int r = 0; r < 12; r++) {
             for (int i = 0; i < 36; i++) w.add(500, ((b[i >> 3] >> (7 - (i & 7))) & 1) ? 2000 : 1000);
@@ -146,8 +147,8 @@ IsmTrain ismEncode(IsmTx p, int k) {
         return w.t;
     }
     case IsmTx::Tx141th: {   // lacrosse_tx141x.c: 4 sync pulses of 833 us, 40 bits PWM (1 = 417 us high, 0 = 208 us), digest 0x31 / 0xf4
-        const int t = (int)std::lround(tx141T(k) * 10) + 500;
-        uint8_t b[5] = {0x3C, (uint8_t)(0x10 | (t >> 8)), (uint8_t)(t & 0xff), 62, 0};
+        const int t = (int)std::lround((own ? own->tempC : tx141T(k)) * 10) + 500;
+        uint8_t b[5] = {(uint8_t)(own ? own->id : 0x3C), (uint8_t)(0x10 | (t >> 8)), (uint8_t)(t & 0xff), (uint8_t)(own ? own->humidity : 62), 0};
         b[4] = ismLfsrDigest8Reflect(b, 4, 0x31, 0xf4);
         Pwm w;
         for (int r = 0; r < 12; r++) {
@@ -158,7 +159,7 @@ IsmTrain ismEncode(IsmTx p, int k) {
         return w.t;
     }
     case IsmTx::AcuriteTower: {   // acurite.c (592TXR): CCII IIII | IIII IIII | pB00 0100 | pHHH HHHH | p??T TTTT | pTTT TTTT | KKKK KKKK
-        const int id = 0x1234, hum = 55, t = (int)std::lround(acuT(k) * 10) + 1000;
+        const int id = own ? own->id : 0x1234, hum = own ? own->humidity : 55, t = (int)std::lround((own ? own->tempC : acuT(k)) * 10) + 1000;
         auto par = [](uint8_t v) { int c = 0; for (int i = 0; i < 7; i++) c += (v >> i) & 1; return (uint8_t)(v | ((c & 1) << 7)); };
         uint8_t b[7] = {(uint8_t)(0xC0 | (id >> 8)), (uint8_t)(id & 0xff), par(0x44), par((uint8_t)hum), par((uint8_t)((t >> 7) & 0x7f)), par((uint8_t)(t & 0x7f)), 0};
         int s = 0;
@@ -648,7 +649,7 @@ struct IsmGenerator::Impl {
 
     void start(size_t di) {
         const IsmGenDevice& d = c.devs[di];
-        const IsmTrain t = ismEncode(d.proto, count[di]++);
+        const IsmTrain t = ismEncode(d.proto, count[di]++, &d.own);
         Burst b; b.dev = di; b.fsk = t.fsk;
         const double sp = c.rate / 1e6;
         if (t.fsk) b.segs.push_back({(uint64_t)(100 * sp), 2});

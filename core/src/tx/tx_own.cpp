@@ -6,7 +6,7 @@
 namespace dect2::txown {
 
 const Mode* find(const std::string& id) {
-    for (const Table& t : {textModes(), pictureModes(), dataModes()})
+    for (const Table& t : {textModes(), pictureModes(), dataModes(), sensorModes()})
         for (size_t i = 0; i < t.count; i++) if (id == t.modes[i].id) return &t.modes[i];
     return nullptr;
 }

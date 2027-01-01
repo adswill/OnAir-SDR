@@ -110,6 +110,12 @@ struct AntGenerator::Impl {
         if (x.s.type == ant::HeartRate) hrmPayload(x, f.payload);
         else if (x.s.type == ant::BikePower) powerPayload(x, f.payload);
         else if (x.s.type == ant::BikeSpeedCadence) scPayload(x, f.payload);
+        else if (x.s.type == ant::Environment && x.s.temperatureC > -1000) {   // page 1: event count, 24 h low and high (0.1 C, 12 bits), temperature (0.01 C)
+            const int cur = (int)std::lround(x.s.temperatureC * 100), day = (int)std::lround(x.s.temperatureC * 10) & 0xFFF;
+            uint8_t* p = f.payload;
+            p[0] = 1; p[1] = 0xFF; p[2] = (uint8_t)x.count; p[3] = (uint8_t)day; p[4] = (uint8_t)((day >> 8) | (day & 0x0F) << 4); p[5] = (uint8_t)(day >> 4);
+            p[6] = (uint8_t)cur; p[7] = (uint8_t)(cur >> 8);
+        }
         else { memset(f.payload, 0, 8); f.payload[0] = 1; f.payload[7] = (uint8_t)x.count; }
         ant::frameBits(f, bits);
         if (x.s.badCrcEvery > 0 && (x.count % (uint64_t)x.s.badCrcEvery) == (uint64_t)(x.s.badCrcEvery - 1)) bits.back() ^= 1;
