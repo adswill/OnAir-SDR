@@ -660,14 +660,18 @@ void Engine::placeReceiver(int a, double o, double centreHz, double dialHz, doub
 }
 
 void Engine::placeReceiverAsPrimary(int a, bool setOffset) {
+    std::lock_guard<std::mutex> pl(placeMu_);
     TuneSettings t;
     DeviceInfo::Kind k;
     { std::lock_guard<std::mutex> lk(tuneMu_); t = lastTune_; k = lastDev_.kind; }
     const bool file = k == DeviceInfo::File;
     const bool noOff = file || k == DeviceInfo::Audio || k == DeviceInfo::Hamlib;
     const ModeTuning* mt = modeTuning(stdMode_.load());
-    placeReceiver(a, mt && !noOff ? -tuneOffsetAt(*mt, t.sampleRate, t.signalBwMhz() * 1e6) : 0.0, file ? 0.0 : radioTune(t).centerHz, file ? 0.0 : t.centerHz, t.centerHz, setOffset);
+    const double o = mt && !noOff ? -tuneOffsetAt(*mt, t.sampleRate, t.signalBwMhz() * 1e6) : 0.0;
+    setOffset = setOffset || a != placedAct_.load() || o != placedOff_.load();   // the radio sits where this tuning puts it: the receiver has to look there
+    placeReceiver(a, o, file ? 0.0 : radioTune(t).centerHz, file ? 0.0 : t.centerHz, t.centerHz, setOffset);
     placedAct_ = a;
+    placedOff_ = o;
 }
 
 }   // namespace dect2

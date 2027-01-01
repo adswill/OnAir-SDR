@@ -4,6 +4,8 @@
 #include "../../core/src/net/tcp_client.h"
 #include "../../core/src/source/native_common.h"
 #include "dect2/engine/engine.h"
+#include "dect2/engine/mode_tuning.h"
+#include "dect2/general/general_tel.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/share.h"
 #include <atomic>
@@ -739,6 +741,55 @@ static void testSpyLongWave() {
     srv.stop();
 }
 
+// #1036: FM and AM broadcast ask for different rates, and a radio slower than both gives the same one for both, so it stays open when the mode
+// changes. The AM receiver has to look where the radio is now, not where the rate FM asked for would have put it: it was silent until a restart.
+// The fake server sends a carrier at the radio's centre; the channel is put there, so its level tells whether the receiver looks at the right place.
+static void testSpyLiveModeChange() {
+    FakeSpy srv;
+    srv.hfPlus = true;
+    if (!srv.start()) { CHECK(false); return; }
+    std::string err;
+    CHECK(native::spyServerProbe("127.0.0.1", srv.port, 1000, err));
+    const DeviceInfo d = native::spyServerDevice("127.0.0.1", srv.port);
+    const double rate = d.maxRateHz;
+    Engine e;
+    e.setStandard(7);
+    TuneSettings fm;
+    fm.centerHz = 100e6; fm.sampleRate = 4e6; fm.bandwidthMhz = 0.25;
+    if (!e.start(d, fm, FileOptions())) { CHECK(!"the engine starts on the fake server"); srv.stop(); return; }
+    CHECK(std::fabs(e.radioRate() - rate) < 1);
+    auto& g = e.general();
+    g.setMuted(true); g.setDemod(GenAm); g.setWidthHz(9000); g.setSquelch(false, false, -100);
+    TuneSettings am;
+    am.centerHz = 1e6; am.sampleRate = rate; am.bandwidthMhz = 0.8 * rate / 1e6;
+    const ModeTuning* mt = modeTuning(57);
+    g.setChannelOffsetHz(tuneOffsetAt(*mt, am.sampleRate, am.bandwidthMhz * 1e6));
+    const auto level = [&] {   // the best level of the next second
+        GeneralTelemetry t;
+        double best = -200;
+        uint64_t seq = 0;
+        for (int i = 0; i < 100; i++) {
+            if (g.telemetry(t, seq)) { seq = t.seq; best = std::max(best, (double)t.levelDb); }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return best;
+    };
+    for (int round = 0; round < 2; round++) {   // the second time the receiver exists already, left where it was
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        e.setStandard(57);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));   // the analysis thread changes the mode before the retune arrives
+        CHECK(e.retune(am));
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const double lv = level();
+        printf("  live change from FM to AM, round %d: the carrier at %.1f dBFS\n", round + 1, lv);
+        CHECK(lv > -30);
+        e.setStandard(7);
+        CHECK(e.retune(fm));
+    }
+    e.stop();
+    srv.stop();
+}
+
 static void testSpyServer() {
     FakeSpy srv;
     CHECK(srv.start());
@@ -999,6 +1050,7 @@ int main() {
     testSpyServer();
     testSpyHfPlus();
     testSpyLongWave();
+    testSpyLiveModeChange();
     testSpyServerBytes();
     testShare();
     if (fails) { fprintf(stderr, "%d failure(s)\n", fails); return 1; }

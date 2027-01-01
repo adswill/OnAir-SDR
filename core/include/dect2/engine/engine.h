@@ -1356,6 +1356,8 @@ private:
     void placeReceiverAsPrimary(int a, bool setOffset = true);   // back to what start() gave it
     void followRetune(const TuneSettings& tune, bool moved);
     std::atomic<int> placedAct_{-1};
+    std::atomic<double> placedOff_{0};   // and the signal offset it was given: it follows the rate asked for, which a live mode change may change (#1036)
+    std::mutex placeMu_;                 // the UI thread (retune) and the analysis thread (mode change) both place it: the later one sees the newest tuning
     void configureReceiver(int a, double rateHz);
     void muteReceiver(int a, bool muted);
     std::atomic<bool> secSound_{false};

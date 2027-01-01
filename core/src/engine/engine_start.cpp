@@ -1004,6 +1004,10 @@ void Engine::checkRateAndResetState(const DeviceInfo& dev, const TuneSettings& t
     for (auto& s : modeSeq_) s = 0;
     atscSeq_ = 0; logAState_ = -1;
     activeStd_ = activeStdFor(stdMode_.load());
+    {
+        const ModeTuning* mto = modeTuning(stdMode_.load());
+        placedOff_ = mto && dev.kind != DeviceInfo::File && !dev.tunesAtDial() ? -tuneOffsetAt(*mto, tune.sampleRate, tune.signalBwMhz() * 1e6) : 0.0;   // as placeNarrowReceivers() set it
+    }
     placedAct_ = activeStd_.load();   // started on this frequency: a gain change must not place (and reset) it again
     autoMark_ = 0; lastLockSec_ = 0; logTMode_ = logTGi_ = logTTps_ = -1; logTFec_ = false;
     {
