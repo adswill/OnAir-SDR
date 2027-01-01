@@ -12,17 +12,24 @@
 #include <cmath>
 #include <ctime>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 namespace {
-dect2::FmAfFollow gAf;
 dect2::FmDxLog gDx;
 dect2::fmdx::PiWatch gPiWatch;                       // co-channel interference: two PIs alternating on one frequency
 std::vector<dect2::fmdx::HeadingSample> gHeadings;   // antenna direction helper: level per heading
 int gHeadingDeg = 0;
 bool gDxLoaded = false, gAfAuto = false, gAfInit = false;
-std::string gAfMsg;
-double gLastObserve = 0, gLastSave = 0;
+double gLastSave = 0;
+
+struct PerRx {   // each receiver follows its own station
+    dect2::FmAfFollow af;
+    std::string afMsg, saveMsg;
+    double lastObserve = 0;
+    bool saveFailed = false;
+};
+PerRx& rxState(const App& a) { static std::map<const App*, PerRx> m; return m[&a]; }
 
 std::string dxPath() { return plat::dataDir() + "/fm_dx.tsv"; }
 void dxLoad() {
@@ -44,21 +51,23 @@ bool levelOf(App& a, double mhz, float& db) {
 void fmSmartTick(App& a) {
     if (!a.fmMode) return;
     dxLoad();
-    if (!gAfInit) { gAfInit = true; gAfAuto = plat::prefs().getB("fmAfAuto", false); dect2::FmAfConfig c; c.autoFollow = gAfAuto; gAf.setConfig(c); }
+    if (!gAfInit) { gAfInit = true; gAfAuto = plat::prefs().getB("fmAfAuto", false); }
+    PerRx& p = rxState(a);
+    { dect2::FmAfConfig c = p.af.config(); c.autoFollow = gAfAuto; p.af.setConfig(c); }
     const double now = ImGui::GetTime();
-    if (now - gLastObserve < 0.5) return;
-    gLastObserve = now;
+    if (now - p.lastObserve < 0.5) return;
+    p.lastObserve = now;
     const bool live = a.engine.running() && a.rx.standard == 6;
     const FmTelemetry& fm = a.rx.fm;
     if (live && fm.rdsSync && fm.piCode) {
         float level = fm.levelDbfs;
         levelOf(a, a.freqMhz, level);          // on the same scale as the AF levels when the spectrum has it
-        auto cmd = gAf.update(now, a.freqMhz, fm.piCode, fm.snrDb, level, fm.rds.afMhz, [&](double m, float& d) { return levelOf(a, m, d); });
-        if (cmd.type != dect2::FmAfCommand::None) { fmTune(a, cmd.mhz); gAfMsg = cmd.why; }
-        else if (cmd.confirmed) gAfMsg = cmd.why;
+        auto cmd = p.af.update(now, a.freqMhz, fm.piCode, fm.snrDb, level, fm.rds.afMhz, [&](double m, float& d) { return levelOf(a, m, d); });
+        if (cmd.type != dect2::FmAfCommand::None) { fmTune(a, cmd.mhz); p.afMsg = cmd.why; }
+        else if (cmd.confirmed) p.afMsg = cmd.why;
     } else if (live) {
-        auto cmd = gAf.update(now, a.freqMhz, 0, fm.snrDb, fm.levelDbfs, {}, {});
-        if (cmd.type != dect2::FmAfCommand::None) { fmTune(a, cmd.mhz); gAfMsg = cmd.why; }
+        auto cmd = p.af.update(now, a.freqMhz, 0, fm.snrDb, fm.levelDbfs, {}, {});
+        if (cmd.type != dect2::FmAfCommand::None) { fmTune(a, cmd.mhz); p.afMsg = cmd.why; }
     }
     // the DX log: what is heard, from the station and the census
     const int64_t t = (int64_t)std::time(nullptr);
@@ -72,9 +81,10 @@ void fmSmartTick(App& a) {
 }
 
 void fmAfPanel(App& a) {
+    PerRx& p = rxState(a);
     const FmTelemetry& fm = a.rx.fm;
     (void)fm;
-    const auto& c = gAf.candidates();
+    const auto& c = p.af.candidates();
     // one row per frequency: MHz and Listen keep their width (no wrapping), the status takes the rest and wraps only at the panel edge. The caller
     // pushes a wrap position of 0, which made a fixed-fit column one character wide (the text measured against a zero-width column)
     if (!c.empty() && ImGui::BeginTable("##fmaf", 3, ImGuiTableFlags_None)) {
@@ -96,15 +106,15 @@ void fmAfPanel(App& a) {
         }
         ImGui::EndTable();
     }
-    if (ImGui::Button(tr("Go to the strongest"))) gAf.requestBest();
+    if (ImGui::Button(tr("Go to the strongest"))) p.af.requestBest();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Moves to the strongest alternative frequency and keeps it only if the programme code (PI) is the same."));
     ImGui::SameLine();
     if (ImGui::Checkbox(tr("Follow automatically"), &gAfAuto)) {
-        dect2::FmAfConfig cfg = gAf.config(); cfg.autoFollow = gAfAuto; gAf.setConfig(cfg);
+        dect2::FmAfConfig cfg = p.af.config(); cfg.autoFollow = gAfAuto; p.af.setConfig(cfg);
         plat::prefs().setB("fmAfAuto", gAfAuto);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("When this station gets weak, moves to a stronger frequency of the same programme, as a car radio does."));
-    if (!gAfMsg.empty()) ImGui::TextDisabled("%s", tr(gAfMsg.c_str()));
+    if (!p.afMsg.empty()) ImGui::TextDisabled("%s", tr(p.afMsg.c_str()));
 }
 
 void fmCensusPanel(App& a) {
@@ -171,7 +181,22 @@ void fmCensusPanel(App& a) {
                 char t[32]; std::time_t tt = (std::time_t)it->at; std::strftime(t, sizeof t, "%H:%M", std::localtime(&tt));
                 ImGui::Text("%s  %.1f MHz  %04X  %s  %s%s", t, it->mhz, it->pi, it->ps.c_str(), (it->certain ? it->country : it->likely).c_str(), it->certain ? "" : "?");
             }
-            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) { dect2::SaveStream f(plat::dataDir() + "/fm_dx_log.csv"); if (f) { f << gDx.toCsv(); a.engine.log("FM DX log written to " + plat::dataDir() + "/fm_dx_log.csv"); } }
+            PerRx& p = rxState(a);
+            if (ImGui::SmallButton(tr("Save DX log (CSV)"))) {
+                const std::string path = plat::dataDir() + "/fm_dx_log.csv";
+                dect2::SaveStream f(path);
+                f << gDx.toCsv();
+                f.close();
+                p.saveFailed = f.fail();
+                p.saveMsg = p.saveFailed ? std::string(tr("Could not write the file.")) + " " + path : path;
+                if (!p.saveFailed) a.engine.log("FM DX log written to " + path);
+            }
+            if (!p.saveMsg.empty()) {
+                ImGui::PushTextWrapPos(0);
+                if (p.saveFailed) ImGui::TextColored(pal::warnAmber(), "%s", p.saveMsg.c_str());
+                else ImGui::TextDisabled(tr("Saved %s"), p.saveMsg.c_str());
+                ImGui::PopTextWrapPos();
+            }
         }
     }
 }
