@@ -7774,7 +7774,7 @@ Calibrate azimuth from peaked satellite	Kalibruoti azimutą pagal nukreiptą pal
 Calibrate elevation from peaked satellite	Kalibruoti aukštį pagal nukreiptą palydovą
 Calibrate az + el from peaked satellite	Kalibruoti az + el pagal nukreiptą palydovą
 Auto-find azimuth offset (signal peak)	Automatiškai rasti azimuto poslinkį (signalo viršūnė)
-Sweeps ±24° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Rotatorius pasukamas ±24° ir pasirenkamas stipriausias DVB-S/S2 užraktas (Ku arba L juosta) arba spektro nešlys, tada poslinkis nustatomas pagal pasirinktą palydovą. Pirmiausia suderinkite arti signalo.
+Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Rotatorius pasukamas ±10° ir pasirenkamas stipriausias DVB-S/S2 užraktas (Ku arba L juosta) arba spektro nešlys, tada poslinkis nustatomas pagal pasirinktą palydovą. Pirmiausia suderinkite arti signalo.
 Go to computed aim (rough)	Eiti į apskaičiuotą kryptį (apytiksliai)
 Uses current offsets. After calibration this should match the satellite; before calibration, peak on signal first, then calibrate.	Naudojami dabartiniai poslinkiai. Po kalibravimo tai turėtų sutapti su palydovu; prieš kalibravimą pirmiausia nukreipkite į signalo viršūnę, tada kalibruokite.
 Manual aim	Rankinis nukreipimas

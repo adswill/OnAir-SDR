@@ -7765,7 +7765,7 @@ Calibrate azimuth from peaked satellite	Calibra l'azimut dal satellite puntato
 Calibrate elevation from peaked satellite	Calibra l'elevazione dal satellite puntato
 Calibrate az + el from peaked satellite	Calibra az + el dal satellite puntato
 Auto-find azimuth offset (signal peak)	Trova automaticamente lo scostamento dell'azimut (picco del segnale)
-Sweeps ±24° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Esegue una scansione di ±24° con il rotore e sceglie l'aggancio DVB-S/S2 più forte (banda Ku o L) o la portante nello spettro, poi imposta lo scostamento sul satellite scelto. Sintonizza prima vicino al segnale.
+Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Esegue una scansione di ±10° con il rotore e sceglie l'aggancio DVB-S/S2 più forte (banda Ku o L) o la portante nello spettro, poi imposta lo scostamento sul satellite scelto. Sintonizza prima vicino al segnale.
 Go to computed aim (rough)	Vai alla puntata calcolata (approssimativa)
 Uses current offsets. After calibration this should match the satellite; before calibration, peak on signal first, then calibrate.	Usa gli scostamenti attuali. Dopo la calibrazione dovrebbe coincidere con il satellite; prima della calibrazione, cerca prima il picco del segnale, poi calibra.
 Manual aim	Puntamento manuale

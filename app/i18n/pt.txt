@@ -7748,7 +7748,7 @@ Calibrate azimuth from peaked satellite	Calibrar o azimute pelo satélite no pic
 Calibrate elevation from peaked satellite	Calibrar a elevação pelo satélite no pico
 Calibrate az + el from peaked satellite	Calibrar az + el pelo satélite no pico
 Auto-find azimuth offset (signal peak)	Localizar automaticamente o deslocamento de azimute (pico de sinal)
-Sweeps ±24° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Varre ±24° no rotor e escolhe o travamento DVB-S/S2 mais forte (banda Ku ou L) ou a portadora do espectro, depois define o deslocamento para o satélite selecionado. Sintonize perto do sinal primeiro.
+Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first.	Varre ±10° no rotor e escolhe o travamento DVB-S/S2 mais forte (banda Ku ou L) ou a portadora do espectro, depois define o deslocamento para o satélite selecionado. Sintonize perto do sinal primeiro.
 Go to computed aim (rough)	Ir para a mira calculada (aproximada)
 Uses current offsets. After calibration this should match the satellite; before calibration, peak on signal first, then calibrate.	Usa os deslocamentos atuais. Depois da calibração, isto deve coincidir com o satélite; antes da calibração, ache o pico do sinal primeiro e depois calibre.
 Manual aim	Mira manual
