@@ -59,6 +59,23 @@ std::vector<std::string> modes(const std::vector<LogRow>& v);
 // the indices of the rows that pass the query, in order. Ties on the key keep the other one ascending (time, then frequency).
 std::vector<int> view(const std::vector<LogRow>& v, const Query& q, SortKey key, bool descending);
 
+// What the Log tab shows, kept from frame to frame: the log can hold tens of thousands of hits, and it is copied, filtered and sorted only
+// when a hit was added or the search, the mode or the sort changed.
+class LogCache {
+public:
+    // mode: 0 all modes, else modes[mode - 1]. True when the rows were made again.
+    bool update(const ScanSession& s, const std::string& text, int mode, SortKey key, bool descending);
+    std::vector<LogRow> rows;
+    std::vector<std::string> modes;   // of all rows
+    std::vector<int> ix;              // the rows shown, in order
+private:
+    bool made_ = false, desc_ = false;
+    size_t hits_ = 0;
+    std::string text_;
+    int mode_ = 0;
+    SortKey key_ = SortKey::Time;
+};
+
 // Hits within this distance are one frequency (the same as the Hunt list).
 constexpr double kSameFreqHz = 4000;
 // the indices of the rows at one frequency, oldest first

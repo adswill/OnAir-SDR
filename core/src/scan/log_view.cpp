@@ -48,6 +48,18 @@ std::vector<int> view(const std::vector<LogRow>& v, const Query& q, SortKey key,
     return ix;
 }
 
+bool LogCache::update(const ScanSession& s, const std::string& text, int mode, SortKey key, bool descending) {
+    const bool grew = !made_ || hits_ != s.hits.size();
+    if (!grew && text == text_ && mode == mode_ && key == key_ && descending == desc_) return false;
+    if (grew) { rows = SessionLogSource(s).rows(); modes = logview::modes(rows); }
+    Query q;
+    q.text = text;
+    if (mode > 0 && mode <= (int)modes.size()) q.mode = modes[(size_t)mode - 1];
+    ix = view(rows, q, key, descending);
+    made_ = true; hits_ = s.hits.size(); text_ = text; mode_ = mode; key_ = key; desc_ = descending;
+    return true;
+}
+
 std::vector<int> historyAt(const std::vector<LogRow>& v, double freqHz) {
     std::vector<int> ix;
     for (int i = 0; i < (int)v.size(); i++) if (std::fabs(v[i].freqHz - freqHz) < kSameFreqHz) ix.push_back(i);

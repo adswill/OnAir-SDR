@@ -87,6 +87,20 @@ int main() {
     for (int c : all24) total += c;
     CHECK(total == 4);
 
+    // the cache: made once, again only for a new hit or another search, mode or sort
+    LogCache c;
+    CHECK(c.update(s, "", 0, SortKey::Time, true) && c.rows.size() == 4 && c.modes == m && c.ix == desc);
+    int made = 0;
+    for (int i = 0; i < 100; i++) made += c.update(s, "", 0, SortKey::Time, true);
+    CHECK(made == 0);
+    CHECK(c.update(s, "461.03", 0, SortKey::Time, true) && c.ix.size() == 2);
+    CHECK(c.update(s, "", 2, SortKey::Time, true) && c.ix.size() == 2 && !c.update(s, "", 2, SortKey::Time, true));
+    CHECK(c.update(s, "", 0, SortKey::Frequency, false) && c.ix == byf);
+    CHECK(c.update(s, "", 0, SortKey::Frequency, true) && c.ix == byfd);
+    s.logHit(Hit{t0 + 5000, 433.5e6, "ham", 1, "", 100});
+    CHECK(c.update(s, "", 0, SortKey::Time, true) && c.rows.size() == 5 && c.modes.size() == 3 && !c.update(s, "", 0, SortKey::Time, true));
+    CHECK(c.update(s, "", 9, SortKey::Time, true) && c.ix.size() == 5);   // a mode that is not in the list: no filter
+
     printf(gFail ? "test_scan_logview: %d FAILED\n" : "test_scan_logview: all passed\n", gFail);
     return gFail ? 1 : 0;
 }

@@ -104,9 +104,11 @@ void hourStrip(const lv::HourCounts& h, float w) {
     }
 }
 
-void historyPane(App& a, const std::vector<lv::LogRow>& rows, int offset) {
+void historyPane(App& a, const std::vector<lv::LogRow>& rows, bool rowsNew, int offset) {
     const kit::Tokens& k = kit::tokens();
-    const std::vector<int> hist = lv::historyAt(rows, U.selFreqHz);
+    static std::vector<int> hist;   // the hits at the picked frequency, looked up again only when that or the log changed
+    static double histHz = 0;
+    if (rowsNew || histHz != U.selFreqHz) { histHz = U.selFreqHz; hist = lv::historyAt(rows, histHz); }
     ImGui::AlignTextToFramePadding();
     { typo::Scoped m(a.mono); ImGui::Text("%s MHz", lv::freqText(U.selFreqHz).c_str()); }
     ImGui::SameLine(0, kit::px(k.s8));
@@ -130,13 +132,13 @@ void historyPane(App& a, const std::vector<lv::LogRow>& rows, int offset) {
 
 void logTab(App& a) {
     const kit::Tokens& k = kit::tokens();
-    const std::vector<lv::LogRow> rows = lv::SessionLogSource(scanLogSession()).rows();
-    const std::vector<std::string> mds = lv::modes(rows);
-
-    lv::Query q;
-    q.text = U.search;
-    if (U.modeSel > 0) q.mode = mds[(size_t)U.modeSel - 1];
-    const std::vector<int> ix = lv::view(rows, q, (lv::SortKey)U.sortSel, U.desc);
+    static lv::LogCache log;
+    static bool rowsNew = false;   // until the history pane, which is not always shown, has seen them
+    const bool changed = log.update(scanLogSession(), U.search, U.modeSel, (lv::SortKey)U.sortSel, U.desc);
+    rowsNew |= changed;
+    const std::vector<lv::LogRow>& rows = log.rows;
+    const std::vector<std::string>& mds = log.modes;
+    const std::vector<int>& ix = log.ix;
 
     // toolbar: search, mode, sort, Save CSV
     ImGui::SetNextItemWidth(kit::px(220));
@@ -155,9 +157,9 @@ void logTab(App& a) {
     kit::toggleButton(U.desc ? tr("Desc") : tr("Asc"), &U.desc);
     ImGui::SameLine(0, kit::px(k.s8));
     {
-        resexp::Table x;
-        x.cols = {"time_unix", "frequency_hz", "mode", "proof", "duration_ms", "radio", "tags"};
-        for (int i : ix) {
+        static resexp::Table x;
+        if (changed) { x = {}; x.cols = {"time_unix", "frequency_hz", "mode", "proof", "duration_ms", "radio", "tags"}; }
+        if (changed) for (int i : ix) {
             const lv::LogRow& r = rows[(size_t)i];
             std::string tags;
             for (const std::string& t : r.tags) tags += (tags.empty() ? "" : " ") + t;
@@ -176,7 +178,10 @@ void logTab(App& a) {
     ImGui::BeginChild("##logleft", ImVec2(split ? ImGui::GetContentRegionAvail().x - rightW - kit::px(k.s8) : 0, h));
     const char* heads[] = {tr("Time"), tr("Frequency"), tr("Mode"), tr("Proof"), tr("Duration"), tr("Radio"), tr("Tags")};
     if (kit::beginTable("##logt", 7, heads)) {
-        for (int i : ix) {
+        ImGuiListClipper clip;   // only the rows in sight (they all have the same height)
+        clip.Begin((int)ix.size());
+        while (clip.Step()) for (int at = clip.DisplayStart; at < clip.DisplayEnd; at++) {
+            const int i = ix[(size_t)at];
             const lv::LogRow& r = rows[(size_t)i];
             ImGui::PushID(i);
             ImGui::TableNextRow(0, kit::px(30));
@@ -201,7 +206,8 @@ void logTab(App& a) {
     if (split) {
         ImGui::SameLine(0, kit::px(k.s8));
         ImGui::BeginChild("##logright", ImVec2(rightW, h));
-        historyPane(a, rows, localOffsetSec());
+        historyPane(a, rows, rowsNew, localOffsetSec());
+        rowsNew = false;
         ImGui::EndChild();
     }
 }
