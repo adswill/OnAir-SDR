@@ -838,6 +838,7 @@ void topBar(App& a, ImVec2 disp) {
             const bool on = memoryQuickStarred(a);
             at(x, o.y);
             if (iconFlat(Ic::Star, tr(on ? "Bookmarked (Memory, group Bookmarks). Click to remove" : "Bookmark this frequency, mode and filter (Memory, group Bookmarks). A favourite mode is the star beside it in the mode list."), on)) memoryStoreQuick(a);
+            memoryUndoUnderStar(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
             x = ImGui::GetItemRectMax().x + (joined ? 4 * gUi : 2 * gap);
             if (!joined) rule(x - gap, o.y + bh * 0.2f, o.y + bh * 0.8f);   // the frequency and its star are one group, the mode another (#977)
         }

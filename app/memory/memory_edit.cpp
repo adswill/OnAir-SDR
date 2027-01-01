@@ -248,7 +248,7 @@ void bookmarkMenu(App& a, uint64_t id) {
         return;
     }
     if (!here && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Open the bookmark first: its mode is not the one that runs now."));
-    if (ImGui::MenuItem(tr("Delete")) && b.remove(id)) memoryChanged();
+    if (ImGui::MenuItem(tr("Delete"))) memoryRemoveWithUndo(id);
 }
 
 void bookmarkDialogs() { memui::editDialogs(); }

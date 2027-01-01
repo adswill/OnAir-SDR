@@ -48,7 +48,7 @@ void bookmarksList(App& a) {
         }
         ImGui::PopID();
     }
-    if (del && b.remove(del)) memoryChanged();
+    if (del) memoryRemoveWithUndo(del);
     ImGui::EndChild();
     memui::editDialogs();
 }

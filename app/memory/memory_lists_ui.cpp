@@ -35,6 +35,7 @@ struct S {
     int builtinSel = 0, regionSel = 0;
     char renameTo[256] = "";
     std::string renaming;
+    bool renameFocus = false;   // the rename box was just opened: put the keyboard in it
     std::string msg;
     bool msgBad = false;
     double msgT = 0;
@@ -211,11 +212,14 @@ void listsSection(MemoryBank& b) {
         ImGui::SameLine();
         if (s.renaming == L[i].name) {
             ImGui::SetNextItemWidth(180 * gUi);
+            if (s.renameFocus) { ImGui::SetKeyboardFocusHere(); s.renameFocus = false; }
             if (ImGui::InputText("##rn", s.renameTo, sizeof s.renameTo, ImGuiInputTextFlags_EnterReturnsTrue)) {
                 if (s.lists.rename(b, L[i].name, s.renameTo)) { memoryChanged(); saveLists(); }
                 else say(tr("That name is taken or empty."), true);
                 s.renaming.clear();
-            }
+            } else if (ImGui::IsItemDeactivated()) s.renaming.clear();   // Esc or a click elsewhere gives it up
+            ImGui::SameLine();
+            if (ImGui::SmallButton(tr("Cancel"))) s.renaming.clear();
         } else {
             int n = 0, st = 0;
             for (const Memory& m : b.all()) if (dect2::grouppath::isUnder(m.group, L[i].name)) { n++; st += m.favourite; }
@@ -226,7 +230,7 @@ void listsSection(MemoryBank& b) {
         ImGui::SameLine();
         if (ImGui::SmallButton(tr("Down")) && i + 1 < L.size()) { moveFrom = (int)i; moveTo = (int)i + 1; }
         ImGui::SameLine();
-        if (ImGui::SmallButton(tr("Rename"))) { s.renaming = L[i].name; snprintf(s.renameTo, sizeof s.renameTo, "%s", L[i].name.c_str()); }
+        if (ImGui::SmallButton(tr("Rename"))) { s.renaming = L[i].name; s.renameFocus = true; snprintf(s.renameTo, sizeof s.renameTo, "%s", L[i].name.c_str()); }
         ImGui::PopID();
     }
     if (moveFrom >= 0) { s.lists.move((size_t)moveFrom, (size_t)moveTo); saveLists(); }
