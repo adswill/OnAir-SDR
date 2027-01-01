@@ -48,6 +48,16 @@ static void testDes() {
     CHECK(std::memcmp(back, pt.data(), 8) == 0, "des dec round-trip");
 }
 
+// -------- AES-256-OFB known-answer (NIST SP 800-38A, F.4.5) --------
+static void testAesOfb() {
+    const auto key = H("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"), iv = H("000102030405060708090a0b0c0d0e0f");
+    auto t = H("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
+    std::vector<uint8_t> ks(t.size());
+    aesOfbKeystream(key.data(), key.size(), iv.data(), ks.data(), ks.size());
+    xorBytes(t.data(), ks.data(), ks.size());
+    CHECK(hex(t.data(), t.size()) == "dc7e84bfda79164b7ecd8486985d38604febdc6740d20b3ac88f6ad82a4fb08d", "aes-ofb KAT: %s", hex(t.data(), t.size()).c_str());
+}
+
 // -------- end-to-end: encrypt synthetic voice bits with a key, decrypt with the same / a wrong key --------
 static void synthFrame(uint32_t seed, uint8_t* bits, int n) { std::mt19937 g(seed); for (int i = 0; i < n; i++) bits[i] = (uint8_t)(g() & 1); }
 
@@ -226,6 +236,7 @@ static void testPbkdf2() {
 int main() {
     testRc4();
     testDes();
+    testAesOfb();
     testRoundTrip(Algorithm::Rc4, "0011223344", 144);        // P25 ADP-style 40-bit RC4 over an IMBE frame
     testRoundTrip(Algorithm::DesOfb, "0e329232ea6d0d73", 144);
     testRoundTrip(Algorithm::Aes256Ofb, "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", 144);
