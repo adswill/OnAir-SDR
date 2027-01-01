@@ -12,6 +12,7 @@
 #include "scale.h"
 #include <cfloat>
 #include <cstring>
+#include <string_view>
 #include "input_map.h"
 #include "ui_drive.h"
 #include "icons.h"
@@ -43,15 +44,41 @@ struct State {
 State S;
 bool gDevKeepQuery = false;   // the DECT2_MODEPICK test hook sets the search text before the window opens
 
-std::string trimTo(const char* s, float maxW) {   // cut with ".." so the text fits
-    if (!s) return {};
-    if (ImGui::CalcTextSize(s).x <= maxW) return s;
-    std::string t = s;
-    while (!t.empty()) {
-        do t.pop_back(); while (!t.empty() && ((unsigned char)t.back() & 0xC0) == 0x80);
-        if (ImGui::CalcTextSize((t + "..").c_str()).x <= maxW) break;
+std::string trimTo(std::string_view text, float maxW, ImFont* font = nullptr) {
+    if (text.empty() || maxW <= 0) return {};
+    if (!font) font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    if (font->CalcTextSizeA(size, FLT_MAX, 0.f, begin, end).x <= maxW) return std::string(text);
+    const float dots = font->CalcTextSizeA(size, FLT_MAX, 0.f, "..").x;
+    if (dots > maxW) return {};
+    const char* cut = begin;
+    // ImGui stops at a UTF-8 character boundary, using the font that will draw the row.
+    font->CalcTextSizeA(size, maxW - dots, 0.f, begin, end, &cut);
+    return std::string(begin, cut) + "..";
+}
+
+// Keep full lines above the badge strip. Fit the final line with the same
+// UTF-8-aware truncation as a compact row.
+void drawDescription(ImDrawList* dl, ImVec2 pos, ImU32 colour, std::string_view text, float width, float bottom) {
+    if (text.empty() || width <= 0) return;
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char* line = text.data();
+    const char* end = line + text.size();
+    while (line < end && pos.y + size <= bottom) {
+        if (pos.y + 2 * size > bottom) {
+            dl->AddText(pos, colour, trimTo(std::string_view(line, end), width).c_str());
+            break;
+        }
+        const char* next = font->CalcWordWrapPosition(size, line, end, width);
+        if (next <= line || (next < end && ((unsigned char)*next & 0xc0) == 0x80)) break;
+        dl->AddText(pos, colour, line, next);
+        line = next;
+        while (line < end && (*line == ' ' || *line == '\t')) ++line;
+        pos.y += size;
     }
-    return t + "..";
 }
 
 void drawStar(ImDrawList* dl, ImVec2 c, float r, bool on, ImU32 col) {
@@ -100,7 +127,8 @@ void card(const App& a, const ModeDef& m, const ModeFit& fit, float conf, bool d
     ImGui::PushTextWrapPos(380 * gUi);
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGroupCols[m.group]), "%s", m.name);
     ImGui::SameLine(); ImGui::TextDisabled("%s", groupLabel(m.group));
-    ImGui::TextUnformatted(m.blurb ? tr(m.blurb) : "");
+    if (m.sub && *m.sub) ImGui::TextUnformatted(tr(m.sub));
+    if (m.blurb && *m.blurb && (!m.sub || std::strcmp(m.sub, m.blurb) != 0)) ImGui::TextUnformatted(tr(m.blurb));
     if (const dect2::ModeTuning* t = dect2::modeTuning(m.family + 2)) {
         ImGui::Spacing();
         ImGui::TextDisabled("%s %.4g MHz   %s %.3g Msps   %s %.3g MHz", tr("Starts at"), t->defMhz, tr("Rate"), t->sampleRate / 1e6, tr("Width"), t->bandwidthMhz);
@@ -288,12 +316,23 @@ void modePicker(App& a) {
             ImGui::PopStyleColor();
         }
     };
+    // Capture both sides of Combo: Enter can close the child popup on this frame.
+    const bool hadChildPopup = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId);
+    const int rowText = clampRowText(plat::prefs().getI(kRowTextPref, RowBoth));
+    const auto rowTextCombo = [&](float width, bool showLabel) {
+        int cur = rowText;
+        const char* labels[3] = {tr("Title and subtitle"), tr("Title only"), tr("Subtitle only")};
+        if (showLabel) ImGui::TextUnformatted(tr("Mode list: title and subtitle"));
+        if (width > 0) ImGui::SetNextItemWidth(width);
+        if (ImGui::Combo("##mprowtext", &cur, labels, 3)) plat::prefs().setI(kRowTextPref, clampRowText(cur));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Each row of the mode list shows the mode name and a short description. Both (default), only the title, or only the subtitle. Long text is cut with an ellipsis; hover a row to read all of it."));
+    };
     if (!full) {   // the search field from edge to edge, the rarely used filters behind one button
         const float rowH = std::floor(30 * gUi);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9 * gUi, std::floor((rowH - ImGui::GetFontSize()) * 0.5f)));
         ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
-        const bool filtered = S.tags || S.showHidden || S.tab == TabFit || onlyMyRegion || plat::prefs().getB("modeKeepFreq", false) || plat::prefs().getB("modeKeepRadio", false);
+        const bool filtered = S.tags || S.showHidden || S.tab == TabFit || onlyMyRegion || rowText != RowBoth || plat::prefs().getB("modeKeepFreq", false) || plat::prefs().getB("modeKeepRadio", false);
         const float optW = std::floor(ImGui::CalcTextSize(tr("Options")).x + 18 * gUi);
         ImGui::SetNextItemWidth(sz.x - 2 - optW);
         if (S.focusSearch) { ImGui::SetKeyboardFocusHere(); S.focusSearch = false; }
@@ -317,6 +356,8 @@ void modePicker(App& a) {
             if (ImGui::Button(tr("Modes shown..."))) { a.modeVisOpen = true; closeIt(); }
             if (ImGui::Button(tr("Use the large window"))) plat::prefs().setI("modePickerStyle", 1);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Choose modes in a large window with a card for each mode, as before, instead of this list"));
+            ImGui::Separator();
+            rowTextCombo(240 * gUi, true);
             ImGui::Separator();
             tagChips(ImGui::GetWindowPos().x + 370 * gUi);
             ImGui::EndPopup();
@@ -350,6 +391,12 @@ void modePicker(App& a) {
         ImGui::SameLine(0, 12 * gUi);
         if (ImGui::SmallButton(tr("Use the list"))) plat::prefs().setI("modePickerStyle", 0);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Choose modes in a list under the mode button instead of this window"));
+    }
+    {
+        const float comboW = 170 * gUi;
+        if (ImGui::GetItemRectMax().x + 12 * gUi + comboW <= ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x)
+            ImGui::SameLine(0, 12 * gUi);
+        rowTextCombo(std::min(comboW, ImGui::GetContentRegionAvail().x), false);
     }
 
     // ---- tabs ----
@@ -479,7 +526,7 @@ void modePicker(App& a) {
     S.focus = flat.empty() ? 0 : std::clamp(S.focus, 0, (int)flat.size() - 1);
     const bool keyMenu = S.menu;   // as of the last frame
     S.menu = false;
-    if (!keyMenu) {
+    if (!keyMenu && !hadChildPopup && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
         auto go = [&](Move m) { S.focus = moveFocus(sizes, S.lastCols, S.focus, m); S.kbd = true; S.scrollTo = true; };
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) go(Down);
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) go(Up);
@@ -548,13 +595,18 @@ void modePicker(App& a) {
                     if (kfocus) dl->AddRect(p, p1, kit::u32(k.accent));
                     const float ty = p.y + std::floor((rowH24 - fs) * 0.5f);
                     const bool off = !fit.ok || it.hidden;   // the radio cannot receive it, or it is hidden: still pickable
-                    dl->PushClipRect(p, ImVec2(p.x + pad + nameW - 4 * gUi, p1.y), true);
-                    dl->AddText(medium, fs, ImVec2(p.x + pad, ty), kit::u32(off ? k.textDim : k.text), m.name);
-                    dl->PopClipRect();
-                    const char* what = m.sub && *m.sub ? tr(m.sub) : m.blurb ? tr(m.blurb) : "";
-                    float dx = p.x + pad + nameW;
+                    const auto labels = rowLabels(rowText, m.name, m.sub, m.blurb);
+                    const float rightLim = p1.x - 24 * gUi;
+                    float dx = p.x + pad;
+                    if (rowText == RowBoth) {
+                        dl->AddText(medium, fs, ImVec2(dx, ty), kit::u32(off ? k.textDim : k.text), trimTo(m.name, nameW - 4 * gUi, medium).c_str());
+                        dx += nameW;
+                    }
                     if (detected[mi]) { dl->AddCircleFilled(ImVec2(dx + 4 * gUi, p.y + rowH24 * 0.5f), 3.5f * gUi, kit::u32(k.ok)); dx += 13 * gUi; }
-                    dl->AddText(ImVec2(dx, ty), kit::u32(k.textDim), trimTo(what, p1.x - 24 * gUi - dx).c_str());
+                    if (rowText != RowBoth && labels.title)
+                        dl->AddText(medium, fs, ImVec2(dx, ty), kit::u32(off ? k.textDim : k.text), trimTo(labels.title, rightLim - dx, medium).c_str());
+                    else if (labels.subtitle)
+                        dl->AddText(ImVec2(dx, ty), kit::u32(off || rowText == RowBoth ? k.textDim : k.text), trimTo(tr(labels.subtitle), rightLim - dx).c_str());
                     // #970: a favourite's star is yellow (it looked like the empty one); the empty star under the pointer stays grey
                     if (it.fav || hov) drawStar(dl, starC, sr, it.fav, it.fav ? IM_COL32(240, 200, 70, 255) : kit::u32(onStar ? k.text : k.textDim));
                     const bool showCard = (hov ? S.hoverFlat == flatI : kfocus) && ImGui::GetTime() - S.hoverT > 0.6;
@@ -585,7 +637,7 @@ void modePicker(App& a) {
     if (S.scroll > 0 && ImGui::GetScrollY() == 0 && ImGui::IsWindowAppearing()) ImGui::SetScrollY(S.scroll);
     const bool touch = a.touchUi;
     const float gap = (touch ? 12.f : 8.f) * gUi;
-    const float tileH = (touch ? 92.f : 74.f) * gUi;   // the name and two lines of subtitle
+    const float tileH = modeTileHeight(touch, gUi, ImGui::GetTextLineHeight(), gap);
     const Cols cols = columns(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize, gap, 150 * gUi, 220 * gUi);
     S.lastCols = cols.n;
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -626,36 +678,44 @@ void modePicker(App& a) {
             ImVec4 tc = ImGui::GetStyleColorVec4(ImGuiCol_Text); tc.w *= alpha;
             ImVec4 dc = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled); dc.w *= alpha;
             dl->PushClipRect(p, ImVec2(p.x + size.x, p.y + size.y), true);
-            const std::string nm = trimTo(m.name, tw - (it.active ? 16 * gUi : 0));
-            dl->AddText(ImVec2(tx, p.y + 6 * gUi), ImGui::ColorConvertFloat4ToU32(tc), nm.c_str());
-            const float nw = ImGui::CalcTextSize(nm.c_str()).x;
+            const auto labels = rowLabels(rowText, m.name, m.sub, m.blurb);
+            const bool regionNote = m.name && dect2::ease::modeNotUsedIn(m.name, homeCountry);
+            const bool wrapSubtitle = !labels.title && fit.ok && !regionNote;
+            const float marks = (it.active ? 16.f : 0.f) + (detected[mi] ? 13.f : 0.f);
+            const char* heading = labels.title ? labels.title : tr(labels.subtitle);
+            const std::string nm = trimTo(heading, tw - marks * gUi);
+            if (!wrapSubtitle) dl->AddText(ImVec2(tx, p.y + 6 * gUi), ImGui::ColorConvertFloat4ToU32(tc), nm.c_str());
+            const float nw = wrapSubtitle ? tw - marks * gUi : ImGui::CalcTextSize(nm.c_str()).x;
             if (it.active) {   // a check mark after the name
                 const ImVec2 c(tx + nw + 8 * gUi, p.y + 6 * gUi + ImGui::GetTextLineHeight() * 0.55f);
                 const ImVec2 ck[3] = {ImVec2(c.x - 4 * gUi, c.y), ImVec2(c.x - 1 * gUi, c.y + 3 * gUi), ImVec2(c.x + 4 * gUi, c.y - 4 * gUi)};
                 dl->AddPolyline(ck, 3, ImGui::ColorConvertFloat4ToU32(m.accent), 0, 2 * gUi);
             }
             if (detected[mi]) dl->AddCircleFilled(ImVec2(tx + nw + (it.active ? 24 : 8) * gUi, p.y + 6 * gUi + ImGui::GetTextLineHeight() * 0.5f), 3.5f * gUi, IM_COL32(90, 220, 120, 255));
+            const bool hiddenBadge = it.hidden || (q.showHidden && modeHiddenNow(a, m));
+            const bool badges = hiddenBadge || (m.needs & NPlugin) || m.isNew || detected[mi] || modeCodecMissing(m);
+            const float bottom = p.y + size.y - 6 * gUi - (badges ? ImGui::GetTextLineHeight() + 1 * gUi : 0);
             const float ly = p.y + 6 * gUi + ImGui::GetTextLineHeightWithSpacing();
             if (!fit.ok) {   // a padlock and the reason
                 const ImU32 lc = ImGui::ColorConvertFloat4ToU32(dc);
                 dl->AddRectFilled(ImVec2(tx, ly + 5 * gUi), ImVec2(tx + 8 * gUi, ly + 11 * gUi), lc, 1.5f * gUi);
                 dl->AddRect(ImVec2(tx + 1.5f * gUi, ly + 1 * gUi), ImVec2(tx + 6.5f * gUi, ly + 6 * gUi), lc, 2 * gUi, 0, 1.2f * gUi);
-                dl->PushClipRect(ImVec2(tx + 12 * gUi, ly), ImVec2(tx + tw, ly + 2 * ImGui::GetTextLineHeight() + 1 * gUi), true);
+                dl->PushClipRect(ImVec2(tx + 12 * gUi, ly), ImVec2(tx + tw, std::min(bottom, ly + 2 * ImGui::GetTextLineHeight() + 1 * gUi)), true);
                 dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx + 12 * gUi, ly), ImGui::ColorConvertFloat4ToU32(dc), tr(fit.reason.c_str()), nullptr, tw - 12 * gUi);
                 dl->PopClipRect();
-            } else if (m.name && dect2::ease::modeNotUsedIn(m.name, homeCountry)) {   // what the row is for here, in place of its subtitle
-                dl->PushClipRect(ImVec2(tx, ly), ImVec2(tx + tw, ly + 2 * ImGui::GetTextLineHeight() + 1 * gUi), true);
+            } else if (regionNote) {   // what the row is for here, in place of its subtitle
+                dl->PushClipRect(ImVec2(tx, ly), ImVec2(tx + tw, std::min(bottom, ly + 2 * ImGui::GetTextLineHeight() + 1 * gUi)), true);
                 dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, ly), ImGui::ColorConvertFloat4ToU32(dc), tr("Not used in your region, for recordings or travel"), nullptr, tw);
                 dl->PopClipRect();
-            } else if (m.sub && *m.sub) {   // the subtitle wraps to two lines (clipped), narrower when badges sit at the bottom right
-                const bool badges = it.hidden || (m.needs & NPlugin) || m.isNew || detected[mi] || modeCodecMissing(m);
-                const float ww = tw - (badges ? 44 * gUi : 0);
-                dl->PushClipRect(ImVec2(tx, ly), ImVec2(tx + ww, ly + 2 * ImGui::GetTextLineHeight() + 1 * gUi), true);
-                dl->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(tx, ly), ImGui::ColorConvertFloat4ToU32(dc), tr(m.sub), nullptr, ww);
-                dl->PopClipRect();
+            } else if (labels.subtitle) {
+                const float top = wrapSubtitle ? p.y + 6 * gUi : ly;
+                const float lines = wrapSubtitle ? 3.f : 2.f;
+                const float ww = tw - (wrapSubtitle ? marks * gUi : 0);
+                drawDescription(dl, ImVec2(tx, top), ImGui::ColorConvertFloat4ToU32(wrapSubtitle ? tc : dc),
+                                tr(labels.subtitle), ww, std::min(bottom, top + lines * ImGui::GetTextLineHeight() + 1 * gUi));
             }
             ImVec2 br(p.x + size.x - 6 * gUi, p.y + size.y - 5 * gUi);
-            if (it.hidden || (q.showHidden && modeHiddenNow(a, m))) badge(dl, br, br.y, tr("hidden"), IM_COL32(170, 170, 180, 255));
+            if (hiddenBadge) badge(dl, br, br.y, tr("hidden"), IM_COL32(170, 170, 180, 255));
             if (m.needs & NPlugin) badge(dl, br, br.y, "PLUGIN", IM_COL32(150, 170, 240, 255));
             if (modeCodecMissing(m)) badge(dl, br, br.y, "CODEC", IM_COL32(240, 170, 90, 255));
             if (m.isNew) badge(dl, br, br.y, "NEW", IM_COL32(110, 220, 130, 255));
@@ -698,7 +758,7 @@ void modePicker(App& a) {
     if (shownFlat >= 0 && shownFlat < (int)flat.size()) {
         const ModeDef& m = kModes[flat[shownFlat]];
         const std::string line = std::string(m.name) + ": " + (m.tip ? m.tip : "");
-        ImGui::TextUnformatted(trimTo(line.c_str(), ImGui::GetContentRegionAvail().x).c_str());
+        ImGui::TextUnformatted(trimTo(line, ImGui::GetContentRegionAvail().x).c_str());
     } else ImGui::TextDisabled("%d %s", (int)flat.size(), tr("modes shown"));
     ImGui::EndPopup();
 }

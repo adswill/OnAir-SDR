@@ -3976,6 +3976,12 @@ Mute or unmute the sound	静音或取消静音
 Open or close Settings	打开或关闭设置
 Windows	窗口
 Command palette	命令面板
+Mode list: title and subtitle	模式列表：标题和副标题
+Each row of the mode list shows the mode name and a short description. Both (default), only the title, or only the subtitle. Long text is cut with an ellipsis; hover a row to read all of it.	模式列表的每一行显示模式名称和简短说明。可选：两者都显示（默认）、仅标题或仅副标题。过长的文字以省略号截断；将鼠标悬停在某一行上可阅读全文。
+Title and subtitle|Title only|Subtitle only	标题和副标题|仅标题|仅副标题
+Title and subtitle	标题和副标题
+Title only	仅标题
+Subtitle only	仅副标题
 Mode picker	模式选择器
 Memory panel	存储面板
 Frequencies database	频率数据库

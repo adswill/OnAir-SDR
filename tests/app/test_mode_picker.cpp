@@ -76,6 +76,29 @@ int main() {
     check(tagsOf(modegroups::Plugins, "x") == TPlugins, "plugin group");
     for (int g = 0; g < modegroups::kCount; g++) check((g >= modegroups::Receivers && g <= modegroups::Interference) || g == modegroups::CustomModes || tagsOfGroup(g) != 0, "every group but the tools and Custom has a tag");
     check((tagsOfGroup(modegroups::WeatherSatsLow) & TSatellite) && (tagsOfGroup(modegroups::WeatherSatsHigh) & TWeather) && (tagsOfGroup(modegroups::Science) & TWeather), "weather satellites are under both chips");
+    // row text visibility (#744)
+    static_assert(clampRowText(0) == RowBoth);
+    static_assert(clampRowText(1) == RowTitleOnly);
+    static_assert(clampRowText(2) == RowSubOnly);
+    static_assert(clampRowText(-1) == RowBoth);
+    static_assert(clampRowText(3) == RowBoth);
+    static_assert(clampRowText(99) == RowBoth);
+    const auto both = rowLabels(RowBoth, "FM", "Broadcast", "Full description");
+    check(both.title && both.subtitle && std::string(both.subtitle) == "Broadcast", "both uses the short subtitle first");
+    const auto title = rowLabels(RowTitleOnly, "FM", "Broadcast", nullptr);
+    check(title.title && !title.subtitle, "title without subtitle");
+    const auto sub = rowLabels(RowSubOnly, "FM", "", "Full description");
+    check(!sub.title && sub.subtitle && std::string(sub.subtitle) == "Full description", "subtitle falls back to blurb");
+    const auto empty = rowLabels(RowSubOnly, "FM", nullptr, "");
+    check(empty.title && !empty.subtitle, "missing description never leaves an empty row");
+    for (bool touch : {false, true}) for (float scale : {0.8f, 1.f, 1.5f, 2.f}) {
+        const float gap = (touch ? 12.f : 8.f) * scale;
+        for (float line : {16.f, 20.f, 24.f, 32.f}) {
+            const float top = 6 * scale + line + gap;
+            const float bottom = modeTileHeight(touch, scale, line, gap) - 7 * scale - line;
+            check(bottom >= top + line, "badged card has a full line below the title");
+        }
+    }
     printf(fails ? "%d FAILED\n" : "mode picker: all ok\n", fails);
     return fails ? 1 : 0;
 }

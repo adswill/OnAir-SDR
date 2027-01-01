@@ -315,4 +315,22 @@ inline Fit fit(const Radio& r, const ModeNeed& n) {
     return f;
 }
 
+// ---- title / subtitle visibility in the mode list and large window (#744) ----
+enum RowText { RowBoth = 0, RowTitleOnly = 1, RowSubOnly = 2 };
+inline constexpr const char* kRowTextPref = "modeRowText";
+constexpr int clampRowText(long v) { return v == RowTitleOnly || v == RowSubOnly ? static_cast<int>(v) : RowBoth; }
+
+// Title, one complete subtitle line and the badge strip. Use the grid's
+// spacing here, before the corresponding ImGui style is pushed.
+inline float modeTileHeight(bool touch, float ui, float line, float gap) {
+    return std::max((touch ? 92.f : 74.f) * ui, std::ceil(3 * line + gap + 14 * ui));
+}
+
+struct RowLabels { const char* title; const char* subtitle; };
+inline RowLabels rowLabels(int pref, const char* name, const char* sub, const char* blurb) {
+    const char* description = sub && *sub ? sub : blurb && *blurb ? blurb : nullptr;
+    if (pref == RowSubOnly && description) return {nullptr, description};
+    return {name, pref == RowTitleOnly ? nullptr : description};
+}
+
 }  // namespace modepick
