@@ -137,6 +137,7 @@ struct AppHost : dect2::MemoryHost {
     }
     void setGains(const dect2::Memory& m) override {
         a.tune.lnaDb = m.lna; a.tune.vgaDb = m.vga; a.tune.ampOn = m.amp; a.tune.gainDb = m.gainDb;
+        a.agcOn = false;   // a recalled gain is not Auto's to change
         const int slot = modeSlot(a);
         if (slot >= 0 && slot < kNumSlots) a.famGain[slot] = {m.lna, m.vga, m.amp, true};   // what the mode's own gain memory would hold
         if (a.engine.running() && !restart) a.engine.retune(a.tune);

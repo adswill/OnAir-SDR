@@ -7,6 +7,7 @@
 #include "../app.h"
 #include "../platform/platform.h"
 #include "dect2/engine/mode_tuning.h"
+#include "rx_width.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -102,20 +103,46 @@ ApplyResult apply(App& a, const Preset& p) {
     ApplyResult r = applyPreset(p, capsOf(a));
     bool retune = false;
     std::map<std::string, Value> done;
+    double rate = 0, width = 0;
     for (const auto& [k, v] : r.apply) {
+        if (k == "sampleRate") { rate = v.num; continue; }
+        if (k == "bandwidthMhz") { width = v.num; continue; }
         if (Provider* pr = providerFor(k)) { if (pr->set) pr->set(a, v); continue; }
         if (k == "freqMhz") { tuneFreq(a, v.num); retune = false; }   // tuneFreq retunes a running receiver itself
-        else if (k == "sampleRate") { a.tune.sampleRate = v.num; retune = true; }
-        else if (k == "bandwidthMhz") { a.tune.bandwidthMhz = v.num; retune = true; }
-        else if (k == "gainDb") { a.tune.gainDb = v.num; retune = true; }
-        else if (k == "lnaDb") { a.tune.lnaDb = (int)v.num; retune = true; }
-        else if (k == "vgaDb") { a.tune.vgaDb = (int)v.num; retune = true; }
-        else if (k == "ampOn") { a.tune.ampOn = v.flag; retune = true; }
+        else if (k == "gainDb" || k == "lnaDb" || k == "vgaDb" || k == "ampOn") continue;   // set below, after the rate
         else if (k == "biasTee") { a.tune.biasTee = v.flag; retune = true; }
         else if (k == "spec.avg") a.specAvgSec = (float)(v.num / 1000.0);
         else { r.notes.push_back("'" + k + "' is not used by this version of the program"); ++r.skipped; }
     }
-    if (retune && a.engine.running()) a.engine.retune(a.tune);
+    // rate and width go where the receiver's start reads them; set straight into `tune` they were lost there
+    bool restart = false;
+    if (rate > 0 || width > 0) {
+        const double oldRate = a.tune.sampleRate, oldBw = a.tune.bandwidthMhz;
+        if (rate > 0) saveSampleRate(a, rate);
+        a.tune.centerHz = a.freqMhz * 1e6;
+        if (width > 0) {
+            const std::string mode = rateModeId(a), key = rxWidthKey(mode);
+            const double saved = plat::prefs().getD(key.c_str(), 0);
+            rxWidthSave(plat::prefs(), mode, false, saved);
+            applyBandwidth(a);
+            if (std::fabs(a.tune.bandwidthMhz - width) > 1e-6) { rxWidthSave(plat::prefs(), mode, true, width); applyBandwidth(a); }   // not the mode's own
+            plat::prefs().flush();
+        } else applyBandwidth(a);
+        restart = a.tune.sampleRate != oldRate || a.tune.bandwidthMhz != oldBw;
+    }
+    for (const auto& [k, v] : r.apply) {
+        if (k == "gainDb") a.tune.gainDb = v.num;
+        else if (k == "lnaDb") a.tune.lnaDb = (int)v.num;
+        else if (k == "vgaDb") a.tune.vgaDb = (int)v.num;
+        else if (k == "ampOn") a.tune.ampOn = v.flag;
+        else continue;
+        a.agcOn = false;   // a gain from a preset is not Auto's to change
+        retune = true;
+    }
+    if (a.engine.running()) {
+        if (restart) startReceiver(a);   // the rate is read when the radio opens
+        else if (retune) a.engine.retune(a.tune);
+    }
     return r;
 }
 
