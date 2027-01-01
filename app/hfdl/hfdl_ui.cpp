@@ -7,6 +7,7 @@
 #include "dect2/common/incognito.h"
 #include "acars/acars_wx_ui.h"
 #include "dect2/common/time_fmt.h"
+#include "dect2/export/mode_exports.h"
 #include "ui/kit/session_list.h"
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/kit.h"
@@ -314,6 +315,17 @@ void messageView(App& a) {
     const dect2::HfdlTelemetry& t = a.rx.hfdl;
     const bool on = live(a);
     filterRow();
+    {
+        static std::string note;
+        resexp::Table x; x.cols = {"time", "freq_khz", "bit_s", "gs", "direction", "kind", "icao", "registration", "flight", "summary", "acars_text"};
+        if (on) for (const auto& m : t.messages) {
+            if (!passes(m)) continue;
+            x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", resexp::num(m.freqHz / 1e3, 0), std::to_string(m.bps), std::to_string(m.gsId), m.uplink ? "up" : "down",
+                   m.hfnpdu.empty() ? m.kind : m.hfnpdu, m.icao ? hex6(m.icao) : "", m.reg, m.flight, m.summary, m.acarsText}, (double)m.wallTime);
+        }
+        resexp::saveButton(x, "hfdl_messages", note, "svhfmsg");
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+    }
     const float H = ImGui::GetContentRegionAvail().y;
     const float listH = std::max(120.f * gUi, H * 0.55f);
     const dect2::HfdlMessage* sel = nullptr;

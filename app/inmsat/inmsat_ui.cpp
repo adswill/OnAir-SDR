@@ -15,6 +15,8 @@
 #include "gfx/gfx.h"
 #include "platform/platform.h"
 #include "dect2/common/time_fmt.h"
+#include "dect2/export/mode_exports.h"
+#include "state/results_export.h"
 #include "dect2/inmsat/inmsat_planes.h"
 #include "dect2/inmsat/inmsat_rx.h"
 #include "dect2/inmsat/inmsat_tel.h"
@@ -228,6 +230,20 @@ void messagesView(App& a) {
     ImGui::InputText("##inmflt", S.filter, sizeof S.filter);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Shows messages whose registration, flight, label or text contains this.");
     ImGui::SameLine(); ImGui::TextDisabled(tr("%zu ACARS / ADS-C, %zu Inmarsat-C"), t.messages.size(), t.egc.size());
+    {
+        static std::string note;
+        resexp::Table x; x.cols = {"time", "kind", "registration", "flight", "area", "label", "bit_rate", "text", "complete"};
+        for (const auto& m : t.messages)
+            if (contains(m.registration + " " + m.flight + " " + m.label + " " + m.text + " " + m.decoded, S.filter))
+                x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", m.decoded.empty() ? "ACARS" : "ADS-C", m.registration, m.flight, "", m.label,
+                       std::to_string(m.bitRate), m.decoded.empty() ? m.text : m.decoded, "1"}, (double)m.wallTime);
+        for (const auto& e : t.egc)
+            if (contains(e.serviceText + " " + e.text + " " + e.navarea + " " + e.subject, S.filter))
+                x.add({e.rxUnix > 0 ? dect2::xport::isoUtc((double)e.rxUnix) : "", e.kind == 1 ? "SafetyNET" : e.kind == 2 ? "FleetNET" : "Inmarsat-C", "", "", e.navarea, e.ident,
+                       "", e.text, e.complete ? "1" : "0"}, (double)e.rxUnix);
+        resexp::saveButton(x, "inmarsat_messages", note, "svinm");
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+    }
     if (!ImGui::BeginTable("##inmmsg", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn(dect2::timefmt::headTime()); ImGui::TableSetupColumn(tr("Kind")); ImGui::TableSetupColumn(tr("Aircraft / area")); ImGui::TableSetupColumn(tr("Label")); ImGui::TableSetupColumn(tr("Rate"));
@@ -445,6 +461,18 @@ void aircraftTable(App& a) {
     ImGui::InputText("##inmsearch", S.search, sizeof S.search);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", "Flight, registration, ICAO address (hex) or report type.");
     ImGui::SameLine(); ImGui::TextDisabled(tr("%d with a position, %zu heard"), dect2::inmsat::placedCount(t.aircraft), t.aircraft.size());
+    {
+        static std::string note;
+        resexp::Table x; x.cols = {"icao", "registration", "flight", "messages", "lat", "lon", "alt_ft", "speed_kt", "track_deg", "last_heard"};
+        for (size_t i : dect2::inmsat::sortedPlanes(t.aircraft, dect2::inmsat::PlaneSort::Age, false, S.search, now)) {
+            const dect2::AeroAircraft& c = t.aircraft[i];
+            x.add({dect2::inmsat::planeIcao(c), c.registration, c.flight, std::to_string(c.messages), c.hasPos ? resexp::num(c.lat, 6) : "", c.hasPos ? resexp::num(c.lon, 6) : "",
+                   c.hasPos && c.hasAlt ? std::to_string(c.altFt) : "", c.hasSpeed ? resexp::num(c.speedKt, 0) : "", c.hasTrack ? resexp::num(c.trackDeg, 0) : "",
+                   c.lastWall > 0 ? dect2::xport::isoUtc((double)c.lastWall) : ""}, (double)c.lastWall);
+        }
+        resexp::saveButton(x, "inmarsat_aircraft", note, "svinma");
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+    }
     if (!ImGui::BeginTable("##inmair", 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, std::max(60.f * gUi, ImGui::GetContentRegionAvail().y)))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
