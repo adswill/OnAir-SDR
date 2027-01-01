@@ -76,6 +76,7 @@ void loadState() {
     if (d.has("adsbLon")) S.refLon = d.getD("adsbLon", S.refLon);
     S.refAltM = d.getD("rxAltM", 0);
     S.map.zoom = (int)d.getI("adsbZoom", 7);
+    S.correction = (int)std::clamp<long>(d.getI("adsbFix", 2), 0, 3);
     S.winds = d.getB("adsbWinds", false);
     S.jamLayer = d.getB("adsbGpsJam", false);
     S.units.sys = d.getI("adsbUnits", 0) == 1 ? dect2::adsbu::System::Metric : dect2::adsbu::System::Aviation;
@@ -369,7 +370,7 @@ void decoder(App& a, bool&) {
     ImGui::TextDisabled(tr("FIX")); ImGui::SameLine(0, 5 * gUi);
     ImGui::SetNextItemWidth(std::min(90 * gUi, ImGui::GetContentRegionAvail().x));   // no wider than the side panel
     if (ImGui::BeginCombo("##fix", names[S.correction])) {
-        for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], S.correction == i)) { S.correction = i; if (a.engine.running()) a.engine.adsb().setCorrection(i); }
+        for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], S.correction == i)) { S.correction = i; plat::prefs().setI("adsbFix", i); plat::prefs().flush(); if (a.engine.running()) a.engine.adsb().setCorrection(i); }
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Repair of bit errors in DF11, DF17 and DF18 messages. 2 bits finds more messages but lets more false ones through."));

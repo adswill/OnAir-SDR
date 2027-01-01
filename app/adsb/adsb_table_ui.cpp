@@ -148,7 +148,7 @@ void filterBar(App& a) {
         }
         ImGui::Checkbox(tr("Military address blocks only"), &S.filter.militaryOnly);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("US AE0000-AFFFFF and UK 43C000-43CFFF. Other countries' military aircraft are not in a known block."));
-        { bool ms = !S.filter.hideModeS; if (ImGui::Checkbox(tr("Mode S only"), &ms)) S.filter.hideModeS = !ms; }
+        { bool ms = !S.filter.hideModeS; if (ImGui::Checkbox(tr("Show Mode S-only aircraft"), &ms)) S.filter.hideModeS = !ms; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Aircraft heard only as radar replies: no position, so they are not on the map."));
         if (ImGui::Button(tr("Clear all##adsbflt"))) { S.filter = dect2::AdsbFilter(); txt[0] = 0; }
         ImGui::EndPopup();
