@@ -173,7 +173,7 @@ std::string modelFile(const std::string& setting) {
     if (const dect2::SpeechModel* m = dect2::findSpeechModel(setting)) return m->file;
     return "";
 }
-bool modelPresent(const std::string& setting) {
+bool modelOnDisk(const std::string& setting) {
     if (setting.compare(0, 10, "moonshine:") == 0) {
         const std::string name = setting.substr(10);
         if (name.empty() || name == "." || name == ".." || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return false;
@@ -186,6 +186,17 @@ bool modelPresent(const std::string& setting) {
     }
     const dect2::SpeechModel* m = dect2::findSpeechModel(setting);
     return m && dect2::speechModelInstalled(modelsDir(), *m);
+}
+// the same, looked up once a second: several places ask every picture, and each answer was two or three questions to the disk
+bool modelPresent(const std::string& setting) {
+    struct Seen { int64_t at = 0; bool there = false; };
+    static std::mutex m;
+    static std::map<std::string, Seen> seen;
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() + 1000;
+    std::lock_guard<std::mutex> lk(m);
+    Seen& s = seen[setting];
+    if (!s.at || now - s.at >= 1000) s = {now, modelOnDisk(setting)};
+    return s.there;
 }
 
 // The model to use when the chosen one is not in the folder: the best one that is (English first: small.en hears the most words), so a
@@ -462,7 +473,7 @@ void tick(App& first) {
       const uint64_t sg = gTr.stats().segments + gCap.stats().segments; if (sg != gSegSeen) { gSegSeen = sg; gSegMs.store(nw); } }
     if (gDl.state() == dect2::ModelDownloader::State::Done) {
         const std::string id = gDl.modelId();
-        if (!modelPresent(C.model) && C.model != "whisper:none" && C.model != "moonshine:none") { C.model = id; save(); }
+        if (C.model != id && !modelPresent(C.model) && C.model != "whisper:none" && C.model != "moonshine:none") { C.model = id; save(); }
     }
 
     const bool ready = backendReady() && C.enabled;

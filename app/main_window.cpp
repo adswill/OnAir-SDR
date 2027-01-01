@@ -7,6 +7,7 @@
 #ifdef __linux__
 #include <unistd.h>
 #endif
+#include "ui/window_state.h"
 #include "app.h"
 #include "ui/font_file.h"
 #include <climits>
@@ -286,7 +287,8 @@ GLFWwindow* createMainWindow(int argc, char** argv) {
     if (!hidden && argc <= 1 && !getenv("DECT2_WINSIZE") && !getenv("ONAIR_WINDOW_SIZE") && !getenv("ONAIR_WINSIZE")) restoreMainWindow(window);
 #endif
     // minimised / restored: the power policy (View > Power > Save power when hidden) slows the background work while the window is away
-    glfwSetWindowIconifyCallback(window, [](GLFWwindow*, int iconified) { dect2::power::setAppHidden(iconified != 0); gfx::pictureChanged(); });
+    winstate::watch(window);
+    glfwSetWindowIconifyCallback(window, [](GLFWwindow*, int iconified) { winstate::changed(); dect2::power::setAppHidden(iconified != 0); gfx::pictureChanged(); });
     glfwSetWindowRefreshCallback(window, [](GLFWwindow*) { gfx::pictureChanged(); });   // the window system lost the picture (uncovered without a compositor)
 #ifdef _WIN32
     a11y::treeEarly(window);   // the AccessKit Windows adapter must exist before the window is first shown

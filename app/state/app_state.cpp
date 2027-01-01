@@ -15,6 +15,7 @@
 #include "../clips/clips_ui.h"
 #include "../gfx/file_vfo.h"
 #include "../platform/power.h"
+#include "../ui/window_state.h"
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -634,7 +635,7 @@ static void fastRowsIngest(App& a) {
 // full-band bins are coarser than the pixels), its newest frame into the zoom trace lines (gfx/zoom_detail.h), and its colour range.
 static void zoomIngest(App& a, double now, float dt) {
     // not while the window is minimised or covered (no one sees it: the transform's CPU is saved)
-    const bool unseen = gWindow && (glfwGetWindowAttrib(gWindow, GLFW_ICONIFIED) || ::power::windowOccluded(gWindow));
+    const bool unseen = gWindow && (winstate::attrib(gWindow, GLFW_ICONIFIED) || ::power::windowOccluded(gWindow));
     a.engine.setSpectrumSharp(a.wfSharp && !a.wf.fast() && !unseen);
     const bool want = a.specZoomFft && a.zd.wanted(now) && a.engine.running() && !unseen;
     if (want) a.engine.setSpectrumZoom(a.zd.reqOffHz, a.zd.reqSpanHz, a.zd.reqPx, (size_t)std::max(512, a.specZoomMaxBins));

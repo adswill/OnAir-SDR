@@ -275,7 +275,7 @@ void statusLine(App& a) {
         }
         gCpuPct = (float)cpuPct;
     }
-    const int cores = (int)std::max(1u, std::thread::hardware_concurrency());
+    static const int cores = (int)std::max(1u, std::thread::hardware_concurrency());   // Linux reads it from /sys
     const SampleLoss sl = a.engine.sampleLoss();
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float R = o.x + ImGui::GetContentRegionAvail().x;

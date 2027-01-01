@@ -4,6 +4,7 @@
 // OnAir: the program entry. main() sets up the window, the graphics back end and the App, then runs the frame loop;
 // the per-frame steps and the shutdown are small functions above it. The window and fonts are in main_window.cpp,
 // start-up and the developer flags in main_start.cpp, the main layout in ui/draw_ui.cpp and ui/main_tabs.cpp.
+#include "ui/window_state.h"
 #include "dmr/dmr_csv_pump.h"
 #include "ui/text_overlap.h"
 #include "ui/kit/anim.h"
@@ -109,12 +110,12 @@ static PaceInfo paceFrame(GLFWwindow* window, App& app, const DevOpts& o, double
     const double t = glfwGetTime();
     pace::State ps;
     ps.shot = o.shotPath != nullptr || uidrive::active();
-    ps.shown = glfwGetWindowAttrib(window, GLFW_VISIBLE) && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
+    ps.shown = winstate::attrib(window, GLFW_VISIBLE) && !winstate::attrib(window, GLFW_ICONIFIED);
     ps.occluded = ps.shown && ::power::windowOccluded(window);
     ps.popOut = popOutShown() || ownWindowShown();   // a panel on another screen keeps its pace when the main window is covered
     ps.noOsWindows = gNoOsWindows;
     ps.reduceCpuHidden = app.reduceCpuHidden;
-    ps.focused = glfwGetWindowAttrib(window, GLFW_FOCUSED) != 0;
+    ps.focused = winstate::attrib(window, GLFW_FOCUSED) != 0;
     ps.recentInput = t - lastInputT < 1.0;
     ps.untouched = t - lastInputT > 10.0;
     ps.video = app.engine.player().selected() >= 0;
@@ -158,14 +159,14 @@ static bool minimisedFrame(GLFWwindow* window, App& app, const DevOpts& o, int& 
         }
     }
 #endif
-    glfwGetFramebufferSize(window, &w, &h);
+    winstate::framebufferSize(window, &w, &h);
     // Remote Desktop disconnected or screen locked: no window is drawn (any GL call can crash the driver) until the desktop is back (#783)
     hotreload::tick();   // development: changed interface code goes into the running program (ui_live.sh)
     if (!o.shotPath && !uidrive::active() && ::power::sessionAway()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }
     if (gGfx) gGfx->recover();   // back from a Remote Desktop disconnect: the context and its pictures are made again (#783)
     if (::power::displayMoved()) { receiversBackground(app); glfwWaitEventsTimeout(0.25); return true; }   // no working context yet: recover() tries again
-    const bool skipDraw = !o.shotPath && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !glfwGetWindowAttrib(window, GLFW_VISIBLE);
-                if (skipDraw || w == 0 || h == 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) {
+    const bool skipDraw = !o.shotPath && !uidrive::active() && !gNoOsWindows && app.reduceCpuHidden && !winstate::attrib(window, GLFW_VISIBLE);
+                if (skipDraw || w == 0 || h == 0 || winstate::attrib(window, GLFW_ICONIFIED)) {
                     // minimised: nothing to draw in the main window, but the pop-out video window stays and keeps playing
                     receiversBackground(app);
                     if (!popOutShown() && !ownWindowShown()) { glfwWaitEventsTimeout(0.1); return true; }
