@@ -69,8 +69,14 @@ void shareToU8(const cf32* x, size_t n, std::vector<unsigned char>& out) {
 }
 
 struct ShareServer::Impl {
-    struct Client { sock_t s = kBadSock; std::string name; std::string pending; unsigned char in[5] = {}; int inN = 0;
-                    bool authed = true; std::string tok; std::chrono::steady_clock::time_point since; };
+    // pending holds what is still to send from sentOff on; the sent front is cut off only once it is the larger part
+    struct Client { sock_t s = kBadSock; std::string name; std::string pending; size_t sentOff = 0; unsigned char in[5] = {}; int inN = 0;
+                    bool authed = true; std::string tok; std::chrono::steady_clock::time_point since;
+                    size_t queued() const { return pending.size() - sentOff; }
+                    void sent(size_t k) {
+                        sentOff += k;
+                        if (sentOff >= queued()) { pending.erase(0, sentOff); sentOff = 0; }
+                    } };
     mutable std::mutex mu;
     ShareConfig cfg, live;
     std::vector<Client> clients;
@@ -107,7 +113,7 @@ struct ShareServer::Impl {
         if (taken.empty()) return;
         for (Client& c : clients) {
             if (!c.authed) continue;
-            if (c.pending.size() + taken.size() > kMaxPending) { st.droppedBytes += taken.size(); continue; }
+            if (c.queued() + taken.size() > kMaxPending) { st.droppedBytes += taken.size(); continue; }
             c.pending.append((const char*)taken.data(), taken.size());
         }
     }
@@ -144,7 +150,7 @@ struct ShareServer::Impl {
                 std::lock_guard<std::mutex> lk(mu);
                 distribute();
                 anyClient = !clients.empty();
-                for (const Client& cl : clients) fds.push_back({cl.s, (short)(POLLIN | (cl.pending.empty() ? 0 : POLLOUT)), 0});
+                for (const Client& cl : clients) fds.push_back({cl.s, (short)(POLLIN | (cl.queued() ? POLLOUT : 0)), 0});
             }
             // nobody connected: 4 wakeups a second, a new connection wakes poll at once
             const int r = pollSockets(fds, anyClient ? 20 : 250);
@@ -201,14 +207,14 @@ struct ShareServer::Impl {
                         }
                     }
                 }
-                if (!dead && (rev & POLLOUT) && !cl.pending.empty()) {
+                if (!dead && (rev & POLLOUT) && cl.queued()) {
 #if defined(MSG_NOSIGNAL)
                     const int fl = MSG_NOSIGNAL;
 #else
                     const int fl = 0;
 #endif
-                    const long long k = send(cl.s, cl.pending.data(), cl.pending.size(), fl);
-                    if (k > 0) { cl.pending.erase(0, (size_t)k); st.sentBytes += (uint64_t)k; }
+                    const long long k = send(cl.s, cl.pending.data() + cl.sentOff, cl.queued(), fl);
+                    if (k > 0) { cl.sent((size_t)k); st.sentBytes += (uint64_t)k; }
                     else if (k < 0 && !wouldBlockNow()) dead = true;
                 }
                 if (dead) { sockClose(cl.s); clients.erase(clients.begin() + (long)i); changed = true; }
