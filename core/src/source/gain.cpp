@@ -52,6 +52,14 @@ AdcStatus classifyAdc(double rms, double peak, double clip) {
     return AdcStatus::Good;
 }
 
+AdcStatus AdcHold::next(AdcStatus now, double sec) {
+    const auto warns = [](AdcStatus s) { return s != AdcStatus::Good && s != AdcStatus::High; };
+    if (now == shown_ || sec < agreed_) { agreed_ = sec; return shown_; }
+    const double wait = now == AdcStatus::Overload || (!warns(now) && !warns(shown_)) ? 0 : warns(shown_) ? 3 : 1;
+    if (sec - agreed_ >= wait) { shown_ = now; agreed_ = sec; }
+    return shown_;
+}
+
 const char* adcStatusName(AdcStatus s) {
     switch (s) {
     case AdcStatus::NoSignal: return "no signal";

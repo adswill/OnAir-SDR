@@ -31,6 +31,21 @@ int main() {
     CHECK(!climbs(-30), "12 bits: no climbing at a healthy -30 dBFS");
     CHECK(climbs(-49), "12 bits: climbing at -49 dBFS");
     setAdcBits(8);
+    {   // a level right at the limit: the status flips on every look, the one shown does not (#1133)
+        AdcHold h;
+        int changes = 0;
+        AdcStatus last = AdcStatus::Good;
+        const auto look = [&](AdcStatus s, double t) { const AdcStatus r = h.next(s, t); if (r != last) { changes++; last = r; } return r; };
+        for (int i = 0; i < 600; i++) look(i % 2 ? AdcStatus::Low : AdcStatus::Good, i / 60.0);
+        CHECK(changes == 0, "a flipping level showed %d changes", changes);
+        for (int i = 0; i < 120; i++) look(AdcStatus::Low, 10 + i / 60.0);
+        CHECK(last == AdcStatus::Low && changes == 1, "a low level is shown after a second");
+        for (int i = 0; i < 600; i++) look(i % 2 ? AdcStatus::Low : AdcStatus::Good, 12 + i / 60.0);
+        CHECK(changes == 1, "the warning flickered: %d changes", changes);
+        CHECK(look(AdcStatus::Overload, 22.0) == AdcStatus::Overload, "an overload is shown at once");
+        for (int i = 0; i < 240; i++) look(AdcStatus::Good, 22 + i / 60.0);
+        CHECK(last == AdcStatus::Good && changes == 3, "a good level clears the warning after three seconds");
+    }
     printf(fails ? "adc bits: FAILED\n" : "adc bits: ok\n");
     return fails ? 1 : 0;
 }

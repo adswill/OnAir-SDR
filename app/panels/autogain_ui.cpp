@@ -37,6 +37,7 @@ struct AgShared {
 AgShared& shared() { static AgShared s; return s; }
 
 struct AgUi {
+    dect2::AdcHold adcHold;
     ag::AutoGainController c;
     ag::AgSettings set;              // this radio's own targets and limits (#1051)
     std::string setFor = "?";        // the radio they were loaded for
@@ -497,6 +498,11 @@ const char* adcOverloadAdvice(const App& a, const char* byHand) {
     if (a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[(size_t)a.devIdx].noAutoGain()) return N_("reduce the gain");
     if (a.agcOn) return N_("AGC is lowering the gain");
     return byHand;
+}
+
+AdcStatus adcShown(const App& a) {
+    const SignalStats& st = a.spec.stats;
+    return S(a).adcHold.next(classifyAdc(st.rmsDbfs, st.peak, st.clipFraction), glfwGetTime());
 }
 
 std::string adcMessage(const App& a, AdcStatus adc, const char* byHand, ImVec4& colour) {

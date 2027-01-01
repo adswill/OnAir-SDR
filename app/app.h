@@ -1177,6 +1177,7 @@ const char* adcOverloadAdvice(const App& a, const char* byHand);   // the text a
 // The message place under a level meter: two lines that stay when there is nothing to say, so the controls below never move (#1119). adcMessage gives the
 // text and colour for the converter's level ("" = nothing to say), adcNote draws them; noteFold is the one show / hide state of all these places.
 std::string adcMessage(const App& a, AdcStatus adc, const char* byHand, ImVec4& colour);
+AdcStatus adcShown(const App& a);   // the converter's status to show: held, so a level at a limit does not flicker (AdcHold)
 void adcNote(const App& a, AdcStatus adc, const char* byHand);
 struct SteadyFold;                             // ui/steady_text.h
 SteadyFold& noteFold();

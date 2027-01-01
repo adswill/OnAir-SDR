@@ -128,7 +128,7 @@ void fmStatus(App& a) {
     const SignalStats& st = a.spec.stats;
     const FmTelemetry& fm = a.rx.fm;
     const bool live = run && a.rx.standard == 6;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     statusIqLamp(a);
     lamp("Carrier", !live ? 0 : fm.state == 2 ? 1 : fm.state == 1 ? 2 : 0); flowNext(12 * gUi);

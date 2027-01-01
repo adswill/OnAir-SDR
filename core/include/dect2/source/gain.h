@@ -35,6 +35,15 @@ void setAdcLevelCompensated(bool on);
 bool adcLevelCompensated();
 AdcStatus classifyAdc(double rmsDbfs, double peak, double clipFraction);
 const char* adcStatusName(AdcStatus s);
+// The status as it is shown: a level right at a limit flips classifyAdc() many times a second, and the warning flickered with it (#1133). A
+// warning shows after a second and goes when it has been away for three; an overload shows at once.
+class AdcHold {
+public:
+    AdcStatus next(AdcStatus now, double sec);
+private:
+    AdcStatus shown_ = AdcStatus::Good;
+    double agreed_ = -1e9;   // when the status last was the one shown
+};
 // One-line explanation / advice for the status, e.g. "ADC clipping: reduce the gain".
 std::string adcAdvice(AdcStatus s);
 

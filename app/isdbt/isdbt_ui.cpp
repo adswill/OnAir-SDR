@@ -32,7 +32,7 @@ void isdbtStatus(App& a) {
     const SignalStats& st = a.spec.stats;
     const bool live = telemI(a);
     const RxTelemetry& t = a.rx;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     bool sync = false;
     uint64_t okAll = 0, badAll = 0;

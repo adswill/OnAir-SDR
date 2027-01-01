@@ -286,7 +286,7 @@ void statusBar(App& a) {
     const bool run = a.engine.running();
     const SignalStats& st = a.spec.stats;
     const RxTelemetry& rx = a.rx;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     statusLamps(a, run, rx, adc);
     statusState(a, run, rx);

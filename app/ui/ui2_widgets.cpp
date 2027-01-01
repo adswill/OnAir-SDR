@@ -391,7 +391,7 @@ void signalMeters(App& a, float x, float y, float w, float h) {
     float snr = 0;
     const bool run = a.engine.running(), haveSnr = run && signalSnr(a, snr);
     const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     char v[2][24];
     if (haveSnr) snprintf(v[0], sizeof v[0], "%.1f dB", snr); else snprintf(v[0], sizeof v[0], "-");
     if (run) snprintf(v[1], sizeof v[1], "%.1f dBFS", st.rmsDbfs); else snprintf(v[1], sizeof v[1], "-");

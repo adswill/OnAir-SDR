@@ -62,7 +62,7 @@ void dabStatus(App& a) {
     const SignalStats& st = a.spec.stats;
     const DabTelemetry& d = a.rx.dab;
     const bool live = run && a.rx.standard == 3;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     statusIqLamp(a);
     lamp("Sync", !live ? 0 : d.state == 2 ? 1 : 0); flowNext(12 * gUi);

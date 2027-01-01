@@ -76,7 +76,7 @@ void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const DtmbTelemetry& t = a.rx.dtmb;
     const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     const float loss = recentLoss();
     int ldpc = 0;

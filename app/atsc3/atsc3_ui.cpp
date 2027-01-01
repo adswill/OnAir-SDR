@@ -34,7 +34,7 @@ void atsc3Status(App& a) {
     const SignalStats& st = a.spec.stats;
     Atsc3Telemetry t;
     const bool live = telem(a, t);
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     StatusPanel panel;   // a tinted panel behind the status lines (they wrap in a narrow window)
     const double okFrac = live && t.bbPackets > 0 ? 1.0 - (double)t.bbBad / (double)(t.bbPackets + t.bbBad) : 0.0;
     statusIqLamp(a);

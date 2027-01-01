@@ -98,7 +98,7 @@ void status(App& a) {
     const bool run = a.engine.running(), on = live(a);
     const dect2::cmmb::Telemetry& t = a.rx.cmmb;
     const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     // lamps stay live; numeric labels use a ~4 Hz snapshot (and refresh on discrete state changes)
     const double now = ImGui::GetTime();
     const bool force = !on || t.locked != S.dLocked || t.dataValid != S.dValid || t.state != S.dState

@@ -52,8 +52,7 @@ void voiceWhyRow(const App&, dect2::VoiceWhy w) {
 
 void statusIqLamp(const App& a) {
     const bool run = a.engine.running();
-    const SignalStats& st = a.spec.stats;
-    const AdcStatus adc = classifyAdc(st.rmsDbfs, st.peak, st.clipFraction);
+    const AdcStatus adc = adcShown(a);
     lamp("IQ", run ? (adc == AdcStatus::Overload ? 3 : (adc == AdcStatus::Good ? 1 : 2)) : 0, (int)Ic::Wave); flowNext(12 * gUi);
 }
 
