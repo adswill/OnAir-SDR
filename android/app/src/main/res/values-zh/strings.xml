@@ -179,6 +179,7 @@
     <string name="network_kind">类型</string>
     <string name="network_name">名称</string>
     <string name="network_name_hint">屋顶天线</string>
+    <string name="network_password">密码（仅当接收机需要时）</string>
     <string name="network_privacy">OnAir SDR 只连接你提供的地址，不会向任何服务器发送数据。</string>
     <string name="discovery_title">在此网络中查找电台</string>
     <string name="discovery_help">列出在你的 Wi-Fi 中自我公布的 rtl_tcp 和 SpyServer 服务器（mDNS）。默认关闭，需手动开启。</string>

@@ -32,24 +32,23 @@ import kotlinx.coroutines.launch
  * A network radio the user added (rtl_tcp, SpyServer, Hermes Lite 2, SDR++ server, ...), shown in the radio picker. rtl_tcp and SpyServer have their own source
  * kinds; other types go through [SourceKind.NETWORK] and [netKey] is the core's type key ("sdrpp", netradio/NetRadioType.key).
  */
-data class NetworkRadio(val kind: SourceKind, val name: String, val host: String, val port: Int, val netKey: String = "") {
+data class NetworkRadio(val kind: SourceKind, val name: String, val host: String, val port: Int, val netKey: String = "", val remote: String = "") {
     val id: String get() = "${kind.code}$netKey|$host|$port"
     fun encode(): String = listOf(kind.code.toString(), name.replace('|', '/').replace(';', ','), host, port.toString()).joinToString("|") +
-        if (netKey.isNotEmpty()) "|$netKey" else ""
+        (if (netKey.isNotEmpty()) "|$netKey" else "") + (if (remote.isNotEmpty()) "|$remote" else "")   // the password last: it may hold '|'
 
     companion object {
         fun decode(s: String): NetworkRadio? {
-            val f = s.split('|')
-            if (f.size != 4 && f.size != 5) return null
+            val f = s.split('|', limit = 6)
+            if (f.size < 4) return null
             val kind = SourceKind.of(f[0].toIntOrNull() ?: return null)
             if (!kind.isNetwork) return null
-            val key = if (f.size == 5) f[4] else ""
+            val key = if (f.size >= 5) f[4] else ""
             if ((kind == SourceKind.NETWORK) != key.isNotEmpty()) return null
-            return NetworkRadio(kind, f[1], f[2], f[3].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null, key)
+            return NetworkRadio(kind, f[1], f[2], f[3].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null, key, if (f.size == 6) f[5] else "")
         }
-        /** The types the "Add network radio" dialog lists (#968): every type of the core's list the app can use, except those that need
-         *  a field this dialog does not have (KiwiSDR's password). */
-        val dialogTypes: List<NetRadioType> get() = NetRadioType.offered.filter { !it.hasRemote }
+        /** The types the "Add network radio" dialog lists (#968): every type of the core's list the app can use. */
+        val dialogTypes: List<NetRadioType> get() = NetRadioType.offered
         /** The source kind and [netKey] of a type: rtl_tcp and SpyServer have their own kinds, the rest go through the core's list. */
         fun kindOf(t: NetRadioType): Pair<SourceKind, String> = when (t) {
             NetRadioType.RTL_TCP -> SourceKind.RTL_TCP to ""

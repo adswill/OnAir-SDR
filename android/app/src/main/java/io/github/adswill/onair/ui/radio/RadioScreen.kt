@@ -446,7 +446,7 @@ private fun SettingRow(vm: ReceiverViewModel, kind: SourceKind, radio: RadioOpti
         }
         else -> {
             var text by remember(s.key, kind) { mutableStateOf(radio.value(s.key, s.def)) }
-            TextBox(text, { text = it; if (it.toDoubleOrNull() != null) vm.setRadioSetting(s.key, it) }, numeric = true, label = s.label + if (s.unit.isNotEmpty()) " (" + s.unit + ")" else "")
+            TextBox(text, { text = it; val v = it.replace(',', '.'); if (v.toDoubleOrNull() != null) vm.setRadioSetting(s.key, v) }   /* comma keyboards */, numeric = true, label = s.label + if (s.unit.isNotEmpty()) " (" + s.unit + ")" else "")
         }
     }
 }
@@ -463,6 +463,7 @@ fun AddNetworkRadioDialog(discoveryOn: Boolean, onDiscovery: (Boolean) -> Unit, 
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("1234") }
+    var password by remember { mutableStateOf("") }
     val found by rememberDiscovery(discoveryOn)
     val portN = port.toIntOrNull()?.takeIf { it in 1..65535 }
     val ok = host.isNotBlank() && portN != null
@@ -491,6 +492,7 @@ fun AddNetworkRadioDialog(discoveryOn: Boolean, onDiscovery: (Boolean) -> Unit, 
                     TextBox(host, { host = it.trim() }, Modifier.weight(2f), label = stringResource(R.string.host), placeholder = "192.168.1.20")
                     TextBox(port, { port = it.filter(Char::isDigit).take(5) }, Modifier.weight(1f), numeric = true, label = stringResource(R.string.port))
                 }
+                if (type.hasRemote) TextBox(password, { password = it.replace(";", "") }, label = stringResource(R.string.network_password), secret = true)   // ';' ends a radio in the core's list
                 Spacer(Modifier.height(8.dp))
                 CheckRow(stringResource(R.string.discovery_title), discoveryOn, onDiscovery, help = stringResource(R.string.discovery_help))
                 if (discoveryOn) {
@@ -502,7 +504,7 @@ fun AddNetworkRadioDialog(discoveryOn: Boolean, onDiscovery: (Boolean) -> Unit, 
                 Label(stringResource(R.string.network_privacy), Modifier.padding(top = 6.dp), color = p.muted)
             }
         },
-        confirmButton = { TextButton({ if (ok) onAdd(NetworkRadio(kind, name.trim(), host.trim(), portN!!, netKey)) }, enabled = ok) { Text(stringResource(R.string.add)) } },
+        confirmButton = { TextButton({ if (ok) onAdd(NetworkRadio(kind, name.trim(), host.trim(), portN!!, netKey, if (NetworkRadio.typeOf(kind, netKey)?.hasRemote == true) password else "")) }, enabled = ok) { Text(stringResource(R.string.add)) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }
