@@ -13,6 +13,7 @@
 #include "dect2/sarsat/sarsat_gen.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -496,7 +497,7 @@ struct SarsatReceiver::Impl {
     }
     SarsatTelemetry tel;
     std::function<void(const std::string&)> log;
-    double fs = 0, offHz = 0;
+    double fs = 0, offHz = 0, centerHz = 0;
     bool rateSet = false;
     // whole-capture search: child receivers 90 kHz apart
     bool wide = false, kidsDirty = true;
@@ -504,7 +505,10 @@ struct SarsatReceiver::Impl {
     std::vector<std::unique_ptr<SarsatReceiver>> kids;
     std::vector<double> kidShift;              // each child's centre from the dial
     std::vector<uint64_t> kidSeq;
-    std::vector<SarsatEntry> pending;          // decoded in some channel, waiting 1.5 s for a better copy of the same burst
+    std::vector<SarsatEntry> pending;
+    uint64_t streamStartBlocks = 0;
+    double wideBaseSec = 0;       // parent stream time when wide kids were built, so kid and parent SGB entries share one clock (#397)
+    uint64_t wideBaseN32 = 0, wideIn = 0;   // exact cumulative input samples in wide mode (avoids per-chunk truncation drift)
     double wideSpan = 0;
     std::shared_ptr<ExportState> ex = std::make_shared<ExportState>();
 
@@ -519,6 +523,7 @@ struct SarsatReceiver::Impl {
     // second-generation beacons (C/S T.018): a second mixer (406.050 MHz to zero) and an average down to 153.6 kHz, needs an input rate of 160 kHz or more
     sarsat::SgbDetector sgb;
     double sRe = 1, sIm = 0, sStRe = 1, sStIm = 0, sAccRe = 0, sAccIm = 0, sBinEnd = 0;
+    double sgbBaseSec = 0;        // stream time when parent sgb detector was last reset (narrow<->wide transitions, #397)
     int sCount = 0, sAccN = 0;
     uint64_t sIn = 0, sK = 0, sOut = 0;
     bool sgbOn = false;
@@ -566,6 +571,10 @@ struct SarsatReceiver::Impl {
         for (size_t i = 0; i < kBlock; i++) win[i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * (double)i / (double)kBlock));
     }
 
+    double sgbShiftHz() const {
+        return (centerHz >= 406.0e6 && centerHz <= 406.1e6) ? (406.050e6 - centerHz) : sarsat::kSgbOffsetHz;
+    }
+
     void resetState() {
         { std::lock_guard<std::mutex> lk(jm); gen++; done.clear(); jobs.clear(); }
         loRe = 1; loIm = 0;
@@ -576,8 +585,12 @@ struct SarsatReceiver::Impl {
         sgbOn = fs >= 160000.0;
         sRe = 1; sIm = 0; sAccRe = sAccIm = 0; sAccN = 0; sIn = 0; sK = 0; sOut = 0; sCount = 0;
         sBinEnd = fs > 0 ? fs / sarsat::kSgbFs : 0;
-        { const double w2 = -2 * kPi * (offHz + sarsat::kSgbOffsetHz) / (fs > 0 ? fs : 1); sStRe = std::cos(w2); sStIm = std::sin(w2); }
-        sgb.reset(); sBuf.clear();
+        { const double w2 = -2 * kPi * (offHz + sgbShiftHz()) / (fs > 0 ? fs : 1); sStRe = std::cos(w2); sStIm = std::sin(w2); }
+        sgb.reset(); sBuf.clear(); sgbBaseSec = 0;
+        pending.clear();
+        streamStartBlocks = tel.blocksOk;
+        kids.clear(); kidShift.clear(); kidSeq.clear();
+        wideSpan = 0; tel.wideSpanHz = 0; tel.wideChannels = 0;
         n32 = 0;
         std::fill(bg.begin(), bg.end(), 0.f);
         warm = 0; active = false; miss = 0; dets = 0; peaks.clear();
@@ -674,6 +687,64 @@ struct SarsatReceiver::Impl {
         tel.state = rateSet ? (timeSec() - lastDecodeSec < 300 ? 2 : 1) : 0;
         { std::lock_guard<std::mutex> lk(ex->mu); tel.exportedBursts = ex->count; tel.lastExport = ex->last; }
         tel.seq++;
+    }
+
+    void pushPending(const SarsatEntry& e) {
+        // An async result can arrive after the 1.5 s duplicate window closed.
+        if (e.b.second) {
+            // configure() keeps the log but restarts the sample clock.
+            const auto count = std::min<uint64_t>(tel.log.size(), tel.blocksOk - streamStartBlocks);
+            if (std::any_of(tel.log.begin(), tel.log.begin() + count, [&](const SarsatEntry& old) {
+                return old.b.second && old.b.hexId == e.b.hexId && std::fabs(old.timeSec - e.timeSec) < 0.4;
+            })) return;
+        }
+        for (auto& old : pending) {
+            if (std::fabs(old.timeSec - e.timeSec) >= 0.4) continue;
+            if (old.b.second != e.b.second || (e.b.second && old.b.hexId != e.b.hexId)) continue;
+            if (e.snrDb > old.snrDb + 0.5f || (std::fabs(e.snrDb - old.snrDb) <= 0.5f && e.b.corrected < old.b.corrected)) old = e;
+            return;
+        }
+        pending.push_back(e);
+    }
+
+    void collectSgb(Impl& channel, double start, double shift, bool finish) {
+        for (const auto& h : channel.sgb.take(finish)) {
+            SarsatEntry e;
+            e.wallTime = (int64_t)std::time(nullptr);
+            e.timeSec = start + (double)h.endSample / sarsat::kSgbFs;
+            e.b = h.b;
+            e.snrDb = h.snrDb; e.levelDb = channel.tel.levelDb; e.cfoHz = (float)(shift + h.cfoHz);
+            pushPending(e);
+        }
+    }
+
+    // Only a change of channel layout waits for outstanding looks.
+    void finishChannels() {
+        collectSgb(*this, sgbBaseSec, 0, true);
+        for (size_t i = 0; i < kids.size(); ++i)
+            collectSgb(*kids[i]->p_, wideBaseSec, kidShift[i], true);
+        if (commitWideHits(true)) publish();
+    }
+
+    // Drain the duplicate window before replacing its channels. There can be no better copy after that.
+    bool commitWideHits(bool flush) {
+        bool changed = false;
+        for (size_t q = 0; q < pending.size();) {
+            if (!flush && timeSec() - pending[q].timeSec < 1.5) { q++; continue; }
+            const SarsatEntry e = pending[q];
+            pending.erase(pending.begin() + (long)q);
+            tel.log.insert(tel.log.begin(), e);
+            if (tel.log.size() > kSarsatLogMax) tel.log.pop_back();
+            tel.blocksOk++; tel.bursts++; tel.dataValid = true; tel.cfoHz = e.cfoHz; tel.snrDb = e.snrDb;
+            lastDecodeSec = e.timeSec;
+            changed = true;
+            if (log) {
+                std::array<char, 256> line{};
+                snprintf(line.data(), line.size(), "COSPAS-SARSAT %s %s %s at %+.1f kHz", e.b.hexId.c_str(), e.b.beaconType.c_str(), e.b.country.c_str(), e.cfoHz / 1e3);
+                log(line.data());
+            }
+        }
+        return changed;
     }
 
     void finishBurst() {
@@ -948,7 +1019,15 @@ void SarsatReceiver::setSignalOffset(double hz) {
     p_->kidsDirty = true;
     const double w = -2 * kPi * hz / (p_->fs > 0 ? p_->fs : 1);
     p_->stRe = std::cos(w); p_->stIm = std::sin(w);
-    const double w2 = -2 * kPi * (hz + sarsat::kSgbOffsetHz) / (p_->fs > 0 ? p_->fs : 1);
+    const double w2 = -2 * kPi * (hz + p_->sgbShiftHz()) / (p_->fs > 0 ? p_->fs : 1);
+    p_->sStRe = std::cos(w2); p_->sStIm = std::sin(w2);
+}
+void SarsatReceiver::setCenterHz(double hz) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    if (hz == p_->centerHz) return;
+    p_->centerHz = hz;
+    p_->kidsDirty = true;
+    const double w2 = -2 * kPi * (p_->offHz + p_->sgbShiftHz()) / (p_->fs > 0 ? p_->fs : 1);
     p_->sStRe = std::cos(w2); p_->sStIm = std::sin(w2);
 }
 bool SarsatReceiver::ready() const {
@@ -961,13 +1040,16 @@ void SarsatReceiver::reset() {
     p_->kidsDirty = true;
     const uint64_t seq = p_->tel.seq;
     p_->tel = SarsatTelemetry();
+    p_->streamStartBlocks = 0;
     p_->tel.seq = seq + 1;
     p_->tel.inputRate = p_->fs;
     p_->tel.state = p_->rateSet ? 1 : 0;
 }
 void SarsatReceiver::clearResults() {
     std::lock_guard<std::mutex> lk(p_->mu);
+    p_->pending.clear();
     p_->tel.log.clear();
+    p_->streamStartBlocks = 0;
     p_->tel.dataValid = false;
     p_->tel.blocksOk = p_->tel.blocksBad = p_->tel.bursts = 0;
     p_->tel.seq++;
@@ -1038,7 +1120,11 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
     if (m.wide) {
         if (m.kidsDirty) {
             m.kidsDirty = false;
-            m.kids.clear(); m.kidShift.clear(); m.kidSeq.clear(); m.pending.clear();
+            m.finishChannels();
+            m.kids.clear(); m.kidShift.clear(); m.kidSeq.clear();
+            m.wideBaseN32 = m.n32;
+            m.wideIn = 0;
+            m.wideBaseSec = m.timeSec();
             const double span = std::min(0.85 * m.fs, 1.1e6);
             int k = std::max(1, (int)std::ceil(span / 90e3));
             if (m.wideMaxCh > 0) k = std::min(k, m.wideMaxCh);
@@ -1047,6 +1133,7 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
                 const double d = (i - (k - 1) / 2.0) * 90e3;
                 auto r = std::make_unique<SarsatReceiver>();
                 r->configure(m.fs);
+                r->setCenterHz(m.centerHz);
                 r->setSignalOffset(m.offHz + d);
                 r->setRepeatCombining(m.combineOn, m.perMin, m.perMax);
                 r->setWeakBurstPath(m.fullWindow, m.coherentOn);
@@ -1055,53 +1142,76 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
                 r->p_->ex = m.ex;
                 m.kids.push_back(std::move(r)); m.kidShift.push_back(d); m.kidSeq.push_back(0);
             }
+            // When k is even, the inner children sit at +-45 kHz, leaving 0 Hz outside SGB's +-38.4 kHz acquisition range;
+            // keep the parent's own SGB channel centered at d = 0 so FGB keeps its full 90 kHz/channel span while SGB has no center blind spot (#397).
+            m.sgbOn = m.fs >= 160000.0;
+            m.sRe = 1; m.sIm = 0; m.sAccRe = m.sAccIm = 0; m.sAccN = 0; m.sIn = 0; m.sK = 0; m.sOut = 0; m.sCount = 0;
+            m.sBinEnd = m.fs > 0 ? m.fs / sarsat::kSgbFs : 0;
+            { const double w2 = -2 * kPi * (m.offHz + m.sgbShiftHz()) / (m.fs > 0 ? m.fs : 1); m.sStRe = std::cos(w2); m.sStIm = std::sin(w2); }
+            m.sgb.reset(); m.sBuf.clear(); m.sgbBaseSec = m.wideBaseSec;
             m.tel.wideSpanHz = m.wideSpan; m.tel.wideChannels = k;
         }
-        bool changed = false;
         for (size_t i = 0; i < m.kids.size(); i++) {
             m.kids[i]->feed(x, n);
             SarsatTelemetry kt;
             const uint64_t oldBurst = m.kidSeq[i];
             if (!m.kids[i]->telemetry(kt, 0)) continue;
-            m.tel.levelDb = kt.levelDb; m.tel.timeSec = kt.timeSec;
+            m.tel.levelDb = kt.levelDb;   // publish() timestamps the parent on its own stream clock
             // new entries of this child: those past the count it had (log is newest first)
             const uint64_t total = kt.blocksOk;
             for (uint64_t j = 0; j < total - std::min(total, oldBurst) && j < kt.log.size(); j++) {
                 SarsatEntry e = kt.log[(size_t)j];
+                e.timeSec += m.wideBaseSec;
                 e.cfoHz += (float)m.kidShift[i];
                 // one burst is heard in several channels: next to it (the overlap) and as weaker aliases further away, which can even pass
                 // the BCH check with corrections. Keep the strongest copy (then the one with fewer corrections) of each burst time.
-                bool merged = false;
-                for (auto& o : m.pending)
-                    if (std::fabs(o.timeSec - e.timeSec) < 0.4) {
-                        if (e.snrDb > o.snrDb + 0.5f || (std::fabs(e.snrDb - o.snrDb) <= 0.5f && e.b.corrected < o.b.corrected)) o = e;
-                        merged = true; break;
-                    }
-                if (!merged) m.pending.push_back(e);
+                m.pushPending(e);
             }
             m.kidSeq[i] = total;
             m.tel.blocksBad = std::max(m.tel.blocksBad, kt.blocksBad);
         }
-        m.n32 += (uint64_t)((double)n / std::max(1.0, m.fs) * Impl::kDet);
-        for (size_t q = 0; q < m.pending.size();) {
-            if (m.timeSec() - m.pending[q].timeSec < 1.5) { q++; continue; }
-            const SarsatEntry e = m.pending[q];
-            m.pending.erase(m.pending.begin() + (long)q);
-            m.tel.log.insert(m.tel.log.begin(), e);
-            if (m.tel.log.size() > kSarsatLogMax) m.tel.log.pop_back();
-            m.tel.blocksOk++; m.tel.bursts++; m.tel.dataValid = true; m.tel.cfoHz = e.cfoHz; m.tel.snrDb = e.snrDb;
-            m.lastDecodeSec = e.timeSec;
-            changed = true;
-            if (m.log) {
-                char line[256];
-                snprintf(line, sizeof line, "COSPAS-SARSAT %s %s %s at %+.1f kHz", e.b.hexId.c_str(), e.b.beaconType.c_str(), e.b.country.c_str(), e.cfoHz / 1e3);
-                m.log(line);
+        m.wideIn += n;
+        m.n32 = m.wideBaseN32 + (uint64_t)((double)m.wideIn / std::max(1.0, m.fs) * Impl::kDet);
+        if (m.sgbOn && (m.kids.size() % 2) == 0) {
+            for (size_t i = 0; i < n; i++) {
+                float re = x[i].real(), im = x[i].imag();
+                if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
+                m.sAccRe += re * m.sRe - im * m.sIm;
+                m.sAccIm += re * m.sIm + im * m.sRe;
+                m.sAccN++;
+                const double qr = m.sRe * m.sStRe - m.sIm * m.sStIm, qi = m.sRe * m.sStIm + m.sIm * m.sStRe;
+                m.sRe = qr; m.sIm = qi;
+                if (++m.sCount >= 4096) { m.sCount = 0; const double a = 1.0 / std::sqrt(m.sRe * m.sRe + m.sIm * m.sIm); m.sRe *= a; m.sIm *= a; }
+                m.sIn++;
+                if ((double)m.sIn >= m.sBinEnd) {
+                    const double inv = 1.0 / (double)m.sAccN;
+                    m.sBuf.push_back(cf32((float)(m.sAccRe * inv), (float)(m.sAccIm * inv)));
+                    m.sAccRe = m.sAccIm = 0; m.sAccN = 0;
+                    m.sK++;
+                    m.sBinEnd = (double)(m.sK + 1) * (m.fs / sarsat::kSgbFs);
+                }
+            }
+            if (!m.sBuf.empty()) {
+                m.sOut += m.sBuf.size();
+                m.sgb.push(m.sBuf.data(), m.sBuf.size());
+                m.sBuf.clear();
+                m.collectSgb(m, m.sgbBaseSec, 0, false);
             }
         }
+        const bool changed = m.commitWideHits(false);
         if (changed || m.timeSec() - m.lastPublish >= 0.25) { m.lastPublish = m.timeSec(); m.publish(); }
         return;
     }
-    if (!m.kids.empty()) { m.kids.clear(); m.tel.wideSpanHz = 0; m.tel.wideChannels = 0; }
+    if (!m.kids.empty()) {
+        m.finishChannels();
+        m.kids.clear(); m.tel.wideSpanHz = 0; m.tel.wideChannels = 0;
+        m.publish();
+        // Re-align parent SGB detector to current stream time when returning from wide mode (#397)
+        m.sRe = 1; m.sIm = 0; m.sAccRe = m.sAccIm = 0; m.sAccN = 0; m.sIn = 0; m.sK = 0; m.sOut = 0; m.sCount = 0;
+        m.sBinEnd = m.fs > 0 ? m.fs / sarsat::kSgbFs : 0;
+        { const double w2 = -2 * kPi * (m.offHz + m.sgbShiftHz()) / (m.fs > 0 ? m.fs : 1); m.sStRe = std::cos(w2); m.sStIm = std::sin(w2); }
+        m.sgb.reset(); m.sBuf.clear(); m.sgbBaseSec = m.timeSec();
+    }
     const double binW = m.fs / Impl::kDet;
     for (size_t i = 0; i < n; i++) {
         float re = x[i].real(), im = x[i].imag();
@@ -1144,7 +1254,7 @@ void SarsatReceiver::feed(const cf32* x, size_t n) {
         for (const sarsat::SgbHit& h : m.sgb.take()) {
             SarsatEntry e;
             e.wallTime = (int64_t)std::time(nullptr);
-            e.timeSec = m.timeSec();
+            e.timeSec = m.sgbBaseSec + (double)h.endSample / sarsat::kSgbFs;
             e.b = h.b;
             e.snrDb = h.snrDb; e.levelDb = m.tel.levelDb; e.cfoHz = (float)h.cfoHz;
             m.tel.log.insert(m.tel.log.begin(), e);

@@ -195,7 +195,7 @@ bool sgbDecode(const std::vector<uint8_t>& b, Beacon& o) {
     r.country = countryOfMid(r.mid);
     r.homing = b[40] != 0;
     r.rls = b[41] != 0;
-    r.testProto = r.selfTest = b[42] != 0;
+    r.testProto = b[42] != 0;
     static const char* kType[] = {"ELT", "EPIRB", "PLB", "ELT(DT)", "", "", "", "System beacon"};
     r.beaconType = kType[type];
     r.protoName = spare == 0 ? "Second generation (cancellation)" : "Second generation";

@@ -33,7 +33,7 @@ public:
     void reset();
     void setAsync(bool on);                  // search on a worker thread: push() returns at once, take() delivers later (set before the first push)
     void push(const cf32* x, size_t n);      // samples at kSgbFs
-    std::vector<SgbHit> take();              // the bursts decoded since the last call
+    std::vector<SgbHit> take(bool finish = false);  // finish outstanding looks only when retiring this channel
     uint64_t candidates() const;             // correlation peaks that looked like a preamble
 private:
     struct Impl;

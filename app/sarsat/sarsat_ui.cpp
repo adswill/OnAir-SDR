@@ -61,7 +61,7 @@ std::string posText(const sarsat::Beacon& b) {
     return s;
 }
 
-bool isTest(const sarsat::Beacon& b) { return b.selfTest || b.beaconType == "Test"; }
+bool isTest(const sarsat::Beacon& b) { return b.selfTest || b.testProto || b.beaconType == "Test"; }
 
 ImVec4 typeColour(const sarsat::Beacon& b) {
     if (isTest(b)) return ImVec4(0.62f, 0.64f, 0.68f, 1);
