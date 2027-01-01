@@ -196,7 +196,10 @@ RecallResult memoryRecall(MemoryHost& h, const Memory& m, bool withMode) {
         if (!h.setMode(m, note)) { r.note = note; return r; }
         r.modeChanged = true;
         if (!note.empty()) r.note = note;
-        for (const auto& kv : m.options) h.setOption(kv.first, kv.second);
+        // the demodulator first: the AGC and de-emphasis options write into the one that is on
+        const auto demod = m.options.find("genDemod");
+        if (demod != m.options.end()) h.setOption(demod->first, demod->second);
+        for (const auto& kv : m.options) if (kv.first != "genDemod") h.setOption(kv.first, kv.second);
         if (m.hasGain) h.setGains(m);
         if (m.sampleRateHz > 0) h.setSampleRate(m.sampleRateHz);
     }

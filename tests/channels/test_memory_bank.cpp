@@ -264,6 +264,16 @@ int main() {
         r = memoryRecall(h, bare);
         CHECK(r.ok && h.calls.size() == 1, "a memory without a mode is a frequency only");
     }
+    // the demodulator is set before the options that belong to it (std::map would put genAgc and genDeemph first)
+    {
+        FakeHost h;
+        Memory m = mk("usb", 14200000, "general");
+        m.options = {{"genAgc", "0"}, {"genDeemph", "2"}, {"genDemod", "3"}};
+        memoryRecall(h, m);
+        std::vector<std::string> opts;
+        for (const auto& c : h.calls) if (c.rfind("opt:", 0) == 0) opts.push_back(c);
+        CHECK(opts == std::vector<std::string>({"opt:genDemod=3", "opt:genAgc=0", "opt:genDeemph=2"}), "demodulator first, each option once");
+    }
     if (!fails) printf("memory bank: all passed\n");
     return fails ? 1 : 0;
 }
