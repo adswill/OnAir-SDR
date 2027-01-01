@@ -491,17 +491,19 @@ void vesselTable(App& a, bool compact) {
         resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "name", "mmsi", "type", "sog_kn", "lat", "lon", "heard_s_ago", "channel", "long_range", "received_unix", "country_iso", "mmsi_type"};
         const std::string now = resexp::stamp();
         for (const auto& v : t.vessels)
+            if (aisUiFilter().matches(v))   // the files hold what the table shows
             x.add({now, resexp::num(dect2::aisChannelHz(dect2::aisChannelIndex(v.channel)), 0), "AIS", nameOf(v), std::to_string(v.mmsi), v.shipType >= 0 ? dect2::aisShipTypeText(v.shipType) : dect2::aisClassText(v.cls),
                    v.sog >= 0 ? resexp::num(v.sog, 1) : "", v.hasPos ? resexp::num(v.lat, 6) : "", v.hasPos ? resexp::num(v.lon, 6) : "", resexp::num(v.ageSec, 0), chLabel(v.channel),
                    v.longRange ? "1" : "0", v.lastUtc > 0 ? resexp::num(v.lastUtc, 3) : "", dect2::aisMmsiInfo(v.mmsi).iso, dect2::aisMmsiKindText(dect2::aisMmsiInfo(v.mmsi).kind)}, v.lastUtc);
         resexp::saveButton(x, "ais", note, "svais");
         {
             static std::string tnote;
+            const auto shownVessels = [&] { std::vector<AisVessel> out; for (const auto& v : t.vessels) if (aisUiFilter().matches(v)) out.push_back(v); return out; };
             flowNext();
             const char* tip = tr("Every vessel with a position as a point and every track as a line, for Google Earth (KML) or a GPS app (GPX)");
-            const int r1 = kit::exportButton(tr("Tracks KML..."), tip, "ais-tracks", ".kml", [&] { const auto g = dect2::xport::aisGeo(t.vessels); return dect2::xport::toKml(g.points, g.tracks, "AIS"); }, tnote);
+            const int r1 = kit::exportButton(tr("Tracks KML..."), tip, "ais-tracks", ".kml", [&] { const auto g = dect2::xport::aisGeo(shownVessels()); return dect2::xport::toKml(g.points, g.tracks, "AIS"); }, tnote);
             flowNext();
-            const int r2 = kit::exportButton(tr("Tracks GPX..."), tip, "ais-tracks", ".gpx", [&] { const auto g = dect2::xport::aisGeo(t.vessels); return dect2::xport::toGpx(g.points, g.tracks, "AIS"); }, tnote);
+            const int r2 = kit::exportButton(tr("Tracks GPX..."), tip, "ais-tracks", ".gpx", [&] { const auto g = dect2::xport::aisGeo(shownVessels()); return dect2::xport::toGpx(g.points, g.tracks, "AIS"); }, tnote);
             if (r1 < 0 || r2 < 0) DIAG(481201, "The AIS tracks file could not be written (%s).", tnote.c_str());
             if (!tnote.empty()) note = tnote;
         }
