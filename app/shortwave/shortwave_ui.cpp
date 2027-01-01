@@ -540,6 +540,7 @@ void tick(App& a) {
         if (generalApiDemod() == dect2::GenNfm || generalApiDemod() == dect2::GenWfm) { generalApiSetDemod(dect2::GenAm); generalApiSetWidthHz(dect2::kSwAmWidthHz); }
     }
     generalTick(a);
+    amFindTick(a);
     devPress(a);   // the same push to the receiver as the General mode (demodulator, filter, squelch, channel marker, volume, recording)
     followTick(a);
     auto& r = rx(a);

@@ -1680,6 +1680,6 @@ const ModeUi kGeneralUi = {
     .status = status,
     .summary = summary,
     .synth = synth,
-    .tick = tick,
+    .tick = [](App& a) { tick(a); if (S().demod == dect2::GenAm) amFindTick(a); },
     .meters = meters,
 };
