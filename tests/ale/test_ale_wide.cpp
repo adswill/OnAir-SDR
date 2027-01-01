@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <string>
 using namespace dect2;
 #include "../common/test_util.h"
 
@@ -39,8 +40,14 @@ int main() {
         // the demodulator of the ALE screen reaches the carriers: the ones there are, and the ones found later
         const auto all = [&](WideModes& wm, const char* want, const char* when) {
             RxTelemetry r; uint64_t s = 0; wm.telemetry(50, r, s);
-            CHECK(r.wide.size() == 2, "%s: %zu carriers", when, r.wide.size());
-            for (const auto& c : r.wide) CHECK(wm.carrierSettings(50, c.id) == want, "%s: '%s', want '%s'", when, wm.carrierSettings(50, c.id).c_str(), want);
+            size_t n2 = 0;
+            for (const auto& c : r.wide) {
+                const std::string got = wm.carrierSettings(50, c.id);
+                if (got.empty()) continue;   // a row without a receiver
+                n2++;
+                CHECK(got == want, "%s: '%s', want '%s'", when, got.c_str(), want);
+            }
+            CHECK(n2 == wm.liveCount(50) && n2 == 2, "%s: %zu receivers", when, n2);
         };
         w.setAleDemod(1);
         all(w, "demodulator 1", "changed while it is decoded");
