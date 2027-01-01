@@ -244,8 +244,13 @@ void listsTab() {
             else {
                 std::set<std::string> on;
                 for (const wl::List& l : S.lists) if (wl::isPlaneAlertList(l) && l.enabled) on.insert(l.name);
+                const auto selId = S.sel >= 0 && S.sel < (int)S.lists.size() ? S.lists[(size_t)S.sel].id : decltype(wl::List::id){};
                 S.lists.erase(std::remove_if(S.lists.begin(), S.lists.end(), [](const wl::List& l) { return wl::isPlaneAlertList(l); }), S.lists.end());
                 for (wl::List l : wl::planeAlertLists(v)) { l.enabled = on.count(l.name) != 0; S.lists.push_back(l); }
+                // the import moves the lists: keep the same one selected, or none
+                int at = -1;
+                for (size_t i = 0; S.sel >= 0 && i < S.lists.size(); i++) if (S.lists[i].id == selId) { at = (int)i; break; }
+                select(at);
                 dect2::SaveStream c(fs::path(reinterpret_cast<const char8_t*>((plat::dataDir() + "/plane-alert-db.csv").c_str())), std::ios::binary);
                 c << ss.str();   // the ADS-B table shows the categories from this copy
                 S.note = std::to_string(v.size()) + " aircraft imported; switch on the categories you want alerts for";

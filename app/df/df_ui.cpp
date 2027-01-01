@@ -133,6 +133,12 @@ void load() {
         pos = e + 1;
     }
     if ((int)S.cal.size() != S.elements) S.cal.clear();
+    snprintf(S.path, sizeof S.path, "%s", p.getS("dfPath", "").c_str());
+    S.fileChannels = std::clamp((int)p.getI("dfFileCh", 5), 2, 8);
+    S.fileRateKhz = std::clamp((float)p.getD("dfFileKhz", 250), 1.f, 100000.f);
+    snprintf(S.plutoUri, sizeof S.plutoUri, "%s", p.getS("dfPlutoUri", "ip:192.168.2.1").c_str());
+    S.plutoGainDb = std::clamp((float)p.getD("dfPlutoGain", 40), 0.f, 73.f);
+    S.plutoRateMsps = std::clamp((float)p.getD("dfPlutoMsps", 2.5), 2.1f, 30.f);
 }
 void save() {
     plat::Prefs& p = plat::prefs();
@@ -140,6 +146,8 @@ void save() {
     p.setD("dfSpacing", S.spacingWl); p.setD("dfOrient", S.orientation); p.setD("dfCompass", S.compass);
     p.setB("dfLock", S.lockTuned); p.setD("dfMhz", S.manualMhz); p.setB("dfShare", S.share); p.setB("dfUseCal", S.useCal);
     p.setS("dfCal", calString());
+    p.setS("dfPath", S.path); p.setI("dfFileCh", S.fileChannels); p.setD("dfFileKhz", S.fileRateKhz);
+    p.setS("dfPlutoUri", S.plutoUri); p.setD("dfPlutoGain", S.plutoGainDb); p.setD("dfPlutoMsps", S.plutoRateMsps);
 }
 
 std::vector<cd> simGains() {
@@ -471,15 +479,17 @@ void drawWindow(App& a) {
         ImGui::SameLine(); ImGui::SetNextItemWidth(70 * gUi);
         if (ImGui::InputFloat(tr("Msps##dfpl"), &S.plutoRateMsps, 0, 0, "%.2f")) S.plutoRateMsps = std::clamp(S.plutoRateMsps, 2.1f, 30.f);
         done |= ImGui::IsItemDeactivatedAfterEdit();
-        if (done) { S.builtKey = -1; S.source.reset(); }
+        if (done) { S.builtKey = -1; S.source.reset(); ch = true; }
     }
     if (S.src == SrcFile || S.src == SrcJson) {
         ImGui::SetNextItemWidth(380 * gUi);
         if (ImGui::InputText("##dfpath", S.path, sizeof S.path)) { S.builtKey = -1; S.source.reset(); }
+        ch |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SameLine(); ImGui::TextDisabled("%s", S.src == SrcFile ? tr("path of the recording") : tr("a file the DoA server's JSON lines are saved to"));
         if (S.src == SrcFile) {
             ImGui::SetNextItemWidth(70 * gUi); if (ImGui::InputInt(tr("channels"), &S.fileChannels)) { S.fileChannels = std::clamp(S.fileChannels, 2, 8); S.elements = S.fileChannels; S.builtKey = -1; ch = true; }
             ImGui::SameLine(); ImGui::SetNextItemWidth(90 * gUi); ImGui::InputFloat(tr("kS/s"), &S.fileRateKhz, 0, 0, "%.0f");
+            ch |= ImGui::IsItemDeactivatedAfterEdit();
         }
     }
     update(a);
