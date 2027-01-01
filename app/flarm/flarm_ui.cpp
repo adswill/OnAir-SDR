@@ -209,6 +209,7 @@ void mapView(App& a, const dect2::FlarmTelemetry& t) {
     const ImVec2 size(ImGui::GetContentRegionAvail().x, h);
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     adsbmap::draw(S.map, size);
+    plat::prefs().setI("flarmZoom", S.map.zoom);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), true);
     if (S.haveRef) {

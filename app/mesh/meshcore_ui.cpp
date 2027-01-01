@@ -243,7 +243,7 @@ void join(App& a) {
         if (p.title == want) {
             mcApply(a, p);
             S.mcPreset = p.title;
-            plat::prefs().setS("meshMcPreset", p.title.c_str());
+            plat::prefs().setS("meshCorePreset", p.title.c_str());
             plat::prefs().setI("mcHashSize", p.note == "2B" ? 2 : p.note == "3B" ? 3 : 1);
         }
     D.node.config().radio = radioOf(a);
@@ -422,6 +422,7 @@ void advanced(App& a) {
         c.sf = std::clamp(c.sf, 5, 12); c.cr = std::clamp(c.cr, 5, 8); c.preamble = std::clamp(c.preamble, 6, 65535);
         saveCustom(a);
         S.mcPreset.clear();
+        plat::prefs().setS("meshCorePreset", "");
     }
     D.node.config().radio = radioOf(a);
 

@@ -70,6 +70,7 @@ step "socket timeouts are a DWORD on Windows (tools/lint/sock_timeo.py)" bash -c
 step "no Windows macro as a name (tools/lint/win_macros.py)" bash -c "python3 tools/lint/win_macros.py --self-test && python3 tools/lint/win_macros.py"
 step "nothing the packages' older compiler lacks (tools/lint/old_compiler.py)" bash -c "python3 tools/lint/old_compiler.py --self-test && python3 tools/lint/old_compiler.py"
 step "every core source file is in the build (tools/lint/cmake_sources.py)" python3 tools/lint/cmake_sources.py
+step "every setting is both read and saved (tools/lint/prefs_check.py)" bash -c "python3 tools/lint/prefs_check.py --self-test && python3 tools/lint/prefs_check.py"
 step "diagnostic code rules (tools/lint/diag_check.py --self-test)" python3 tools/lint/diag_check.py --self-test
 step "diagnostic codes: numbers, unique codes and messages, permanence (tools/lint/diag_check.py)" python3 tools/lint/diag_check.py
 

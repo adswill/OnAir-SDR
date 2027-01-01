@@ -256,8 +256,12 @@ void pulsarTab(App& a, const HamsciTelemetry& t, State& s) {
     ImGui::TextDisabled("%s", tr("A pulsar is thousands of times weaker than the noise in a single sample. It shows only after minutes to hours of folding, and only if the antenna collects enough: roughly one square metre of effective area with a low-noise amplifier at the feed (a dish of 1.5 to 2 m, or an array of several long Yagis) for the brightest northern pulsar B0329+54 at 408 MHz. A whip, a discone or a wideband dipole (0.1 m2) will not show any pulsar. The numbers come from the radiometer equation below and from simulated data; this mode has not been tested on a real pulsar."));
     ImGui::PopTextWrapPos();
     ImGui::SetNextItemWidth(90 * gUi); ImGui::InputFloat(tr("flux (Jy)"), &s.psrFlux, 0.f, 0.f, "%.2f");
+    bool psrEdited = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetNextItemWidth(90 * gUi); ImGui::InputFloat(tr("system temperature (K)"), &s.psrTsys, 0.f, 0.f, "%.0f");
+    psrEdited |= ImGui::IsItemDeactivatedAfterEdit();
     ImGui::SetNextItemWidth(90 * gUi); ImGui::InputFloat(tr("hours"), &s.psrHours, 0.f, 0.f, "%.1f");
+    psrEdited |= ImGui::IsItemDeactivatedAfterEdit();
+    if (psrEdited) { save("hsPsrFlux", s.psrFlux); save("hsPsrTsys", s.psrTsys); save("hsPsrHours", s.psrHours); }
     s.psrFlux = std::max(0.01f, s.psrFlux); s.psrTsys = std::max(10.f, s.psrTsys); s.psrHours = std::max(0.05f, s.psrHours);
     const double bw = t.inputRate > 0 ? std::min(t.inputRate, 4e6) : 2.4e6;
     const double area = hamsci::pulsarRequiredAreaM2(s.psrFlux, bw, s.psrTsys, s.psrHours * 3600.0, 0.03, 5.0, 2);
