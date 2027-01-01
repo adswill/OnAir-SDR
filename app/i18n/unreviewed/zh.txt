@@ -4712,3 +4712,4 @@ Not needed with Whole span on: every channel is decoded at the same time.
  (test protocol)	 (测试协议)
 IQ recording ended: the radio was restarted
 Stop the recording to change the mode.
+No such channel in this region

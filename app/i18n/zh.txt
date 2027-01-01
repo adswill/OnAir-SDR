@@ -17246,3 +17246,4 @@ Every signal found while everything in view is decoded stays here, also after it
 Not needed with Whole span on: every channel is decoded at the same time.	全带宽开启时不需要：所有信道会同时解码。
 IQ recording ended: the radio was restarted	IQ 录制已结束：无线电已重启
 Stop the recording to change the mode.	请先停止录制再切换模式。
+No such channel in this region	此地区没有该频道
