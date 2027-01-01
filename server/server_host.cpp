@@ -463,13 +463,21 @@ std::string ServerHost::lastError() const { std::lock_guard<std::mutex> lk(mu_);
 void ServerHost::supervise(const std::string& path) {
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (wantRun_ && e_.running() && devIdx_ >= 0 && devIdx_ < (int)devices_.size() && lost_.due(e_.radioLost(), devices_[(size_t)devIdx_].kind, nowSec())) {
+            lostName_ = devices_[(size_t)devIdx_].name;
+            if (!recPath_.empty()) recFinish();
+            stopLocked();
+            fprintf(stderr, "onair-server: %s stopped sending samples, starting it again\n", lostName_.c_str());
+        }
         if (wantRun_ && !e_.running() && nowSec() - lastTry_ > 10) {   // a radio that was unplugged, or one that is not up yet at boot
             lastTry_ = nowSec();
             devicesAt_ = -1e9;
             refreshDevices(false);
-            std::string err;
-            if (!startLocked(err)) { if (err != err_) fprintf(stderr, "onair-server: %s (trying again every 10 s)\n", err.c_str()); err_ = err; }
-            else err_.clear();
+            bool there = lostName_.empty();
+            for (size_t i = 0; !there && i < devices_.size(); i++) if (devices_[i].name == lostName_) { devIdx_ = (int)i; there = true; }
+            std::string err = "radio disconnected";
+            if (!there || !startLocked(err)) { if (err != err_) fprintf(stderr, "onair-server: %s (trying again every 10 s)\n", err.c_str()); err_ = err; }
+            else { err_.clear(); lostName_.clear(); }
         }
     }
     codecTick(false);
@@ -490,6 +498,7 @@ bool ServerHost::start(int dev, std::string& err) {
     refreshDevices(false);
     if (dev >= (int)devices_.size()) { err = "no such device (see /api/v1/devices)"; return false; }
     if (dev >= 0 && dev != devIdx_) { stopLocked(); devIdx_ = dev; radioSeq_++; }   // another radio, or another input of the same one
+    lostName_.clear();
     wantRun_ = true;
     const bool ok = startLocked(err);
     if (ok) err_.clear(); else err_ = err;
@@ -644,6 +653,8 @@ std::string ServerHost::statusJson() {
     const bool soapy = d && d->kind == DeviceInfo::Soapy && run;   // its driver tells its settings once it was opened: the list is worth another look
     std::string meshJ;   // Mesh (LoRa): frames saved by undoing sample jumps since the program started (RxFrame::jumpsFixed)
     if (m.family == 22) meshJ = ",\"meshJumpFrames\":" + std::to_string((unsigned long long)e_.mesh().framesWithJumpsFixed());
+    meshJ += std::string(",\"radioLost\":") + (run && e_.radioLost() ? "true" : "false");   // unplugged, or its server gone: no samples come
+    meshJ += ",\"captureBwHz\":" + jsonNum(captureBwMhz_ * 1e6);   // the custom capture bandwidth, 0: the mode's own
     meshJ += ",\"radioSeq\":" + std::to_string((unsigned long long)(2 * radioSeq_ + (soapy ? 1 : 0)));   // changes when GET /api/v1/radio does
     if (d && d->kind == DeviceInfo::HackRF) {   // the +14 dB amplifier: only the user's "amp" setting turns it on, and then at every gain (hackrfGain)
         const bool allowed = cfg_.flag("amp", false), on = run ? tune_.ampOn : hackrfGain(*d, gainDb_, allowed).amp;

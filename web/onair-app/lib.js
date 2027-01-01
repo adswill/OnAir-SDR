@@ -314,6 +314,8 @@
   function maskToggle(value, bit, on) { const v = (value | 0); return on ? (v | bit) : (v & ~bit); }
 
   // ---- the viewer's state of a session: what the page may do (from hello / session)
+  // the radio itself (frequency, gain, rate, start and stop) is never a visitor's; "control" alone is the mode and the demodulator
+  function canTune(role) { return role === "owner" || role === "remote"; }
   function permissions(hello) {
     const h = hello || {};
     return { control: !!h.control, owner: !!h.owner, role: h.role || "none" };
@@ -357,6 +359,13 @@
   const DCS = "023 025 026 031 032 043 047 051 054 065 071 072 073 074 114 115 116 125 131 132 134 143 152 155 156 162 165 172 174 205 223 226 243 244 245 251 261 263 265 271 306 311 315 331 343 346 351 364 365 371 411 412 413 423 431 432 445 464 465 466 503 506 516 532 546 565 606 612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754".split(" ");
   const TONES = CTCSS.concat(DCS.map((c) => "D" + c + "N"), DCS.map((c) => "D" + c + "I"));
   const BAR_MODES = ["am", "nfm", "wfm", "usb", "lsb", "cw"];
+  // onair-server sends no bar state: the lit button follows the server's demodulator. It takes CW as USB and WFM as "auto",
+  // so the button last pressed decides between them; "auto" in FM broadcast (family 7) is wide FM.
+  function barModeFor(demod, family, pressed) {
+    if (demod === "auto") return pressed === "wfm" || family === 7 ? "wfm" : "";
+    if (demod === "usb" && pressed === "cw") return "cw";
+    return demod || "";
+  }
   function barMessage(action, value) {
     if (action === "mode") return BAR_MODES.indexOf(value) >= 0 ? { type: "tune", mode: value } : null;
     if (action === "bandwidth") return isFinite(value) && value >= 50 && value <= 400000 ? { type: "bandwidth", hz: Math.round(value) } : null;
@@ -373,6 +382,6 @@
   // the errors after which the server no longer sends this page any audio
   function endsListening(code) { return code === "private" || code === "audio"; }
 
-  return { recoverRevoked, endsListening, barMessage, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions,
+  return { recoverRevoked, endsListening, barMessage, barModeFor, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions, canTune,
            zoomStep, zoomCentre, zoomAbout, zoomFollow, ZOOM_MAX, buildOptions, optionValue, maskToggle };
 });

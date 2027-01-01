@@ -34,7 +34,7 @@
     const s = await api("session");
     S.session = s; S.csrf = s.csrf || "";
     S.info = await api("info");
-    S.perms = { role: s.role, owner: s.role === "owner", control: s.role === "owner" || s.role === "remote" || (s.role === "viewer" && S.info.publicTune) };
+    S.perms = L.permissions({ role: s.role, owner: s.role === "owner", control: s.role === "owner" || s.role === "remote" || (s.role === "viewer" && S.info.publicTune) });
     $("srvname").textContent = S.info.name || "OnAir";
     document.title = (S.info.name || "OnAir") + " - OnAir SDR";
     $("loginbtn").textContent = s.loggedIn ? "Log out" : s.role === "owner" ? "Owner (LAN)" : "Log in";
@@ -42,8 +42,8 @@
     $("settingsbtn").hidden = !S.perms.owner;
     $("recbtn").hidden = !S.perms.owner;
     $("recCard").hidden = !S.perms.owner;
-    const ro = !S.perms.control;
-    for (const id of ["modebtn", "startbtn", "gain", "autogain", "demod", "rate", "bw", "dev", "autostart"]) $(id).disabled = ro;
+    for (const id of ["modebtn", "demod"]) $(id).disabled = !S.perms.control;
+    for (const id of ["startbtn", "gain", "rate", "bw"]) $(id).disabled = !L.canTune(S.perms.role);
     for (const id of ["dev", "autostart"]) $(id).disabled = !S.perms.owner;   // the radio and its autostart are the owner's
     if (s.role === "none") showLogin(s.needs);
     else if (s.role === "owner" && !S.info.hasPassword && s.implicit && !sessionStorage.getItem("onair.setupLater")) showSetup();
@@ -58,7 +58,7 @@
       const pw = el("input"); pw.type = "password"; pw.placeholder = "Password"; pw.autocomplete = "current-password";
       const btn = el("button", "p", "Log in");
       const err = el("div", "err");
-      const go = async () => { try { btn.disabled = true; await api("login", { password: pw.value }); closeModal(); await loadSession(); connect(); toast("Logged in"); } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; } };
+      const go = async () => { try { btn.disabled = true; await api("login", { password: pw.value }); closeModal(); await loadSession(); await loadData(); connect(); toast("Logged in"); } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; } };
       btn.onclick = go; pw.onkeydown = (ev) => { if (ev.key === "Enter") go(); };
       box.append(pw, btn, err);
       setTimeout(() => pw.focus(), 50);
@@ -120,9 +120,12 @@
       const o = el("option"); o.value = k; o.textContent = k < 1 ? Math.round(k * 1000) + " Hz" : k + " kHz"; sel.appendChild(o);
     }
   }
+  function lightBar(mode) { for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.classList.toggle("on", b.dataset.mode === mode); }
+  function lightFromStatus() { const s = S.status; if (s && s.server) lightBar(L.barModeFor(s.server.demod || "auto", s.family, S.barPick)); }
   function syncBar(s) {
+    for (const id of ["bwsel", "sq", "tone", "agc"]) $(id).disabled = false;   // only a server that reports these values can set them
     if (S.spec) S.spec.setPassband(+s.low_hz, +s.high_hz);
-    for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.classList.toggle("on", b.dataset.mode === s.mode);
+    lightBar(s.mode);
     if (s.mode !== S.barMode) {
       S.barMode = s.mode; fillBw(s.mode);
       if (isFinite(s.high_hz) && isFinite(s.low_hz)) {
@@ -152,8 +155,9 @@
   // ---- status
   function onStatus(s) {
     S.status = s;
+    S.recording = !!s.recording; showRec();   // started elsewhere, before a reload, or ended by itself
     const row = s.row;
-    setState(s.running ? "ok" : s.wanted ? "wait" : "", s.running ? "receiving" + (s.device ? " - " + s.device : "") : s.wanted ? "waiting for the radio" : "stopped");
+    setState(s.running && !s.radioLost ? "ok" : s.running || s.wanted ? "wait" : "", s.running && s.radioLost ? "radio disconnected" : s.running ? "receiving" + (s.device ? " - " + s.device : "") : s.wanted ? "waiting for the radio" : "stopped");
     $("startbtn").textContent = s.running || s.wanted ? "Stop" : "Start";
     $("startbtn").className = s.running || s.wanted ? "" : "p";
     if (S.spec && isFinite(s.captureCentreHz)) S.spec.setCapture(s.captureCentreHz, s.captureRateHz);
@@ -164,7 +168,9 @@
     $("modename").textContent = row ? row.name + (row.sub ? "" : "") : (s.mode || "Mode");
     if (!S.focus("gain")) $("gain").value = Math.round(s.gainDb);
     if (!S.focus("rate")) $("rate").value = s.sampleRateHz ? +(s.sampleRateHz / 1e6).toFixed(3) : 0;
+    if (!S.focus("bw")) $("bw").value = s.captureBwHz ? +(s.captureBwHz / 1e6).toFixed(3) : 0;
     if (s.server) { if (!S.focus("demod")) $("demod").value = s.server.demod || "auto"; $("autostart").checked = !!s.server.autostart; }
+    lightFromStatus();
     if (s.error) $("ctlerr").textContent = s.error; else $("ctlerr").textContent = "";
     const t = [];
     if (s.running) t.push((s.sampleRateHz / 1e6).toFixed(3) + " Msps", "load " + s.loadPct + " %", "dropped " + s.droppedSamples);
@@ -251,14 +257,14 @@
 
   // ---- tuning
   async function tune(hz, live) {
-    if (!S.perms.control || !isFinite(hz)) return;
+    if (!L.canTune(S.perms.role) || !isFinite(hz)) return;
     hz = Math.round(hz);
     S.tuneHz = hz; $("freq").textContent = L.formatMhz(hz); S.spec.setTune(hz);
     if (live) { send({ type: "tune", hz }); return; }
     try { await api("frequency", { hz }); } catch (e) { toast(e.message, true); }
   }
   $("freqbox").onclick = () => {
-    if (!S.perms.control) return;
+    if (!L.canTune(S.perms.role)) return;
     const inp = el("input"); inp.value = L.formatMhz(S.tuneHz); inp.style.width = "160px"; inp.inputMode = "decimal";
     const box = $("freqbox"); const old = $("freq");
     S.editingFreq = true;
@@ -285,6 +291,10 @@
     S.modes = await api("modes");
     S.schemas = await api("schema");
     try { const o = await api("options"); S.options = o.schemas || {}; } catch (e) { S.options = {}; }
+  }
+  // what a role may read: at the start, or after logging in
+  async function loadData() {
+    try { await loadModes(); await loadDevices(); } catch (e) { toast(e.message, true); }
   }
   function showModes() {
     if (!S.modes) return;
@@ -327,9 +337,8 @@
     } catch (e) { toast(e.message, true); }
   };
   $("gain").onchange = () => api("gain", { db: Number($("gain").value) }).catch(e => toast(e.message, true));
-  $("autogain").onchange = () => toast($("autogain").checked ? "Automatic gain is set in the desktop app; the server keeps a fixed gain" : "Fixed gain");
   $("demod").onchange = () => api("demod", { demod: $("demod").value }).catch(e => toast(e.message, true));
-  for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => barSend("mode", b.dataset.mode);
+  for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => { S.barPick = b.dataset.mode; barSend("mode", b.dataset.mode); lightFromStatus(); };
   $("bwsel").onchange = () => barSend("bandwidth", +$("bwsel").value * 1000);
   $("sq").oninput = () => barSend("squelch", +$("sq").value);
   for (const n of L.TONES) $("tone").appendChild(new Option(n, n));
@@ -398,6 +407,9 @@
       if (S.recording) { await api("record/stop", {}); S.recording = false; toast("Recording stopped"); }
       else { await api("record/start", { kind: "iq" }); S.recording = true; toast("Recording IQ on the server"); }
     } catch (e) { toast(e.message, true); }
+    showRec();
+  }
+  function showRec() {
     $("recbtn").className = $("recbtn2").className = S.recording ? "on" : "";
     $("recinfo").textContent = S.recording ? "recording on the server" : "";
   }
@@ -526,7 +538,7 @@
     S.panel = new window.PanelView($("panel"));
     try { await loadSession(); } catch (e) { setState("", "server unreachable"); setTimeout(main, 3000); return; }
     if (S.session.role !== "none") {
-      try { await loadModes(); await loadDevices(); } catch (e) { toast(e.message, true); }
+      await loadData();
       connect();
     }
   }

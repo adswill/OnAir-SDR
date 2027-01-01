@@ -90,7 +90,7 @@ Three kinds of people:
 | who | how they are recognised | may |
 |---|---|---|
 | **Owner** | logged in with the password (a cookie), or on this computer, or (Settings > Access > "Your own network needs no password", on by default) on the private network and not behind the relay or a proxy | everything: tune, modes, gain, start / stop, record, settings, transmit (the server has no transmitter yet: the API answers "not supported") |
-| **Visitor** | Settings > Access > "Public: anyone may watch" is on and they opened the page without a login | watch (status, spectrum, panel, audio); with "Public may tune" also tune and change the mode, but only into the modes the host's web policy allows (the web-safe list: analog audio, ADS-B, AIS, APRS, ACARS / VDL2, FT8 / FT4 / WSPR, SSTV, fax, satellite images; digital voice and pagers only after the legal notice, as in 3.8). Never settings, recording, transmit, or a private mode's data |
+| **Visitor** | Settings > Access > "Public: anyone may watch" is on and they opened the page without a login | watch (status, spectrum, panel, audio); with "Public may tune" also change the mode and the demodulator (never the frequency, gain, rate, bandwidth, start or stop), the mode only into the modes the host's web policy allows (the web-safe list: analog audio, ADS-B, AIS, APRS, ACARS / VDL2, FT8 / FT4 / WSPR, SSTV, fax, satellite images; digital voice and pagers only after the legal notice, as in 3.8). Never settings, recording, transmit, or a private mode's data |
 | nobody | the rest | the login form |
 
 How it is built (server/app/webapp_auth.cpp, checked by tests/server/test_webapp.cpp):
@@ -234,7 +234,7 @@ Everything the page does is HTTP under `/app/v1/` (JSON, POST bodies are flat ob
 | `POST setup {password}` | the first password (an owner by address only); `POST password {old, password}` changes it |
 | `GET modes` | the mode list as the desktop shows it (groups, rows, which have a panel); `GET schema` all panel schemas |
 | `GET status`, `GET devices`, `GET panel`, `GET telemetry` | the receiver; `panel` is the schema-driven report |
-| `POST start {device?}`, `stop`, `mode {family, sub} or {id}`, `frequency {hz}`, `gain {db}`, `samplerate {hz}`, `bandwidth {hz}`, `demod {demod}`, `autostart {on}` | control (owner, or visitors when allowed) |
+| `POST start {device?}`, `stop`, `mode {family, sub} or {id}`, `frequency {hz}`, `gain {db}`, `samplerate {hz}`, `bandwidth {hz}`, `demod {demod}`, `autostart {on}` | control (owner or remote; with "Public may tune" visitors may use `mode` and `demod` only) |
 | `POST record/start {kind:"iq"}`, `record/stop`, `tx/start`, `tx/stop` | owner |
 | `GET settings`, `POST settings {key: value, ...}`, `GET viewers` | owner |
 | `GET options`, `POST option {name, value}` | the mode options: every standard's option schema and the values set; setting one is the owner's (403 otherwise; 400 for a bad name or value) |

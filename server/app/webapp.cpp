@@ -30,7 +30,7 @@ const std::vector<SettingDef>& settingDefs() {
         // Access
         {"app_lan", "Access", "Your own network needs no password", "Computers on your private network (192.168.x.x, 10.x.x.x) are owners without logging in. Turn it off when other people share your network.", "bool", "1", false},
         {"app_public", "Access", "Public: anyone may watch", "People on the internet can open the page without a password and watch (read-only). Needs the relay or a forwarded port to be reachable.", "bool", "0", false},
-        {"app_public_tune", "Access", "Public may tune", "Visitors may also change the frequency and the mode. Never transmit, settings or recordings; private modes stay hidden.", "bool", "0", false},
+        {"app_public_tune", "Access", "Public may tune", "Visitors may also change the mode and the demodulator. Never the frequency or gain, start and stop, transmit, settings or recordings; private modes stay hidden.", "bool", "0", false},
         {"app_public_max", "Access", "Visitors at once", "More visitors than this see 'busy'. Each costs some CPU and bandwidth (see the figures in docs/WEB-3.9.md).", "int", "20", false},
         {"app_session_hours", "Access", "Stay logged in for (hours)", "How long a login lasts on one browser. 168 is one week.", "int", "168", false},
         // Server
@@ -175,6 +175,8 @@ std::string WebApp::statusJson() {
     host_.captureInfo(c, rt);
     s += ",\"captureCentreHz\":" + dect2::jsonNum(c) + ",\"captureRateHz\":" + dect2::jsonNum(rt);
     s += ",\"audioSource\":" + jsonStr(host_.audioSource()) + ",\"options\":" + host_.optionValuesJson();
+    // whether an IQ recording runs, so any page can stop it; no path, visitors read the status too
+    s += std::string(",\"recording\":") + (host_.recordingJson().rfind("{\"recording\":true", 0) == 0 ? "true" : "false");
     s += ",\"app\":{\"viewers\":" + std::to_string(viewers_.load()) + ",\"connections\":" + std::to_string(conns_.load()) + "}";
     s += '}';
     return s;

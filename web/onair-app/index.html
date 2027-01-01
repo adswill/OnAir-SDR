@@ -44,10 +44,10 @@
     </div>
     <div id="demodbar" class="demodbar" role="toolbar" aria-label="Listening">
       <div class="modes"><button data-mode="am">AM</button><button data-mode="nfm">NFM</button><button data-mode="wfm">WFM</button><button data-mode="usb">USB</button><button data-mode="lsb">LSB</button><button data-mode="cw">CW</button></div>
-      <label>Bandwidth <select id="bwsel" aria-label="Bandwidth"></select></label>
-      <label>Squelch <input id="sq" type="range" min="-150" max="0" step="1" value="-150" aria-label="Squelch" title="Mutes weak signals; all the way left is off"></label>
-      <label>Tone <select id="tone" aria-label="Tone" title="The CTCSS tone (Hz) or DCS code (D...) that opens the squelch (NFM)"><option value="">Off</option></select></label>
-      <label><input type="checkbox" id="agc" checked> AGC</label>
+      <label title="Not available on this server">Bandwidth <select id="bwsel" aria-label="Bandwidth" disabled></select></label>
+      <label title="Not available on this server">Squelch <input id="sq" disabled type="range" min="-150" max="0" step="1" value="-150" aria-label="Squelch" title="Mutes weak signals; all the way left is off. Not available on this server"></label>
+      <label title="Not available on this server">Tone <select id="tone" disabled aria-label="Tone" title="The CTCSS tone (Hz) or DCS code (D...) that opens the squelch (NFM). Not available on this server"><option value="">Off</option></select></label>
+      <label title="Not available on this server"><input type="checkbox" id="agc" disabled> AGC</label>
     </div>
     <div id="quick" class="quick"></div>
   </section>
@@ -68,7 +68,7 @@
       <div class="row">
         <label>Radio<select id="dev"></select></label>
         <label>Gain (dB)<input id="gain" type="number" step="1"></label>
-        <label><input type="checkbox" id="autogain"> Automatic gain</label>
+        <label title="Automatic gain is set in the desktop app; the server keeps a fixed gain"><input type="checkbox" id="autogain" disabled> Automatic gain</label>
       </div>
       <div class="row">
         <label>Listen as<select id="demod"><option value="auto">Automatic</option><option value="nfm">Narrow FM</option><option value="am">AM</option><option value="usb">USB</option><option value="lsb">LSB</option></select></label>
