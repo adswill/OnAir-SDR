@@ -336,7 +336,6 @@
     } catch (e) { toast(e.message, true); }
   };
   $("gain").onchange = () => api("gain", { db: Number($("gain").value) }).catch(e => toast(e.message, true));
-  $("autogain").onchange = () => toast($("autogain").checked ? "Automatic gain is set in the desktop app; the server keeps a fixed gain" : "Fixed gain");
   $("demod").onchange = () => api("demod", { demod: $("demod").value }).catch(e => toast(e.message, true));
   for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => { S.barPick = b.dataset.mode; barSend("mode", b.dataset.mode); lightFromStatus(); };
   $("bwsel").onchange = () => barSend("bandwidth", +$("bwsel").value * 1000);
