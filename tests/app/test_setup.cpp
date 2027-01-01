@@ -249,6 +249,13 @@ int main() {
         CHECK(fmNone > 0 && fmMhzOf("EU") == fmMhzOf("LT"), "an unknown country takes a sane FM start (%.2f)", fmNone);
     }
 
+    {   // units and the station position when setup runs again
+        CHECK(writeUnits(false, 0, 0, false), "the first setup writes the units");
+        CHECK(!writeUnits(true, 1, 1, false), "running setup again keeps the units chosen in Settings");
+        CHECK(writeUnits(true, 2, 1, false) && writeUnits(true, 0, 0, true), "a changed choice or a picked preset writes them");
+        CHECK(!positionMoved(54.69, 25.28, 54.69, 25.28) && positionMoved(54.69, 25.28, 25.20, 55.27), "a station position set since is seen");
+    }
+
     if (failures) { std::printf("%d failures\n", failures); return 1; }
     std::printf("setup tests ok\n");
     return 0;

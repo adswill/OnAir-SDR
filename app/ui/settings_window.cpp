@@ -408,6 +408,7 @@ void audioDeviceRow() {
 void customRow(App& a, const Info& i) {
     const std::string k = i.key;
     if (k == "uiLang") languageButton(a);
+    else if (k == "regionPreset") regionPresetSetting(a);
     else if (k == "setupRun") { if (ImGui::Button(tr("Run setup again..."))) setupWizardOpen(a); }
     else if (k == "pluginsLink") { if (ImGui::Button(tr("Open Plug-ins..."))) a.pluginsOpen = true; }
     else if (k == "badgesLink") { if (ImGui::Button(tr("Open Badges..."))) badgesui::windowOpen() = true; }

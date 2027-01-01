@@ -1747,6 +1747,7 @@ void fmRadioPanel(App& a);
 void fmTune(App& a, double mhz);
 // wizard.cpp
 void setupWizardOpen(App& a);                        // wizard.cpp: (re)start the setup wizard
+void regionPresetSetting(App& a);                    // wizard.cpp: Settings > Region preset (pick one and it applies)
 bool regionPresetRow(const std::string& current, std::string& picked);   // wizard.cpp: the buttons of the regional presets, wrapped; true on a click (id in picked)
 void setupWizard(App& a, ImVec2 disp);               // wizard.cpp: the window, each frame
 void selectModeById(App& a, const std::string& id);  // wizard.cpp: "fm", "tv" (the region's TV standard), a protocol entry or a mode id; restarts a running receiver

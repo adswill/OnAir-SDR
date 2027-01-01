@@ -324,6 +324,13 @@ inline bool useImperial(int choice, const Derived& d) {
     return regionDefaults(d).imperial;
 }
 
+// Does setup write the aircraft units? Yes for a region preset picked in Settings, when no units are stored yet, and when the
+// choice on the location screen changed. Running setup again must not undo what was chosen in Settings > Units since.
+inline bool writeUnits(bool haveStored, int choice, int lastChoice, bool pickedPreset) { return pickedPreset || !haveStored || choice != lastChoice; }
+
+// Was the station position changed since setup wrote it (degrees)?
+inline bool positionMoved(double lat, double lon, double stationLat, double stationLon) { return std::fabs(lat - stationLat) > 0.01 || std::fabs(lon - stationLon) > 0.01; }
+
 // ---- interests ----
 enum Interest { IntFm, IntTv, IntAircraft, IntShips, IntHam, IntSats, IntWeather, IntVoice, IntEverything, IntCount };
 struct StarterPreset { const char* name; const char* mode; double mhz; };   // mhz 0: the region's FM frequency
