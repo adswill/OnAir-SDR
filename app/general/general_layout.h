@@ -204,6 +204,27 @@ inline AutoPick autoPick(const std::string& service, double hz, double bandWidth
     return {};
 }
 
+// When Auto picks. It looks when the frequency has moved and picks for a new band only; a held look (a recalled memory or the saved state) and a
+// look shortly after a remote program chose the demodulator just note the band, so that choice stays.
+struct AutoGate {
+    double lastHz = -1, holdUntil = -1;
+    bool hold = false;
+    std::string band;
+    void reset() { *this = AutoGate(); }
+    bool moved(double hz) {
+        if (!hold && lastHz >= 0 && std::fabs(hz - lastHz) < 1) return false;
+        lastHz = hz;
+        return true;
+    }
+    bool take(const std::string& id, double now) {   // true: apply the pick
+        const bool held = hold || now < holdUntil;
+        hold = false;
+        if (id == band) return false;
+        band = id;
+        return !held;
+    }
+};
+
 // The tuning steps of the General receiver. Saved in Hz, not as the place in this list, so a new step moves nobody's choice.
 inline constexpr double kSteps[] = {10, 100, 500, 1000, 2500, 5000, 6250, 25000.0 / 3, 9000, 10000, 12500, 15000, 25000, 50000, 100000, 200000};
 inline constexpr const char* kStepNames[] = {"10 Hz", "100 Hz", "500 Hz", "1 kHz", "2.5 kHz", "5 kHz", "6.25 kHz", "8.33 kHz", "9 kHz", "10 kHz", "12.5 kHz", "15 kHz", "25 kHz", "50 kHz", "100 kHz", "200 kHz"};

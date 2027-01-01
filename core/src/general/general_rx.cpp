@@ -1211,6 +1211,7 @@ void GeneralReceiver::setTransmissionRecording(bool on, const std::string& dir, 
     p_->wantIq.store(on && p_->txIq.load());
     if (on) { p_->txN = 0; p_->txKept = 0; }
 }
+bool GeneralReceiver::transmissionRecording() const { std::lock_guard<std::mutex> lk(p_->wavMu); return p_->txOn; }
 void GeneralReceiver::setListenHz(double hz) { p_->listenHz.store(std::isfinite(hz) ? hz : 0); }
 void GeneralReceiver::setTransmissionGate(double preRollSec, double hangSec, bool iq, bool csv) {
     std::lock_guard<std::mutex> lk(p_->wavMu);

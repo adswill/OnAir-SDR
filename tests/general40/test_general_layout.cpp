@@ -155,6 +155,24 @@ static void testDigits() {
     CHECK(applyMhz(5999000000LL, 10000000LL, 0.001, 6000) == 6000, "high limit");
 }
 
+// Auto picks for a new band, not over a recalled memory, a saved state or a remote program's choice
+static void testAutoGate() {
+    genlayout::AutoGate g;
+    CHECK(g.moved(100e6) && g.take("fm", 0), "a fresh start gets a pick");
+    CHECK(!g.moved(100e6), "not moved: no look");
+    g.hold = true;
+    CHECK(g.moved(145.5e6) && !g.take("ham", 0), "a recall into another band keeps its choice");
+    CHECK(g.moved(145.6e6) && !g.take("ham", 0), "and stays so inside that band");
+    CHECK(g.moved(120e6) && g.take("air", 0), "the next band gets a pick");
+    g.hold = true;
+    CHECK(g.moved(120e6) && !g.take("air", 0) && g.moved(100e6) && g.take("fm", 0), "a recall onto the same frequency does not swallow a later pick");
+    g.holdUntil = 12;
+    CHECK(g.moved(145.5e6) && !g.take("ham", 11), "a remote program: mode, then frequency");
+    CHECK(g.moved(120e6) && g.take("air", 13), "later moves pick again");
+    g.reset();
+    CHECK(g.moved(120e6) && g.take("air", 0), "the Auto box picks at once");
+}
+
 static void testAuto() {
     const AutoPick fm = autoPick(builtInService(98.4e6), 98.4e6, 0);
     CHECK(fm.ok && fm.demod == 1 && fm.widthHz == 180e3, "FM broadcast: WFM 180 kHz");
@@ -252,6 +270,7 @@ int main() {
     testDigits();
     testRit();
     testAuto();
+    testAutoGate();
     testZoom();
     std::printf("general_layout: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
