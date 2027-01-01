@@ -23,6 +23,11 @@
 #include <string>
 #include <thread>
 
+// the CQ modifiers of the slot modes: the labels and what goes into cqMod
+inline constexpr int kHamCqCount = 10;
+inline constexpr const char* kHamCqLabels[kHamCqCount] = {"CQ", "CQ DX", "CQ POTA", "CQ SOTA", "CQ WWFF", "CQ TEST", "CQ NA", "CQ EU", "CQ FD", "CQ RU"};
+inline constexpr const char* kHamCqIds[kHamCqCount] = {"", "DX", "POTA", "SOTA", "WWFF", "TEST", "NA", "EU", "FD", "RU"};
+
 struct HamStation {
     bool loaded = false;
     std::string country;                       // ISO code, prefs ham.country

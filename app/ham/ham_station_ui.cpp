@@ -463,11 +463,9 @@ void hamActivateTab(App& a) {
     if (ImGui::Button(tr("Stop"))) { s.act.prog = ham::Program::None; s.act.startUtc = 0; ch = true; }
     ImGui::SameLine(); ImGui::SetNextItemWidth(110 * gUi);
     {
-        static const char* kMods[] = {"CQ", "CQ DX", "CQ POTA", "CQ SOTA", "CQ WWFF", "CQ TEST"};
-        static const char* kIds[] = {"", "DX", "POTA", "SOTA", "WWFF", "TEST"};
         int cur = 0;
-        for (int i = 0; i < 6; i++) if (s.cqMod == kIds[i]) cur = i;
-        if (ImGui::Combo(tr("FT8 CQ"), &cur, kMods, 6)) { s.cqMod = kIds[cur]; ch = true; }
+        for (int i = 0; i < kHamCqCount; i++) if (s.cqMod == kHamCqIds[i]) cur = i;
+        if (ImGui::Combo(tr("FT8 CQ"), &cur, kHamCqLabels, kHamCqCount)) { s.cqMod = kHamCqIds[cur]; ch = true; }
     }
     if (ch) hamStationSave();
     if (s.act.active()) {

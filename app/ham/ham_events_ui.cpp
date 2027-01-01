@@ -6,6 +6,7 @@
 #include "dect2/common/incognito.h"
 #include "../ui/typography.h"
 #include "i18n/i18n.h"
+#include "dect2/common/exit_stop.h"
 #include <algorithm>
 #include "app.h"
 #include "ham/ham_events_ui.h"
@@ -50,8 +51,11 @@ void boSave() {
     std::filesystem::create_directories(boFile().parent_path(), ec);
     dect2::SaveStream o(boFile(), std::ios::binary | std::ios::trunc);
     o << gBo.st.serialize();
-    gBo.st.clearDirty();
+    o.close();
+    if (o) gBo.st.clearDirty();
 }
+// spots added since the last save are written when the program closes
+const dect2::exitstop::AtExit gBoSaveAtExit([] { if (gBo.st.dirty()) boSave(); });
 
 std::set<std::string> gNewDxccToday;   // countries heard today that were new (the digest)
 std::string gNewDay;

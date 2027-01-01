@@ -700,13 +700,11 @@ void hamPanel(App& a) {
             if (ImGui::Button(tr("Clear DX"))) { h.eng.halt(); h.override.clear(); h.dxGrid.clear(); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Ends the QSO without sending anything more (F4)"));
             {   // CQ DX / CQ POTA ...: the CQ the engine sends (4.0)
-                static const char* kMods[] = {"CQ", "CQ DX", "CQ POTA", "CQ SOTA", "CQ WWFF", "CQ TEST", "CQ NA", "CQ EU", "CQ FD", "CQ RU"};
-                static const char* kIds[] = {"", "DX", "POTA", "SOTA", "WWFF", "TEST", "NA", "EU", "FD", "RU"};
                 HamStation& st = hamStation();
                 int cur = 0;
-                for (int i = 0; i < 10; i++) if (st.cqMod == kIds[i]) cur = i;
+                for (int i = 0; i < kHamCqCount; i++) if (st.cqMod == kHamCqIds[i]) cur = i;
                 ImGui::SameLine(); ImGui::SetNextItemWidth(100 * gUi);
-                if (ImGui::Combo("##cqmod", &cur, kMods, 10)) { st.cqMod = kIds[cur]; hamStationSave(); }
+                if (ImGui::Combo("##cqmod", &cur, kHamCqLabels, kHamCqCount)) { st.cqMod = kHamCqIds[cur]; hamStationSave(); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("What your CQ says: CQ DX asks for distant stations only, CQ POTA for park hunters ..."));
                 // the WSJT-X contest exchanges: the sequence sends the exchange instead of grid and report
                 int ct = st.ftxContest;
