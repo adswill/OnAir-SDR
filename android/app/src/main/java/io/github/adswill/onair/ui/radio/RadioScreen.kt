@@ -446,7 +446,7 @@ private fun SettingRow(vm: ReceiverViewModel, kind: SourceKind, radio: RadioOpti
         }
         else -> {
             var text by remember(s.key, kind) { mutableStateOf(radio.value(s.key, s.def)) }
-            TextBox(text, { text = it; if (it.toDoubleOrNull() != null) vm.setRadioSetting(s.key, it) }, numeric = true, label = s.label + if (s.unit.isNotEmpty()) " (" + s.unit + ")" else "")
+            TextBox(text, { text = it; val v = it.replace(',', '.'); if (v.toDoubleOrNull() != null) vm.setRadioSetting(s.key, v) }   /* comma keyboards */, numeric = true, label = s.label + if (s.unit.isNotEmpty()) " (" + s.unit + ")" else "")
         }
     }
 }
