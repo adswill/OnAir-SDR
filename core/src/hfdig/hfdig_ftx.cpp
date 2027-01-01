@@ -723,6 +723,18 @@ private:
         }
     }
 
+    // one of them alone
+    cd tone(const std::vector<cf32>& y, int i, const std::vector<cd>& w, int nspsb, int c) const {
+        const cd* wc = w.data() + (size_t)(c * nspsb);
+        double re = 0, im = 0;
+        for (int n = std::max(0, -i), to = std::min(nspsb, (int)y.size() - i); n < to; n++) {
+            const double a = y[(size_t)(i + n)].real(), b = y[(size_t)(i + n)].imag();
+            re += a * wc[n].real() - b * wc[n].imag();
+            im += a * wc[n].imag() + b * wc[n].real();
+        }
+        return cd(re, im);
+    }
+
     void twiddles(double base, double dfr, int nspsb, double fsb, std::vector<cd>& w) const {
         w.resize((size_t)(L_.nt * nspsb));
         for (int c = 0; c < L_.nt; c++)
@@ -736,11 +748,10 @@ private:
         cd z[8];
         double m = 0;
         for (const auto& sy : L_.sync) {
+            if (j_.mode != kWspr) { m += std::norm(tone(y, tt + sy.first * nspsb, w, nspsb, sy.second)); continue; }   // only the tone that is expected counts
             symbol(y, tt + sy.first * nspsb, w, nspsb, z);
-            if (j_.mode == kWspr) {
-                const int on0 = sy.second, on1 = sy.second + 2, of0 = 1 - sy.second, of1 = 3 - sy.second;
-                m += std::norm(z[on0]) + std::norm(z[on1]) - std::norm(z[of0]) - std::norm(z[of1]);
-            } else m += std::norm(z[sy.second]);
+            const int on0 = sy.second, on1 = sy.second + 2, of0 = 1 - sy.second, of1 = 3 - sy.second;
+            m += std::norm(z[on0]) + std::norm(z[on1]) - std::norm(z[of0]) - std::norm(z[of1]);
         }
         return m;
     }

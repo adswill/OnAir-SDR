@@ -1,5 +1,6 @@
 // JS8 protocol: frame, CRC-12, (174,87) LDPC, tones and the message layer (see js8_proto.h).
 #include "dect2/js8/js8_proto.h"
+#include "../hfdig/hfdig_bp.h"
 #include "../hfdig/hfdig_ftx_int.h"
 #include <algorithm>
 #include <cmath>
@@ -74,35 +75,34 @@ void encode174(const uint8_t* bits87, uint8_t* cw174) {
 }
 
 int ldpcDecode(const float* llr, int iters, uint8_t* cw) {
-    float toc[kM][7], tov[kM][7];
-    for (int i = 0; i < kM; i++) for (int j = 0; j < kNmCount[i]; j++) { toc[i][j] = llr[kNm[i][j]]; tov[i][j] = 0; }
-    float zn[kN];
-    int best = kM;
-    for (int it = 0; it <= iters; it++) {
-        for (int n = 0; n < kN; n++) zn[n] = llr[n];
-        for (int i = 0; i < kM; i++) for (int j = 0; j < kNmCount[i]; j++) zn[kNm[i][j]] += tov[i][j];
-        for (int n = 0; n < kN; n++) cw[n] = zn[n] > 0;
-        int bad = 0;
-        for (int i = 0; i < kM; i++) {
-            int s = 0;
-            for (int j = 0; j < kNmCount[i]; j++) s += cw[kNm[i][j]];
-            bad += s & 1;
+    using bp::kBpDeg; using bp::kBpLanes;
+    struct Edges {
+        uint8_t n[kBpDeg * kBpLanes];   // the codeword bit of each edge (one row per edge, the checks side by side); kN: no edge here
+        float used[kBpDeg * kBpLanes];  // 1, or 0 where there is none
+    };
+    static const Edges E = [] {
+        Edges e{};
+        std::fill(std::begin(e.n), std::end(e.n), (uint8_t)kN);
+        for (int i = 0; i < kM; i++) for (int j = 0; j < kNmCount[i]; j++) { e.n[j * kBpLanes + i] = (uint8_t)kNm[i][j]; e.used[j * kBpLanes + i] = 1.f; }
+        return e;
+    }();
+    static_assert(kM <= kBpLanes, "one lane per check");
+    float msg[kBpDeg * kBpLanes] = {}, zg[kBpDeg * kBpLanes], z[kN + 1];
+    for (int it = 0;; it++) {
+        std::copy(llr, llr + kN, z);
+        z[kN] = 0;
+        for (int i = 0; i < kBpDeg * kBpLanes; i++) z[E.n[i]] += msg[i] * E.used[i];
+        z[kN] = 0;
+        for (int i = 0; i < kBpDeg * kBpLanes; i++) zg[i] = z[E.n[i]];
+        int odd[kBpLanes] = {}, bad = 0;
+        for (int k = 0; k < kBpDeg; k++) for (int m = 0; m < kBpLanes; m++) odd[m] ^= zg[k * kBpLanes + m] > 0;
+        for (int m = 0; m < kBpLanes; m++) bad += odd[m];
+        if (bad == 0 || it == iters) {
+            for (int n = 0; n < kN; n++) cw[n] = z[n] > 0;
+            return bad;
         }
-        best = bad;
-        if (bad == 0 || it == iters) break;
-        for (int i = 0; i < kM; i++) {
-            const int nb = kNmCount[i];
-            float t[7];
-            for (int j = 0; j < nb; j++) { toc[i][j] = zn[kNm[i][j]] - tov[i][j]; t[j] = std::tanh(-toc[i][j] / 2); }
-            for (int j = 0; j < nb; j++) {
-                float p = 1;
-                for (int k = 0; k < nb; k++) if (k != j) p *= t[k];
-                p = std::max(-0.999999f, std::min(0.999999f, p));
-                tov[i][j] = -2 * std::atanh(p);
-            }
-        }
+        bp::bpChecks(zg, E.used, msg);
     }
-    return best;
 }
 
 // ---------------------------------------------------------------- waveform

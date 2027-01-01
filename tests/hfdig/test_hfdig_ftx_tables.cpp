@@ -6,6 +6,11 @@
 // JTEncode's WSPR sync vector), the generator against the parity checks, CRC and LDPC, lookup3's published test values, and the
 // 77-bit and WSPR messages packed and unpacked.
 #include "../../core/src/hfdig/hfdig_ftx_int.h"
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <vector>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -32,6 +37,32 @@ static const char* kRvec = "0100101001011110100010011011010010110000100010100111
 static const char* kSyncRows[9] = {"110000001000111000", "100101111000000010", "010100000010110011", "010001101000011010",
                                    "101010010010110001", "101010001000001001", "001110110011010001", "110000010100110000",
                                    "000110101100011000"};
+
+// The sum-product decoder as it is written in books, slow and in double: what ldpcDecode() is measured against
+static bool textbookDecodes(const float* llr, const uint8_t* word) {
+    static double c2v[kM][7];
+    for (auto& r : c2v) for (double& v : r) v = 0;
+    double z[kN];
+    for (int it = 0;; it++) {
+        for (int n = 0; n < kN; n++) z[n] = llr[n];
+        for (int m = 0; m < kM; m++) for (int k = 0; k < kLdpcNumRows[m]; k++) z[kLdpcNm[m][k] - 1] += c2v[m][k];
+        int bad = 0;
+        for (int m = 0; m < kM; m++) { int x = 0; for (int k = 0; k < kLdpcNumRows[m]; k++) x ^= z[kLdpcNm[m][k] - 1] > 0; bad += x; }
+        if (!bad) break;
+        if (it == 40 || (it == 10 && bad >= 33)) return false;
+        for (int m = 0; m < kM; m++) {
+            double t[7];
+            for (int k = 0; k < kLdpcNumRows[m]; k++) t[k] = std::tanh(-0.5 * std::max(-15.0, std::min(15.0, z[kLdpcNm[m][k] - 1] - c2v[m][k])));
+            for (int k = 0; k < kLdpcNumRows[m]; k++) {
+                double p = 1;
+                for (int i = 0; i < kLdpcNumRows[m]; i++) if (i != k) p *= t[i];
+                c2v[m][k] = -2 * std::atanh(std::max(-0.999999, std::min(0.999999, p)));
+            }
+        }
+    }
+    for (int n = 0; n < kN; n++) if ((z[n] > 0) != (word[n] != 0)) return false;
+    return true;
+}
 
 int main() {
     // LDPC generator rows against WSJT-X's (first and last 6 of the 23 hex characters)
@@ -89,6 +120,30 @@ int main() {
     }
     printf("LDPC at Eb/N0 3 dB: %d of 50 decoded\n", okLdpc);
     CHECK(okLdpc >= 45, "LDPC decoded only %d of 50 at 3 dB", okLdpc);
+    {   // near the limit, where one rounding more or less decides: the words the textbook sum-product (library tanh / atanh in double) decodes, and the time
+        std::vector<std::array<float, kN>> soft(400);
+        std::vector<std::array<uint8_t, kN>> word(soft.size());
+        int book = 0, ours = 0;
+        for (size_t t = 0; t < soft.size(); t++) {
+            uint8_t m[77];
+            for (auto& b : m) b = rnd() & 1;
+            encode174(m, word[t].data());
+            const double sg = 0.84;
+            for (int i = 0; i < kN; i++) {
+                double g = 0;
+                for (int k = 0; k < 12; k++) g += (rnd() & 0xFFFF) / 65536.0;
+                soft[t][(size_t)i] = (float)(2 * ((word[t][(size_t)i] ? 1.0 : -1.0) + sg * (g - 6.0)) / (sg * sg));
+            }
+            book += textbookDecodes(soft[t].data(), word[t].data());
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        std::array<uint8_t, kN> out;
+        for (size_t t = 0; t < soft.size(); t++) ours += ldpcDecode(soft[t].data(), 40, out.data()) == 0 && out == word[t];
+        const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / (double)soft.size();
+        printf("LDPC near the limit: %d of %zu decoded, the textbook %d; %.1f us a word\n", ours, soft.size(), book, us);
+        CHECK(book > 100 && book < 350, "the textbook decodes %d: not near the limit", book);
+        CHECK(std::abs(ours - book) <= 4, "decoded %d, the textbook %d", ours, book);
+    }
     // lookup3 hashlittle(): published values
     CHECK(nhash("", 0, 0) == 0xdeadbeefu, "lookup3 empty %08x", nhash("", 0, 0));
     CHECK(nhash("Four score and seven years ago", 30, 0) == 0x17770551u, "lookup3 %08x", nhash("Four score and seven years ago", 30, 0));

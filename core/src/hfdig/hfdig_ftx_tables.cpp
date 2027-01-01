@@ -3,6 +3,7 @@
 // checked against WSJT-X (genft8.f90, genft4.f90, ldpc_174_91_c_generator.f90); tests/test_hfdig_ftx_tables.cpp pins them to the
 // values quoted from WSJT-X. The WSPR sync vector is WSJT-X's wsprd.c / wsprsim_utils.c, checked against JTEncode.
 #include "hfdig_ftx_int.h"
+#include "hfdig_bp.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -171,70 +172,42 @@ static int parityErrors(const uint8_t* cw) {
     return bad;
 }
 
-// Belief propagation (sum-product). Check-node products by prefix / suffix products (linear in the check degree), tanh / atanh from
-// expf / logf, the edge tables in zero-based form: about 8x faster than the textbook loops, the same results to float rounding.
-static inline float fastTanh(float x) {   // x already clamped to +-15
-    const float e = std::exp(2.f * x);
-    return (e - 1.f) / (e + 1.f);
-}
-static inline float fastAtanh(float p) { return 0.5f * std::log((1.f + p) / (1.f - p)); }
-
+// Belief propagation (sum-product), all checks side by side (hfdig_bp.h)
+using namespace bp;
 static const int kBpAbortIt = std::getenv("HFDIG_FTX_BPABIT") ? std::atoi(std::getenv("HFDIG_FTX_BPABIT")) : 10;
 static const int kBpAbortErr = std::getenv("HFDIG_FTX_BPABERR") ? std::atoi(std::getenv("HFDIG_FTX_BPABERR")) : 33;
 
 int ldpcDecode(const float* llr, int iters, uint8_t* cw) {
     struct Edges {
-        uint8_t deg[kM];
-        uint8_t n[kM][7];     // variable node of each edge of a check
-        uint8_t j[kM][7];     // which of the 3 slots of that variable the check is
+        uint8_t n[kBpDeg * kBpLanes];   // the codeword bit of each edge; kN: no edge here
+        float used[kBpDeg * kBpLanes];  // 1, or 0 where there is none
+        uint16_t at[3][kN];             // the three edges of each codeword bit
     };
     static const Edges E = [] {
         Edges e{};
-        for (int m = 0; m < kM; m++) {
-            e.deg[m] = (uint8_t)kLdpcNumRows[m];
+        std::fill(std::begin(e.n), std::end(e.n), (uint8_t)kN);
+        for (int m = 0; m < kM; m++)
             for (int k = 0; k < kLdpcNumRows[m]; k++) {
-                const int n = kLdpcNm[m][k] - 1;
-                e.n[m][k] = (uint8_t)n;
-                for (int j = 0; j < 3; j++) if (kLdpcMn[n][j] - 1 == m) e.j[m][k] = (uint8_t)j;
+                const int n = kLdpcNm[m][k] - 1, i = k * kBpLanes + m;
+                e.n[i] = (uint8_t)n; e.used[i] = 1.f;
+                for (int j = 0; j < 3; j++) if (kLdpcMn[n][j] - 1 == m) e.at[j][n] = (uint16_t)i;
             }
-        }
         return e;
     }();
-    float tov[kN][3];
-    float z[kN];
-    for (auto& r : tov) r[0] = r[1] = r[2] = 0;
+    float msg[kBpDeg * kBpLanes] = {}, zg[kBpDeg * kBpLanes], z[kN + 1];
+    z[kN] = 0;
     int best = kM + 1;
-    uint8_t cur[kN];
     for (int it = 0; it <= iters; it++) {
-        for (int n = 0; n < kN; n++) {
-            z[n] = llr[n] + tov[n][0] + tov[n][1] + tov[n][2];
-            cur[n] = z[n] > 0 ? 1 : 0;
-        }
+        for (int n = 0; n < kN; n++) z[n] = llr[n] + msg[E.at[0][n]] + msg[E.at[1][n]] + msg[E.at[2][n]];
+        for (int i = 0; i < kBpDeg * kBpLanes; i++) zg[i] = z[E.n[i]];
+        int odd[kBpLanes] = {};
+        for (int k = 0; k < kBpDeg; k++) for (int m = 0; m < kBpLanes; m++) odd[m] ^= zg[k * kBpLanes + m] > 0;
         int e = 0;
-        for (int m = 0; m < kM; m++) {
-            int sx = 0;
-            for (int k = 0; k < E.deg[m]; k++) sx ^= cur[E.n[m][k]];
-            e += sx;
-        }
-        if (e < best) { best = e; std::memcpy(cw, cur, kN); }
+        for (int m = 0; m < kBpLanes; m++) e += odd[m];
+        if (e < best) { best = e; for (int n = 0; n < kN; n++) cw[n] = z[n] > 0 ? 1 : 0; }
         if (e == 0 || it == iters) break;
         if (it == kBpAbortIt && e >= kBpAbortErr) break;   // a pure noise candidate stays near 40 unsatisfied checks
-        for (int m = 0; m < kM; m++) {
-            const int d = E.deg[m];
-            float t[7], pre[8], suf[8];
-            for (int k = 0; k < d; k++) {
-                const int n = E.n[m][k];
-                const float s = z[n] - tov[n][E.j[m][k]];   // the message of this edge left out
-                t[k] = fastTanh(-0.5f * std::max(-15.f, std::min(15.f, s)));
-            }
-            pre[0] = 1; suf[d] = 1;
-            for (int k = 0; k < d; k++) pre[k + 1] = pre[k] * t[k];
-            for (int k = d - 1; k >= 0; k--) suf[k] = suf[k + 1] * t[k];
-            for (int k = 0; k < d; k++) {
-                const float p = std::max(-0.999999f, std::min(0.999999f, pre[k] * suf[k + 1]));
-                tov[E.n[m][k]][E.j[m][k]] = -2.f * fastAtanh(p);
-            }
-        }
+        bpChecks(zg, E.used, msg);
     }
     return best;
 }
@@ -269,8 +242,12 @@ bool osdDecode(const float* llr, int nPair, uint8_t* cw, OsdStats* st) {
         for (int r = np; r < kK; r++) if (bit(g[r], c)) { row = r; break; }
         if (row < 0) continue;
         std::swap(g[row], g[np]);
-        for (int r = 0; r < kK; r++)
-            if (r != np && bit(g[r], c)) for (int w = 0; w < 3; w++) g[r].w[w] ^= g[np].w[w];
+        const W pr = g[np];
+        for (int r = 0; r < kK; r++) {   // added by a mask: half the rows have the bit, at random, and a branch would be guessed wrong as often
+            const uint64_t has = 0 - ((g[r].w[c / 64] >> (c % 64)) & 1);
+            for (int w = 0; w < 3; w++) g[r].w[w] ^= has & pr.w[w];
+        }
+        g[np] = pr;
         piv[np++] = c;
     }
     if (np < kK) return false;
@@ -279,18 +256,33 @@ bool osdDecode(const float* llr, int nPair, uint8_t* cw, OsdStats* st) {
     // order 0: the codeword of the hard decisions on the MRB
     W c0{{0, 0, 0}};
     for (int p = 0; p < kK; p++) if (bit(hard, piv[p])) for (int w = 0; w < 3; w++) c0.w[w] ^= g[p].w[w];
-    auto dist = [&](const W& c) {
+    // the reliabilities of six bits added up, for each of their 64 patterns: a distance is then 30 table values instead of some 60 single bits
+    double sum6[3][11][64];
+    for (int w = 0; w < 3; w++)
+        for (int q = 0; q < 11; q++) {
+            double* t = sum6[w][q];
+            t[0] = 0;
+            for (int b = 0; b < 6; b++) {
+                const int i = w * 64 + q * 6 + b;
+                const double v = q * 6 + b < 64 && i < kN ? std::fabs(llr[i]) : 0.0;
+                for (int k = 0; k < 1 << b; k++) t[k + (1 << b)] = t[k] + v;
+            }
+        }
+    auto dist = [&](const W& c, double stop) {   // the sum only grows: at `stop` the word is out, whatever the rest adds
         double d = 0;
         for (int w = 0; w < 3; w++) {
-            uint64_t x = c.w[w] ^ hard.w[w];
-            while (x) { const int b = __builtin_ctzll(x); d += std::fabs(llr[w * 64 + b]); x &= x - 1; }
+            const uint64_t x = c.w[w] ^ hard.w[w];
+            double d0 = 0, d1 = 0;   // two sums at once: one addition need not wait for the other
+            for (int q = 0; q < 10; q += 2) { d0 += sum6[w][q][(x >> (6 * q)) & 63]; d1 += sum6[w][q + 1][(x >> (6 * q + 6)) & 63]; }
+            d += d0 + d1 + sum6[w][10][x >> 60];
+            if (d >= stop) return d;
         }
         return d;
     };
     W best = c0;
-    double dBest = dist(c0), d2 = 1e30;
+    double dBest = dist(c0, 1e30), d2 = 1e30;
     auto consider = [&](const W& c) {
-        const double d = dist(c);
+        const double d = dist(c, d2);
         if (d < dBest) { d2 = dBest; dBest = d; best = c; } else if (d < d2) d2 = d;
     };
     for (int p = 0; p < kK; p++) {
