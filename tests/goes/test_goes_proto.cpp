@@ -82,8 +82,55 @@ static void testMemory() {
     CHECK(first.expired(), "the first product is still in memory after it left the list");
 }
 
+// A GK-2A picture in two segments: kept while it waits for its second one, freed once it is whole and has left the list
+static void testSegmentedMemory() {
+    auto lrit = [](int vcid, int apid, goes::Headers h, const std::vector<uint8_t>& data) {
+        GoesTestFile f;
+        f.vcid = vcid; f.apid = apid; f.dialect = 1;
+        h.dataBits = data.size() * 8;
+        f.h = h; f.dataChunks = {data}; f.file = goes::makeFile(h, data, 1);
+        return f;
+    };
+    goes::Mux mux(0x7E);
+    uint16_t counter = 0;
+    auto segment = [&](int seq) {
+        goes::Headers h;
+        h.hasImage = true; h.bpp = 8; h.columns = 4; h.lines = 4; h.hasSeg = true; h.segSeq = seq; h.maxSeg = 2; h.maxCol = 4; h.maxRow = 8;
+        h.annotation = "IMG_FD_143_IR105_20260101_000000_0" + std::to_string(seq) + ".lrit";
+        mux.addFile(1, goesFileOut(lrit(1, 50, h, std::vector<uint8_t>(16, (uint8_t)seq)), counter++));
+    };
+    auto fillers = [&](int first) {
+        for (int i = 0; i < 100; i++) {
+            goes::Headers h;
+            h.fileType = 1; h.annotation = "ANT_" + std::to_string(first + i) + ".lrit";
+            mux.addFile(2, goesFileOut(lrit(2, first + i, h, {'x'}), counter++));
+        }
+    };
+    goes::Assembler a;
+    a.setDialect(1);
+    std::weak_ptr<goes::Product> pic;
+    a.onFile = [&](const std::vector<uint8_t>&, int vcid, int) { if (vcid == 1 && pic.expired()) pic = a.products().front(); };
+    auto feed = [&] { uint8_t v[goes::kVcduBytes]; while (mux.next(v)) a.push(v); };
+    segment(1);
+    fillers(100);
+    feed();
+    CHECK(!pic.expired(), "an unfinished picture is gone");
+    segment(2);
+    feed();
+    bool whole = false;
+    for (int i = 0; i < 500 && !whole; i++) {   // the worker thread decodes the segments
+        if (auto p = pic.lock()) { std::lock_guard<std::mutex> lk(p->mu); whole = p->complete; }
+        if (!whole) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(whole, "the two segments did not make one picture");
+    fillers(300);
+    feed();
+    CHECK(pic.expired(), "the segmented picture is still in memory after it left the list");
+}
+
 int main() {
     testMemory();
+    testSegmentedMemory();
     // headers both ways
     {
         goes::Headers h;

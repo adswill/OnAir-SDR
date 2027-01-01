@@ -505,14 +505,17 @@ struct Assembler::Impl {
     }
 
     // A finished file gives its memory back: the state stays in the map until its (VC, APID) is used again. A segmented picture that still
-    // waits for segments is kept: `images` only points at it, and it may have left the list.
-    static void release(FileState& f) {
+    // waits for segments is kept: `images` only points at it, and it may have left the list. The worker decodes the last segment
+    // later, so the other finished files are looked at again here.
+    static bool waitsForSegments(Product& p) {
+        std::lock_guard<std::mutex> lk(p.mu);
+        return p.segsTotal > 1 && !p.complete && p.segsDone + p.segsLocked < p.segsTotal;
+    }
+    void release(FileState& f) {
         f.active = false;
         std::vector<uint8_t>().swap(f.file);
-        if (!f.prod) return;
-        bool waits;
-        { std::lock_guard<std::mutex> lk(f.prod->mu); waits = f.prod->segsTotal > 1 && !f.prod->complete; }
-        if (!waits) f.prod.reset();
+        for (auto& [key, s] : files)
+            if (!s.active && s.prod && !waitsForSegments(*s.prod)) s.prod.reset();
     }
 
     void packet(int vcid, const uint8_t* pk, size_t len) {
