@@ -7,6 +7,7 @@
 // tool's dragged region, or the tuned signal). The CPU limit pauses the lowest ranked signals when the computer cannot keep up and says so here.
 #include "../app.h"
 #include "../ui/typography.h"
+#include "../ui/kit/input_done.h"
 #include "../ui/window_groups.h"
 #include "dect2/engine/rate_choice.h"
 #include "dect2/engine/signal_log.h"
@@ -134,7 +135,7 @@ void placedPanel(App& a) {
         ImGui::PushID(i);
         double mhz = q.absHz / 1e6;
         ImGui::SetNextItemWidth(130 * gUi);
-        if (ImGui::InputDouble("##mhz", &mhz, 0, 0, "%.4f", ImGuiInputTextFlags_EnterReturnsTrue) && mhz > 0) { q.absHz = mhz * 1e6; changed = true; }
+        if (kit::inputDoubleDone("##mhz", &mhz, "%.4f") && mhz > 0) { q.absHz = mhz * 1e6; changed = true; }
         ImGui::SameLine();
         int cur = 0;
         for (int k = 0; k < kPickN; k++) if (kPick[k] == q.kind) cur = k + 1;

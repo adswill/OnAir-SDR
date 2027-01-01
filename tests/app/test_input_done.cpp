@@ -32,7 +32,29 @@ static void frame() {
     ImGui::End();
     ImGui::Render();
 }
-static void frames(int n = 2) { for (int i = 0; i < n; i++) frame(); }
+// a number with decimals (a frequency typed in MHz): the same rule
+static double gMhz = 100.0;
+static int gMhzApplied = 0;
+static ImVec2 gMhzField;
+static void frameD() {
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(800, 600);
+    io.DeltaTime = 1.f / 60.f;
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(ImVec2(500, 300));
+    ImGui::Begin("d", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetNextItemWidth(200);
+    if (kit::inputDoubleDone("##mhz", &gMhz, "%.4f")) gMhzApplied++;
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    gMhzField = ImVec2(a.x + 190, (a.y + b.y) / 2);   // right of the text: the cursor lands at its end
+    gAway = ImVec2(a.x + 20, b.y + 120);
+    ImGui::End();
+    ImGui::Render();
+}
+static void (*gFrame)() = nullptr;
+
+static void frames(int n = 2) { for (int i = 0; i < n; i++) gFrame ? gFrame() : frame(); }
 static void click(ImVec2 p) {
     ImGuiIO& io = ImGui::GetIO();
     io.AddMousePosEvent(p.x, p.y); frames();
@@ -82,6 +104,15 @@ int main() {
     click(gPlus);
     check(gValue == 8 && gApplied.size() == 1, "the + button applies at once (7 -> 8)");
     printf("after Escape and +: value %d\n", gValue);
+
+    gFrame = frameD;
+    frames(3);
+    click(gMhzField);
+    for (int i = 0; i < 12; i++) key(ImGuiKey_Backspace);
+    for (const char* c = "1090.1234"; *c; c++) type(*c);
+    check(gMhz == 100.0 && gMhzApplied == 0, "a frequency is not applied while it is typed");
+    click(gAway);
+    check(gMhz == 1090.1234 && gMhzApplied == 1, "a click elsewhere applies the typed frequency exactly");
 
     ImGui::DestroyContext();
     printf(fails ? "input_done: %d FAILED\n" : "input_done: all passed\n", fails);

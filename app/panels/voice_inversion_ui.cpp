@@ -11,6 +11,7 @@
 #include "dect2/common/exit_stop.h"
 #include "dect2/audio/voice_inversion.h"
 #include "ui/icons.h"
+#include "ui/kit/input_done.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -72,8 +73,8 @@ void apply() {
 
 bool numField(const char* id, float& v, float lo, float hi, float w = 90) {
     ImGui::SetNextItemWidth(w * gUi);
-    float t = v;
-    if (ImGui::InputFloat(id, &t, 0.f, 0.f, "%.0f Hz", ImGuiInputTextFlags_EnterReturnsTrue)) { v = std::clamp(t, lo, hi); return true; }
+    double t = v;
+    if (kit::inputDoubleDone(id, &t, "%.0f Hz")) { v = std::clamp((float)t, lo, hi); return true; }
     return false;
 }
 

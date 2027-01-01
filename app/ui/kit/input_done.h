@@ -6,6 +6,7 @@
 #pragma once
 #include "imgui.h"
 #include <algorithm>
+#include <unordered_map>
 
 namespace kit {
 
@@ -22,6 +23,20 @@ inline bool inputIntDone(const char* label, int* v, int lo = 0, int hi = 2000000
     if (!done) return false;
     tmp = std::clamp(tmp, lo, hi);
     if (tmp == *v) return false;
+    *v = tmp;
+    return true;
+}
+
+// The same for a number with decimals that used to need Enter: what is typed also stays when the field is left by a click elsewhere.
+inline bool inputDoubleDone(const char* label, double* v, const char* format) {
+    static std::unordered_map<ImGuiID, double> typing;   // the number typed so far, for the fields being typed in
+    const ImGuiID id = ImGui::GetID(label);
+    const auto it = typing.find(id);
+    double tmp = it != typing.end() ? it->second : *v;
+    ImGui::InputDouble(label, &tmp, 0, 0, format);
+    const bool done = ImGui::IsItemDeactivatedAfterEdit();
+    if (ImGui::IsItemActive()) typing[id] = tmp; else typing.erase(id);
+    if (!done || tmp == *v) return false;
     *v = tmp;
     return true;
 }
