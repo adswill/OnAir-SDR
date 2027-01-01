@@ -13,6 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 using namespace dect2;
 namespace fs = std::filesystem;
@@ -119,7 +122,51 @@ int main() {
         const auto d = slurp(path);
         CHECK(d.size() == 2 * 2500 && d[0] == 32 && d[1] == -13, "boxcar mean of four samples (0.25 -> 32, -0.1 -> -13)");
     }
-    // 4. the engine: the live FM signal keeps being received while the ring runs, and a save works
+#ifndef _WIN32
+    // 4. the radio goes on while the save runs and overwrites the oldest samples: only those are missing, not the whole chunk being copied.
+    // The file is a pipe, so that the save waits for the reader and the samples arrive at a known point.
+    {   // the whole window of a full ring, smaller than one copy chunk: the file just starts later
+        TimeMachine tm;
+        tm.configure(0.9, kRate, 1, 64);
+        const uint64_t cap = 900000, N = 2 * cap;
+        feed(tm, 0, N);
+        const std::string path = (dir / "full.cs8").string();
+        std::string err;
+        CHECK(mkfifo(path.c_str(), 0600) == 0 && tm.trigger(path, 0.9, 0.0, 0, false, err), "full-window trigger");
+        feed(tm, N, 1000);   // overwrites the 1000 oldest samples before the first copy
+        const auto d = slurp(path);
+        CHECK(waitDone(tm, 5), "full-window save finished");
+        const TimeMachineStats s = tm.stats();
+        const uint64_t n = d.size() / 2, lost = 1000 + 20000;   // what was overwritten and 20 ms of room
+        CHECK(s.error.empty() && n == cap - lost && s.lastMissing == lost, "only the overwritten start is left out");
+        bool ok = n > 0;
+        for (uint64_t j = 0; ok && j < n; j++) ok = d[2 * j] == pat(N - n + j) && d[2 * j + 1] == pat2(N - n + j);
+        CHECK(ok, "the rest of the window is there, unchanged");
+    }
+    {   // overwritten after the file was started: silence in place of the lost samples only, the timing stays
+        TimeMachine tm;
+        tm.configure(3.0, kRate, 1, 64);
+        const uint64_t cap = 3000000, chunk = 1u << 20, over = chunk + 500000;
+        feed(tm, 0, cap);
+        const std::string path = (dir / "slow.cs8").string();
+        std::string err;
+        CHECK(mkfifo(path.c_str(), 0600) == 0 && tm.trigger(path, 3.0, 0.0, 0, false, err), "slow-disk trigger");
+        std::ifstream in(path, std::ios::binary);
+        std::vector<int8_t> d(1);
+        in.read((char*)d.data(), 1);   // the first chunk is copied and being written
+        feed(tm, cap, over);
+        d.insert(d.end(), std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        CHECK(waitDone(tm, 5), "slow-disk save finished");
+        CHECK(tm.stats().error.empty() && d.size() == 2 * cap && tm.stats().lastMissing == over - chunk, "only the overwritten samples are missing");
+        bool ok = d.size() == 2 * cap;
+        for (uint64_t j = 0; ok && j < cap; j++) {
+            const bool gone = j >= chunk && j < over;
+            ok = d[2 * j] == (gone ? 0 : pat(j)) && d[2 * j + 1] == (gone ? 0 : pat2(j));
+        }
+        CHECK(ok, "every other sample is in its place");
+    }
+#endif
+    // 5. the engine: the live FM signal keeps being received while the ring runs, and a save works
     {
         Engine e;
         e.setStandard(7);

@@ -177,11 +177,19 @@ void TimeMachine::saveLoop(std::shared_ptr<Ring> r, std::string path, uint64_t s
             memcpy(blk.data() + done * 2, r->data.get() + at * 2, m * 2);
             done += m;
         }
-        // overwritten while we copied? (the producer is a whole ring ahead of this chunk)
-        if (r->head.load(std::memory_order_acquire) - pos > r->cap) {
-            missing += n;
-            if (written) { std::fill(blk.begin(), blk.end(), (int8_t)0); }   // keep the timing of what follows
-            else { pos += n; continue; }                                       // nothing written yet: the file just starts later
+        // overwritten while we copied? Only the samples more than a ring behind the producer are lost, not the whole chunk
+        const uint64_t now = r->head.load(std::memory_order_acquire);
+        if (now - pos > r->cap) {
+            if (written) {   // silence in their place, to keep the timing of what follows
+                const size_t lost = (size_t)std::min<uint64_t>(n, now - r->cap - pos);
+                std::fill(blk.begin(), blk.begin() + (long)(lost * 2), (int8_t)0);
+                missing += lost;
+            } else {   // nothing written yet: the file starts a little later (20 ms of room, so that the copy stays ahead of the radio)
+                const uint64_t from = std::min<uint64_t>(now - r->cap + (uint64_t)(r->rate / 50), endPos);
+                missing += from - pos;
+                pos = from;
+                continue;
+            }
         }
         if (fwrite(blk.data(), 1, blk.size(), f) != blk.size()) { DIAG_ERROR(186589, "Writing the rewind save %s failed (the disk may be full), so the save stops.", path.c_str()); err = "cannot write " + path + " (disk full?)"; break; }
         written += n; pos += n;
