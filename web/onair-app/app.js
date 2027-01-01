@@ -58,7 +58,7 @@
       const pw = el("input"); pw.type = "password"; pw.placeholder = "Password"; pw.autocomplete = "current-password";
       const btn = el("button", "p", "Log in");
       const err = el("div", "err");
-      const go = async () => { try { btn.disabled = true; await api("login", { password: pw.value }); closeModal(); await loadSession(); connect(); toast("Logged in"); } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; } };
+      const go = async () => { try { btn.disabled = true; await api("login", { password: pw.value }); closeModal(); await loadSession(); await loadData(); connect(); toast("Logged in"); } catch (e) { err.textContent = e.message; } finally { btn.disabled = false; } };
       btn.onclick = go; pw.onkeydown = (ev) => { if (ev.key === "Enter") go(); };
       box.append(pw, btn, err);
       setTimeout(() => pw.focus(), 50);
@@ -289,6 +289,10 @@
     S.modes = await api("modes");
     S.schemas = await api("schema");
     try { const o = await api("options"); S.options = o.schemas || {}; } catch (e) { S.options = {}; }
+  }
+  // what a role may read: at the start, or after logging in
+  async function loadData() {
+    try { await loadModes(); await loadDevices(); } catch (e) { toast(e.message, true); }
   }
   function showModes() {
     if (!S.modes) return;
@@ -530,7 +534,7 @@
     S.panel = new window.PanelView($("panel"));
     try { await loadSession(); } catch (e) { setState("", "server unreachable"); setTimeout(main, 3000); return; }
     if (S.session.role !== "none") {
-      try { await loadModes(); await loadDevices(); } catch (e) { toast(e.message, true); }
+      await loadData();
       connect();
     }
   }

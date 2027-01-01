@@ -464,13 +464,14 @@ async function pageTest() {
     appendChild() {}, append() {}, replaceChild() {}, addEventListener() {}, focus() {}, contains: () => false });
   const $ = (id) => elements[id] || (elements[id] = element());
   const sockets = [];
-  let role = "viewer", stops = 0;
+  let role = "viewer", stops = 0, modeLoads = 0;
+  const made = [];   // elements the page creates
   class Socket {
     constructor() { this.readyState = 1; sockets.push(this); }
     send() {}
     close() {}
   }
-  const replies = { session: () => ({ role }), info: () => ({}), modes: () => ({ modes: [], groups: [] }), schema: () => ({}), options: () => ({}), devices: () => [] };
+  const replies = { session: () => ({ role }), info: () => ({}), modes: () => { modeLoads++; return { modes: [], groups: [] }; }, login: () => { role = "owner"; return {}; }, schema: () => ({}), options: () => ({}), devices: () => [] };
   const window = {
     OnAirLib: L,
     SpectrumView: class { constructor() { this.wf = { width: 1024 }; this.zoom = 1; this.zoomHz = 0; } resize() {} bindPassband() {} },
@@ -478,7 +479,7 @@ async function pageTest() {
     AudioOut: class { async start() {} setGain() {} stop() { stops++; } },
   };
   const page = { window, WebSocket: Socket, Option: class {}, location: { protocol: "http:", host: "test" },
-    document: { getElementById: $, createElement: element, querySelectorAll: () => [], addEventListener() {}, activeElement: null },
+    document: { getElementById: $, createElement: () => { const e = element(); made.push(e); return e; }, querySelectorAll: () => [], addEventListener() {}, activeElement: null },
     localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
     fetch: async (url) => ({ ok: true, json: async () => replies[url.split("/").pop()]() }),
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0 };
@@ -504,6 +505,11 @@ async function pageTest() {
   await settle();
   assert.strictEqual(sockets.length, 2, "connected without a role");
   assert.strictEqual($("modal").hidden, false, "no login window");
+
+  const before = modeLoads;
+  await made.filter((e) => e.textContent === "Log in").pop().onclick();
+  await settle();
+  assert.strictEqual(modeLoads, before + 1, "logging in did not load the modes");
 }
 
 pageTest().then(() => { passed++; }, (e) => { console.error("FAIL the page\n  " + (e && e.stack || e)); process.exitCode = 1; }).then(() => {
