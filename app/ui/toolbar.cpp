@@ -106,8 +106,6 @@ static void toolbarSource(App& a, bool vertical, bool running) {
         if (hamlibSupported() && ImGui::Selectable(tr("Add Hamlib rig…"))) a.hamlibAddOpen = true;
         ImGui::EndCombo();
     }
-    if (switchRadio && running) { a.engine.stop(); startReceiver(a); }   // the settings (frequency, mode, gain) stay in a.tune / a.freqMhz
-    if (a.devicesDirty) { a.devicesDirty = false; refreshDevices(a); a.devIdx = std::min(a.devIdx, (int)a.devices.size() - 1); }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         if (a.devices[a.devIdx].isAudio())
             ImGui::SetTooltip("%s", tr("For WebSDR, a virtual audio cable (VAC), or a radio's speaker or line into the computer. Not a replacement for an SDR when you need megahertz of bandwidth."));
@@ -121,20 +119,21 @@ static void toolbarSource(App& a, bool vertical, bool running) {
             for (const auto& p : ports) if (p.devIdx == a.devIdx) cur = p.label;
             ImGui::SameLine(0, 5 * gUi);
             ImGui::SetNextItemWidth(80 * gUi);
-            ImGui::BeginDisabled(running);
             if (ImGui::BeginCombo("##antport", cur.c_str())) {
                 for (const auto& p : ports) {
-                    if (ImGui::Selectable(p.label.c_str(), p.devIdx == a.devIdx) && p.devIdx != a.devIdx) { a.devIdx = p.devIdx; a.tune.biasTee = false; }
+                    if (ImGui::Selectable(p.label.c_str(), p.devIdx == a.devIdx) && p.devIdx != a.devIdx) { a.devIdx = p.devIdx; a.tune.biasTee = false; switchRadio = true; }
                     const std::string h = antennaPortHint(a.devices[(size_t)p.devIdx], p.label);
                     if (!h.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(h.c_str()));
                 }
                 ImGui::EndCombo();
             }
-            ImGui::EndDisabled();
             const std::string h = antennaPortHint(a.devices[(size_t)a.devIdx], cur);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(tr("Antenna port%s%s"), h.empty() ? "" : ": ", h.c_str());
         }
     }
+    // one restart for a radio or a port picked above
+    if (switchRadio && running) { a.engine.stop(); startReceiver(a); }   // the settings (frequency, mode, gain) stay in a.tune / a.freqMhz
+    if (a.devicesDirty) { a.devicesDirty = false; refreshDevices(a); a.devIdx = std::min(a.devIdx, (int)a.devices.size() - 1); }
     ImGui::SameLine();
     // not while a scan has the radio open: a radio in use may not be listed (or its limits not be readable), and the choice would move to another one
     ImGui::BeginDisabled(a.scanner.progress().running || running);
