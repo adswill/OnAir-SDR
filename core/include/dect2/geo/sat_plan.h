@@ -41,6 +41,18 @@ bool linkHearable(const SatLink& l, const RadioCaps& radio, unsigned antennaMask
 // -1 when the satellite has no links. hearable (optional) tells whether the chosen one is hearable.
 int bestLink(const std::vector<SatLink>& links, const RadioCaps& radio, unsigned antennaMask, bool* hearable = nullptr);
 
+// The downlinks the user picked, one per satellite (NORAD number): kept as text in the settings, so a pick outlives a restart and new orbit data
+class LinkPicks {
+public:
+    void set(int norad, const SatLink& l) { m_[norad] = {l.hz, l.family}; }
+    int find(int norad, const std::vector<SatLink>& links) const;   // -1: nothing picked, or the satellite no longer has that link
+    std::string toText() const;                 // "25544:437550000:100026,..."
+    void fromText(const std::string& s);        // replaces; what makes no sense is skipped
+private:
+    struct Pick { double hz; int family; };
+    std::map<int, Pick> m_;
+};
+
 struct PassFilter {
     unsigned tagMask = TagAll;
     double minPeakDeg = 0;

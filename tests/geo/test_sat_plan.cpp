@@ -83,7 +83,25 @@ static SchedPass sp(int sat, int prio, double aos, double los, double el) {
     SchedPass p; p.sat = sat; p.priority = prio; p.pass.aos = aos; p.pass.los = los; p.pass.tca = (aos + los) / 2; p.pass.maxElDeg = el; return p;
 }
 
+static void testLinkPicks() {
+    SatLink aprs; aprs.hz = 145.825e6; aprs.family = 24;
+    SatLink vhf; vhf.hz = 145.800e6; vhf.family = 100025; vhf.eventOnly = true;
+    SatLink uhf; uhf.hz = 437.550e6; uhf.family = 100026; uhf.eventOnly = true;
+    LinkPicks p;
+    CHECK(p.find(25544, {aprs, vhf, uhf}) == -1, "nothing picked yet");
+    p.set(25544, uhf);
+    p.set(57166, aprs);
+    LinkPicks q;
+    q.fromText(p.toText());                                           // a restart
+    CHECK(q.toText() == p.toText() && q.find(25544, {aprs, vhf, uhf}) == 2, "the pick is back after a restart");
+    CHECK(q.find(25544, {uhf, aprs}) == 0, "and after new orbit data put the links in another order");
+    CHECK(q.find(25544, {aprs, vhf}) == -1 && q.find(1, {aprs}) == -1, "a link that is gone, a satellite without a pick");
+    q.fromText("x,1:2,-5:1e8:3,7:0:3,25544:437550000:100026");
+    CHECK(q.toText() == "25544:437550000:100026", "what makes no sense is skipped: %s", q.toText().c_str());
+}
+
 int main() {
+    testLinkPicks();
     {   // a link that exists only during events is never the default, but is chosen when it is the only one
         SatLink always; always.hz = 145.825e6; always.family = 24; SatLink event; event.hz = 145.800e6; event.family = 100025; event.eventOnly = true;
         RadioCaps none; bool h = false;

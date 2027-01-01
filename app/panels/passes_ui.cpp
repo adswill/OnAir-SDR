@@ -169,6 +169,7 @@ struct State {
     bool loaded = false;
     std::map<int, dect2::Tle> tles;     // by NORAD number: newest epoch wins, pasted and derived ones on top
     std::vector<Sat> sats;
+    dect2::LinkPicks picks;             // the downlinks the user chose (settings key passLinks)
     std::vector<std::string> missing;   // listed satellites without a usable TLE
     std::vector<Row> rows;              // every pass of every satellite, next two days, by AOS
     std::vector<int> visible;           // indices into rows that pass the filters
@@ -334,6 +335,8 @@ void buildSats() {
     };
     for (const dect2::cubesat::TxEntry& t : dect2::cubesat::txTable()) addTx(t);
     for (const dect2::cubesat::TxEntry& t : S.userTx) addTx(t);
+    S.picks.fromText(plat::prefs().getS("passLinks", ""));
+    for (Sat& s : S.sats) if (const int i = S.picks.find(s.norad, s.links); i >= 0) { s.link = i; s.linkChosen = true; }   // the list was made anew: the user's downlinks stay (#1136)
     S.visDirty = true;
     S.selSat = -1;
     for (int i = 0; i < (int)S.sats.size(); i++) if (!S.selName.empty() && S.sats[i].name == S.selName) S.selSat = i;
@@ -611,6 +614,17 @@ void refreshVisible(App& a, double now) {
         }
         S.visible.push_back(i);
     }
+}
+
+int armedIdx(int norad, const dect2::Pass& p);
+
+// The user picked another downlink while looking at pass p: kept for this satellite, and that pass uses it when it is armed already
+void chooseLink(Sat& s, int i, const dect2::Pass& p) {
+    s.link = i; s.linkChosen = true;
+    S.picks.set(s.norad, s.ln());
+    plat::prefs().setS("passLinks", S.picks.toText());
+    if (const int q = armedIdx(s.norad, p); q >= 0) { S.queue[q].hz = s.ln().hz; S.queue[q].family = s.ln().family; saveQueue(); }
+    S.visDirty = true; S.planDirty = true;
 }
 
 int armedIdx(int norad, const dect2::Pass& p) {
@@ -1537,7 +1551,7 @@ void passPanel(App& a, const Row* r, double now, float w, float h) {
         if (ImGui::BeginCombo("##satlink", cur)) {
             for (int i = 0; i < (int)s.links.size(); i++) {
                 char b[120]; snprintf(b, sizeof b, "%s  %.3f MHz##%d", s.links[i].mode.c_str(), s.links[i].hz / 1e6, i);
-                if (ImGui::Selectable(b, i == s.link)) { s.link = i; s.linkChosen = true; S.visDirty = true; }
+                if (ImGui::Selectable(b, i == s.link)) chooseLink(s, i, r->p);
             }
             ImGui::EndCombo();
         }
