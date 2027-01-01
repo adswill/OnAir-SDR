@@ -435,7 +435,10 @@ void controls(App& a) {
     ImGui::SameLine(); ch |= ImGui::Checkbox(tr("measure retune"), &S.autoSettle);
     ImGui::SameLine(); ch |= ImGui::Checkbox(tr("keep floor"), &S.persistFloor);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Saves the noise floor of the band when the scan stops and starts from it next time."));
-    ImGui::SameLine(); ImGui::SetNextItemWidth(100 * gUi); ch |= ImGui::SliderFloat("##fsgain", &S.gainDb, 0, 60, tr("gain %.0f dB"));
+    const bool ownGain = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio() && !a.devices[a.devIdx].isGeneric();
+    ImGui::SameLine(); ImGui::SetNextItemWidth(100 * gUi);
+    ImGui::BeginDisabled(ownGain); ch |= ImGui::SliderFloat("##fsgain", &S.gainDb, 0, 60, tr("gain %.0f dB")); ImGui::EndDisabled();
+    if (ownGain && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("uses the gain set in the top bar"));
     ch |= ImGui::Checkbox(tr("record hits"), &S.prof.record);
     ImGui::SameLine(); kit::recordingsButton("fs", "scan-recordings");
     ImGui::EndDisabled();

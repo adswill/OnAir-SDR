@@ -17246,3 +17246,4 @@ Every signal found while everything in view is decoded stays here, also after it
 Not needed with Whole span on: every channel is decoded at the same time.	全带宽开启时不需要：所有信道会同时解码。
 priority: 	优先： 
 Clear priority list	清除优先列表
+uses the gain set in the top bar	使用顶部栏设置的增益

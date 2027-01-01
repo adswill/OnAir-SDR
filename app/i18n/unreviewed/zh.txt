@@ -4712,3 +4712,4 @@ Not needed with Whole span on: every channel is decoded at the same time.
  (test protocol)	 (测试协议)
 priority: 
 Clear priority list
+uses the gain set in the top bar

@@ -19,6 +19,7 @@
 #include <cmath>
 #include <deque>
 #include <mutex>
+#include <numeric>
 #include <thread>
 
 namespace {
@@ -31,6 +32,7 @@ struct State {
     bool autoSettle = true;
     int rateIdx = 1;    // 0 radio's best, 1 10 Msps, 2 5 Msps, 3 2.4 Msps (limited radios)
     int modeIdx = -1;
+    std::string saved;   // the settings as last loaded or written
     // run state
     dect2::StaticThread th;
     std::string radioKey;   // of the radio the sweep holds
@@ -58,6 +60,39 @@ struct State {
 State S;
 
 constexpr int kHistRows = 120, kHistCols = 600;
+
+// the settings as saved, to write them only when one changed
+std::string settingsText() {
+    char b[256];
+    snprintf(b, sizeof b, "%g %g %g %g %g %g %g %g %g %d %d %g %g %d %s", S.fromMHz, S.toMHz, S.binKHz, S.dwellMs, S.settleMs, S.floorPct, S.thrDb, S.everySec, S.gainDb,
+             S.autoSettle ? 1 : 0, S.rateIdx, S.minOccPct, S.slotKHz, S.recordSurvey ? 1 : 0, S.modeIdx >= 0 && S.modeIdx < kNumModes ? scanModeKey(kModes[S.modeIdx]).c_str() : "");
+    return b;
+}
+void loadSettings() {
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    plat::Prefs& p = plat::prefs();
+    auto f = [&](const char* k, float& v) { v = (float)p.getD(k, v); };
+    f("sweepFrom", S.fromMHz); f("sweepTo", S.toMHz); f("sweepBin", S.binKHz); f("sweepDwell", S.dwellMs); f("sweepSettle", S.settleMs);
+    f("sweepFloor", S.floorPct); f("sweepThr", S.thrDb); f("sweepEvery", S.everySec); f("sweepGain", S.gainDb);
+    f("sweepOcc", S.minOccPct); f("sweepSlot", S.slotKHz);
+    S.autoSettle = p.getB("sweepAutoSettle", S.autoSettle); S.recordSurvey = p.getB("sweepRecord", S.recordSurvey);
+    S.rateIdx = std::clamp((int)p.getD("sweepRate", S.rateIdx), 0, 3);
+    S.modeIdx = scanModeIndex(p.getS("sweepMode", ""));
+    S.saved = settingsText();
+}
+void saveSettings() {
+    const std::string now = settingsText();
+    if (now == S.saved) return;
+    S.saved = now;
+    plat::Prefs& p = plat::prefs();
+    p.setD("sweepFrom", S.fromMHz); p.setD("sweepTo", S.toMHz); p.setD("sweepBin", S.binKHz); p.setD("sweepDwell", S.dwellMs); p.setD("sweepSettle", S.settleMs);
+    p.setD("sweepFloor", S.floorPct); p.setD("sweepThr", S.thrDb); p.setD("sweepEvery", S.everySec); p.setD("sweepGain", S.gainDb);
+    p.setD("sweepOcc", S.minOccPct); p.setD("sweepSlot", S.slotKHz);
+    p.setB("sweepAutoSettle", S.autoSettle); p.setB("sweepRecord", S.recordSurvey); p.setD("sweepRate", S.rateIdx);
+    p.setS("sweepMode", S.modeIdx >= 0 && S.modeIdx < kNumModes ? scanModeKey(kModes[S.modeIdx]) : std::string());
+}
 
 void worker(DeviceInfo dev, TuneSettings t, SweepConfig c, bool autoSettle) {
     std::string err;
@@ -275,6 +310,7 @@ bool sweepReleaseRadio(const std::string& radioKey) {
 
 void surveyTab(App& a) {
     S.shown = ImGui::GetFrameCount();
+    loadSettings();
     const bool run = S.running.load();
     if (S.th.joinable() && !run) S.th.join();
     ImGui::BeginDisabled(run);
@@ -288,7 +324,10 @@ void surveyTab(App& a) {
     static const char* const kRates[4] = {N_("rate: radio's best"), N_("rate: 10 Msps"), N_("rate: 5 Msps"), N_("rate: 2.4 Msps")};
     ImGui::SetNextItemWidth(150 * gUi);
     if (ImGui::BeginCombo("##rate", tr(kRates[S.rateIdx]))) { for (int i = 0; i < 4; i++) if (ImGui::Selectable(tr(kRates[i]), i == S.rateIdx)) S.rateIdx = i; ImGui::EndCombo(); }
-    ImGui::SameLine(); ImGui::SetNextItemWidth(110 * gUi); ImGui::SliderFloat("##gain", &S.gainDb, 0, 60, tr("gain %.0f dB"));
+    const bool ownGain = a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio() && !a.devices[a.devIdx].isGeneric();
+    ImGui::SameLine(); ImGui::SetNextItemWidth(110 * gUi);
+    ImGui::BeginDisabled(ownGain); ImGui::SliderFloat("##gain", &S.gainDb, 0, 60, tr("gain %.0f dB")); ImGui::EndDisabled();
+    if (ownGain && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("uses the gain set in the top bar"));
     ImGui::SameLine(); ImGui::SetNextItemWidth(110 * gUi); ImGui::SliderFloat("##every", &S.everySec, 0, 600, tr(S.everySec > 0 ? "every %.0f s" : "back to back"), ImGuiSliderFlags_Logarithmic);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Pause between sweeps: a repeated sweep every so many seconds keeps the CPU and the battery calm"));
     ImGui::EndDisabled();
@@ -389,7 +428,19 @@ void surveyTab(App& a) {
         ImGui::TableSetupColumn(tr("MHz")); ImGui::TableSetupColumn(tr("Bandwidth kHz")); ImGui::TableSetupColumn(tr("Peak dBFS"));
         ImGui::TableSetupColumn(tr("SNR dB")); ImGui::TableSetupColumn(tr("Best SNR dB")); ImGui::TableSetupColumn(tr("Seen")); ImGui::TableSetupColumn(tr("Last seen"));
         tablew::headersRow();
-        for (int i = 0; i < (int)recs.size(); i++) {
+        std::vector<int> order(recs.size());   // only the rows are sorted: S.sel stays an index into recs (the plot shares it)
+        std::iota(order.begin(), order.end(), 0);
+        if (const ImGuiTableSortSpecs* ss = ImGui::TableGetSortSpecs(); ss && ss->SpecsCount > 0) {
+            const int col = ss->Specs[0].ColumnIndex;
+            const bool down = ss->Specs[0].SortDirection == ImGuiSortDirection_Descending;
+            auto key = [&](int i) -> double {
+                const auto& r = recs[i];
+                const double k[7] = {r.freqHz, r.bwHz, r.peakDb, r.snrDb, r.maxSnrDb, (double)r.count, (double)r.lastSeen};
+                return k[std::clamp(col, 0, 6)];
+            };
+            std::stable_sort(order.begin(), order.end(), [&](int x, int y) { return down ? key(x) > key(y) : key(x) < key(y); });
+        }
+        for (int i : order) {
             const auto& r = recs[i];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -404,6 +455,7 @@ void surveyTab(App& a) {
         }
         ImGui::EndTable();
     }
+    if (!ImGui::IsAnyItemActive()) saveSettings();
 }
 
 void sweepFrame(App&) {
