@@ -40,7 +40,9 @@ struct State {
     bool record = true;              // save each ended call as a WAV
     int listen = 0;                  // voice: -1 off, 0 first call with sound, else the call id
     int selSat = -1;                 // the selected satellite, -1 = none
-    int selMsg = -1;                 // index into messages, newest = 0
+    bool hasSelMsg = false;          // the clicked pager message, kept by what it is: new ones move the rows
+    double selTime = 0;
+    int selRic = 0, selSeq = 0;
     adsbmap::View map;
     bool mapFollow = true;           // the map fits the satellites until the user moves it
     float thrDb = 13.f;
@@ -522,7 +524,8 @@ void messages(App& a, float W, float H) {
             ImGui::TableNextColumn();
             ImGui::PushID(i);
             const std::string tm = t.hasTime ? utcText(t.iridiumUtc - (t.timeSec - m.time), false) : std::to_string((int)m.time) + " s";
-            if (ImGui::Selectable(tm.c_str(), S.selMsg == i, ImGuiSelectableFlags_SpanAllColumns)) S.selMsg = i;
+            const bool picked = S.hasSelMsg && m.time == S.selTime && m.ric == S.selRic && m.seq == S.selSeq;
+            if (ImGui::Selectable(tm.c_str(), picked, ImGuiSelectableFlags_SpanAllColumns)) { S.hasSelMsg = true; S.selTime = m.time; S.selRic = m.ric; S.selSeq = m.seq; }
             ImGui::PopID();
             ImGui::TableNextColumn(); ImGui::Text("%d", m.ric);
             ImGui::TableNextColumn(); ImGui::Text("%d", m.seq);
@@ -552,10 +555,13 @@ void messages(App& a, float W, float H) {
     ImGui::SameLine();
     ImGui::BeginChild("##iri_mt", ImVec2(0, H), ImGuiChildFlags_Borders);
     const int n = (int)t.messages.size();
-    if (S.selMsg < 0 || S.selMsg >= n) {
+    int sel = -1;
+    for (int i = 0; i < n && S.hasSelMsg; i++)
+        if (t.messages[i].time == S.selTime && t.messages[i].ric == S.selRic && t.messages[i].seq == S.selSeq) sel = i;
+    if (sel < 0) {
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(n ? "click a message" : live(a) ? "no pager messages yet" : "start the receiver"); ImGui::PopTextWrapPos(); }
     } else {
-        const auto& m = t.messages[n - 1 - S.selMsg];
+        const auto& m = t.messages[sel];
         ImGui::TextColored(pal::heading(), tr("Message to %d"), m.ric);
         char b[64];
         snprintf(b, sizeof b, "%d", m.seq); kvLine(a, "sequence", b, 90);
