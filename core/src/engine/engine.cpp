@@ -722,8 +722,8 @@ void Engine::vfoCloseSound() { std::lock_guard<std::mutex> lk(vfoOutMu_); vfoOut
 
 // 5.2: a receiver that throws on input it cannot handle (a bad length, an allocation that fails, an index out of range) must not end the
 // program or the sample path: the block is dropped, the receivers are reset on the analysis thread, and the log says so (at most once in 10 s).
-void Engine::feedReceiver(int a, const cf32* x, size_t n) {
-    try { feedReceiverImpl(a, x, n); return; }
+void Engine::feedReceiver(int a, const cf32* x, size_t n, bool second) {
+    try { feedReceiverImpl(a, x, n, second); return; }
     catch (const std::exception& ex) { noteReceiverFault(a, ex.what()); }
     catch (...) { noteReceiverFault(a, "unknown error"); }
 }
@@ -737,12 +737,14 @@ void Engine::noteReceiverFault(int a, const char* what) {
     log("The receiver (mode " + std::to_string(a) + ") stopped on input it could not handle (" + std::string(what ? what : "") + ") and was started again.");
 }
 
-void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
+void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
     if (a >= 1001) {   // a plugin mode (mode_tuning.h kPluginStdBase): the plugin host takes the samples
         if (auto sink = std::atomic_load(&pluginSink_)) (*sink)(reinterpret_cast<const float*>(x), n, rate_.load());
         return;
     }
-    const bool all = !onlyOn_.load(std::memory_order_relaxed);   // "Only the tuned channel": the searches and the whole-span decoders rest
+    // the searches and the whole-span decoders take the capture from the first mode's thread only: the second mode's samples are shifted to its own
+    // frequency and rate, and come from another thread. With "Only the tuned channel" they rest
+    const bool all = !second && !onlyOn_.load(std::memory_order_relaxed);
     if (all && fmCensusOn_.load(std::memory_order_relaxed) && a == 6) {   // the FM census: every station in the capture, beside the listened one
         const double c = captureCentreHz(), r = rate_.load();
         if (!fmCensusReady_ || c != fmCensusC_ || r != fmCensusR_) { fmCensusC_ = c; fmCensusR_ = r; fmCensusReady_ = fmCensus_.configure(r, c); }
@@ -775,7 +777,7 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n) {
     if (all && smartCubeOn_.load(std::memory_order_relaxed) && a == 62) { smartCube_.feed(x, n); return; }   // Smart CubeSat takes the capture
     if (all && wideAllOn_.load(std::memory_order_relaxed)) { wideAll_.feed(x, n); return; }   // decode everything in view: the session takes the capture
     if (all && vfoN_.load(std::memory_order_relaxed)) vfoFeed(x, n);   // multi-VFO: the extra channels on the same capture (the mode's own receiver still gets the samples below)
-    if (mtvActive_.load(std::memory_order_relaxed) && mtvMatches(a)) { if (auto m = mtvGet()) { m->feed(x, n); return; } }   // multi-channel TV: one receiver per channel of the span
+    if (!second && mtvActive_.load(std::memory_order_relaxed) && mtvMatches(a)) { if (auto m = mtvGet()) { m->feed(x, n); return; } }   // multi-channel TV: one receiver per channel of the span
     if (all && wideOn_.load(std::memory_order_relaxed) && WideModes::supports(a)) {
         if (a == 24) wide_.setPagerOptions(rxPager_.protocols(), rxPager_.pocsagBauds(), rxPager_.selcall(), rxPager_.selcallStandards());   // the screens' POCSAG / FLEX / baud choice reaches every carrier
         if (a == 24 || a == 25) wide_.setNarrowChannels(rxPager_.narrowChannel(), rxPacket_.narrowChannel());   // the 12.5 / 25 kHz choice too
@@ -858,8 +860,8 @@ void Engine::bandwidthStep(const SpectrumFrame& f, const RxTelemetry& t, bool tL
 }
 
 // A fresh start of the receiver of active standard a (the first mode switching to it, the second mode starting)
-void Engine::resetReceiver(int a) {
-    if (WideModes::supports(a)) wide_.reset();
+void Engine::resetReceiver(int a, bool second) {
+    if (!second && WideModes::supports(a)) wide_.reset();
     if (a == 152) return;   // ASTERIX keeps its tracks over a retune
     if (a >= 341 && a <= 348) rxChv_.setService((chv::Service)(a - 341));   // a mode change: its service
     visitReceivers(a, [](auto& r) { r.reset(); });

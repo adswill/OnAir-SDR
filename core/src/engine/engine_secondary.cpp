@@ -142,7 +142,7 @@ void Engine::setUpSecondary(int a) {
     ranAt_[a] = resets_.load();
     configureReceiver(a, secRate_.load());
     muteReceiver(a, !secSound_.load());   // the first mode keeps the speakers unless the second is asked to play
-    resetReceiver(a);
+    resetReceiver(a, true);
     if (a == 7) {   // DVB-S/S2 beside QO-100: its stream is the stream of the engine, the old one (and what played from it) goes
         rxDvbs_.setSymbolRate(secSym_.load());
         rxDvbs_.setStandardHint(0);
@@ -290,8 +290,8 @@ void Engine::secondaryLoop(int a) {
                 mix.set(secShift_.load(), rate_.load());
                 mix.mix(b.data(), b.size());
                 if (rsIn != rate_.load() || rsOut != secRate_.load()) { rsIn = rate_.load(); rsOut = secRate_.load(); if (!rs.configure(rsIn, rsOut)) rs.configure(1, 1); }
-                if (rs.passthrough()) feedReceiver(a, b.data(), b.size());
-                else { dec.clear(); rs.process(b.data(), b.size(), dec); if (!dec.empty()) feedReceiver(a, dec.data(), dec.size()); }
+                if (rs.passthrough()) feedReceiver(a, b.data(), b.size(), true);
+                else { dec.clear(); rs.process(b.data(), b.size(), dec); if (!dec.empty()) feedReceiver(a, dec.data(), dec.size(), true); }
             }
         }
         const auto now = std::chrono::steady_clock::now();
@@ -299,7 +299,7 @@ void Engine::secondaryLoop(int a) {
             nextPoll = now + std::chrono::milliseconds(33);
             RxTelemetry t;
             int pm = 0;
-            { std::lock_guard<std::mutex> fl(secFeedMu_); if (secAct_.load() == a) pm = pollMode(a, t, modeSeq2_); }
+            { std::lock_guard<std::mutex> fl(secFeedMu_); if (secAct_.load() == a) pm = pollMode(a, t, modeSeq2_, true); }
             if (pm == 1) { std::lock_guard<std::mutex> lk(rx2Mu_); t.seq = ++rx2Pub_; rxTel2_ = std::move(t); }
         }
     }

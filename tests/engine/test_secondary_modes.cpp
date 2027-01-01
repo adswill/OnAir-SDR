@@ -9,6 +9,8 @@
 #include "dect2/engine/mode_synth.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/engine/modes.h"
+#include "dect2/engine/vfo.h"
+#include "dect2/pager/pager_rx.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -110,6 +112,43 @@ static void placedOnItsOwn(bool late) {
     }
 }
 
+// What works on the whole capture (extra VFO channels, "Everything in view", Whole span) belongs to the first mode: the second mode's samples, shifted
+// to its own frequency, do not go there, and its receiver still gets them. Pagers 250 kHz above the centre beside VDL Mode 2; the shift puts them at
+// -50 kHz in the second mode's samples, where the capture is empty.
+enum CaptureUser { kVfo, kWideAll, kWholeSpan };
+static void besideCaptureUsers(CaptureUser u) {
+    static const char* const names[] = {"VFO channels", "everything in view", "whole span"};
+    const double centre = 466e6, pagers = centre + 250e3, off = pagerTuning().tuneOffsetHz;
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.centerHz = centre; t.sampleRate = 2e6; t.bandwidthMhz = 0.4;
+    t.synth.mode = 25; t.synth.snrDb = 30; t.synth.cfoHz = pagers + off - centre; t.synth.modeOpt[2] = kPocsag512 + 1; t.synth.pace = enginetest::kFastPace;
+    e.setStandard(29);
+    e.setVfoSound(false);
+    if (u == kVfo) {
+        VfoConfig a, b;
+        a.id = 1; a.mode = VfoMode::Pager; a.offsetHz = pagers - centre;
+        b.id = 2; b.mode = VfoMode::Pager; b.offsetHz = -off;
+        e.setVfoChannels({a, b});
+    }
+    if (u == kWideAll) e.setWideAll(true);
+    if (u == kWholeSpan) e.setWideVoice(true);
+    CHECK(e.setSecondaryHz(25, pagers), "%s: refused: %s", names[u], e.secondaryNote().c_str());
+    if (!e.start(dev, t, FileOptions())) { CHECK(false, "%s: start", names[u]); return; }
+    RxTelemetry r; uint64_t seq = 0;
+    float onSignal = -200, onNothing = -200;
+    const bool ok = enginetest::waitFor(60, [&] {
+        if (e.latestRx2(r, seq)) seq = r.seq;
+        for (const auto& s : e.vfoStatus()) { float& most = s.id == 1 ? onSignal : onNothing; most = std::max(most, s.levelDb); }
+        return r.standard == 24 && decoded(r) && enginetest::signalSecs(e) > 5;
+    });
+    e.stop();
+    printf("second mode beside %s: %s\n", names[u], ok ? "decodes" : "no result");
+    CHECK(ok, "the second mode decodes nothing beside %s", names[u]);
+    if (u == kVfo) CHECK(onSignal > onNothing + 10, "VFO channels: %.1f dB on the pagers, %.1f dB where the capture is empty", (double)onSignal, (double)onNothing);
+}
+
 int main() {
     std::vector<int> modes = {65, 67, 68, 71, 72, 73, 74, 76, 77, 78, 79, 80};
     if (const char* s = getenv("SEC_MODES")) { modes.clear(); std::istringstream is(s); int m; while (is >> m) modes.push_back(m); }
@@ -145,6 +184,7 @@ int main() {
     }
     placedOnItsOwn(false);
     placedOnItsOwn(true);
+    for (CaptureUser u : {kVfo, kWideAll, kWholeSpan}) besideCaptureUsers(u);
     for (int sm : modes) {
         const ModeTuning* mt = modeTuning(sm);
         if (!mt) { CHECK(false, "no tuning for mode %d", sm); continue; }
