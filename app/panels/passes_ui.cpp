@@ -1649,7 +1649,7 @@ void overheadNow(double now) {
 
 // The passes of the next two days that the filters keep: satellite, start (a countdown for the next one, which is highlighted), peak, length,
 // direction, a quality badge, the downlink, and Arm / Cancel with what the plan does with the pass
-void passTable(double now) {
+void passTable(App& a, double now) {
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
     if (!ImGui::BeginTable("##passes", 8, tf)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -1697,8 +1697,16 @@ void passTable(double now) {
             const int ai = armedIdx(s.norad, r.p);
             std::string why;
             const char* st = planStatus(r, &why);
-            if (ai >= 0 || (st && !S.sched)) {
-                if (ImGui::SmallButton(tr("Cancel"))) { if (ai >= 0) { S.queue.erase(S.queue.begin() + ai); saveQueue(); } S.planDirty = true; }
+            const bool running = S.run.active() && s.norad == S.run.job().norad && dect2::samePass(r.p, S.run.job().pass);
+            if (running || ai >= 0 || (st && !S.sched)) {
+                const bool onlyFollowed = !running && ai < 0 && passpick::contains(S.follow, s.norad);
+                if (ImGui::SmallButton(tr("Cancel"))) {
+                    if (ai >= 0) { S.queue.erase(S.queue.begin() + ai); saveQueue(); }
+                    if (running) { AppHost hst(a); std::vector<dect2::PassResult> d; S.run.cancel(now, hst, &d); noteResults(d); }
+                    if (onlyFollowed) { passpick::toggle(S.follow, s.norad); plat::prefs().setS("passFollow", passpick::encode(S.follow)); }
+                    S.planDirty = true;
+                }
+                if (onlyFollowed && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stop following this satellite"));
                 if (st) { ImGui::SameLine(); ImGui::TextColored(strstr(st, "skipped") ? pal::badRed() : strcmp(st, "trimmed") == 0 ? pal::warnAmber() : pal::okGreen(), "%s", tr(st)); if (ImGui::IsItemHovered() && !why.empty()) { char b[120]; snprintf(b, sizeof b, tr("conflict with %s"), why.c_str()); ImGui::SetTooltip("%s", tr(b)); } }
             } else {
                 if (ImGui::SmallButton(tr("Arm"))) armRow(r);
@@ -1899,7 +1907,7 @@ void drawWindow(App& a) {
     filterBar(a);
     overheadNow(now);
     ImGui::BeginChild("##passlist", ImVec2(0, std::max(120.f, ImGui::GetContentRegionAvail().y - tlH)));
-    passTable(now);
+    passTable(a, now);
     ImGui::EndChild();
     timeline(now);
     ImGui::End();

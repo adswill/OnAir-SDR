@@ -525,7 +525,7 @@ void rotatorWindow(App& a) {
                 }
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("%s", tr("Sweeps ±24° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first."));
+                    ImGui::SetTooltip("%s", tr("Sweeps ±10° on the rotator and picks the strongest DVB-S/S2 lock (Ku or L-band) or spectrum carrier, then sets the offset to the selected satellite. Tune near the signal first."));
                 if (S.linkUi != 0) {
                     if (ImGui::Button(tr("Go to computed aim (rough)"))) {
                         if (!rot.connected()) applyConnect();
@@ -594,6 +594,7 @@ void rotatorWindow(App& a) {
 
     ImGui::Spacing();
     if (S.linkUi == 0) {
+        S.peak.on = false;
         if (st.connected) rot.disconnect();
         ImGui::TextDisabled("%s", tr("Rotator is off."));
     } else {
@@ -601,7 +602,7 @@ void rotatorWindow(App& a) {
         bool want = on;
         if (ImGui::Checkbox(tr("Connected"), &want)) {
             if (want) applyConnect();
-            else rot.disconnect();
+            else { S.peak.on = false; rot.disconnect(); }
         }
         if (!st.lastError.empty()) ImGui::TextColored(pal::badRed(), "%s", st.lastError.c_str());
         changed |= ImGui::Checkbox(tr("Show mechanical position"), &S.showMechanical);
@@ -628,11 +629,12 @@ void rotatorWindow(App& a) {
         }
         ImGui::SameLine();
         if (ImGui::Button(tr("Park"))) {
+            S.peak.on = false;
             if (!on) applyConnect();
             rot.park();
         }
         ImGui::SameLine();
-        if (ImGui::Button(tr("Stop"))) rot.stop();
+        if (ImGui::Button(tr("Stop"))) { S.peak.on = false; rot.stop(); }
         ImGui::SameLine();
         if (ImGui::Button(tr("Read position"))) rot.requestPoll();
 

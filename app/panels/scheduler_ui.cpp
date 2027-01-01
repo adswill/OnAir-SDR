@@ -822,6 +822,11 @@ void schedulerWindow(App& a) {
         ImGui::End();
         return;
     }
+    if (!dect2::incognito::maySave()) {   // no clock and nothing saved here, so no job controls either
+        ImGui::TextDisabled("%s", tr("The scheduler is off in incognito."));
+        ImGui::End();
+        return;
+    }
     ImGui::TextDisabled("%s", "Jobs run while this window is shut and while the program window is hidden. They need OnAir SDR to be running.");
     drawJobs(a);
     if (S.editing) drawEditor(a);
