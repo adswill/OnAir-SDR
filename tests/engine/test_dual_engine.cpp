@@ -7,6 +7,8 @@
 #include "dect2/acars/acars_gen.h"
 #include "dect2/vdl2/vdl2_gen.h"
 #include "dect2/engine/engine.h"
+#include "dect2/engine/engine_testkit.h"
+#include "dect2/pager/pager_gen.h"
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -15,6 +17,25 @@
 #include <vector>
 using namespace dect2;
 #include "../common/test_util.h"
+
+// The first mode sits on the radio's centre (AIS), the second one 50 kHz below it (pagers). A second mode's receiver is set up when it is asked for;
+// that placed it at the first mode's offset, and it heard nothing until the next retune.
+static void offsetOfItsOwn() {
+    const ModeTuning *first = modeTuning(16), *second = modeTuning(25);
+    CHECK(first && second && first->tuneOffsetHz == 0 && second->tuneOffsetHz != 0, "two modes with different offsets");
+    Engine e;
+    DeviceInfo dev;   // the test signal
+    TuneSettings t;
+    t.centerHz = 162e6; t.sampleRate = second->sampleRate; t.bandwidthMhz = first->bandwidthMhz;
+    t.synth.mode = 25; t.synth.snrDb = 25; t.synth.pace = enginetest::kFastPace; t.synth.modeOpt[2] = kPocsag512 + 1;
+    e.setStandard(16);
+    CHECK(e.start(dev, t, FileOptions()), "start with the pager signal");
+    CHECK(e.setSecondaryHz(25, e.captureCentreHz() - second->tuneOffsetHz), "pagers beside AIS: '%s'", e.secondaryNote().c_str());
+    RxTelemetry r; uint64_t seq = 0;
+    enginetest::waitFor(60, [&] { if (e.latestRx2(r, seq)) seq = r.seq; return r.pager.dataValid; });
+    CHECK(r.pager.dataValid, "the second mode decodes at its own offset");
+    e.stop();
+}
 
 int main() {
     const double rate = 12e6, centre = 132e6, secs = 6;
@@ -119,6 +140,7 @@ int main() {
     e.stop();
     std::error_code ec;
     std::filesystem::remove(path, ec);
+    offsetOfItsOwn();
     printf(fails ? "dual engine: %d FAILED\n" : "dual engine: all passed\n", fails);
     return fails ? 1 : 0;
 }

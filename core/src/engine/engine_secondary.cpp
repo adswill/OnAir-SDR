@@ -156,6 +156,7 @@ bool Engine::startSecondaryLocked(bool keep) {
         ok = placeSecondary(why);
         if (ok) {
             ensureReceiver(a, false);   // its callbacks and clocks: start() set up the first mode only
+            placeSecondary(why);        // again: a receiver set up just now was placed as the first mode's
             ranAt_[a] = resets_.load();
             configureReceiver(a, secRate_.load());
             muteReceiver(a, !secSound_.load());   // the first mode keeps the speakers unless the second is asked to play

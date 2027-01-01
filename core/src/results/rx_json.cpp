@@ -124,7 +124,7 @@ std::string rxTelemetryJson(const RxTelemetry& rx, const QualityReport* q) {
             J row;
             const auto& k = p.last;
             row.str("callsign", p.callsign); row.num("payloadId", p.payloadId); row.num("kind", k.kind); row.u64("seq", k.seq);
-            row.num("latitude", k.lat); row.num("longitude", k.lon); row.num("altitudeM", k.altM);
+            row.raw("latitude", k.hasFix() ? jsonNum(k.lat) : "null"); row.raw("longitude", k.hasFix() ? jsonNum(k.lon) : "null"); row.num("altitudeM", k.altM);
             row.num("speedKmh", k.speedKmh); row.num("satellites", k.sats); row.num("temperatureC", k.tempC); row.num("batteryV", k.battV);
             row.num("snrDb", k.snrDb); row.num("offsetHz", k.offsetHz); row.u64("packets", p.packets); row.num("wallTime", double(k.wallTime));
             row.str("sentence", k.sentence);

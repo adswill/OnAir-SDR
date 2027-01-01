@@ -60,7 +60,8 @@ inline std::string horusSummary(const HorusTelemetry& t) {
     if (t.payloads.empty()) return "Horus: listening";
     const auto& p = t.payloads.front();
     char b[160];
-    snprintf(b, sizeof b, "Horus %s #%u %.5f %.5f %.0f m", p.callsign.c_str(), p.last.seq, p.last.lat, p.last.lon, p.last.altM);
+    if (p.last.hasFix()) snprintf(b, sizeof b, "Horus %s #%u %.5f %.5f %.0f m", p.callsign.c_str(), p.last.seq, p.last.lat, p.last.lon, p.last.altM);
+    else snprintf(b, sizeof b, "Horus %s #%u position unknown %.0f m", p.callsign.c_str(), p.last.seq, p.last.altM);
     return b;
 }
 

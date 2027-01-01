@@ -92,6 +92,13 @@ void Engine::setDecodeShiftHz(double hz) {
     decodeShiftHz_ = hz;
     decodeMix_.set(hz, rate_.load());   // after the offset resampler: at the receiver's rate
     resetReq_ = true;
+    TuneSettings t;
+    DeviceInfo::Kind k;
+    { std::lock_guard<std::mutex> lk(tuneMu_); t = lastTune_; k = lastDev_.kind; }
+    if (k != DeviceInfo::Synthetic) {
+        const double base = (k == DeviceInfo::File && fileCentreHz_.load() > 0) ? fileCentreHz_.load() : t.centerHz;
+        rxSar_.setCenterHz(base + hz);
+    }
 }
 
 // A recording: the tune frequency is the VFO; its offset from the recording's centre is the decode shift, kept inside the usable span
@@ -99,7 +106,9 @@ void Engine::fileFollowVfo(const TuneSettings& t) {
     const double c = fileCentreHz_.load(), r = rate_.load();
     if (c <= 0) return;
     const double lim = 0.45 * r;
-    setDecodeShiftHz(r > 0 ? std::min(lim, std::max(-lim, t.centerHz - c)) : 0.0);
+    const double shift = r > 0 ? std::min(lim, std::max(-lim, t.centerHz - c)) : 0.0;
+    setDecodeShiftHz(shift);
+    rxSar_.setCenterHz(c + shift);
 }
 
 // A DRM recording is mostly opened with the tune box on the recording's centre, and the station is often somewhere else in it: the
@@ -150,6 +159,7 @@ void Engine::setFileCentreHz(double hz) {
     fileCentreHz_ = hz;
     t.centerHz = hz + decodeShiftHz_.load();
     { std::lock_guard<std::mutex> lk(tuneMu_); lastTune_ = t; }
+    rxSar_.setCenterHz(t.centerHz);
 }
 
 double Engine::captureCentreHz() const {
@@ -612,7 +622,7 @@ void Engine::placeReceiver(int a, double o, double centreHz, double dialHz, doub
     case 102: off(rxFpv_); rxFpv_.setCenterHz(centreHz); break;
     case 87: off(rxWmb_); rxWmb_.setCenterHz(centreHz); break;
     case 90: off(rxTones_); break;
-    case 93: off(rxSar_); break;
+    case 93: off(rxSar_); rxSar_.setCenterHz(chanHz); break;
     case 96: off(rxMt63_); break;
     case 114: off(rxFsq_); break;
     case 117: off(rxIfkp_); break;
@@ -667,9 +677,10 @@ void Engine::placeReceiverAsPrimary(int a, bool setOffset) {
     const bool file = k == DeviceInfo::File;
     const bool noOff = file || k == DeviceInfo::Audio || k == DeviceInfo::Hamlib;
     const ModeTuning* mt = modeTuning(stdMode_.load());
+    const double sarChanHz = k == DeviceInfo::Synthetic ? 0.0 : (file && fileCentreHz_.load() > 0 ? fileCentreHz_.load() : t.centerHz) + decodeShiftHz_.load();
     const double o = mt && !noOff ? -tuneOffsetAt(*mt, t.sampleRate, t.signalBwMhz() * 1e6) : 0.0;
     setOffset = setOffset || a != placedAct_.load() || o != placedOff_.load();   // the radio sits where this tuning puts it: the receiver has to look there
-    placeReceiver(a, o, file ? 0.0 : radioTune(t).centerHz, file ? 0.0 : t.centerHz, t.centerHz, setOffset);
+    placeReceiver(a, o, file ? 0.0 : radioTune(t).centerHz, file ? 0.0 : t.centerHz, a == 93 ? sarChanHz : t.centerHz, setOffset);
     placedAct_ = a;
     placedOff_ = o;
 }

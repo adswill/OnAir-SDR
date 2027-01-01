@@ -28,7 +28,11 @@ struct Bits {
     }
 };
 int bitsFor(int64_t range) { int b = 0; while (((int64_t)1 << b) < range) b++; return b; }
-int64_t cint(Bits& r, int64_t lo, int64_t hi) { return lo + (int64_t)r.get(bitsFor(hi - lo + 1)); }
+int64_t cint(Bits& r, int64_t lo, int64_t hi) {
+    const uint32_t u = r.get(bitsFor(hi - lo + 1));
+    if ((uint64_t)u > (uint64_t)(hi - lo)) { r.bad = true; return lo; }
+    return lo + (int64_t)u;
+}
 // unconstrained length determinant (< 16384)
 int lenDet(Bits& r) {
     if (!r.get(1)) return (int)r.get(7);
@@ -123,6 +127,7 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
     if (r.bad || k.callsign.empty()) return false;
     // the schema allows -1 (unknown) .. 86400; the reference record sends 86400
     if (tod >= 0 && tod < 86400) { k.hour = tod / 3600; k.minute = tod / 60 % 60; k.second = tod % 60; }
+    else k.timeKnown = false;
     if (opt[0]) sensors(r, k);
     if (opt[1]) k.speedKmh = (int)cint(r, 0, 512);
     if (opt[2]) k.sats = (int)cint(r, 0, 31);
@@ -170,12 +175,18 @@ bool decodeV3Uper(const uint8_t* p, int n, Packet& out) {
             for (int i = 0; i < na; i++) has.push_back(r.get(1));
             for (int i = 0; i < na && !r.bad; i++) if (has[(size_t)i]) {
                 const int m = lenDet(r), at = r.pos;
-                if (i == 0 && m >= 1) k.custom.push_back({"via", std::to_string(r.get(3))});
+                if (m < 0 || at + m * 8 > r.n) { r.bad = true; break; }
+                if (i == 0) {
+                    if (m != 1) return false;
+                    k.custom.push_back({"via", std::to_string(r.get(3))});
+                    if (r.get(5) != 0) k.odd = true;   // padding inside this open type
+                }
                 r.pos = at + m * 8;
             }
         }
     }
     if (r.bad) return false;
+    while (r.pos < r.n) if (r.get(1)) k.odd = true;   // the padding is normally zero (#835); a tracker may leave old bytes there, the CRC covers them
     out = std::move(k);
     return true;
 }
@@ -191,9 +202,15 @@ bool parseV3(const uint8_t* p, int n, Packet& out) {
 
 bool parseFrame(const uint8_t* p, int n, const Tables& t, Packet& out) {
     if (n == kV1Bytes) return parseBinary(p, n, t, out);
-    if (n == kV2Bytes && parseBinary(p, n, t, out)) return true;
-    for (int s : kV3Sizes) if (s == n) return parseV3(p, n, out);
-    return false;
+    const bool v2 = n == kV2Bytes && parseBinary(p, n, t, out);
+    if (v2 && !out.odd) return true;
+    for (int s : kV3Sizes) if (s == n) {
+        Packet k;
+        if (!parseV3(p, n, k) || (v2 && k.odd)) break;
+        out = std::move(k);
+        return true;
+    }
+    return v2;
 }
 
 namespace {

@@ -56,6 +56,7 @@ public:
 
     void configure(double inputRateHz);
     void setSignalOffset(double hz);
+    void setCenterHz(double hz);   // dial/channel RF frequency at setSignalOffset() (0: unknown -> legacy +22 kHz SGB offset)
     bool ready() const;
     void reset();
     void clearResults();

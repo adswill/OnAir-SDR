@@ -21,6 +21,7 @@ using cd = std::complex<double>;
 constexpr int kSps = 4;                       // samples per chip
 constexpr int kPreSamples = 6400 * kSps;      // 166.7 ms
 constexpr int kBurstSamples = kSgbChips * kSps;   // 1 s
+constexpr int kDemodTail = 16;               // extra samples used by the timing loop
 constexpr int kSyms = 150;                    // channel bits per channel: 25 preamble + 125 message
 constexpr int kChipsPerSym = 256;
 
@@ -51,17 +52,101 @@ const std::vector<cd>& preamble(bool selfTest) {
     return v;
 }
 
+// Coherent coarse carrier offset from the despread preamble: 2-sample block sums (76.8 kHz block rate -> +-38.4 kHz unambiguous, ~4.7 Hz bin)
+// avoid the 1-3 kHz phase bias that bandlimited / sub-sample-shifted real bursts introduce into the lag-2 differential detector's arg(c[pk]) (#397).
+double coarsePreCfo(const std::vector<cf32>& x, long start, const std::vector<cd>& pre) {
+    constexpr int kB = 2, kNb = kPreSamples / kB, kFft = 16384;
+    if (start < 0 || (size_t)(start + kPreSamples) > x.size()) return 0.0;
+    std::vector<cf32> z(kFft, cf32(0, 0));
+    for (int b = 0; b < kNb; b++) {
+        cd a(0, 0);
+        const int base = b * kB;
+        for (int k = 0; k < kB; k++) {
+            const cf32 s = x[(size_t)(start + base + k)];
+            a += cd(s.real(), s.imag()) * std::conj(pre[(size_t)(base + k)]);
+        }
+        z[(size_t)b] = cf32((float)a.real(), (float)a.imag());
+    }
+    Fft fft(kFft);
+    fft.forward(z.data());
+    double best = -1;
+    int bestK = 0;
+    for (int k = 0; k < kFft; k++) {
+        const double p = (double)z[(size_t)k].real() * z[(size_t)k].real() + (double)z[(size_t)k].imag() * z[(size_t)k].imag();
+        if (p > best) { best = p; bestK = k; }
+    }
+    const int signedK = bestK < kFft / 2 ? bestK : bestK - kFft;
+    return (double)signedK * (kSgbFs / kB) / kFft;
+}
+
+// Soft-decision (Chase) BCH(250,202) decoding: flips combinations of the 7 least reliable bits, repairs each with the hard t=6 BCH decoder,
+// and accepts only a well-observed burst (<=16 low-confidence bits) whose winning codeword flips at most 9 low-confidence bits (individual
+// cost <=0.75*mean, total cost <=3.0*mean) with a strict margin over any runner-up (#397).
+bool sgbChaseDecode(const std::vector<double>& soft, const std::vector<uint8_t>& hard, std::vector<uint8_t>& bestBits, Beacon& best, int& flips) {
+    if (soft.size() < (size_t)kSgbMsgBits || hard.size() < (size_t)kSgbMsgBits) return false;
+    double mean = 0;
+    for (int k = 0; k < kSgbMsgBits; k++) mean += std::fabs(soft[(size_t)k]);
+    mean /= kSgbMsgBits;
+    if (mean <= 1e-12) return false;
+    int weakBits = 0;
+    for (int k = 0; k < kSgbMsgBits; k++) if (std::fabs(soft[(size_t)k]) < 0.25 * mean) weakBits++;
+    if (weakBits > 16) return false;   // severely truncated / erased payload cannot be uniquely disambiguated
+    constexpr int kL = 7;
+    std::vector<int> idx(kSgbMsgBits);
+    for (int k = 0; k < kSgbMsgBits; k++) idx[(size_t)k] = k;
+    std::partial_sort(idx.begin(), idx.begin() + kL, idx.end(), [&](int a, int b) {
+        return std::fabs(soft[(size_t)a]) < std::fabs(soft[(size_t)b]);
+    });
+    double d1 = 1e300, d2 = 1e300, bestMaxBit = 1e300;
+    int bestFlips = 0;
+    std::vector<std::vector<uint8_t>> failedWords;
+    bestBits.clear();
+    for (int pat = 0; pat < (1 << kL); pat++) {
+        std::vector<uint8_t> w = hard;
+        for (int i = 0; i < kL; i++) if ((pat >> i) & 1) w[(size_t)idx[(size_t)i]] ^= 1;
+        if (sgbCorrect(w) < 0) continue;
+        if (!bestBits.empty() && w == bestBits) continue;
+        if (std::find(failedWords.begin(), failedWords.end(), w) != failedWords.end()) continue;
+        Beacon cand;
+        if (!sgbDecode(w, cand) || !midInItuRange(cand.mid)) {
+            if (failedWords.size() < 32) failedWords.push_back(std::move(w));
+            continue;
+        }
+        double dist = 0, maxBit = 0;
+        int nFlip = 0;
+        for (int k = 0; k < kSgbMsgBits; k++) {
+            if ((w[(size_t)k] & 1) != (hard[(size_t)k] & 1)) {
+                const double c = std::fabs(soft[(size_t)k]);
+                dist += c;
+                if (c > maxBit) maxBit = c;
+                nFlip++;
+            }
+        }
+        if (dist < d1) { d2 = d1; d1 = dist; bestMaxBit = maxBit; bestFlips = nFlip; bestBits = std::move(w); best = cand; }
+        else if (dist < d2) d2 = dist;
+    }
+    if (bestBits.empty()) return false;
+    flips = bestFlips;
+    if (flips <= 0) return true;
+    if (flips > 9) return false;
+    if (bestMaxBit / mean > 0.75) return false;
+    if (d1 / mean > 3.0) return false;
+    if (d2 < 1e299 && (d2 - d1) / mean < 1.5) return false;
+    return true;
+}
+
 }  // namespace
 
 bool sgbDemodBurst(const std::vector<cf32>& x, long start, double cfoHz, SgbHit& out) {
+    (void)cfoHz;
     const bool kTests[2] = {false, true};
     for (bool selfTest : kTests) {
-        if (start < 0 || (size_t)start + (size_t)kBurstSamples + 16 > x.size()) return false;
+        if (start < 0 || (size_t)start + (size_t)kBurstSamples + kDemodTail > x.size()) return false;
         const Prn& pr = prn(selfTest);
         const std::vector<cd>& pre = preamble(selfTest);
-        const size_t len = (size_t)kBurstSamples + 16;
+        const size_t len = (size_t)kBurstSamples + kDemodTail;
         std::vector<cd> y(len);
-        double f = cfoHz;
+        double f = coarsePreCfo(x, start, pre);
         auto build = [&](long st) {
             const cd stp = std::polar(1.0, -2 * kPi * f / kSgbFs);
             cd lo(1, 0);
@@ -157,15 +242,19 @@ bool sgbDemodBurst(const std::vector<cf32>& x, long start, double cfoHz, SgbHit&
         }
         if (preOk < 20) continue;
         std::vector<uint8_t> bits(kSgbMsgBits);
+        std::vector<double> soft(kSgbMsgBits);
         for (int m = 0; m < 125; m++) {
+            soft[(size_t)(2 * m)] = zi[(size_t)(25 + m)];
+            soft[(size_t)(2 * m + 1)] = zq[(size_t)(25 + m)];
             bits[(size_t)(2 * m)] = zi[(size_t)(25 + m)] < 0;
             bits[(size_t)(2 * m + 1)] = zq[(size_t)(25 + m)] < 0;
         }
         const std::vector<uint8_t> received = bits;
-        const int fixed = sgbCorrect(bits);
-        if (fixed < 0) continue;
+        int fixed = sgbCorrect(bits);
         Beacon b;
-        if (!sgbDecode(bits, b)) continue;
+        if (fixed < 0 || !sgbDecode(bits, b)) {
+            if (!sgbChaseDecode(soft, received, bits, b, fixed)) continue;
+        }
         b.corrected = fixed;
         b.rxHex = bitsToHex(received, 1, kSgbMsgBits);
         for (int i = 0; i < kSgbMsgBits; i++) if ((bits[(size_t)i] & 1) != (received[(size_t)i] & 1)) b.fixedBits.push_back(i + 1);
@@ -174,7 +263,7 @@ bool sgbDemodBurst(const std::vector<cf32>& x, long start, double cfoHz, SgbHit&
         m1 /= 250; m2 /= 250;
         const double var = std::max(m2 - m1 * m1, 1e-12 * m1 * m1);
         out.b = b;
-        out.b.selfTest = out.b.selfTest || selfTest;
+        out.b.selfTest = selfTest;
         out.cfoHz = f;
         out.snrDb = (float)(10 * std::log10(std::max(1e-6, m1 * m1 / (2 * var))));
         return true;
@@ -196,9 +285,10 @@ struct SgbDetector::Impl {
     std::mutex hm, pm;          // hm: hits and the pending look; pm: one search at a time, also against reset()
     std::condition_variable cv;
     std::thread worker;
-    bool stop = false, havePend = false;
+    bool stop = false, havePend = false, searching = false;
     std::vector<cf32> pendX;
-    uint64_t pendBase = 0, gen = 0, pendGen = 0;
+    uint64_t pendBase = 0, pendGen = 0;
+    std::atomic<uint64_t> gen{0};   // reset invalidates work under hm while the search checks under pm
     ~Impl() {
         { std::lock_guard<std::mutex> lk(hm); stop = true; }
         cv.notify_all();
@@ -212,7 +302,7 @@ struct SgbDetector::Impl {
                 std::unique_lock<std::mutex> lk(hm);
                 cv.wait(lk, [&] { return stop || havePend; });
                 if (stop) return;
-                x.swap(pendX); base = pendBase; g = pendGen; havePend = false;
+                x.swap(pendX); base = pendBase; g = pendGen; havePend = false; searching = true;
             }
             std::vector<SgbHit> found;
             {
@@ -221,6 +311,8 @@ struct SgbDetector::Impl {
             }
             std::lock_guard<std::mutex> lk(hm);
             if (g == gen) for (auto& h : found) hits.push_back(std::move(h));
+            searching = false;
+            cv.notify_all();
             if (pendX.empty()) pendX.swap(x);   // hand the buffer back: the next look copies into it without allocating
         }
     }
@@ -251,7 +343,7 @@ struct SgbDetector::Impl {
         cv.notify_one();
     }
 
-    void search(const std::vector<cf32>& x, uint64_t base, std::vector<SgbHit>& out) {
+    void search(const std::vector<cf32>& x, uint64_t base, std::vector<SgbHit>& out, size_t available = N) {
         std::vector<cf32> dr(N, cf32(0, 0));
         for (size_t n = 2; n < N; n++) dr[n] = x[n] * std::conj(x[n - 2]);
         fft.forward(dr.data());
@@ -267,7 +359,7 @@ struct SgbDetector::Impl {
             std::vector<cf32> c(N);
             for (size_t k = 0; k < N; k++) c[k] = dr[k] * std::conj(t[k]);
             fft.inverse(c.data());
-            const size_t valid = N - (size_t)kPreSamples;
+            const size_t valid = available - (size_t)kPreSamples;
             std::vector<float> p(valid);
             double mean = 0;
             for (size_t k = 0; k < valid; k++) { p[k] = std::norm(c[k]); mean += p[k]; }
@@ -285,10 +377,9 @@ struct SgbDetector::Impl {
                 bool dup = false;
                 for (double d : done) if (std::fabs(d - startAbs) < 40000) dup = true;
                 if (dup) continue;
-                if (pk + (size_t)kBurstSamples + 32 > N) continue;   // not complete yet, a later look finds it
-                const double cfo = std::arg(std::complex<double>(c[pk].real(), c[pk].imag())) * kSgbFs / (4 * kPi);
+                if (pk + (size_t)kBurstSamples + kDemodTail > available) continue;   // not complete yet, a later look finds it
                 SgbHit h;
-                if (sgbDemodBurst(x, (long)pk, cfo, h)) {
+                if (sgbDemodBurst(x, (long)pk, 0.0, h)) {
                     h.endSample = startAbs + kBurstSamples;
                     out.push_back(h);
                     done.push_back(startAbs);
@@ -309,7 +400,30 @@ void SgbDetector::reset() {
 }
 void SgbDetector::setAsync(bool on) { p_->async = on; }
 uint64_t SgbDetector::candidates() const { return p_->cand; }
-std::vector<SgbHit> SgbDetector::take() { std::lock_guard<std::mutex> lk(p_->hm); std::vector<SgbHit> v; v.swap(p_->hits); return v; }
+std::vector<SgbHit> SgbDetector::take(bool finish) {
+    Impl& m = *p_;
+    std::vector<SgbHit> v;
+    {
+        std::unique_lock<std::mutex> lk(m.hm);
+        if (finish) m.cv.wait(lk, [&] { return !m.havePend && !m.searching; });
+        v.swap(m.hits);
+    }
+    // A complete burst may fit before the first FFT or between two scheduled
+    // looks. Search the retiring channel once, counting only received samples.
+    if (finish && m.total > m.lastCheck && m.total >= (size_t)kBurstSamples + kDemodTail) {
+        const size_t available = (size_t)std::min<uint64_t>(m.total, Impl::N);
+        const uint64_t base = m.total - available;
+        const size_t start = (size_t)(base % Impl::N);
+        std::vector<cf32> x(Impl::N);
+        const size_t first = std::min(available, Impl::N - start);
+        std::copy_n(m.ring.begin() + start, first, x.begin());
+        std::copy_n(m.ring.begin(), available - first, x.begin() + first);
+        std::lock_guard<std::mutex> lk(m.pm);
+        m.search(x, base, v, available);
+        m.lastCheck = m.total;
+    }
+    return v;
+}
 void SgbDetector::push(const cf32* x, size_t n) {
     Impl& m = *p_;
     for (size_t i = 0; i < n; i++) {

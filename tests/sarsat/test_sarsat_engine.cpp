@@ -4,6 +4,7 @@
 // COSPAS-SARSAT through the engine at 0.5 Msps (an RTL-SDR / RSPduo style start): which receivers log at start, how much CPU the engine uses next to the
 // bare receiver, and that the generated beacons are decoded with the tuner 20 kHz off the dial.
 #include "dect2/engine/engine.h"
+#include "dect2/engine/engine_testkit.h"
 #include "dect2/engine/modes.h"
 #include "dect2/sarsat/sarsat_gen.h"
 #include "dect2/sarsat/sarsat_rx.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <thread>
 using namespace dect2;
@@ -26,6 +28,49 @@ static double cpuSec() { return processCpuSecs(); }   // std::clock() is the wal
 #else
 static double cpuSec() { rusage u; getrusage(RUSAGE_SELF, &u); return u.ru_utime.tv_sec + u.ru_stime.tv_sec + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) * 1e-6; }
 #endif
+
+// Second-generation beacons are on 406.050 MHz whatever the dial: the engine tells the receiver which frequency it is tuned to. A recording
+// centred there was searched 22 kHz off, and so was every dial other than 406.028 MHz. The reported offset is the one from 406.050 MHz.
+static void sgbWhereverTheDialIs() {
+    const double rate = 500000, cfo = 1000;
+    const std::string path = (std::filesystem::temp_directory_path() / "onair_sgb_centre.cf32").string();
+    {
+        auto x = sarsat::sgbBurstSamples(sarsat::sgbEncode(sarsat::sgbTestBeacons()[1]), rate, cfo);
+        x.resize(x.size() + (size_t)(rate * 1.0));
+        unsigned q = 7;
+        for (auto& v : x) {
+            q = q * 1664525u + 1013904223u; const float a = ((q >> 8 & 0xFFFF) / 65536.f - 0.5f) * 0.05f;
+            q = q * 1664525u + 1013904223u; const float b = ((q >> 8 & 0xFFFF) / 65536.f - 0.5f) * 0.05f;
+            v = v * 0.3f + cf32(a, b);
+        }
+        FILE* f = fopen(path.c_str(), "wb");
+        CHECK(f, "write %s", path.c_str());
+        if (!f) return;
+        fwrite(x.data(), sizeof x[0], x.size(), f);
+        fclose(f);
+    }
+    {
+        Engine e;
+        DeviceInfo dev; dev.kind = DeviceInfo::File; dev.name = "sgb recording";
+        TuneSettings t; t.centerHz = 406.050e6; t.sampleRate = rate; t.bandwidthMhz = modeTuningById("sarsat")->bandwidthMhz;
+        FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = rate; fo.centreHz = 406.050e6; fo.loop = true;
+        e.setStandard(modeTuningById("sarsat")->stdMode);
+        CHECK(e.start(dev, t, fo), "start the recording");
+        for (double dial : {406.050e6, 406.070e6}) {
+            e.setFileVfoHz(dial);
+            const double t0 = enginetest::signalSecs(e);
+            enginetest::waitFor(30, [&] { return enginetest::signalSecs(e) > t0 + 3; });   // bursts from before the move are through
+            e.sarsat().clearResults();
+            RxTelemetry r; uint64_t seq = 0;
+            enginetest::waitFor(40, [&] { if (e.latestRx(r, seq)) seq = r.seq; return !r.sarsat.log.empty() && r.sarsat.timeSec > 2; });
+            CHECK(!r.sarsat.log.empty() && r.sarsat.log[0].b.second && std::fabs(r.sarsat.log[0].cfoHz - cfo) < 100, "dial %.3f MHz: %zu beacons, offset %+.0f Hz",
+                  dial / 1e6, r.sarsat.log.size(), r.sarsat.log.empty() ? 0.0 : (double)r.sarsat.log[0].cfoHz);
+        }
+        e.stop();
+    }
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
 
 int main() {
     const ModeTuning* mt = modeTuningById("sarsat");
@@ -128,5 +173,6 @@ int main() {
         printf("RESTART LOG checked %d modes\n", checked);
         CHECK(checked >= 8, "the restart check covered %d modes", checked);
     }
+    sgbWhereverTheDialIs();
     return fails ? 1 : 0;
 }

@@ -436,6 +436,9 @@ void Engine::placeNarrowReceivers(const DeviceInfo& dev, const TuneSettings& tun
         if (wants(rxWmb_)) rxWmb_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : 0.0);   // which channels lie in the capture
         if (wants(rxTones_)) rxTones_.setSignalOffset(o);
         if (wants(rxSar_)) rxSar_.setSignalOffset(o);
+        if (wants(rxSar_)) rxSar_.setCenterHz(
+            dev.kind == DeviceInfo::Synthetic ? 0.0
+            : (dev.kind == DeviceInfo::File && fileCentreHz_.load() > 0 ? fileCentreHz_.load() : tune.centerHz) + decodeShiftHz_.load());
         if (wants(rxMt63_)) rxMt63_.setSignalOffset(o);
         if (wants(rxKaws_)) rxKaws_.setSignalOffset(o);
         if (wants(rxFsq_)) rxFsq_.setSignalOffset(o);

@@ -33,7 +33,7 @@ public:
         if (!b.valid || b.hexId.empty()) return;
         Rec& r = m_[b.hexId];
         r.beaconType = b.beaconType; r.country = b.country;
-        if (b.selfTest) { if (++r.tests == 1) r.firstTest = tS; r.lastTest = tS; return; }
+        if (b.selfTest || b.testProto) { if (++r.tests == 1) r.firstTest = tS; r.lastTest = tS; return; }
         if (!r.times.empty() && tS - r.times.back() < 2.0) return;   // the same burst decoded twice
         r.times.push_back(tS);
         if (b.hasPos) { if (!r.hasPos) { r.lat0 = b.lat; r.lon0 = b.lon; } r.hasPos = true; r.lat1 = b.lat; r.lon1 = b.lon; }

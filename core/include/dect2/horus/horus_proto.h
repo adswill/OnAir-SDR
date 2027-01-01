@@ -67,6 +67,8 @@ struct Packet {
     std::string callsign;         // from the ID table, the sentence, or "ID <n>"
     uint32_t seq = 0;
     int hour = 0, minute = 0, second = 0;
+    bool timeKnown = true;        // time of day known (else the three above are 0)
+    bool odd = false;             // odd contents (a field out of range or padding that is not zero although the CRC is right: real when few bits were corrected)
     double lat = 0, lon = 0, altM = 0;
     int speedKmh = -1, sats = -1, tempC = -128;
     double battV = -1;
@@ -80,9 +82,11 @@ struct Packet {
     double toneSpacingHz = 0;
     int channel = 0;
     int64_t wallTime = 0;         // receive time (Unix seconds)
+    bool hasFix() const { return lat != 0 || lon != 0; }   // 0, 0 is what a packet without a position carries
 };
 
-// Binary payload of n (22 or 32) bytes with a good CRC -> packet. False when the CRC fails.
+// Binary payload of n (22 or 32) bytes with a good CRC -> packet. False when the CRC fails. A tracker without a fix may send filler: an
+// impossible time or position is delivered as unknown (timeKnown false; position 0, 0) and marks the packet odd.
 bool parseBinary(const uint8_t* p, int n, const Tables& t, Packet& out);
 // Builds a binary payload (the generator and the tests); the CRC is filled in
 std::vector<uint8_t> buildBinary(const Packet& p, int version, const uint8_t custom[9] = nullptr);
