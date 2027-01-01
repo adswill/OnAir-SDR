@@ -228,7 +228,7 @@ class ReceiverViewModel(app: Application) : AndroidViewModel(app) {
     fun useNetworkRadio(r: NetworkRadio) {
         if (r.kind == SourceKind.NETWORK) {   // a type of the core's network list (SDR++ server): the list holds it, the source is "network"
             val t = io.github.adswill.onair.netradio.NetRadioType.ofKey(r.netKey) ?: return
-            repo.switchSource(SourceKind.NETWORK) { repo.radios.addNetworkRadio(io.github.adswill.onair.netradio.AddNetworkRadioForm(t, r.host, r.port.toString(), label = r.name)) }
+            repo.switchSource(SourceKind.NETWORK) { repo.radios.addNetworkRadio(io.github.adswill.onair.netradio.AddNetworkRadioForm(t, r.host, r.port.toString(), remote = r.remote, label = r.name)) }
             return
         }
         repo.useEndpoint(r.kind, r.host, r.port)

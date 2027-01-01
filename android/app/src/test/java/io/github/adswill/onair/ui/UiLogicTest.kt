@@ -175,11 +175,17 @@ class PrefsAndCreditsTest {
         assertEquals(null, NetworkRadio.decode("2|n|h|1234|sdrpp"))  // rtl_tcp has none
     }
 
+    @Test fun kiwiPasswordIsKept() {
+        val r = NetworkRadio(SourceKind.NETWORK, "Kiwi", "kiwi.example.org", 8073, "kiwisdr", "a|b, c")
+        assertEquals(r, NetworkRadio.decode(r.encode()))
+        assertEquals(listOf(r, r.copy(host = "x", remote = "")), NetworkRadio.decodeAll(NetworkRadio.encodeAll(listOf(r, r.copy(host = "x", remote = "")))))
+    }
+
     // #968: the dialog listed three fixed types, so the Hermes Lite 2 of the core's list never showed
     @Test fun dialogListsEveryUsableType() {
         val t = NetworkRadio.dialogTypes
         assertTrue(NetRadioType.HERMES_LITE2 in t && NetRadioType.SDRPP in t && NetRadioType.RTL_TCP in t && NetRadioType.SPYSERVER in t)
-        assertTrue(t.none { it.hasRemote || !it.availableOnAndroid })
+        assertTrue(NetRadioType.KIWISDR in t && t.none { !it.availableOnAndroid })
         for (x in t) {
             val (kind, key) = NetworkRadio.kindOf(x)
             assertEquals(x, NetworkRadio.typeOf(kind, key))

@@ -201,6 +201,7 @@
     <string name="network_kind">Kind</string>
     <string name="network_name">Name</string>
     <string name="network_name_hint">Roof antenna</string>
+    <string name="network_password">Password (only if the receiver needs one)</string>
     <string name="network_privacy">OnAir SDR only connects to the address you give. Nothing is sent to any server.</string>
     <string name="discovery_title">Look for radios on this network</string>
     <string name="discovery_help">Lists rtl_tcp and SpyServer servers that announce themselves on your Wi-Fi (mDNS). Off until you turn it on.</string>

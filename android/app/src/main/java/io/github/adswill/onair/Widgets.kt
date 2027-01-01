@@ -52,6 +52,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -206,27 +208,28 @@ fun KeyValue(key: String, value: String, modifier: Modifier = Modifier, color: C
 @Composable
 fun TextBox(
     value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, numeric: Boolean = false, label: String? = null,
-    placeholder: String? = null, onDone: (() -> Unit)? = null,
+    placeholder: String? = null, onDone: (() -> Unit)? = null, secret: Boolean = false,
 ) {
     val p = LocalPalette.current
     Column(modifier.padding(vertical = 4.dp)) {
         if (label != null) Label(label, Modifier.padding(bottom = 2.dp))
         Box(Modifier.fillMaxWidth().heightIn(min = LocalSpacing.current.touch).clip(ControlShape).background(p.field).border(1.dp, p.edge, ControlShape).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-            PlainField(value, onValue, label ?: placeholder ?: "", placeholder, numeric, onDone)
+            PlainField(value, onValue, label ?: placeholder ?: "", placeholder, numeric, onDone, secret)
         }
     }
 }
 
 /** The text field itself, without a frame. */
 @Composable
-fun PlainField(value: String, onValue: (String) -> Unit, description: String, placeholder: String? = null, numeric: Boolean = false, onDone: (() -> Unit)? = null) {
+fun PlainField(value: String, onValue: (String) -> Unit, description: String, placeholder: String? = null, numeric: Boolean = false, onDone: (() -> Unit)? = null, secret: Boolean = false) {
     val p = LocalPalette.current
     if (value.isEmpty() && placeholder != null) Text(placeholder, color = p.muted, fontFamily = Mono, fontSize = TypeScale.BODY.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     BasicTextField(
         value, onValue, singleLine = true,
         textStyle = TextStyle(color = p.text, fontFamily = Mono, fontSize = TypeScale.BODY.sp),
         cursorBrush = SolidColor(p.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else if (numeric) KeyboardType.Decimal else KeyboardType.Text, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         modifier = Modifier.fillMaxWidth().semantics { if (description.isNotEmpty()) contentDescription = description },
     )
