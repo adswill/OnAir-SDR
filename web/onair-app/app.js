@@ -120,9 +120,12 @@
       const o = el("option"); o.value = k; o.textContent = k < 1 ? Math.round(k * 1000) + " Hz" : k + " kHz"; sel.appendChild(o);
     }
   }
+  function lightBar(mode) { for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.classList.toggle("on", b.dataset.mode === mode); }
+  function lightFromStatus() { const s = S.status; if (s && s.server) lightBar(L.barModeFor(s.server.demod || "auto", s.family, S.barPick)); }
   function syncBar(s) {
+    for (const id of ["bwsel", "sq", "tone", "agc"]) $(id).disabled = false;   // only a server that reports these values can set them
     if (S.spec) S.spec.setPassband(+s.low_hz, +s.high_hz);
-    for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.classList.toggle("on", b.dataset.mode === s.mode);
+    lightBar(s.mode);
     if (s.mode !== S.barMode) {
       S.barMode = s.mode; fillBw(s.mode);
       if (isFinite(s.high_hz) && isFinite(s.low_hz)) {
@@ -165,6 +168,7 @@
     if (!S.focus("gain")) $("gain").value = Math.round(s.gainDb);
     if (!S.focus("rate")) $("rate").value = s.sampleRateHz ? +(s.sampleRateHz / 1e6).toFixed(3) : 0;
     if (s.server) { if (!S.focus("demod")) $("demod").value = s.server.demod || "auto"; $("autostart").checked = !!s.server.autostart; }
+    lightFromStatus();
     if (s.error) $("ctlerr").textContent = s.error; else $("ctlerr").textContent = "";
     const t = [];
     if (s.running) t.push((s.sampleRateHz / 1e6).toFixed(3) + " Msps", "load " + s.loadPct + " %", "dropped " + s.droppedSamples);
@@ -329,7 +333,7 @@
   $("gain").onchange = () => api("gain", { db: Number($("gain").value) }).catch(e => toast(e.message, true));
   $("autogain").onchange = () => toast($("autogain").checked ? "Automatic gain is set in the desktop app; the server keeps a fixed gain" : "Fixed gain");
   $("demod").onchange = () => api("demod", { demod: $("demod").value }).catch(e => toast(e.message, true));
-  for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => barSend("mode", b.dataset.mode);
+  for (const b of document.querySelectorAll("#demodbar [data-mode]")) b.onclick = () => { S.barPick = b.dataset.mode; barSend("mode", b.dataset.mode); lightFromStatus(); };
   $("bwsel").onchange = () => barSend("bandwidth", +$("bwsel").value * 1000);
   $("sq").oninput = () => barSend("squelch", +$("sq").value);
   for (const n of L.TONES) $("tone").appendChild(new Option(n, n));

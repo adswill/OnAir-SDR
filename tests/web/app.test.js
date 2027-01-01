@@ -448,6 +448,15 @@ test("a private mode or a lost listener place turns Listen off", () => {
   assert.ok(!L.endsListening("refused") && !L.endsListening("busy"));
 });
 
+test("the lit demodulator button follows the server's demodulator", () => {
+  assert.strictEqual(L.barModeFor("am", 5, undefined), "am");
+  assert.strictEqual(L.barModeFor("usb", 5, "cw"), "cw");     // CW is heard on USB
+  assert.strictEqual(L.barModeFor("usb", 5, "am"), "usb");
+  assert.strictEqual(L.barModeFor("auto", 7, undefined), "wfm");
+  assert.strictEqual(L.barModeFor("auto", 5, "wfm"), "wfm");
+  assert.strictEqual(L.barModeFor("auto", 5, "am"), "");
+});
+
 // ---- the page itself (app.js), with a stand-in DOM, server and socket: the helpers above are only worth what app.js does with them
 async function pageTest() {
   const elements = {};
