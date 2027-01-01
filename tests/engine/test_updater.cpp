@@ -197,6 +197,14 @@ int main() {
         u.download();
         CHECK(waitFor(u, Updater::Phase::Ready, 30) == Updater::Phase::Ready, "downloaded, verified and prepared: %s", u.status().error.c_str());
         CHECK(slurp(inst + "/bin/onair") == "OLD BINARY\n", "still the old program before the swap");
+        // "Check now" while Ready, then the download again: the first package does not stay behind
+        u.check(true);
+        CHECK(waitFor(u, Updater::Phase::Available, 10) == Updater::Phase::Available, "found the update again");
+        u.download();
+        CHECK(waitFor(u, Updater::Phase::Ready, 30) == Updater::Phase::Ready, "downloaded again: %s", u.status().error.c_str());
+        int folders = 0;
+        for (const auto& e : fs::directory_iterator(base)) if (e.is_directory() && e.path().filename().string().rfind("onair-update-", 0) == 0) folders++;
+        CHECK(folders == 1, "%d download folders after two downloads", folders);
         // the program the helper waits for: a short-lived child
         const pid_t child = fork();
         if (child == 0) { sleep(2); _exit(0); }

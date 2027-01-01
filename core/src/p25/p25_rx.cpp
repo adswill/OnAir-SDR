@@ -299,6 +299,7 @@ struct P25Receiver::Impl : voice::CallAudio {
     bool triedKey = false;              // we have already looked up a key for this encryption state (so we do not re-match every frame)
     int lcOtherShown = -1;              // the last link control LCO other than group or unit that was shown for this call (its payload as hex)
     std::string decStatus;              // "decrypted with key <name>" / "encrypted: add your key" / "key mismatch"
+    std::string decKeyName;             // the matched key's name until voice is first opened with it, then empty
     struct Grant { int tg, src, ch; bool group; double last; };
     std::vector<Grant> grants;
 
@@ -453,8 +454,10 @@ struct P25Receiver::Impl : voice::CallAudio {
         uint8_t probe[voicekeys::kP25SuperframeBytes];
         const uint8_t zero[9] = {};
         if (look.decryptor && !look.decryptor->p25Superframe(zero, probe)) { look.decryptor.reset(); look.status = voicekeys::DecryptStatus::Unsupported; }   // not a P25 key
-        decStatus = voicekeys::Decryptor::statusLine(look.status, look.keyName);
-        if (look.decryptor) dec = std::move(look.decryptor);
+        // a matching key opens nothing until a message indicator is in: loadKeystream says "decrypted" then
+        decKeyName.clear();
+        if (look.decryptor) { dec = std::move(look.decryptor); decKeyName = look.keyName; decStatus = "encrypted: waiting for the start value of the call"; }
+        else decStatus = voicekeys::Decryptor::statusLine(look.status, look.keyName);
         tel.now.decrypt = decStatus;
         event("P25 " + decStatus);
     }
@@ -469,6 +472,12 @@ struct P25Receiver::Impl : voice::CallAudio {
         for (int i = 0; i < steps; i++) voicekeys::p25NextMi(mi);
         miAt = at;
         ksOk = dec->p25Superframe(mi, ks);
+        if (ksOk && !decKeyName.empty()) {
+            decStatus = voicekeys::Decryptor::statusLine(voicekeys::DecryptStatus::Decrypted, decKeyName);
+            decKeyName.clear();
+            tel.now.decrypt = decStatus;
+            event("P25 " + decStatus);
+        }
     }
     void endCall(bool term) {
         if (!tel.now.active) return;

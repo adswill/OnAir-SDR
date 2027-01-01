@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// OnAir Web 3.9: unit tests of the page's pure code (web/onair-app/lib.js, worklet.js). Node built-ins only: node tests/web/app.test.js
+// OnAir Web 3.9: unit tests of the page's pure code (web/onair-app/lib.js, worklet.js) and of app.js's socket handling. Node built-ins only: node tests/web/app.test.js
 "use strict";
 const assert = require("assert");
+const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 const L = require(path.join(__dirname, "../../web/onair-app/lib.js"));
 const { Ring } = require(path.join(__dirname, "../../web/onair-app/worklet.js"));
 
@@ -446,4 +448,55 @@ test("a private mode or a lost listener place turns Listen off", () => {
   assert.ok(!L.endsListening("refused") && !L.endsListening("busy"));
 });
 
-console.log("app.test.js: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ""));
+// ---- the page itself (app.js), with a stand-in DOM, server and socket: the helpers above are only worth what app.js does with them
+async function pageTest() {
+  const elements = {};
+  const element = () => ({ value: "", textContent: "", hidden: true, style: {}, options: [], classList: { toggle() {}, add() {} },
+    appendChild() {}, append() {}, replaceChild() {}, addEventListener() {}, focus() {}, contains: () => false });
+  const $ = (id) => elements[id] || (elements[id] = element());
+  const sockets = [];
+  let role = "viewer", stops = 0;
+  class Socket {
+    constructor() { this.readyState = 1; sockets.push(this); }
+    send() {}
+    close() {}
+  }
+  const replies = { session: () => ({ role }), info: () => ({}), modes: () => ({ modes: [], groups: [] }), schema: () => ({}), options: () => ({}), devices: () => [] };
+  const window = {
+    OnAirLib: L,
+    SpectrumView: class { constructor() { this.wf = { width: 1024 }; this.zoom = 1; this.zoomHz = 0; } resize() {} bindPassband() {} },
+    PanelView: class {},
+    AudioOut: class { async start() {} setGain() {} stop() { stops++; } },
+  };
+  const page = { window, WebSocket: Socket, Option: class {}, location: { protocol: "http:", host: "test" },
+    document: { getElementById: $, createElement: element, querySelectorAll: () => [], addEventListener() {}, activeElement: null },
+    localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
+    fetch: async (url) => ({ ok: true, json: async () => replies[url.split("/").pop()]() }),
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0 };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../web/onair-app/app.js"), "utf8"), page);
+  const settle = () => new Promise((done) => setImmediate(done));
+  await settle();
+  assert.strictEqual(sockets.length, 1, "the page did not connect");
+  const say = (o) => sockets[sockets.length - 1].onmessage({ data: JSON.stringify(o) });
+
+  say({ type: "hello" });
+  await $("listenbtn").onclick();
+  assert.strictEqual($("listenbtn").textContent, "Mute");
+  say({ type: "error", code: "private", message: "private" });
+  assert.strictEqual($("listenbtn").textContent, "Listen", "Listen stayed on after a private mode");
+  assert.strictEqual(stops, 1);
+
+  sockets[0].onclose({ code: 4001 });   // the login was revoked; visitors may still watch
+  await settle();
+  assert.strictEqual(sockets.length, 2, "a revoked page did not connect again");
+  say({ type: "hello" });
+  role = "none";
+  sockets[1].onclose({ code: 4001 });
+  await settle();
+  assert.strictEqual(sockets.length, 2, "connected without a role");
+  assert.strictEqual($("modal").hidden, false, "no login window");
+}
+
+pageTest().then(() => { passed++; }, (e) => { console.error("FAIL the page\n  " + (e && e.stack || e)); process.exitCode = 1; }).then(() => {
+  console.log("app.test.js: " + passed + " passed" + (process.exitCode ? ", some FAILED" : ""));
+});
