@@ -78,9 +78,9 @@ static void engine() {
         Engine e;
         DeviceInfo dev; dev.kind = DeviceInfo::File; dev.name = "wide settings test";
         TuneSettings t; t.sampleRate = kRate; t.centerHz = 446e6;
-        if (const ModeTuning* m = modeTuning(10)) t.bandwidthMhz = m->bandwidthMhz;
+        if (const ModeTuning* m = modeTuning(11)) t.bandwidthMhz = m->bandwidthMhz;
         FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = kRate; fo.centreHz = 446e6; fo.loop = true;
-        e.setStandard(10);
+        e.setStandard(11);   // DMR
         e.setWideVoice(true);
         e.dmr().setListenSlot(2);
         CHECK(e.start(dev, t, fo), "the engine did not start");

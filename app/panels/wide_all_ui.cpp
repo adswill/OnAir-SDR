@@ -292,7 +292,7 @@ void wideAllWindow(App& a) {
     ImGui::Separator();
 
     if (!ImGui::BeginTabBar("##wideall_tabs")) { ImGui::End(); return; }
-    const bool inView = ImGui::BeginTabItem(tr("In view##wideall"));
+    const bool inView = ImGui::BeginTabItem(trw("In view##wideall"));
     const std::vector<WsEntry> es = inView ? ws.entries() : std::vector<WsEntry>();
     if (!inView) {}
     else if (!on) ImGui::TextDisabled("%s", tr("Off. Press the button to decode everything in the capture."));
@@ -359,7 +359,7 @@ void wideAllWindow(App& a) {
         ImGui::EndTable();
     }
     if (inView) ImGui::EndTabItem();
-    if (ImGui::BeginTabItem(tr("Heard##wideall"))) { signalLogPanel(a); ImGui::EndTabItem(); }
+    if (ImGui::BeginTabItem(trw("Heard##wideall"))) { signalLogPanel(a); ImGui::EndTabItem(); }
     ImGui::EndTabBar();
     ImGui::End();
 }
