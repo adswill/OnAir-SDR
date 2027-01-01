@@ -199,6 +199,9 @@ object UpdateLogic {
     /** The package may replace the installed app only when it is signed with exactly the installed app's certificates (SHA-256 fingerprints). */
     fun sameSigner(installed: Set<String>, candidate: Set<String>): Boolean = candidate.isNotEmpty() && installed == candidate
 
+    /** Removes what earlier downloads left in the update folder; [keep] (the checked APK) stays. */
+    fun cleanDir(dir: File, keep: File?) { dir.listFiles()?.forEach { if (it != keep) it.delete() } }
+
     fun sha256Hex(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { ins -> val b = ByteArray(65536); while (true) { val n = ins.read(b); if (n < 0) break; md.update(b, 0, n) } }

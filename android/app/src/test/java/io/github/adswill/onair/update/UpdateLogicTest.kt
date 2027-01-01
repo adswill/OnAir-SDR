@@ -77,6 +77,17 @@ class UpdateLogicTest {
         }
     }
 
+    @Test fun removesOldPackagesButNotTheCheckedOne() {
+        val dir = java.nio.file.Files.createTempDirectory("update").toFile()
+        val old = java.io.File(dir, "onair-1.apk").apply { writeText("x") }
+        val kept = java.io.File(dir, "onair-2.apk").apply { writeText("y") }
+        UpdateLogic.cleanDir(dir, kept)
+        assertTrue(!old.exists() && kept.exists())
+        UpdateLogic.cleanDir(dir, null)
+        assertTrue(!kept.exists())
+        dir.delete()
+    }
+
     @Test fun parsesTheAndroidPackage() {
         val d = "sha256:" + "d".repeat(64)
         val json = releaseJson(listOf(asset("OnAir-3.8.0-windows-x64.zip"), asset("OnAir-3.8.0-android-unsigned.apk"), asset("OnAir-3.8.0-android.apk", digest = d)).joinToString(","))

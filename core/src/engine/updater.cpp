@@ -1013,7 +1013,13 @@ void Updater::runDownload() {
     if (r.fromMirror && !r.officialVerified && !confirmed_) { DIAG(953471, "Only the mirror vouches for the update package %s and the user has not confirmed it, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "only the mirror vouches for this package: it needs your confirmation"); return; }
     if (r.fromMirror && r.size == 0) { DIAG(729712, "The mirror list gives no size for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "the mirror's list gives no size for the package: not installing it"); return; }
     file_ = newDownloadPath(kind_);
-    if (file_.empty()) { setPhase(Phase::Failed, "cannot create the update directory"); return; }
+    if (file_.empty()) { DIAG(650067, "No folder could be made in the temporary directory for the update package %s, so it is not downloaded.", r.version.c_str()); setPhase(Phase::Failed, "cannot create the update directory"); return; }
+    // a failed or cancelled attempt takes its folder with it
+    struct Cleanup {
+        Updater& u;
+        std::string dir;
+        ~Cleanup() { if (u.status().phase != Phase::Failed) return; std::error_code ec; dect2::saveRemoveAll(std::filesystem::path(dir), ec); }
+    } cleanup{*this, dirOf(file_)};
     // the size of the file is watched while curl runs; a package is never larger than 1.5 GB
     bool dlMirror = false;
     const uint64_t cap = r.size ? r.size + 4096 : (1536ull << 20);

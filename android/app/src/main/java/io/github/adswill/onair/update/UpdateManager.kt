@@ -210,6 +210,7 @@ class UpdateManager(private val app: Application, private val settings: Settings
         cancelled = false
         var partial: File? = null
         try {
+            UpdateLogic.cleanDir(updateDir(), verified?.file)   // old APKs, also those of earlier runs of the app
             val cfg = cfgOf(settings.data.first())
             // the checksum: the release's SHA256SUMS from github.com; only when GitHub cannot be reached, from the mirror (then the user confirms)
             set(UpdateState(UpdatePhase.DOWNLOADING, release = r))

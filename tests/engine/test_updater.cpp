@@ -178,6 +178,12 @@ int main() {
         const auto p = waitFor(u, Updater::Phase::Ready, 20);
         CHECK(p == Updater::Phase::Failed && u.status().error.find("checksum") != std::string::npos, "a wrong checksum is refused");
         CHECK(slurp(inst + "/bin/onair") == "OLD BINARY\n", "the installation is untouched");
+#if !defined(_WIN32)
+        // TMPDIR is this test's folder: the two refused downloads above left nothing in it (removed as the download thread ends)
+        auto leftOver = [&] { for (const auto& e : fs::directory_iterator(base)) if (e.path().filename().string().rfind("onair-update-", 0) == 0 && e.is_directory()) return true; return false; };
+        for (int i = 0; i < 100 && leftOver(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(!leftOver(), "failed downloads leave no folder behind");
+#endif
     }
     // the right one goes through, and the helper swaps the installation once the program it waits for has ended
     {
