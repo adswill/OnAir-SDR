@@ -110,6 +110,39 @@ int hardErrors(const char fr[4][24]) {
     return __builtin_popcount(rx0 ^ (w << 1 | (uint32_t)__builtin_parity(w))) + __builtin_popcount(pat.e[Patterns::remainder(x)]);
 }
 
+void imbeXor88(char fr[8][23], const uint8_t ks[11]) {
+    static const Patterns pat;
+    static const int kData[8] = {12, 12, 12, 12, 11, 11, 11, 7};
+    // the parity bits of each of the 11 data bits of the Hamming (15,11) code, the first data bit first
+    static const uint8_t kHam[11] = {15, 14, 13, 12, 11, 10, 9, 7, 6, 5, 3};
+    uint32_t rx = 0;
+    for (int j = 0; j < 23; j++) rx |= (uint32_t)(fr[0][j] & 1) << j;
+    const uint32_t u0 = ((rx ^ pat.e[Patterns::remainder(rx)]) >> 11) & 0xFFF;
+    int at = 0;
+    unsigned p0 = 0, p1 = 0;   // the whitening as it is, and as it has to be for the new c0 data
+    for (int w = 0; w < 8; w++) {
+        uint32_t k = 0;
+        for (int i = 0; i < kData[w]; i++, at++) k = (k << 1) | ((ks[at >> 3] >> (7 - (at & 7))) & 1u);
+        uint32_t x = k;
+        int n = 7;
+        if (w < 4) { x = golay23Encode(k); n = 23; }
+        else if (w < 7) {
+            uint32_t par = 0;
+            for (int i = 0; i < 11; i++) if ((k >> (10 - i)) & 1) par ^= kHam[i];
+            x = k << 4 | par; n = 15;
+        }
+        if (w == 0) { p0 = 16u * u0; p1 = 16u * (u0 ^ k); }
+        for (int j = n - 1; j >= 0; j--) {
+            uint32_t b = (x >> j) & 1;
+            if (w > 0 && w < 7) {
+                p0 = (173u * p0 + 13849u) & 0xFFFF; p1 = (173u * p1 + 13849u) & 0xFFFF;
+                b ^= (p0 ^ p1) >> 15;
+            }
+            fr[w][j] = (char)((fr[w][j] ^ (int)b) & 1);
+        }
+    }
+}
+
 FrameInfo AmbeProtector::process(const char fr[4][24], const uint8_t rel[4][24], char out[4][24]) {
     FrameInfo fi;
     frames++;

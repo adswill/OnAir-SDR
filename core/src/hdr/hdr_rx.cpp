@@ -58,6 +58,8 @@ struct HdrReceiver::Impl {
     hdr::ClickRemover clicks;              // in front of it, as its filters would make a click longer
     hdr::AdjacentCanceller adjacent;       // in front of the FM receiver only; its 3 ms of delay do not matter to anything here
     hdr::ClickRemover amClicks{5.f};
+    bool amCleaned = false;                // it holds samples of the last piece
+    std::atomic<uint64_t> amCleanedCount{0};   // samples it has worked on (tests)
     std::vector<cf32> fmBb, fmIn;
     hdr::FmRx fm{&fmSink};
     hdr::AmRx am{&amSink};
@@ -112,7 +114,7 @@ struct HdrReceiver::Impl {
         hdcSaid = false;
         l2.setLog(cb);
         resetFm();
-        amClicks.reset();
+        amClicks.reset(); amCleaned = false;
         am.reset();
         amM.reset();
         l2m.reset();
@@ -206,15 +208,19 @@ struct HdrReceiver::Impl {
             adjacent.process(fmBb.data(), fmBb.size(), fmIn);
             if (!fmIn.empty()) fm.feed(fmIn.data(), fmIn.size());
         }
-        amClicks.process(bb);
         // FM block sync alone does not prove FM: the far spectrum of a strong, clean AM signal can hold it too. Until a P1 frame is good the
         // AM receiver goes on, its frames kept apart; the AM block sync that holds then wins.
         const bool fmDoubt = band == 1 && fmSink.lastP1 < mirrorSince;
+        // only the AM receivers read bb from here on: nothing to clean while the band is surely FM
+        const bool amWanted = band != 1 || fmDoubt;
+        if (amWanted) { amCleanedCount += bb.size(); amClicks.process(bb); }
+        else if (amCleaned) amClicks.reset();      // no old samples when the AM search starts again
+        amCleaned = amWanted;
         if (band == 1 && !fmDoubt && am.state() != 0) am.reset();
         amSink.l2 = fmDoubt ? &l2m : &l2;
-        if (band != 1 || fmDoubt) am.feed(bb.data(), bb.size());
+        if (amWanted) am.feed(bb.data(), bb.size());
         const double dt = (double)n / curRate;
-        amHeld = (band != 1 || fmDoubt) && am.state() == 2 ? amHeld + dt : 0;
+        amHeld = amWanted && am.state() == 2 ? amHeld + dt : 0;
         if (fmDoubt && amHeld >= kAmHold) {
             band = 2; lostFor = 0; resetFm();
             amSink.l2 = &l2; amSink.badP1 = 0;
@@ -318,6 +324,8 @@ bool HdrReceiver::lotBytes(int port, int lot, std::vector<uint8_t>& out) const {
     out = it->second;
     return true;
 }
+
+uint64_t HdrReceiver::amCleanedSamples() const { return p_->amCleanedCount.load(); }
 
 ModeTuning hdrTuning() {
     ModeTuning t;

@@ -41,6 +41,7 @@ public:
     void setLogCallback(std::function<void(const std::string&)> cb);   // events for the log pane; may be called from the receiver thread
     // The bytes of a complete large object (LOT), e.g. a picture listed in HdrTelemetry::lots; false when not (yet) complete.
     bool lotBytes(int port, int lot, std::vector<uint8_t>& out) const;
+    uint64_t amCleanedSamples() const;                   // tests: samples the AM click remover has worked on (none while an FM station is received)
 
 private:
     struct Impl;

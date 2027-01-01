@@ -99,6 +99,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         enum { Search, Track } mode = Search;
         int64_t candN = -1; float candR = 0;
         int64_t fs = 0;          // the sample of the last FSW symbol of the current frame
+        int64_t sfAt = -1;       // where the sync of the superframe's first frame is (or was): the scrambler starts again there. -1: not known
         bool decoded = false;    // the current frame's payload is done
         double g = 1, d = 0;     // level (signed: polarity) and offset, Hz
         int miss = 0;
@@ -171,7 +172,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
                 c.fs = c.candN; c.candN = -1; c.candR = 0;
                 c.fswAt(c.fs, v);
                 lsFit(v, nxdn::kFsw, nxdn::kFswSym, c.g, c.d);
-                c.mode = Chain::Track; c.miss = 0; c.decoded = false; c.fly = false; c.bad = 0;
+                c.mode = Chain::Track; c.miss = 0; c.sfAt = -1; c.decoded = false; c.fly = false; c.bad = 0;
             }
             return;
         }
@@ -212,9 +213,10 @@ struct NxdnReceiver::Impl : voice::CallAudio {
     double statLast = -10; int statKey = -1;
     uint32_t callBer = 0, callBits = 0;
     std::unique_ptr<NxdnAmbe> ambe;
-    // User-supplied-key decryption of the current call (see voice_decrypt.h). Null unless the call is encrypted AND a key the user loaded
-    // matches it. The NXDN scrambler (15-bit LFSR) is publicly specified; DES/AES use the OFB keystream.
-    std::unique_ptr<voicekeys::Decryptor> dec;
+    // User-supplied-key decryption of the current call. haveKey: the call uses the scrambler AND a key the user loaded matches it. keyBits: the
+    // scrambler's output for the 49 vocoder bits of each of the 16 voice frames of a superframe; it starts again with every superframe.
+    bool haveKey = false;
+    uint8_t keyBits[16][49] = {};
 
     void addBer(int e, int n) { berErr += e; berBits += n; callBer += (uint32_t)e; callBits += (uint32_t)n; }
     void event(const std::string& s) {
@@ -272,6 +274,8 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         else { tel.lichBad++; if (!haveLich) return false; l = lastLich; }
         bool sacchOk = false;
         std::vector<std::vector<uint8_t>> voice;
+        std::vector<int> voiceAt;   // the place of each in the frame, 0..3
+        int part = -1;              // the frame's place in its superframe, 0..3; -1: not known
         // soft bits of the 174 channel symbols: > 0 a 1
         float sb[348];
         for (int k = 0; k < 174; k++) {
@@ -300,7 +304,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
                 tel.ran = ran;
                 const bool ranOk = c.ranLearn.observe(ran); tel.ranLocked = c.ranLearn.locked();
                 if (l.fct == nxdn::kFctSacchSf) {
-                    const int part = 3 - st;
+                    part = 3 - st;
                     if (part == 0) for (bool& o : sfOk) o = false;
                     memcpy(sf[part], info + 8, 18); sfOk[part] = true; sfRan = ran;
                     if (part == 3 && sfOk[0] && sfOk[1] && sfOk[2]) {
@@ -310,6 +314,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
                         if (ranOk && nxdn::parseMsg(mb, 72, m)) onMsg(m, c, ran, true);
                         for (bool& o : sfOk) o = false;
                     }
+                    c.sfAt = c.fs - (int64_t)part * nxdn::kFrameSym * c.sps;
                 }
             } else { tel.sacchBad++; for (bool& o : sfOk) o = false; }
             for (int h = 0; h < 2; h++) {
@@ -327,6 +332,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
                         uint8_t vb[72];
                         for (int i = 0; i < 72; i++) vb[i] = hb[72 * vf + i] > 0 ? 1 : 0;
                         voice.emplace_back(vb, vb + 72);
+                        voiceAt.push_back(2 * h + vf);
                         // the reliability of each bit against the half's mean (for the soft vocoder frame FEC)
                         float mean = 0.f;
                         for (int i = 0; i < 72; i++) mean += std::fabs(hb[72 * vf + i]);
@@ -339,7 +345,10 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         // voice only from frames that are surely ours: a good SACCH, or a found sync and LICH within a call
         // (a call is started from voice only with a found sync and a good SACCH: the 6-bit CRC alone passes noise once in 64)
         const bool sure = sacchOk && lichOk && !c.fly;
-        if (sure || (tel.now.active && lastChain == idx && (sacchOk || (lichOk && l.rfct == nxdn::kRtch && l.fct == nxdn::kFctSacchSf) || (any && (lichOk || !c.fly))))) for (const auto& vb : voice) voiceFrame(vb.data(), vb.data() + 72, c, sure);
+        if (sure || (tel.now.active && lastChain == idx && (sacchOk || (lichOk && l.rfct == nxdn::kRtch && l.fct == nxdn::kFctSacchSf) || (any && (lichOk || !c.fly))))) {
+            if (part < 0 && c.sfAt >= 0) part = (int)(std::llround((double)(c.fs - c.sfAt) / (nxdn::kFrameSym * c.sps)) & 3);   // SACCH not readable: by the time passed
+            for (size_t i = 0; i < voice.size(); i++) voiceFrame(voice[i].data(), voice[i].data() + 72, c, sure, part < 0 ? -1 : 4 * part + voiceAt[i]);
+        }
         tel.blocksOk = tel.sacchOk + tel.facchOk + tel.cacOk;
         tel.blocksBad = tel.sacchBad + tel.facchBad + tel.cacBad;
         if (any) {
@@ -373,6 +382,7 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         if (!tel.now.active) return;
         flushAudio();
         pendCipher = pendKey = 0;
+        for (Chain& c : ch) c.sfAt = -1;
         tel.now.active = false;
         tel.now.endSeen = rel;
         tel.now.durSec = sigSec() - tel.now.startSec;
@@ -408,14 +418,24 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         return seen || (tel.now.active && tel.now.cipher == m.cipher && tel.now.keyId == m.keyId);
     }
     void applyKey() {
-        dec.reset();
+        haveKey = false;
         if (tel.now.cipher == 0) { tel.now.decrypt.clear(); return; }
         voicekeys::CallKeyInfo info;
         info.protocol = voicekeys::Protocol::Nxdn;
         info.keyId = tel.now.keyId; info.talkgroup = tel.now.callType == 1 ? tel.now.dst : -1; info.unitId = tel.now.src;
-        auto look = voicekeys::lookupForCall(info, true, 72);
-        tel.now.decrypt = voicekeys::Decryptor::statusLine(look.status, look.keyName);
-        if (look.decryptor) dec = std::move(look.decryptor);
+        voicekeys::DecryptStatus st = voicekeys::DecryptStatus::NoKey;
+        std::string name;
+        if (tel.now.cipher != 1) st = voicekeys::DecryptStatus::Unsupported;   // DES and AES: their start value is not read from the call yet
+        else for (const auto& k : voicekeys::store().candidates(info)) {
+            if (k.algorithm != voicekeys::Algorithm::Scrambler) continue;
+            voicekeys::Decryptor d(k, 49);
+            std::memset(keyBits, 0, sizeof keyBits);
+            for (auto& f : keyBits) d.decryptFrame(f);   // over zeros: the scrambler's own output
+            haveKey = true; name = k.name;
+            st = voicekeys::DecryptStatus::Decrypted;
+            break;
+        }
+        tel.now.decrypt = voicekeys::Decryptor::statusLine(st, name);
         event("NXDN " + tel.now.decrypt);
     }
 
@@ -491,21 +511,16 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         }
     }
 
-    void voiceFrame(const uint8_t vb[72], const uint8_t rel[72], const Chain& c, bool sure) {
+    void voiceFrame(const uint8_t vb[72], const uint8_t rel[72], const Chain& c, bool sure, int sfPos) {   // sfPos: 0..15 in the superframe, -1 not known
         if (!tel.now.active && !sure) return;
         if (!tel.now.active) startCall(-1, -1, 1, 0, 0, tel.ran, c.baud, true);
         tel.now.voiceFrames++;
         tel.voiceFrames++;
         if (vtap) vtap(vb);
-        // Encrypted, and the user loaded a matching key: decrypt the voice bits (never a search). Without a key the call is listed as
-        // encrypted by the voice monitor and nothing is decoded.
-        const uint8_t* frame = vb;
-        uint8_t vbuf[72];
-        bool clear = tel.now.cipher == 0;
-        if (!clear && dec) {
-            std::memcpy(vbuf, vb, 72);
-            if (dec->decryptFrame(vbuf)) { frame = vbuf; clear = true; }   // false: unsupported algorithm
-        }
+        // Encrypted, and the user loaded a matching key: decrypt the 49 vocoder bits after the error correction (never a search). Without a key
+        // the call is listed as encrypted by the voice monitor and nothing is decoded.
+        const bool opened = tel.now.cipher != 0 && haveKey && sfPos >= 0;
+        const bool clear = tel.now.cipher == 0 || opened;
         voice::Monitor* mon = activeMonitor();
         if (mon) {   // the voice monitor (voice_monitor.h) lists the call and says whether it is played
             voice::CallInfo ci;
@@ -519,7 +534,9 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         }
         if (!ambe || !ambe->ok() || !clear) { if (mon && clear) mon->noteSound(voice::Monitor::Sound::CodecUnavailable); return; }
         int16_t pcm[160];
-        ambe->decodeSoft(frame, rel, pcm);
+        if (opened) ambe->data49 = [this, sfPos](uint8_t* d) { voicekeys::xorBits(d, keyBits[sfPos], 49); };
+        else ambe->data49 = nullptr;
+        ambe->decodeSoft(vb, rel, pcm);
         if (mon) {   // "No audio: why" (voice_silence.h): a codec that only returns zeros
             bool any = false;
             for (int16_t v : pcm) if (v) { any = true; break; }

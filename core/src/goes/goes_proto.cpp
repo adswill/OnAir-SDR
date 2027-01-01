@@ -504,6 +504,17 @@ struct Assembler::Impl {
         if (self->onFile) self->onFile(f.file, vcid, apid);
     }
 
+    // A finished file gives its memory back: the state stays in the map until its (VC, APID) is used again. A segmented picture that still
+    // waits for segments is kept: `images` only points at it, and it may have left the list.
+    static void release(FileState& f) {
+        f.active = false;
+        std::vector<uint8_t>().swap(f.file);
+        if (!f.prod) return;
+        bool waits;
+        { std::lock_guard<std::mutex> lk(f.prod->mu); waits = f.prod->segsTotal > 1 && !f.prod->complete; }
+        if (!waits) f.prod.reset();
+    }
+
     void packet(int vcid, const uint8_t* pk, size_t len) {
         self->packets++;
         const int apid = (int)((pk[0] & 7) << 8 | pk[1]);
@@ -537,15 +548,15 @@ struct Assembler::Impl {
             }
         }
         if (raw) {
-            if (f.active && (flags == 2 || flags == 3)) finishRaw(f, vcid, apid);
+            if (f.active && (flags == 2 || flags == 3)) { finishRaw(f, vcid, apid); release(f); }
             return;
         }
         if (!f.headersDone && f.file.size() >= 16) {
             Headers h;
             const uint32_t hl = endian::loadBe32(f.file.data() + 4);
-            if (f.file[0] != 0 || hl < 16 || hl > (1u << 20)) { f.active = false; return; }
+            if (f.file[0] != 0 || hl < 16 || hl > (1u << 20)) { release(f); return; }
             if (f.file.size() >= hl) {
-                if (!parseHeaders(f.file.data(), f.file.size(), h, dialect)) { f.active = false; return; }
+                if (!parseHeaders(f.file.data(), f.file.size(), h, dialect)) { release(f); return; }
                 f.h = h;
                 headersReady(f, vcid, apid);
                 // Rice: whatever follows the headers in this packet is a scan line
@@ -553,7 +564,7 @@ struct Assembler::Impl {
             }
         }
         if (f.headersDone && f.rawImage && !f.rawStop) rawRows(f);
-        if (f.active && (flags == 2 || flags == 3)) finish(f, vcid, apid, false);
+        if (f.active && (flags == 2 || flags == 3)) { finish(f, vcid, apid, false); release(f); }
     }
 
     void take(int vcid, Vc& v) {

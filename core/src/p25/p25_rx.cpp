@@ -11,6 +11,7 @@
 #include "dect2/p25/p25_proto.h"
 #include "dect2/p25/p25_lsm.h"
 #include "dect2/p25/p25_imbe.h"
+#include "dect2/voice/vocoder_fec.h"
 #include "dect2/voicekeys/voice_decrypt.h"
 #include <algorithm>
 #include <atomic>
@@ -288,7 +289,13 @@ struct P25Receiver::Impl : voice::CallAudio {
     // User-supplied-key decryption of the current call (see voice_decrypt.h). Null unless the call is encrypted AND a key the user loaded
     // matches it. Never an auto-decrypter: when it is null the encrypted voice is reported and skipped, exactly as before.
     std::unique_ptr<voicekeys::Decryptor> dec;
-    uint8_t curMi[9] = {};
+    // Each superframe (LDU1 + LDU2) has its own message indicator: the HDU gives the first one, an LDU2 the one of the superframe after it. Where
+    // none was received it is stepped on from the last one, by the time passed.
+    uint8_t mi[9] = {};
+    bool haveMi = false;
+    int64_t miAt = 0;                   // the sync position of the LDU1 that `mi` belongs to
+    uint8_t ks[voicekeys::kP25SuperframeBytes] = {};   // the key stream of the superframe being received
+    bool ksOk = false;
     bool triedKey = false;              // we have already looked up a key for this encryption state (so we do not re-match every frame)
     int lcOtherShown = -1;              // the last link control LCO other than group or unit that was shown for this call (its payload as hex)
     std::string decStatus;              // "decrypted with key <name>" / "encrypted: add your key" / "key mismatch"
@@ -429,24 +436,39 @@ struct P25Receiver::Impl : voice::CallAudio {
         if (late) tel.lateEntries++;
         imbe = tel.imbe ? std::make_unique<P25Imbe>() : nullptr;
         dec.reset(); triedKey = false; decStatus.clear(); lcOtherShown = -1;
-        std::memset(curMi, 0, sizeof curMi);
+        haveMi = ksOk = false;
     }
 
     // Build (or clear) the decryptor for the current call from the key the user loaded that matches it. Never searches: lookupForCall
     // consults the user's own table and, only for a call with no key id, the user's small enabled list in stored order.
     void rebuildDecryptor() {
         triedKey = true;
-        dec.reset();
+        dec.reset(); ksOk = false;
         if (!tel.now.encrypted) { decStatus.clear(); return; }
         voicekeys::CallKeyInfo info;
         info.protocol = voicekeys::Protocol::P25;
         info.keyId = tel.now.keyId; info.algId = tel.now.algId; info.nac = tel.now.nac;
         info.talkgroup = tel.now.group ? tel.now.dst : -1; info.unitId = tel.now.src;
-        auto look = voicekeys::lookupForCall(info, true, 144, curMi, sizeof curMi);
+        auto look = voicekeys::lookupForCall(info, true, 88);
+        uint8_t probe[voicekeys::kP25SuperframeBytes];
+        const uint8_t zero[9] = {};
+        if (look.decryptor && !look.decryptor->p25Superframe(zero, probe)) { look.decryptor.reset(); look.status = voicekeys::DecryptStatus::Unsupported; }   // not a P25 key
         decStatus = voicekeys::Decryptor::statusLine(look.status, look.keyName);
         if (look.decryptor) dec = std::move(look.decryptor);
         tel.now.decrypt = decStatus;
         event("P25 " + decStatus);
+    }
+    void setMi(const uint8_t m[9], int64_t at) { std::memcpy(mi, m, sizeof mi); miAt = at; haveMi = true; }
+    // the key stream of the superframe whose LDU1 has (or had) its sync at `at`
+    void loadKeystream(int64_t at) {
+        ksOk = false;
+        if (!dec || !haveMi) return;
+        const double sf = 2.0 * p25::frameLen(p25::kLdu1) * kSps;
+        const int steps = (int)std::lround((double)(at - miAt) / sf);
+        if (steps < 0 || steps > 8) { haveMi = false; return; }   // longer than any gap within a call
+        for (int i = 0; i < steps; i++) voicekeys::p25NextMi(mi);
+        miAt = at;
+        ksOk = dec->p25Superframe(mi, ks);
     }
     void endCall(bool term) {
         if (!tel.now.active) return;
@@ -475,7 +497,7 @@ struct P25Receiver::Impl : voice::CallAudio {
         startCall(f.nac, false);
         tel.now.dst = c.tg > 0 ? c.tg : -1; tel.now.group = true;
         tel.now.algId = c.algId; tel.now.keyId = c.keyId; tel.now.encrypted = c.algId != p25::kAlgClear;
-        std::memcpy(curMi, c.mi, sizeof curMi);
+        setMi(c.mi, f.fs + (int64_t)p25::frameLen(p25::kHdu) * kSps);
         rebuildDecryptor();
         char b[160];
         snprintf(b, sizeof b, "HDU NAC %03X talkgroup %d%s", f.nac, c.tg, tel.now.encrypted ? "" : ", clear");
@@ -489,6 +511,9 @@ struct P25Receiver::Impl : voice::CallAudio {
         static const int vcOff[9] = {0, 72, 164, 256, 348, 440, 532, 624, 712};
         static const int hexOff[6] = {144, 236, 328, 420, 512, 604};
         const bool one = f.duid == p25::kLdu1;
+        const int64_t lduLen = (int64_t)p25::frameLen(f.duid) * kSps;
+        bool newMi = false;
+        p25::Crypto es;
         uint8_t hex[16];
         const bool ok = lduHex(P, hexOff, one ? 12 : 16, hex);
         if (one) {
@@ -528,19 +553,20 @@ struct P25Receiver::Impl : voice::CallAudio {
                     tel.now.encrypted = c.algId != p25::kAlgClear;
                     if (tel.now.encrypted) { char b[120]; snprintf(b, sizeof b, "LDU2 encrypted: %s (0x%02X), key %d", p25::algName(c.algId), c.algId, c.keyId); event(b); }
                 }
-                // The message indicator updates each LDU2: reseed the keystream (OFB / ADP) from it, or match a key the first time.
-                std::memcpy(curMi, c.mi, sizeof curMi);
+                if (algChanged) haveMi = false;        // what was received before belongs to the other key
                 if (algChanged || !triedKey) rebuildDecryptor();
-                else if (dec) dec->setIv(curMi, sizeof curMi);
+                es = c; newMi = true;
             }
         }
         if (!tel.now.active) return;
         lastVoice = sigSec();
+        if (dec) loadKeystream(one ? f.fs : f.fs - lduLen);
         for (int k = 0; k < 9; k++) {
             uint8_t dib[72];
             for (int i = 0; i < 72; i++) dib[i] = (uint8_t)hardDibit(dl[P + (size_t)vcOff[k] + (size_t)i]);
-            voiceFrame(dib);
+            voiceFrame(dib, one ? k : 9 + k);
         }
+        if (newMi) setMi(es.mi, f.fs + lduLen);   // for the next superframe, not for the voice of this LDU2
     }
 
     void term(const Pending& f, bool lc) {
@@ -773,19 +799,15 @@ struct P25Receiver::Impl : voice::CallAudio {
         }
     }
 
-    void voiceFrame(const uint8_t dib[72]) {
+    void voiceFrame(const uint8_t dib[72], int n) {   // n: 0..17 in the superframe
         char fr[8][23];
         p25::imbeDeinterleave(dib, fr);
         tel.now.voiceFrames++;
         tel.voiceFrames++;
         bool clear = !tel.now.encrypted;
-        // Encrypted, and the user loaded a matching key: decrypt the voice bits in place (never a search). Without a key, dec is null and
-        // the frame is reported and skipped, exactly as before.
-        if (!clear && dec) {
-            uint8_t bits[144];
-            p25::imbeFlatten(fr, bits);
-            if (dec->decryptFrame(bits)) { p25::imbeUnflatten(bits, fr); clear = true; }
-        }
+        // Encrypted, and the user loaded a matching key: decrypt the voice data in place (never a search). Without a key, or before the first
+        // message indicator, the frame is reported and skipped.
+        if (!clear && dec && ksOk) { voicefec::imbeXor88(fr, ks + voicekeys::p25FrameOffset(n)); clear = true; }
         if (vtap) { uint8_t bits[144]; p25::imbeFlatten(fr, bits); vtap(bits, clear); }
         voice::Monitor* mon = activeMonitor();
         if (mon) {   // the voice monitor (voice_monitor.h) lists the call and says whether it is played

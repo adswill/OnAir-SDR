@@ -14,7 +14,9 @@
 //   modeOpt[0]  0 the test schedule, 1 only the control channel, 2 only the voice calls
 #pragma once
 #include "dect2/engine/mode_synth.h"
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -39,6 +41,13 @@ struct P25GenTx {
     int algId = 0x80, keyId = 0;
     bool noHeader = false;       // start with the first LDU1 (a receiver joining late)
     bool noTerm = false;         // the carrier just stops
+    // an encrypted call of the test's own making: the message indicator of each superframe (LDU1 + LDU2; the HDU carries the first, each LDU2
+    // the one after its own) and a hook that may change the 144 bits of voice frame fn (18 a superframe) before they are sent
+    std::vector<std::array<uint8_t, 9>> mis;
+    std::function<void(uint32_t fn, uint8_t bits[144])> voice;
+    bool skipFirstLdu1 = false;  // the transmission starts with the LDU2 of the first superframe (a receiver joining late)
+    int badEsAt = -1;            // the LDU2 of this superframe has an unreadable encryption sync
+    int lostLdu1At = -1;         // the LDU1 of this superframe is not readable at all
     // data
     int llid = 1234567;
     double durSec = 2;

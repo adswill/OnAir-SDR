@@ -7,13 +7,13 @@
 //
 // What is and is not public (read voice_keys.h for the full contract):
 //   - The cipher primitives and the OFB / RC4 / scrambler keystream generation are from public specifications.
-//   - P25 (TIA-102.AAAD) carries the message indicator (MI), algorithm id and key id in the HDU / LDU2, which the receiver passes in here;
-//     the keystream runs continuously across the voice-frame bits and is reseeded from a fresh MI when one arrives.
+//   - P25 (TIA-102.AAAD) carries the message indicator (MI), algorithm id and key id in the HDU / LDU2. Every superframe (LDU1 + LDU2) has its
+//     own MI and key stream (p25Superframe), which covers the 88 data bits of each voice frame, before the FEC was added.
 //   - DMR enhanced/basic privacy as deployed by Motorola / Hytera is not published by the makers. The DMR receiver (dmr_rx.cpp) applies the
 //     two Motorola schemes public decoders document: enhanced privacy with RC4 (below) and Basic Privacy with the user's key number
 //     (motorola_bp.h). Any other method stays encrypted.
 //   - Hytera Basic / Enhanced Privacy: from DSD-FME (ISC, credited), hytera.h; applied to 49-bit frames, never searched or recovered.
-//   - NXDN / dPMR scramblers (15-bit LFSR) are applied as publicly described; the DES / AES options use the OFB keystream.
+//   - NXDN / dPMR scramblers (15-bit LFSR) are applied as publicly described. NXDN DES / AES calls are not opened: their IV is not read yet.
 // Nothing here tries keys against the traffic or recovers a key. Wrong-key detection is advisory only (frame sanity), never a search.
 #pragma once
 #include "dect2/voicekeys/voice_keys.h"
@@ -38,7 +38,7 @@ const char* decryptStatusText(DecryptStatus s);
 // One decryptor per active encrypted call. Not thread-safe: it lives on the receiver's feed thread with the call.
 class Decryptor {
 public:
-    // Build from a chosen key. frameBits is how many bits each voice frame hands in (DMR burst 216, P25 IMBE 144, NXDN/dPMR VCH 72).
+    // Build from a chosen key. frameBits is how many bits each voice frame hands in: the vocoder's data bits after the FEC (P25 88, DMR / NXDN 49).
     Decryptor(const VoiceKey& key, int frameBits);
 
     // Load / reload the message indicator or IV for the keystream. P25: the 72-bit MI (9 bytes). DMR/NXDN: whatever the standard carries,
@@ -55,6 +55,11 @@ public:
     // Hytera only: call at each DMR voice superframe start (the first of the 18 frames); the IV (setIv) is the 5-byte message indicator
     void startSuperframe() { if (hyt_) hyt_->startSuperframe(); }
 
+    // P25 only: the key stream of one superframe from its message indicator (kP25SuperframeBytes, the start that the standard drops left out);
+    // voice frame n (0..17) uses 11 bytes from p25FrameOffset(n). False when the key does not fit (ADP up to 5 bytes, DES 8, AES 16 or 32).
+    bool p25Superframe(const uint8_t mi[9], uint8_t* out) const;
+
+    Algorithm algorithm() const { return alg_; }
     DecryptStatus status() const { return status_; }
     const std::string& keyName() const { return name_; }
 
@@ -91,6 +96,14 @@ struct Lookup {
     std::string keyName;
 };
 Lookup lookupForCall(const CallKeyInfo& info, bool encrypted, int frameBits, const uint8_t* iv = nullptr, size_t ivLen = 0);
+
+// ---- P25 phase 1 superframe (TIA-102.AAAD; the layout as the open-source decoder OP25 has it) ----
+// The key stream: one block dropped (RC4 256 bytes, DES 8, AES 16), 11 bytes for the link control (sent clear), then for LDU1 and LDU2 each
+// 8 voice frames of 11 bytes, 2 bytes of low speed data and the ninth frame.
+constexpr int kP25SuperframeBytes = 11 + 2 * 101;
+inline int p25FrameOffset(int n) { return 11 + 101 * (n / 9) + 11 * (n % 9) + (n % 9 == 8 ? 2 : 0); }
+// The next superframe's message indicator: 64 steps of the LFSR x^64 + x^62 + x^46 + x^38 + x^27 + x^15 + 1 (the ninth byte becomes 0)
+void p25NextMi(uint8_t mi[9]);
 
 // ---- DMR enhanced privacy with RC4 (the PI header's algorithm 0x21, manufacturer 0x10) ----
 // Not an ETSI standard. The structure follows the open-source decoder DSD-FME (github.com/lwvmobile/dsd-fme, src/dsd_mbe.c, src/dmr_pi.c,
