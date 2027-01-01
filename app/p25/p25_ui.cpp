@@ -196,12 +196,14 @@ void callsView(App& a) {
     }
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "kind", "from", "to", "channel", "frequency_mhz", "encryption", "details", "duration_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "kind", "from", "to", "channel", "frequency_mhz", "encryption", "details", "duration_s"};
         for (const auto& e : log)
             x.add({clock(e.wallTime), kindOf(e), dect2::p25Id(e.src), dstOf(e), e.kind == 1 ? dect2::p25::channelText(e.channel) : "", e.kind == 1 ? resexp::num(e.freqHz / 1e6, 5) : "",
                    e.encrypted ? cryptoOf(e) : "clear", e.text, resexp::num(e.durSec, 1)}, (double)e.wallTime);
+        return x;
+        };
         ImGui::SameLine();
-        kit::exportBar(x, "p25_calls", note, "p25xc");
+        kit::exportBar(xTable, "p25_calls", note, "p25xc");
     }
     if (!ImGui::BeginTable("##p25log", 7 + (wideActive(a) ? 1 : 0), ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -271,11 +273,13 @@ void trunkingView(App& a) {
     ImGui::Spacing();
     {
         static std::string noteAff;
-        resexp::Table x; x.cols = {"unit", "talkgroup", "last_seen"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"unit", "talkgroup", "last_seen"};
         for (const auto& u : t.affiliations) x.add({dect2::p25Id(u.unit), u.tg >= 0 ? std::to_string(u.tg) : "", clock(u.wallTime)}, (double)u.wallTime);
+        return x;
+        };
         ImGui::TextDisabled("%s (%zu)", tr("Units on this site"), t.affiliations.size());
         ImGui::SameLine();
-        resexp::saveButton(x, "p25_units", noteAff, "svp25u");
+        resexp::saveButton(xTable, "p25_units", noteAff, "svp25u");
         if (!noteAff.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(noteAff.c_str())); }
         if (!t.affiliations.empty() && ImGui::BeginTable("##p25aff", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, 150 * gUi))) {
             ImGui::TableSetupScrollFreeze(0, 1);
@@ -321,14 +325,16 @@ void talkgroupView(App& a) {
     if (T.on) conv = T.ctl.conversations();   // followed calls and airtime per talkgroup (the call log of the follower)
     {
         static std::string note;
-        resexp::Table x; x.cols = {"talkgroup", "grants", "calls", "last_unit", "last_frequency_mhz", "emergency", "encrypted", "followed_calls", "airtime_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"talkgroup", "grants", "calls", "last_unit", "last_frequency_mhz", "emergency", "encrypted", "followed_calls", "airtime_s"};
         for (const auto& g : tg) {
             const dect2::trunk::Controller::TalkgroupRow* cv = nullptr;
             for (const auto& r : conv) if (r.tg == g.tg) { cv = &r; break; }
             x.add({std::to_string(g.tg), std::to_string(g.grants), std::to_string(g.calls), dect2::p25Id(g.lastSrc), resexp::num(g.lastFreqHz / 1e6, 5), g.emergency ? "1" : "0", g.encrypted ? "1" : "0",
                    cv ? std::to_string(cv->followed) : "", cv ? resexp::num(cv->airSec, 0) : ""}, (double)g.lastWall);
         }
-        kit::exportBar(x, "p25_talkgroups", note, "p25xt");
+        return x;
+        };
+        kit::exportBar(xTable, "p25_talkgroups", note, "p25xt");
     }
     if (!ImGui::BeginTable("##p25tg", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);

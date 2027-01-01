@@ -294,22 +294,18 @@ void callTable(App& a, float h) {
     }
     {
         static std::string note;
-        static resexp::Table x;
-        static uint64_t builtSeq = 0;
-        static int builtFilter = -1;
-        if (!on) { x.rows.clear(); builtFilter = -1; }
-        else if (a.rx.seq != builtSeq || filter != builtFilter) {   // a long list is not rebuilt on every frame
-            builtSeq = a.rx.seq; builtFilter = filter;
-            x = resexp::Table();
+        const auto xTable = [&] {
+            resexp::Table x;
             x.cols = dect2::dmrcsv::columns();
-            for (const DmrCall* pc : sortedCalls(t)) {
+            if (on) for (const DmrCall* pc : sortedCalls(t)) {
                 const DmrCall& c = *pc;
                 if (c.active || !dmrfilter::shown(filter, c.kind)) continue;
                 x.add(dect2::dmrcsv::row(c, callMhz(a, c), dect2::timefmt::zone(), dect2::timefmt::label(), csvNames(c)), c.unixSec);
             }
-        }
+            return x;
+        };
         ImGui::SameLine();
-        kit::exportBar(x, "dmr_calls", note, "dmrxc");
+        kit::exportBar(xTable, "dmr_calls", note, "dmrxc");
         h = std::max(40.f * gUi, h - ImGui::GetFrameHeightWithSpacing());
         csvControls();
         h = std::max(40.f * gUi, h - ImGui::GetFrameHeightWithSpacing());
@@ -358,12 +354,14 @@ void messageTable(App& a, float h) {
     const bool on = live(a);
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time_s", "slot", "from", "to", "format", "crc_ok", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time_s", "slot", "from", "to", "format", "crc_ok", "text"};
         if (on) for (size_t i = t.messages.size(); i-- > 0;) {
             const DmrMessage& m = t.messages[i];
             x.add({resexp::num(m.sec, 1), m.slot ? std::to_string(m.slot) : "", idText(m.src, true), (m.group ? "TG " : "") + withFleet(m.dst, m.group), m.format, m.crcOk ? "1" : "0", m.text});
         }
-        kit::exportBar(x, "dmr_msgs", note, "dmrxm");
+        return x;
+        };
+        kit::exportBar(xTable, "dmr_msgs", note, "dmrxm");
         h = std::max(40.f * gUi, h - ImGui::GetFrameHeightWithSpacing());
     }
     if (!ImGui::BeginTable("##dmrmsg", 7 + (wideActive(a) ? 2 : 0), ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit, ImVec2(0, h))) return;

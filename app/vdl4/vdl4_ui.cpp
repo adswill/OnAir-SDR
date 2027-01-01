@@ -102,19 +102,23 @@ void receiver(App& a) {
     const dect2::Vdl4Telemetry& t = a.rx.vdl4;
     static std::string msgNote, acNote, geoNote;
     {
-        resexp::Table x; x.cols = {"time", "frequency_hz", "src_address", "type", "summary", "detail", "lat", "lon", "alt_ft"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "src_address", "type", "summary", "detail", "lat", "lon", "alt_ft"};
         for (const auto& m : t.messages)
             x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", resexp::num(m.freqHz, 0), hex6(m.src), m.msgName, m.summary, m.detail,
                    m.hasPos ? resexp::num(m.lat, 6) : "", m.hasPos ? resexp::num(m.lon, 6) : "", m.hasPos && m.hasAlt ? std::to_string(m.altFt) : ""}, (double)m.wallTime);
-        resexp::saveButton(x, "vdl4_messages", msgNote, "svvdl4m");
+        return x;
+        };
+        resexp::saveButton(xTable, "vdl4_messages", msgNote, "svvdl4m");
         if (!msgNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(msgNote.c_str())); }
     }
     {
-        resexp::Table x; x.cols = {"address", "messages", "frequency_hz", "lat", "lon", "alt_ft", "last_heard_s_ago"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"address", "messages", "frequency_hz", "lat", "lon", "alt_ft", "last_heard_s_ago"};
         for (const auto& ac : t.aircraft)
             x.add({hex6(ac.addr), std::to_string(ac.messages), resexp::num(ac.freqHz, 0), ac.hasPos ? resexp::num(ac.lat, 6) : "", ac.hasPos ? resexp::num(ac.lon, 6) : "",
                    ac.hasPos && ac.hasAlt ? std::to_string(ac.altFt) : "", resexp::num(t.nowSec - ac.lastHeardSec, 0)}, (double)ac.lastWall);
-        resexp::saveButton(x, "vdl4_aircraft", acNote, "svvdl4a");
+        return x;
+        };
+        resexp::saveButton(xTable, "vdl4_aircraft", acNote, "svvdl4a");
         ImGui::SameLine();
         const char* tip = tr("Every aircraft with a position as a point and every track as a line, for Google Earth (KML) or a GPS app (GPX)");
         kit::exportButton(tr("Positions KML..."), tip, "vdl4-positions", ".kml", [&] { const auto g = dect2::xport::vdl4Geo(t.aircraft); return dect2::xport::toKml(g.points, g.tracks, "VDL Mode 4"); }, geoNote);

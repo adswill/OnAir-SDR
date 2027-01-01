@@ -224,10 +224,12 @@ void messageView(App& a) {
     filterRow();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "aes_address", "registration", "flight", "label", "label_text", "text", "crc"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "aes_address", "registration", "flight", "label", "label_text", "text", "crc"};
         for (const auto& m : t.messages)   // the same messages as the table shows
             if (passes(m)) x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", aes(m.aesId), m.registration, m.flight, m.label, m.labelText, m.text, m.crcOk ? "ok" : "failed"}, (double)m.wallTime);
-        resexp::saveButton(x, "aero_messages", note, "svaero");
+        return x;
+        };
+        resexp::saveButton(xTable, "aero_messages", note, "svaero");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const float H = ImGui::GetContentRegionAvail().y;
@@ -491,11 +493,13 @@ void aircraftView(const App& a) {
     const bool on = live(a);
     {
         static std::string note, geoNote;
-        resexp::Table x; x.cols = {"aes_address", "registration", "flight", "messages", "last_label", "logged_on", "last_heard_s_ago", "lat", "lon", "alt_ft"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"aes_address", "registration", "flight", "messages", "last_label", "logged_on", "last_heard_s_ago", "lat", "lon", "alt_ft"};
         for (const auto& c : t.aircraft)
             x.add({c.aesId ? aes(c.aesId) : "", c.registration, c.flight, std::to_string(c.messages), c.lastLabel, c.loggedOn ? "1" : "0", resexp::num(t.timeSec - c.lastHeard, 0),
                    c.hasPos ? resexp::num(c.lat, 6) : "", c.hasPos ? resexp::num(c.lon, 6) : "", c.hasPos && c.hasAlt ? std::to_string(c.altFt) : ""}, (double)c.lastWall);
-        resexp::saveButton(x, "aero_aircraft", note, "svaeroa");
+        return x;
+        };
+        resexp::saveButton(xTable, "aero_aircraft", note, "svaeroa");
         ImGui::SameLine();
         const char* tip = tr("Every aircraft with a position as a point, for Google Earth (KML) or a GPS app (GPX)");
         kit::exportButton(tr("Positions KML..."), tip, "aero-positions", ".kml", [&] { const auto g = dect2::xport::aeroGeo(t.aircraft); return dect2::xport::toKml(g.points, g.tracks, "Aero"); }, geoNote);

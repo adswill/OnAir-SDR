@@ -184,7 +184,7 @@ void list(App& a) {
     if (ImGui::Button(tr("Clear"))) a.engine.sigReader().clearResults();
     ImGui::SameLine();
     static std::string note;
-    resexp::saveButton(exportTable(t), "sigreader", note, "svsr");
+    resexp::saveButton([&] { return exportTable(t); }, "sigreader", note, "svsr");
     if (!note.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr(note.c_str())); ImGui::PopTextWrapPos(); }
     if (t.results.empty()) {
         ImGui::PushTextWrapPos(0);

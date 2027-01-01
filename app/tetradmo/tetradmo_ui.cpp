@@ -37,12 +37,14 @@ void tab(App& a) {
     ImGui::SeparatorText(tr("Calls"));
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"state", "source", "destination", "mni", "seconds", "notes"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"state", "source", "destination", "mni", "seconds", "notes"};
         for (const dect2::TetraDmoCall& c : t.calls)
             x.add({c.active ? "on air" : "ended", std::to_string(c.src), std::string(c.group ? "G " : "") + std::to_string(c.dest),
                    std::to_string(c.mni >> 14) + "/" + std::to_string(c.mni & 0x3FFF), resexp::num(c.durSec, 1),
                    std::string(dect2::tetraDmoCommName(c.commType)) + (c.encrypted ? ", encrypted" : "") + (c.voice ? ", voice" : "")});
-        resexp::saveButton(x, "tetra_dmo_calls", saveNote, "svtdmocall");
+        return x;
+        };
+        resexp::saveButton(xTable, "tetra_dmo_calls", saveNote, "svtdmocall");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (ImGui::BeginTable("dmocalls", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, 200 * gUi))) {
@@ -69,10 +71,12 @@ void list(App& a) {
     const dect2::TetraDmoTelemetry& t = a.rx.tetradmo;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time_s", "burst", "frame", "slot", "message"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time_s", "burst", "frame", "slot", "message"};
         for (const dect2::TetraDmoRow& r : t.rows)
             x.add({resexp::num(r.timeSec, 1), r.burst, std::to_string(r.frame), std::to_string(r.slot), r.text});
-        resexp::saveButton(x, "tetra_dmo_messages", saveNote, "svtdmomsg");
+        return x;
+        };
+        resexp::saveButton(xTable, "tetra_dmo_messages", saveNote, "svtdmomsg");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (ImGui::BeginTable("dmomsg", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit)) {

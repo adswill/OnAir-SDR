@@ -672,10 +672,12 @@ void sweepPanel(App& a, float h) {
     }
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "bandwidth_3db_hz", "level_db", "symbol_rate_sps"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "bandwidth_3db_hz", "level_db", "symbol_rate_sps"};
         const std::string now = resexp::stamp();
         for (const auto& m : w.found) x.add({now, resexp::num(toRf(m.centreHz), 0), "spectrum explorer", resexp::num(m.bw3Hz, 0), resexp::num(m.snrDb, 1), m.flatTop ? resexp::num(m.symRateBest, 0) : ""});
-        resexp::saveButton(x, "explorer", note, "svsx");
+        return x;
+        };
+        resexp::saveButton(xTable, "explorer", note, "svsx");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
 }

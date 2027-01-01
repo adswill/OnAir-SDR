@@ -179,11 +179,13 @@ void signalTable(App& a, float h) {
     const dect2::CwTelemetry& t = a.rx.cw;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"khz", "wpm", "snr_db", "call", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"khz", "wpm", "snr_db", "call", "text"};
         for (const auto& s : t.signals)
             x.add({resexp::num(absKhz(a, s.offsetHz), 2), s.locked ? resexp::num(s.wpm, 0) : std::string(), resexp::num(s.snrDb, 0),
                    s.calls.empty() ? std::string() : s.calls.back(), s.text});
-        resexp::saveButton(x, "cw_signals", saveNote, "svcwsig");
+        return x;
+        };
+        resexp::saveButton(xTable, "cw_signals", saveNote, "svcwsig");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##cwsig", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, h))) return;
@@ -318,10 +320,12 @@ void list(App& a) {
     if (!live(a)) { ImGui::TextDisabled("%s", a.engine.running() ? "starting" : "stopped"); return; }
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"call", "khz"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"call", "khz"};
         for (const auto& s : a.rx.cw.signals)
             for (const auto& c : s.calls) x.add({c, resexp::num(absKhz(a, s.offsetHz), 2)});
-        resexp::saveButton(x, "cw_callsigns", saveNote, "svcwcall");
+        return x;
+        };
+        resexp::saveButton(xTable, "cw_callsigns", saveNote, "svcwcall");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##cwl", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

@@ -173,7 +173,7 @@ void aircraftTable(App& a, bool compact) {
     const int cols = (compact ? 7 : 27) - (noReg ? 1 : 0);
     if (!compact) {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "icao", "registration", "country", "operator", "callsign", "type", "source", au::altCol(S.units), "geo_" + std::string(au::altCol(S.units)), au::speedCol(S.units), "speed_kind", "ias_kt", "mach", "heading_deg", "heading_kind", au::vrateCol(S.units), "lat", "lon", "fix", au::distCol(S.units), "bearing_deg", "squawk", "selected_" + std::string(au::altCol(S.units)), "emergency", "nacp", "adsb_version", "tisb", "ground", "messages", "age_s", "pos_age_s", "level_dbfs"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "icao", "registration", "country", "operator", "callsign", "type", "source", au::altCol(S.units), "geo_" + std::string(au::altCol(S.units)), au::speedCol(S.units), "speed_kind", "ias_kt", "mach", "heading_deg", "heading_kind", au::vrateCol(S.units), "lat", "lon", "fix", au::distCol(S.units), "bearing_deg", "squawk", "selected_" + std::string(au::altCol(S.units)), "emergency", "nacp", "adsb_version", "tisb", "ground", "messages", "age_s", "pos_age_s", "level_dbfs"};
         const std::string now = resexp::stamp();
         if (on) for (const auto& ac : t.aircraft) if (shown(ac))
             x.add({now, "1090000000", "ADS-B", icaoText(ac.icao), registrationOf(ac.icao), countryCode(ac.icao), operatorOf(ac.icao), ac.callsign, typeOf(ac), sourceName(t, ac.srcId), ac.ground ? "ground" : (ac.hasAlt ? uAlt(ac.altFt) : ""), ac.hasGeoAlt ? uAlt(ac.geoAltFt) : "",
@@ -184,7 +184,9 @@ void aircraftTable(App& a, bool compact) {
                    ac.hasSquawk ? std::to_string(ac.squawk) : "", ac.hasSelAlt ? uAlt(ac.selAltFt) : "", ac.emergency ? dect2::adsb::emergencyName(ac.emergency) : "",
                    ac.nacp >= 0 ? std::to_string(ac.nacp) : "", ac.adsbVersion >= 0 ? std::to_string(ac.adsbVersion) : "", ac.tisb ? "1" : "", ac.ground ? "1" : "",
                    std::to_string(ac.messages), resexp::num(ac.ageSec, 0), ac.hasPos ? resexp::num(ac.posAgeSec, 0) : "", resexp::num(ac.levelDbfs, 0)});
-        resexp::saveButton(x, "adsb", note, "svadsb");
+        return x;
+        };
+        resexp::saveButton(xTable, "adsb", note, "svadsb");
         sameLineIf(200 * gUi, -1.f);   // wraps in a narrow pane
         unitsControls();
         sameLineIf(70 * gUi, -1.f); displayControls();
@@ -468,7 +470,7 @@ void statsView(App& a) {
     const bool on = live(a);
     static std::string note;
     {
-        resexp::Table x; x.cols = {"kind", "index", "from", "to", "value"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"kind", "index", "from", "to", "value"};
         const std::string u = au::distUnit(S.units);
         for (int i = 0; i < dect2::kAdsbSectors; i++) x.add({"sector_max_range_" + u, std::to_string(i), std::to_string(i * 10), std::to_string(i * 10 + 10), resexp::num(au::distOut(S.units, st.sectorMaxNm[i]), 1)});
         for (int k = 0; k < dect2::kAdsbAltBands; k++)   // the coverage plot per altitude band (the height edges are in feet whatever the units)
@@ -479,7 +481,9 @@ void statsView(App& a) {
         for (size_t i = 0; i < st.countSeries.size(); i++) x.add({"aircraft_count", std::to_string(i), std::to_string(i * 10 + 10), "", std::to_string(st.countSeries[i])});
         x.add({"max_altitude_" + std::string(au::altUnit(S.units)), "", "", "", st.hasMaxAlt ? uAlt(st.maxAltFt) : ""});
         x.add({"max_range_" + u, "", "", "", resexp::num(au::distOut(S.units, st.maxRangeNm), 1)});
-        resexp::saveButton(x, "adsbstats", note, "svadsbst");
+        return x;
+        };
+        resexp::saveButton(xTable, "adsbstats", note, "svadsbst");
     }
     ImGui::SameLine();
     if (ImGui::Button(tr("Reset##adsbst")) && on) a.engine.adsb().resetStats();

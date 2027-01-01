@@ -477,10 +477,12 @@ void wideView(App& a, float h) {
     }
     if (on && !t.datv.empty()) {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "beacon", "symbol_rate_sps", "snr_db", "bandwidth_3db_hz", "dvbs_like"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "beacon", "symbol_rate_sps", "snr_db", "bandwidth_3db_hz", "dvbs_like"};
         const std::string now = resexp::stamp();
         for (const auto& d : t.datv) x.add({now, resexp::num(d.rfHz, 0), "QO-100", d.beacon ? "yes" : "no", resexp::num(d.symRate, 0), resexp::num(d.snrDb, 1), resexp::num(d.bw3Hz, 0), d.looksDvbs ? "yes" : "no"});
-        resexp::saveButton(x, "qo100", note, "svqo");
+        return x;
+        };
+        resexp::saveButton(xTable, "qo100", note, "svqo");
         if (!note.empty()) ImGui::TextDisabled("%s", tr(note.c_str()));
     }
     ImGui::EndChild();
@@ -666,10 +668,12 @@ void autoView(App& a, float h) {
     ImGui::TextDisabled("%s", tr("Decoded messages"));
     flowNext(10 * gUi);
     {
-        resexp::Table x; x.cols = {"time", "frequency_hz", "band", "mode", "snr_db", "call", "grid", "message", "prop_mode", "sat_name"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "band", "mode", "snr_db", "call", "grid", "message", "prop_mode", "sat_name"};
         for (const auto& d : ad.decodes)
             x.add({utcText(d.utc), resexp::num(d.rfHz, 0), "3cm", dect2::qo100DecoderName(d.kind), resexp::num(d.snrDb, 0), d.call, d.grid, d.text, "SAT", "QO-100"}, d.utc);
-        resexp::saveButton(x, "qo100auto", S.note, "svqoa");
+        return x;
+        };
+        resexp::saveButton(xTable, "qo100auto", S.note, "svqoa");
     }
     flowEnd();
     if (!S.note.empty()) ImGui::TextDisabled("%s", S.note.c_str());

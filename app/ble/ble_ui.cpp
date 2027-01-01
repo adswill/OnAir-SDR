@@ -123,7 +123,7 @@ void devicesView(App& a) {
     filters(a);
     const dect2::BleTelemetry& t = a.rx.ble;
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"address", "address_type", "name", "rssi_dbfs", "packets", "vendor", "beacon_services", "last_seen_utc"};
     for (const auto& d : t.devices) {
         if (!passes(d)) continue;
@@ -131,7 +131,9 @@ void devicesView(App& a) {
                dect2::timefmt::format(d.lastWall, dect2::timefmt::Zone::Utc, dect2::timefmt::Style::DateClock, false)},
               (double)d.lastWall);
     }
-    resexp::saveButton(x, "ble_devices", saveNote, "svbledev");
+    return x;
+    };
+    resexp::saveButton(xTable, "ble_devices", saveNote, "svbledev");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     if (!ImGui::BeginTable("##bledev", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,
                            ImVec2(0, ImGui::GetContentRegionAvail().y)))

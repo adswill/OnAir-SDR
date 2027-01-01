@@ -118,12 +118,14 @@ void channelsView(App& a) {
     }
     {
         static std::string note;
-        resexp::Table x; x.cols = {"channel", "looks_like", "changes_pct", "ones_pct", "last_64_bits_hex"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"channel", "looks_like", "changes_pct", "ones_pct", "last_64_bits_hex"};
         for (int c = 0; c < dect2::kFbrChannels; c++) {
             const dect2::FbrChannel& ch = t.ch[c];
             x.add({std::to_string(c), classText(ch.cls), resexp::num(ch.activity * 100, 0), resexp::num(ch.ones * 100, 0), ch.hex});
         }
-        resexp::saveButton(x, "fbr_channels", note, "svfbr");
+        return x;
+        };
+        resexp::saveButton(xTable, "fbr_channels", note, "svfbr");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (t.framed) {

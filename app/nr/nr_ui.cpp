@@ -128,7 +128,7 @@ void scanBar(App& a) {
     flowNext(10 * gUi);
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "band", "gscn", "pci", "ssb_khz", "beams", "sfn", "sib1_scheduled", "rsrp_db", "rsrq_db", "sinr_db"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "band", "gscn", "pci", "ssb_khz", "beams", "sfn", "sib1_scheduled", "rsrp_db", "rsrq_db", "sinr_db"};
         const std::string now = resexp::stamp();
         for (const auto& c : a.rx.nr.cells) {
             if (!dect2::nrCellPasses(c, filterNow())) continue;
@@ -136,7 +136,9 @@ void scanBar(App& a) {
                    c.hasMib ? std::to_string(c.beams.size()) : "", c.hasMib ? std::to_string(c.sfn) : "", c.hasMib ? (c.sib1Scheduled ? "yes" : "no") : "",
                    resexp::num(c.rsrpDb, 1), resexp::num(c.rsrqDb, 1), resexp::num(c.sinrDb, 1)});
         }
-        resexp::saveButton(t, "nr", note, "svnr");
+        return t;
+        };
+        resexp::saveButton(tTable, "nr", note, "svnr");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowEnd();

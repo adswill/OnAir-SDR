@@ -100,14 +100,16 @@ void framesView(App& a) {
     const auto& fr = a.rx.ardop.frames;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"utc", "frame", "session", "from", "to", "snr_db", "detail"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"utc", "frame", "session", "from", "to", "snr_db", "detail"};
         for (const auto& f : fr) {
             char u[48], s[8] = "";
             utcText((double)f.utc, u, sizeof u);
             if (f.sid >= 0 && f.sid != 255) snprintf(s, sizeof s, "%02X", f.sid);
             x.add({u, f.name, s, f.from, f.to.empty() ? f.locator : f.to, resexp::num(f.toneSnrDb, 0), detail(f)}, (double)f.utc);
         }
-        resexp::saveButton(x, "ardop_frames", saveNote, "svardf");
+        return x;
+        };
+        resexp::saveButton(xTable, "ardop_frames", saveNote, "svardf");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##ardf", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
@@ -142,13 +144,15 @@ void stationsView(App& a) {
     const auto& st = a.rx.ardop.stations;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"station", "last_heard_utc", "locator", "count", "called", "last"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"station", "last_heard_utc", "locator", "count", "called", "last"};
         for (const auto& s : st) {
             char u[48];
             utcText((double)s.lastSeen, u, sizeof u);
             x.add({s.call, u, s.locator, std::to_string(s.count), s.heardTo, s.last}, (double)s.lastSeen);
         }
-        resexp::saveButton(x, "ardop_stations", saveNote, "svards");
+        return x;
+        };
+        resexp::saveButton(xTable, "ardop_stations", saveNote, "svards");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##ards", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

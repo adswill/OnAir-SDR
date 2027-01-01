@@ -35,10 +35,12 @@ void tab(App& a) {
     if (!t.tags.empty()) {
         ImGui::SeparatorText(tr("Tags"));
         static std::string tagNote;
-        resexp::Table x; x.cols = {"uid", "type", "atqa", "sak", "ats", "seen_count"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"uid", "type", "atqa", "sak", "ats", "seen_count"};
         for (const dect2::NfcTag& tag : t.tags)
             x.add({tag.uid, tag.type, tag.haveAtqa ? std::to_string(tag.atqa) : "", tag.haveSak ? std::to_string(tag.sak) : "", tag.ats, std::to_string(tag.seenCount)});
-        resexp::saveButton(x, "nfc_tags", tagNote, "svnfct");
+        return x;
+        };
+        resexp::saveButton(xTable, "nfc_tags", tagNote, "svnfct");
         if (!tagNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(tagNote.c_str())); }
         if (ImGui::BeginTable("nfc_tags", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Borders)) {
             ImGui::TableSetupColumn("UID");

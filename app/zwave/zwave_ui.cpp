@@ -124,14 +124,16 @@ void nodesView(App& a) {
         return q.empty() || lower(n.home + " " + std::to_string(n.id) + " " + n.lastCc + " " + n.role).find(q) != std::string::npos;
     };
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"home_id", "node", "role", "sent", "addressed", "encrypted", "level_db", "last_seen_s_ago", "last_command_class"};
     for (const auto& n : t.nodes) {
         if (!keep(n)) continue;
         x.add({n.home, std::to_string(n.id), n.role, std::to_string(n.sent), std::to_string(n.received), std::to_string(n.encrypted),
                n.sent ? resexp::num(n.rssi, 0) : "", resexp::num(std::max(0.0, t.timeSec - n.lastSec), 0), n.lastCc});
     }
-    resexp::saveButton(x, "zwave_nodes", saveNote, "svzwn");
+    return x;
+    };
+    resexp::saveButton(xTable, "zwave_nodes", saveNote, "svzwn");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     if (!ImGui::BeginTable("##zwn", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y)))

@@ -99,13 +99,15 @@ void scanBar(App& a) {
     flowNext(10 * gUi);
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "band", "earfcn", "pci", "operating_mode", "enb", "sector", "tac", "level_db", "snr_db"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "band", "earfcn", "pci", "operating_mode", "enb", "sector", "tac", "level_db", "snr_db"};
         const std::string now = resexp::stamp();
         for (const auto& c : a.rx.nbiot.cells)
             t.add({now, resexp::num(c.freqHz, 0), "NB-IoT", opText(c), c.band ? std::to_string(c.band) : "", c.earfcn >= 0 ? std::to_string(c.earfcn) : "", std::to_string(c.pci),
                    c.hasMib ? dect2::nbiotModeName(c.mode) : "", c.hasSib1 ? std::to_string(c.enb) : "", c.hasSib1 ? std::to_string(c.sector) : "", c.hasSib1 ? std::to_string(c.tac) : "",
                    resexp::num(c.levelDb, 1), resexp::num(c.snrDb, 1)});
-        resexp::saveButton(t, "nbiot", note, "svnbiot");
+        return t;
+        };
+        resexp::saveButton(tTable, "nbiot", note, "svnbiot");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowEnd();

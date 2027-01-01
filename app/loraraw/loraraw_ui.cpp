@@ -151,7 +151,7 @@ void framesView(App& a) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Forget every frame heard so far"));
     flowBreak();
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"time_utc", "sf", "bw_khz", "cr", "len", "crc", "snr_db", "level_db", "cfo_khz", "payload_hex", "text"};
     for (size_t i : rows) {
         const auto& r = log[i];
@@ -160,7 +160,9 @@ void framesView(App& a) {
                resexp::num(r.snrDb, 2), resexp::num(r.levelDb, 1), resexp::num(r.cfoHz / 1e3, 2), r.hex, r.ascii},
               (double)r.wallTime);
     }
-    resexp::saveButton(x, "loraraw_frames", saveNote, "svlrraw");
+    return x;
+    };
+    resexp::saveButton(xTable, "loraraw_frames", saveNote, "svlrraw");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     const bool showSync = t.cfg.sync == dect2::kLrAutoSync || std::any_of(log.begin(), log.end(), [](const dect2::LrFrame& r) { return r.syncBin1 >= 0; });
     if (!ImGui::BeginTable("##lrlog", showSync ? 12 : 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,

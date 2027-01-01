@@ -1019,10 +1019,12 @@ void dabScanTab(App& a) {
     ImGui::Spacing();
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "channel", "ensemble", "snr_db", "stations"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "channel", "ensemble", "snr_db", "stations"};
         const std::string now = resexp::stamp();
         for (const auto& r : s.results) if (r.found) t.add({now, resexp::num(r.mhz * 1e6, 0), "DAB", r.name, r.label, resexp::num(r.snr, 1), r.stations});
-        resexp::saveButton(t, "dab", note, "svdab");
+        return t;
+        };
+        resexp::saveButton(tTable, "dab", note, "svdab");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (ImGui::BeginTable("dscan", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {

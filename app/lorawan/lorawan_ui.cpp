@@ -211,11 +211,13 @@ void devicesView(App& a) {
     const dect2::LorawanTelemetry& t = a.rx.lorawan;
     {
         static std::string note;
-        resexp::Table x; x.cols = {"device", "frames", "uplinks", "downlinks", "joins", "missed", "fcnt", "fport", "sf", "last_type"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"device", "frames", "uplinks", "downlinks", "joins", "missed", "fcnt", "fport", "sf", "last_type"};
         for (const auto& d : t.devices)
             x.add({d.id, std::to_string(d.packets), std::to_string(d.uplinks), std::to_string(d.downlinks), std::to_string(d.joins), std::to_string(d.missed),
                    d.fcnt >= 0 ? std::to_string(d.fcnt) : "", d.lastFport >= 0 ? std::to_string(d.lastFport) : "", d.fsk ? "FSK" : std::to_string(d.sf), d.lastType});
-        kit::exportBar(x, "lorawan_devices", note, "lwxd");
+        return x;
+        };
+        kit::exportBar(xTable, "lorawan_devices", note, "lwxd");
     }
     if (!ImGui::BeginTable("##lwdev", 10, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);

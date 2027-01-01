@@ -441,11 +441,13 @@ void callLog(App& a, chv::Service sv) {
     if (t.calls.empty()) { ImGui::TextDisabled("%s", tr("no call yet")); return; }
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time", "channel", "mhz", "mode", "tone", "length_s", "peak_db", "recording"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "channel", "mhz", "mode", "tone", "length_s", "peak_db", "recording"};
         for (const dect2::ChvCall& c : t.calls)
             x.add({dateText(c.wallTime), c.label, resexp::num(c.mhz, 4), chv::demodName((chv::Demod)c.demod), c.dmr.empty() ? toneText(c.tone) : c.dmr,
                    resexp::num(c.durationSec, 1), resexp::num(c.peakDb, 0), c.file}, (double)c.wallTime);
-        resexp::saveButton(x, "calls", saveNote, "svchvcalls");
+        return x;
+        };
+        resexp::saveButton(xTable, "calls", saveNote, "svchvcalls");
         ImGui::SameLine();
         if (ImGui::SmallButton(tr("Clear##chvcalls"))) a.engine.chanVoice().clearResults();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Clear the call log, the MDC-1200 list and the channel activity counts"));
@@ -480,14 +482,16 @@ void mdcList(App& a) {
     if (t.mdc.empty()) { ImGui::TextDisabled("%s", tr("no MDC-1200 burst heard yet")); return; }
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time", "mhz", "unit_id", "op", "arg", "meaning"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "mhz", "unit_id", "op", "arg", "meaning"};
         for (const dect2::ChvMdcEvent& e : t.mdc) {
             char u[8], o[4], g[4], ex[32] = "";
             snprintf(u, sizeof u, "%04X", e.unitId); snprintf(o, sizeof o, "%02X", e.op); snprintf(g, sizeof g, "%02X", e.arg);
             if (e.dbl) snprintf(ex, sizeof ex, " [%02X %02X %02X %02X]", e.extra[0], e.extra[1], e.extra[2], e.extra[3]);
             x.add({dateText(e.wallTime), resexp::num(e.mhz, 4), u, o, g, e.text + ex}, (double)e.wallTime);
         }
-        resexp::saveButton(x, "mdc1200", saveNote, "svmdc");
+        return x;
+        };
+        resexp::saveButton(xTable, "mdc1200", saveNote, "svmdc");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##chvmdc", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(160.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)))) return;
@@ -513,13 +517,15 @@ void fsyncList(App& a) {
     if (t.fsync.empty()) { ImGui::TextDisabled("%s", tr("no FleetSync burst heard yet")); return; }
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time", "mhz", "fleet", "unit", "type", "raw_words"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "mhz", "fleet", "unit", "type", "raw_words"};
         for (const dect2::ChvFsyncEvent& e : t.fsync) {
             char w[24];
             snprintf(w, sizeof w, "%08X %08X", e.word1, e.word2);
             x.add({dateText(e.wallTime), resexp::num(e.mhz, 4), std::to_string(e.fleet), std::to_string(e.unit), e.fs2 ? "FleetSync II" : "FleetSync", w}, (double)e.wallTime);
         }
-        resexp::saveButton(x, "fleetsync", saveNote, "svfsync");
+        return x;
+        };
+        resexp::saveButton(xTable, "fleetsync", saveNote, "svfsync");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##chvfsync", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, std::max(160.f * gUi, ImGui::GetContentRegionAvail().y - 4 * gUi)))) return;

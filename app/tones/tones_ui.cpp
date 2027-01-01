@@ -133,14 +133,16 @@ void historyView(App& a) {
     ImGui::SameLine();
     if (ImGui::Button(tr("Clear"))) a.engine.tones().clearResults();
     {   // Save... / Auto-save to file (oldest first)
-        std::vector<dect2::msglog::Row> rows;
-        for (const auto& e : t.events) {
-            dect2::msglog::Row r;
-            r.epoch = e.wall; r.mode = kindText(e.kind); r.freqHz = a.freqMhz * 1e6; r.text = e.text + (e.detail.empty() ? "" : "  " + e.detail);
-            rows.push_back(std::move(r));
-        }
-        std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
-        msglog_ui::bar("tones", "tones", rows);
+        msglog_ui::bar("tones", "tones", [&] {
+            std::vector<dect2::msglog::Row> rows;
+            for (const auto& e : t.events) {
+                dect2::msglog::Row r;
+                r.epoch = e.wall; r.mode = kindText(e.kind); r.freqHz = a.freqMhz * 1e6; r.text = e.text + (e.detail.empty() ? "" : "  " + e.detail);
+                rows.push_back(std::move(r));
+            }
+            std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
+            return rows;
+        });
     }
     ImGui::SameLine();
     ImGui::TextDisabled(tr("CTCSS %d, DCS %d, DTMF %d, %s %d, SELCAL %d, %s %d"), t.counts[dect2::TkCtcss], t.counts[dect2::TkDcs], t.counts[dect2::TkDtmf], tr("5-tone"), t.counts[dect2::TkSeq],

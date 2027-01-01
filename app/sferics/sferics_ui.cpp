@@ -81,10 +81,12 @@ void recent(App& a) {
     const dect2::SfericsTelemetry& t = a.rx.sferics;
     {
         static std::string xnote;
-        resexp::Table x; x.cols = {"time", "over_floor_db", "width_us", "flash", "signal_time_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "over_floor_db", "width_us", "flash", "signal_time_s"};
         for (const dect2::SfericsStrike& s : t.recent)
             x.add({dect2::timefmt::clock(s.utc), resexp::num(s.peakDb, 1), resexp::num(s.widthUs, 0), std::to_string(s.flash), resexp::num(s.timeSec, 4)}, (double)s.utc);
-        resexp::saveButton(x, "sferics_strikes", xnote, "sfx");
+        return x;
+        };
+        resexp::saveButton(xTable, "sferics_strikes", xnote, "sfx");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (!ImGui::BeginTable("##sferr", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

@@ -4,7 +4,8 @@
 // "Save..." and "Auto-save to file" for a message tab: writes the rows as a .txt / .log text (dect2/common/msg_log.h), time in the
 // Time display setting. Auto-save appends each new message to a file chosen by the user (default in the data folder, "messages/<id>.log"),
 // with a new file each day (name-YYYY-MM-DD.log).
-// Use: msglog_ui::bar("pager", "Pager", rowsOldestFirst);   // in the tab's button row, once per frame
+// Use: msglog_ui::bar("pager", "Pager", [&] { ...; return rows; });   // the rows oldest first; in the tab's button row, once per frame. The function is
+// called twice a second (new messages) and at a click, not at every frame: making a text of every message 60 times a second costs more than the decoder.
 #pragma once
 #include "../app.h"
 #include "dect2/common/msg_log.h"
@@ -23,6 +24,7 @@ struct State {
     std::unordered_set<uint64_t> seen;   // messages already appended (so a list that is trimmed or redrawn never writes twice)
     std::unordered_set<uint64_t> heard;  // messages the screen reader has seen (the backlog is not spoken when the tab opens)
     bool heardSeeded = false;
+    double looked = -1;                  // when the rows were last searched for new messages (ImGui time)
     std::string note;
 };
 
@@ -43,14 +45,16 @@ inline void load(State& s, const std::string& id) {
     s.saver.setBase(plat::prefs().getS(("msglogPath_" + id).c_str(), plat::dataDir() + "/messages/" + id + ".log"));
 }
 
-// rows: oldest first. title: shown in the file dialog name only.
-inline void bar(const char* id, const char* title, const std::vector<dect2::msglog::Row>& rows) {
+using RowsFn = std::function<std::vector<dect2::msglog::Row>()>;
+
+// title: shown in the file dialog name only.
+inline void bar(const char* id, const char* title, const RowsFn& rowsOf) {
     State& s = state(id);
     load(s, id);
     const dect2::timefmt::Zone z = dect2::timefmt::zone();
     const bool lab = dect2::timefmt::label();
     // auto-save first, so a click on the box does not skip the messages of this frame
-    if (s.autosave) {
+    const auto append = [&](const std::vector<dect2::msglog::Row>& rows) {
         std::string err;
         for (const auto& r : rows) {
             const uint64_t k = rowKey(r);
@@ -58,9 +62,14 @@ inline void bar(const char* id, const char* title, const std::vector<dect2::msgl
             if (!s.saver.append(r, z, lab, err)) { s.note = err; s.autosave = false; break; }
         }
         if (s.seen.size() > 20000) s.seen.clear();   // a very long session: forget (rows still in the list would be written again once)
-    }
-    // screen reader (#667): each new message is offered to the speech and the tree's live region, the newest one of the frame wins (a11y_speech.h rate-limits it)
-    {
+    };
+    const double nowS = ImGui::GetTime();
+    const bool look = s.looked < 0 || nowS - s.looked >= 0.5;
+    const std::vector<dect2::msglog::Row> rows = look ? rowsOf() : std::vector<dect2::msglog::Row>();
+    if (look) s.looked = nowS;
+    if (look && s.autosave) append(rows);
+    // screen reader (#667): each new message is offered to the speech and the tree's live region, the newest one wins (a11y_speech.h rate-limits it)
+    if (look) {
         const bool speakOn = plat::prefs().getB("screenReader", false) || a11y::treeActive();   // spoken, or the live region of the screen reader tree
         if (!s.heardSeeded) { for (const auto& r : rows) s.heard.insert(rowKey(r)); s.heardSeeded = true; }
         for (const auto& r : rows) {
@@ -74,14 +83,15 @@ inline void bar(const char* id, const char* title, const std::vector<dect2::msgl
         const std::string p = saveFileDialog((std::string(title) + "-messages.txt").c_str());
         if (!p.empty()) {
             std::string err;
-            s.note = dect2::msglog::saveAll(p, rows, z, lab, err) ? std::string(tr("Saved")) + ": " + p : err;
+            s.note = dect2::msglog::saveAll(p, rowsOf(), z, lab, err) ? std::string(tr("Saved")) + ": " + p : err;
         }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Save the messages in the list to a text file (.txt or .log): time, mode, frequency, address and text. The time follows View > Time display."));
     sameLineIf(ImGui::CalcTextSize(tr("Auto-save to file")).x + 36 * gUi, -1.f);   // wraps in a narrow pane
     if (ImGui::Checkbox(tr("Auto-save to file"), &s.autosave)) {
         plat::prefs().setB((std::string("msglogAuto_") + id).c_str(), s.autosave);
-        if (s.autosave) { s.seen.clear(); for (const auto& r : rows) s.seen.insert(rowKey(r)); s.note.clear(); }   // only messages from now on
+        if (!s.autosave) append(rowsOf());   // what came since the last look
+        else { s.seen.clear(); for (const auto& r : rowsOf()) s.seen.insert(rowKey(r)); s.note.clear(); }   // only messages from now on
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Append each new message to %s (a new file each day: name-YYYY-MM-DD)."), s.saver.base().c_str());
     sameLineIf(ImGui::CalcTextSize(tr("File...")).x + 12 * gUi, -1.f);

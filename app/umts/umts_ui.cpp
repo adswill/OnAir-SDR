@@ -20,12 +20,14 @@ void tab(App& a) {
     const UmtsTelemetry& t = a.rx.umts;
     {
         static std::string note;
-        resexp::Table x; x.cols = {"code", "group", "ec_io_db", "level_dbfs", "carrier_offset_hz", "blocks", "mcc", "mnc", "cell_identity"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"code", "group", "ec_io_db", "level_dbfs", "carrier_offset_hz", "blocks", "mcc", "mnc", "cell_identity"};
         for (const auto& c : t.cells)
             x.add({std::to_string(c.psc), std::to_string(c.group), resexp::num(c.ecIoDb, 1), resexp::num(c.rscpDbfs, 1), resexp::num(c.cfoHz, 0),
                    std::to_string(c.blocks), c.mcc >= 0 ? std::to_string(c.mcc) : "", c.mcc >= 0 ? std::to_string(c.mnc) : "",
                    c.cellIdentity >= 0 ? std::to_string(c.cellIdentity) : ""});
-        resexp::saveButton(x, "umts", note, "svumts");
+        return x;
+        };
+        resexp::saveButton(xTable, "umts", note, "svumts");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     for (const auto& c : t.cells) {   // what the broadcast channel says about each cell, in plain words, with its neighbour list

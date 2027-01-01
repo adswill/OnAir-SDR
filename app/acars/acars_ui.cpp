@@ -252,12 +252,14 @@ void messageView(App& a) {
     filterRow();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "direction", "registration", "flight", "label", "meaning", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "direction", "registration", "flight", "label", "meaning", "text"};
         if (on) for (const auto& m : t.messages) {
             if (!passes(m)) continue;
             x.add({clock(m.wallTime), resexp::num(m.freqHz, 0), "ACARS", m.downlink ? "down" : "up", m.reg, m.downlink ? m.flightId : "", m.label, m.labelText, m.text});
         }
-        resexp::saveButton(x, "acars", note, "svacars");
+        return x;
+        };
+        resexp::saveButton(xTable, "acars", note, "svacars");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const float H = ImGui::GetContentRegionAvail().y;
@@ -528,7 +530,7 @@ void aircraftView(const App& a) {
     const bool on = live(a);
     {
         static std::string note;
-        resexp::Table x; x.cols = {"registration", "flight", "icao", "lat", "lon", "alt_ft", "gs_kt", "track_deg", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"registration", "flight", "icao", "lat", "lon", "alt_ft", "gs_kt", "track_deg", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
         if (on) for (const auto& c : t.aircraft) {
             if (!c.hasPos) continue;
             const derivedkin::Info k = kinOf(c, t.nowSec);
@@ -537,7 +539,9 @@ void aircraftView(const App& a) {
                    k.d.ok ? resexp::num(k.d.gsKt, 0) : "", k.d.ok && k.d.hasTrack ? resexp::num(k.d.trackDeg, 0) : "", k.d.ok && k.d.hasVs ? resexp::num(k.d.vsFpm, 0) : "",
                    k.d.ok ? resexp::num(k.d.dtSec, 0) : ""});
         }
-        resexp::saveButton(x, "acars_aircraft", note, "svacair");
+        return x;
+        };
+        resexp::saveButton(xTable, "acars_aircraft", note, "svacair");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (!ImGui::BeginTable("##acair", 12, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

@@ -440,13 +440,15 @@ void ringAlerts(App& a) {
     { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("%zu ring alerts kept, %llu TMSIs paged in all (per-beam counts are on the Pager tab)"), t.ringAlerts.size(), (unsigned long long)t.pagedTotal); ImGui::PopTextWrapPos(); }
     {
         static std::string note, geoNote;
-        resexp::Table x; x.cols = {"time", "sat", "beam", "lat", "lon", "alt_km", "paged", "frequency_hz"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "sat", "beam", "lat", "lon", "alt_km", "paged", "frequency_hz"};
         for (const auto& r : t.ringAlerts) {
             const double ut = t.hasTime ? t.iridiumUtc - (t.timeSec - r.time) : 0;
             x.add({ut > 0 ? dect2::xport::isoUtc(ut) : "", resexp::num(r.time, 1), std::to_string(r.sat), std::to_string(r.beam),
                    r.hasPos ? resexp::num(r.lat, 6) : "", r.hasPos ? resexp::num(r.lon, 6) : "", r.hasPos ? resexp::num(r.altKm, 0) : "", std::to_string(r.paged), resexp::num(r.freqHz, 0)}, ut);
         }
-        resexp::saveButton(x, "iridium_ring_alerts", note, "svirira");
+        return x;
+        };
+        resexp::saveButton(xTable, "iridium_ring_alerts", note, "svirira");
         ImGui::SameLine();
         const char* tip = tr("Every ring alert with a position as a point, for Google Earth (KML) or a GPS app (GPX)");
         kit::exportButton(tr("Positions KML..."), tip, "iridium-ring-alerts", ".kml", [&] { const auto g = dect2::xport::iridiumGeo(t.ringAlerts); return dect2::xport::toKml(g.points, g.tracks, "Iridium"); }, geoNote);

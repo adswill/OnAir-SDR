@@ -148,12 +148,14 @@ void scanView(App&) {
         }
         ImGui::EndTable();
     }
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"station_id", "frequency_khz", "level_dbfs", "bit_rate", "hits", "time"};
     for (const sc::Heard& h : SC.heard)
         x.add({std::to_string(h.stationId), resexp::num(h.khz, 1), resexp::num(h.levelDb, 0), std::to_string(h.bitRate), std::to_string(h.hits),
                dect2::timefmt::showUtc(h.lastUnix)}, (double)h.lastUnix);
-    resexp::saveButton(x, "dgpsscan", SC.note, "svdgpsscan");
+    return x;
+    };
+    resexp::saveButton(xTable, "dgpsscan", SC.note, "svdgpsscan");
     if (!SC.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", SC.note.c_str()); }
 }
 

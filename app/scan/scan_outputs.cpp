@@ -159,7 +159,7 @@ void scanTabCommon(App& a) {
     }
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "bandwidth_mhz", "level_dbfs", "result", "detail", "snr_db", "plp", "services"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "bandwidth_mhz", "level_dbfs", "result", "detail", "snr_db", "plp", "services"};
         const std::string now = resexp::stamp();
         for (const auto& r : res) {
             if (!r.seen) continue;
@@ -168,7 +168,9 @@ void scanTabCommon(App& a) {
             t.add({now, resexp::num(r.freqMHz * 1e6, 0), r.standard.empty() ? "scan" : r.standard, resexp::num(r.bwMhz, 1), resexp::num(r.levelDbfs, 1), r.t2 ? r.standard : "too weak", r.mode,
                    r.t2 && (r.snrDb != 0 || r.standard != "ATSC 3.0") ? resexp::num(r.snrDb, 1) : "", r.plpInfo, sv});
         }
-        resexp::saveButton(t, "tv", note, "svtv");
+        return t;
+        };
+        resexp::saveButton(tTable, "tv", note, "svtv");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     ImGui::Separator();

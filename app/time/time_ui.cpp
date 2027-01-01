@@ -214,9 +214,11 @@ void logView(App& a) {
     if (ImGui::Button(tr("Clear"))) a.engine.timesig().clearLog();
     {
         static std::string xnote;
-        resexp::Table x; x.cols = {"time", "ok", "minute", "symbols"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "ok", "minute", "symbols"};
         for (const auto& l : log) x.add({clock(l.wallTime), l.ok ? "1" : "0", l.text, l.bits}, (double)l.wallTime);
-        resexp::saveButton(x, "time_signals", xnote, "timx");
+        return x;
+        };
+        resexp::saveButton(xTable, "time_signals", xnote, "timx");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (!ImGui::BeginTable("##tmlog", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,

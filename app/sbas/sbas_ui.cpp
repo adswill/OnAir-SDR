@@ -108,9 +108,11 @@ void satellitesView(App& a, const dect2::SbasTelemetry& t) {
 void messagesView(App& a, const dect2::SbasTelemetry& t) {
     static std::string note;
     {
-        resexp::Table x; x.cols = {"signal_time_s", "prn", "type", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"signal_time_s", "prn", "type", "text"};
         for (auto it = t.log.rbegin(); it != t.log.rend(); ++it) x.add({resexp::num(it->timeS, 0), std::to_string(it->prn), std::to_string(it->type), it->text});
-        resexp::saveButton(x, "sbas_messages", note, "svsbas");
+        return x;
+        };
+        resexp::saveButton(xTable, "sbas_messages", note, "svsbas");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (ImGui::BeginTable("##sbtypes", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(std::min(ImGui::GetContentRegionAvail().x, 520.f * gUi), 150 * gUi))) {

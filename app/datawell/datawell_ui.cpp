@@ -233,14 +233,16 @@ void seaView(App& a) {
     ImGui::TextDisabled(tr("power spectral density against frequency, 0.025 to 0.635 Hz (%s)"), s.have[3] ? "m^2/Hz" : "relative: the peak density word has not arrived yet");
     {
         static std::string xnote;
-        resexp::Table x; x.cols = {"hz", "psd_m2_per_hz", "direction_deg", "spread_deg", "m2", "n2", "k", "relative_psd"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"hz", "psd_m2_per_hz", "direction_deg", "spread_deg", "m2", "n2", "k", "relative_psd"};
         for (int i = 0; i < 64; i++) {
             const dect2::DwSpec& p = t.spec[i];
             if (!p.valid) continue;
             x.add({resexp::num(p.hz, 3), s.have[3] ? resexp::num(p.psd, 4) : "", resexp::num(p.dirDeg, 1), resexp::num(p.spreadDeg, 1),
                    resexp::num(p.m2, 2), resexp::num(p.n2, 2), resexp::num(p.k, 2), resexp::num(p.rpsd, 4)});
         }
-        resexp::saveButton(x, "datawell_waves", xnote, "dwx");
+        return x;
+        };
+        resexp::saveButton(xTable, "datawell_waves", xnote, "dwx");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (!ImGui::BeginTable("##dwsp", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

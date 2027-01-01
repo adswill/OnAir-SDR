@@ -162,12 +162,14 @@ void weatherView(App& a, std::string& sel) {
     for (const PacketStation& s : t.stations) if (s.hasWx) wx.push_back(&s);
     {
         static std::string note;
-        resexp::Table x; x.cols = {"callsign", "lat", "lon", "temp_c", "wind_dir_deg", "wind_kmh", "gust_kmh", "rain_1h_mm", "rain_24h_mm", "rain_midnight_mm", "humidity_pct", "pressure_hpa"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"callsign", "lat", "lon", "temp_c", "wind_dir_deg", "wind_kmh", "gust_kmh", "rain_1h_mm", "rain_24h_mm", "rain_midnight_mm", "humidity_pct", "pressure_hpa"};
         auto n = [](float v, int d) { return has(v) ? resexp::num(v, d) : std::string(); };
         for (const PacketStation* s : wx)
             x.add({s->call, s->hasPos ? resexp::num(s->lat, 6) : "", s->hasPos ? resexp::num(s->lon, 6) : "", n(s->wx.tempC, 1), n(s->wx.windDirDeg, 0), n(s->wx.windKmh, 1),
                    n(s->wx.gustKmh, 1), n(s->wx.rain1hMm, 1), n(s->wx.rain24hMm, 1), n(s->wx.rainMidnightMm, 1), n(s->wx.humidityPct, 0), n(s->wx.pressureHpa, 1)});
-        kit::exportBar(x, "aprs-weather", note, "pkwx");
+        return x;
+        };
+        kit::exportBar(xTable, "aprs-weather", note, "pkwx");
     }
     if (wx.empty()) {
         ImGui::PushTextWrapPos(0);
@@ -229,10 +231,12 @@ void messagesView(App& a) {
     const std::string want = myCall(a);   // the packet tab's tick hands it to the receiver
     {
         static std::string note;
-        resexp::Table x; x.cols = {"signal_time", "from", "to", "kind", "msgno", "text", "acked", "rejected", "to_me", "copies"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"signal_time", "from", "to", "kind", "msgno", "text", "acked", "rejected", "to_me", "copies"};
         for (const AprsMessage& m : t.messages)
             x.add({sigClock(m.timeSec), m.from, m.to, dect2::aprsMsgKindName(m.kind), m.msgNo, printable(m.text), m.acked ? "yes" : "", m.rejected ? "yes" : "", m.toMe ? "yes" : "", std::to_string(m.copies)});
-        kit::exportBar(x, "aprs-messages", note, "pkmsgx");
+        return x;
+        };
+        kit::exportBar(xTable, "aprs-messages", note, "pkmsgx");
     }
     ImGui::SameLine(0, 12 * gUi);
     if (ImGui::RadioButton(tr("Conversations"), S.msgView == 0)) S.msgView = 0;

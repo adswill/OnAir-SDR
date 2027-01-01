@@ -55,6 +55,7 @@ class TableLog {
 public:
     void configure(bool on, double maxSeconds, size_t maxBytes);
     bool enabled() const { return on_; }
+    bool due(const std::string& kind, double now) const;                         // observe() would take a table now: build it only then
     void observe(const std::string& kind, const resexp::Table& t, double now);   // rate limited to once a second per kind; unknown rows get `now`
     resexp::Table range(Range r, std::string* kindsOut = nullptr) const;         // all kinds, rows first seen inside r, with a "table" column first
     size_t bytes() const { return bytes_; }

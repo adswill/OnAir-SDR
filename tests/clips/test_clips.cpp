@@ -117,7 +117,9 @@ int main(int argc, char** argv) {
         resexp::Table t;
         t.cols = {"flight", "text"};
         t.add({"AB123", "POS N5500 E02500"});
+        CHECK(tl.due("acars", T0));
         tl.observe("acars", t, T0);
+        CHECK(!tl.due("acars", T0 + 0.5) && tl.due("acars", T0 + 1) && tl.due("aprs", T0 + 0.5));   // the table is built only when it is taken
         tl.observe("acars", t, T0 + 0.5);   // rate limited
         t.add({"CD456", "<script>alert(1)</script> @everyone"});
         tl.observe("acars", t, T0 + 5);

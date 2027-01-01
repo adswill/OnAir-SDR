@@ -45,7 +45,7 @@ void presets(App& a) {
 void packetsView(App& a) {
     const auto& pk = a.rx.lrfhss.packets;
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"utc", "width_khz", "seq", "hop_count", "hop_pattern", "devaddr", "counter", "port", "frame"};
     for (const auto& p : pk) {
         char dev[16] = "";
@@ -55,7 +55,9 @@ void packetsView(App& a) {
                p.lorawan && p.fport >= 0 ? std::to_string(p.fport) : "", p.summary},
               (double)p.utc);
     }
-    resexp::saveButton(x, "lrfhss_packets", saveNote, "svlrfp");
+    return x;
+    };
+    resexp::saveButton(xTable, "lrfhss_packets", saveNote, "svlrfp");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     if (!ImGui::BeginTable("##lrfp", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);

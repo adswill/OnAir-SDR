@@ -171,7 +171,7 @@ void devicesView(App& a) {
     filters(a);
     const dect2::EspnowTelemetry& t = a.rx.espnow;
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"sender", "vendor", "packets", "rate_per_s", "level_db", "phy", "to", "last_seen_utc", "last_payload"};
     for (const auto& d : t.devices) {
         if (!passes(d)) continue;
@@ -181,7 +181,9 @@ void devicesView(App& a) {
                d.lastEncrypted ? "encrypted" : payloadLine(d.lastPayload, 256)},
               (double)d.lastWall);
     }
-    resexp::saveButton(x, "espnow_devices", saveNote, "svespd");
+    return x;
+    };
+    resexp::saveButton(xTable, "espnow_devices", saveNote, "svespd");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     if (!ImGui::BeginTable("##espd", 9, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,
                            ImVec2(0, ImGui::GetContentRegionAvail().y)))

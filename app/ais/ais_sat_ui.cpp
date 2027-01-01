@@ -317,13 +317,13 @@ void statsView() {
     }
     ImGui::Spacing();
     ImGui::TextDisabled(tr("Export (CSV or JSON by the file name)"));
-    { const resexp::Table t = tableOf(st.receptionsCsv()); resexp::saveButton(t, "ais_sat_receptions", S.note, "aisx1"); }
+    { const auto tTable = [&] { const resexp::Table t = tableOf(st.receptionsCsv()); return t; }; resexp::saveButton(tTable, "ais_sat_receptions", S.note, "aisx1"); }
     ImGui::SameLine(); ImGui::TextUnformatted(tr("receptions"));
-    { const resexp::Table t = tableOf(st.passesCsv()); resexp::saveButton(t, "ais_sat_passes", S.note, "aisx2"); }
+    { const auto tTable = [&] { const resexp::Table t = tableOf(st.passesCsv()); return t; }; resexp::saveButton(tTable, "ais_sat_passes", S.note, "aisx2"); }
     ImGui::SameLine(); ImGui::TextUnformatted(tr("passes"));
-    { const resexp::Table t = tableOf(st.vesselsCsv()); resexp::saveButton(t, "ais_sat_vessels", S.note, "aisx3"); }
+    { const auto tTable = [&] { const resexp::Table t = tableOf(st.vesselsCsv()); return t; }; resexp::saveButton(tTable, "ais_sat_vessels", S.note, "aisx3"); }
     ImGui::SameLine(); ImGui::TextUnformatted(tr("vessels"));
-    { const resexp::Table t = tableOf(st.monthsCsv()); resexp::saveButton(t, "ais_sat_months", S.note, "aisx4"); }
+    { const auto tTable = [&] { const resexp::Table t = tableOf(st.monthsCsv()); return t; }; resexp::saveButton(tTable, "ais_sat_months", S.note, "aisx4"); }
     ImGui::SameLine(); ImGui::TextUnformatted(tr("months"));
     if (!S.note.empty()) ImGui::TextDisabled("%s", S.note.c_str());
     if (ImGui::SmallButton(tr("clear the statistics"))) { S.stats.clear(); S.selPass = -1; S.cacheN = ~0ull; }

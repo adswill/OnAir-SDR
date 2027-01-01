@@ -17,10 +17,11 @@ namespace resexp {
 
 static const double kStart = (double)std::time(nullptr);   // when OnAir started: the "since start" cut
 
-bool saveButton(const Table& t, const char* kind, std::string& note, const char* id, bool localize) {
+bool saveButton(const TableFn& table, const char* kind, std::string& note, const char* id, bool localize) {
     static int fmt = 0, scope = 1;   // Fmt order below; scope 0 = since start, 1 = all
     static const Fmt order[] = {Fmt::Csv, Fmt::Json, Fmt::Adif, Fmt::Kml, Fmt::Gpx, Fmt::GeoJson};
-    clips::tableLog().observe(kind, t, (double)std::time(nullptr));   // radio clips: remembers what the table showed (rate limited inside)
+    const double t0 = (double)std::time(nullptr);
+    if (clips::tableLog().due(kind, t0)) clips::tableLog().observe(kind, table(), t0);   // radio clips: remembers what the table showed (rate limited inside)
     ImGui::PushID(id);
     noSaveBegin();
     bool hit = iconFlat(Ic::Save, localize ? tr("Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)") : "Save results: CSV, JSON, ADIF logbook (ham modes), KML, GPX or GeoJSON (anything with positions)");
@@ -40,7 +41,7 @@ bool saveButton(const Table& t, const char* kind, std::string& note, const char*
     ImGui::PopID();
     if (!hit) return false;
     const Fmt f = order[fmt];
-    Table w = t;
+    Table w = table();
     const double now = (double)std::time(nullptr);
     w.epoch.resize(w.rows.size(), 0);
     for (double& e : w.epoch) if (e <= 0) e = now;   // a live snapshot: seen now

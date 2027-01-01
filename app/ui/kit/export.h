@@ -16,6 +16,6 @@ bool hasPositions(const resexp::Table& t);
 std::string clipboardCsv(const resexp::Table& t);
 
 // GUI half (export_ui.cpp): the toolbar row. kind names the file ("sonde"...). `note` receives a status line.
-void exportBar(const resexp::Table& t, const char* kind, std::string& note, const char* id = "kexp");
+void exportBar(const resexp::TableFn& table, const char* kind, std::string& note, const char* id = "kexp");
 
 }  // namespace kit

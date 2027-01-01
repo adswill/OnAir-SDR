@@ -95,11 +95,13 @@ void packetsView(App& a) {
     const auto& fr = a.rx.pactor.frames;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"utc", "kind", "baud", "count", "side", "snr_db", "detail"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"utc", "kind", "baud", "count", "side", "snr_db", "detail"};
         for (const auto& f : fr)
             x.add({dect2::timefmt::clock(f.utc), f.kind, std::to_string(f.baud), f.count < 0 ? std::string() : std::to_string(f.count),
                    std::to_string(f.sender), f.crcOk && f.snrDb > 0 ? resexp::num(f.snrDb, 0) : std::string(), detail(f)}, (double)f.utc);
-        resexp::saveButton(x, "pactor_packets", saveNote, "svpacf");
+        return x;
+        };
+        resexp::saveButton(xTable, "pactor_packets", saveNote, "svpacf");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##pacf", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
@@ -153,9 +155,11 @@ void stationsView(App& a) {
     const auto& st = a.rx.pactor.stations;
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"station", "last_heard", "count", "seen_as"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"station", "last_heard", "count", "seen_as"};
         for (const auto& s : st) x.add({s.call, dect2::timefmt::clock(s.lastSeen), std::to_string(s.count), s.how}, (double)s.lastSeen);
-        resexp::saveButton(x, "pactor_stations", saveNote, "svpacs");
+        return x;
+        };
+        resexp::saveButton(xTable, "pactor_stations", saveNote, "svpacs");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (!ImGui::BeginTable("##pacs", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

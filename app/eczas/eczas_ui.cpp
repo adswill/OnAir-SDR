@@ -208,9 +208,11 @@ void framesView(App& a) {
                         (unsigned long long)t.otherType, (unsigned long long)t.falseSync);
     {
         static std::string xnote;
-        resexp::Table x; x.cols = {"time", "frame_hex", "result", "ok"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frame_hex", "result", "ok"};
         for (const auto& l : t.log) x.add({dateText(l.wallTime, false), l.hex, l.text, l.ok ? "1" : "0"}, (double)l.wallTime);
-        resexp::saveButton(x, "eczas_frames", xnote, "eczx");
+        return x;
+        };
+        resexp::saveButton(xTable, "eczas_frames", xnote, "eczx");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (!ImGui::BeginTable("##eczlog", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX,

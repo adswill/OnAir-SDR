@@ -232,7 +232,7 @@ void messagesView(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled(tr("%zu ACARS / ADS-C, %zu Inmarsat-C"), t.messages.size(), t.egc.size());
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "kind", "registration", "flight", "area", "label", "bit_rate", "text", "complete"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "kind", "registration", "flight", "area", "label", "bit_rate", "text", "complete"};
         for (const auto& m : t.messages)
             if (contains(m.registration + " " + m.flight + " " + m.label + " " + m.text + " " + m.decoded, S.filter))
                 x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", m.decoded.empty() ? "ACARS" : "ADS-C", m.registration, m.flight, "", m.label,
@@ -241,7 +241,9 @@ void messagesView(App& a) {
             if (contains(e.serviceText + " " + e.text + " " + e.navarea + " " + e.subject, S.filter))
                 x.add({e.rxUnix > 0 ? dect2::xport::isoUtc((double)e.rxUnix) : "", e.kind == 1 ? "SafetyNET" : e.kind == 2 ? "FleetNET" : "Inmarsat-C", "", "", e.navarea, e.ident,
                        "", e.text, e.complete ? "1" : "0"}, (double)e.rxUnix);
-        resexp::saveButton(x, "inmarsat_messages", note, "svinm");
+        return x;
+        };
+        resexp::saveButton(xTable, "inmarsat_messages", note, "svinm");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (!ImGui::BeginTable("##inmmsg", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
@@ -463,14 +465,16 @@ void aircraftTable(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled(tr("%d with a position, %zu heard"), dect2::inmsat::placedCount(t.aircraft), t.aircraft.size());
     {
         static std::string note;
-        resexp::Table x; x.cols = {"icao", "registration", "flight", "messages", "lat", "lon", "alt_ft", "speed_kt", "track_deg", "last_heard"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"icao", "registration", "flight", "messages", "lat", "lon", "alt_ft", "speed_kt", "track_deg", "last_heard"};
         for (size_t i : dect2::inmsat::sortedPlanes(t.aircraft, dect2::inmsat::PlaneSort::Age, false, S.search, now)) {
             const dect2::AeroAircraft& c = t.aircraft[i];
             x.add({dect2::inmsat::planeIcao(c), c.registration, c.flight, std::to_string(c.messages), c.hasPos ? resexp::num(c.lat, 6) : "", c.hasPos ? resexp::num(c.lon, 6) : "",
                    c.hasPos && c.hasAlt ? std::to_string(c.altFt) : "", c.hasSpeed ? resexp::num(c.speedKt, 0) : "", c.hasTrack ? resexp::num(c.trackDeg, 0) : "",
                    c.lastWall > 0 ? dect2::xport::isoUtc((double)c.lastWall) : ""}, (double)c.lastWall);
         }
-        resexp::saveButton(x, "inmarsat_aircraft", note, "svinma");
+        return x;
+        };
+        resexp::saveButton(xTable, "inmarsat_aircraft", note, "svinma");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (!ImGui::BeginTable("##inmair", 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Sortable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,

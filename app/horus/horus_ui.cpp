@@ -178,10 +178,12 @@ void payloadTable(App& a, bool compact) {
     const int cols = compact ? 4 : 13;
     if (!compact) {
         static std::string xnote;
-        resexp::Table x; x.cols = {"name", "time_unix", "lat", "lon", "alt_m"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"name", "time_unix", "lat", "lon", "alt_m"};
         for (const HorusPayload& p : t.payloads)
             for (const HorusTrackPoint& q : p.track) x.add({p.callsign, resexp::num(q.unixT, 0), resexp::num(q.lat, 6), resexp::num(q.lon, 6), resexp::num(q.altM, 0)}, q.unixT);
-        resexp::saveButton(x, "horus_tracks", xnote, "horx");
+        return x;
+        };
+        resexp::saveButton(xTable, "horus_tracks", xnote, "horx");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (!ImGui::BeginTable(compact ? "##hr_s" : "##hr_f", cols, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

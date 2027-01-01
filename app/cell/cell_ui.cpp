@@ -280,7 +280,7 @@ void scanBar(App& a) {
     flowNext(10 * gUi);
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "band", "earfcn", "pci", "enb", "sector", "tac", "width_mhz", "rsrp_db", "rsrq_db"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "band", "earfcn", "pci", "enb", "sector", "tac", "width_mhz", "rsrp_db", "rsrq_db"};
         const std::string now = resexp::stamp();
         for (const size_t ci : shown(a.rx.cell)) {
             const auto& c = a.rx.cell.cells[ci];
@@ -288,7 +288,9 @@ void scanBar(App& a) {
                    c.hasSib1 ? std::to_string(c.enb) : "", c.hasSib1 ? std::to_string(c.sector) : "", c.hasSib1 ? std::to_string(c.tac) : "",
                    c.hasMib ? resexp::num(dect2::cellBwMhz(c), 1) : "", resexp::num(c.rsrpDb, 1), resexp::num(c.rsrqDb, 1)});
         }
-        resexp::saveButton(t, "lte", note, "svcell");
+        return t;
+        };
+        resexp::saveButton(tTable, "lte", note, "svcell");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowEnd();

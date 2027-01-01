@@ -112,13 +112,15 @@ void scanBar(App& a) {
     flowNext(10 * gUi);
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "arfcn", "bsic", "lac", "cell_id", "band", "level_db", "snr_db"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "operator", "arfcn", "bsic", "lac", "cell_id", "band", "level_db", "snr_db"};
         const std::string now = resexp::stamp();
         for (const auto& c : cells(a).cells)
             t.add({now, resexp::num(c.freqHz, 0), c.railway ? "GSM-R" : c.freqHz > 1.7e9 ? "DCS 1800" : "GSM 900", opText(c), c.arfcn >= 0 ? std::to_string(c.arfcn) : "", std::to_string(c.ncc) + "-" + std::to_string(c.bcc),
                    c.hasLai ? std::to_string(c.lac) : "", c.hasSi3 ? std::to_string(c.cellId) : "", c.railway ? "GSM-R" : c.freqHz > 1.7e9 ? "DCS 1800" : "GSM 900",
                    resexp::num(c.levelDb, 0), resexp::num(c.snrDb, 0)});
-        resexp::saveButton(t, "gsmr", note, "svgsmr");
+        return t;
+        };
+        resexp::saveButton(tTable, "gsmr", note, "svgsmr");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowEnd();

@@ -169,14 +169,16 @@ void beaconsView(App& a) {
     S.sel = std::max(0, std::min((int)t.log.size() - 1, S.sel));
     {   // every reception of the log with its full frames, as CSV / JSON
         static std::string note;
-        resexp::Table x; x.cols = {"time_utc", "hex_id", "protocol", "self_test", "test_protocol", "message_bits", "frame_received_hex", "frame_repaired_hex", "bits_repaired", "repaired_bit_numbers", "checks", "snr_db", "cfo_hz", "level_dbfs", "lat", "lon"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time_utc", "hex_id", "protocol", "self_test", "test_protocol", "message_bits", "frame_received_hex", "frame_repaired_hex", "bits_repaired", "repaired_bit_numbers", "checks", "snr_db", "cfo_hz", "level_dbfs", "lat", "lon"};
         for (const auto& e : t.log) {
             const sarsat::Beacon& b = e.b;
             x.add({isoUtc(e.wallTime), b.hexId, b.protoName, b.selfTest ? "1" : "0", b.testProto ? "1" : "0", b.second ? "250" : b.longMsg ? "144" : "112", b.rxHex.empty() ? b.rawHex : b.rxHex, b.rawHex,
                    std::to_string(b.corrected), fixedText(b), checkText(b), resexp::num(e.snrDb, 1), resexp::num(e.cfoHz, 0), resexp::num(e.levelDb, 0),
                    b.hasPos ? resexp::num(b.lat, 5) : "", b.hasPos ? resexp::num(b.lon, 5) : ""}, (double)e.wallTime);
         }
-        resexp::saveButton(x, "sarsat", note, "svsar");
+        return x;
+        };
+        resexp::saveButton(xTable, "sarsat", note, "svsar");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const float tableH = std::max(110.f * gUi, ImGui::GetContentRegionAvail().y * 0.5f);

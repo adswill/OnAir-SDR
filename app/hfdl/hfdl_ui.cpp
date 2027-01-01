@@ -317,13 +317,15 @@ void messageView(App& a) {
     filterRow();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "freq_khz", "bit_s", "gs", "direction", "kind", "icao", "registration", "flight", "summary", "acars_text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "freq_khz", "bit_s", "gs", "direction", "kind", "icao", "registration", "flight", "summary", "acars_text"};
         if (on) for (const auto& m : t.messages) {
             if (!passes(m)) continue;
             x.add({m.wallTime > 0 ? dect2::xport::isoUtc((double)m.wallTime) : "", resexp::num(m.freqHz / 1e3, 0), std::to_string(m.bps), std::to_string(m.gsId), m.uplink ? "up" : "down",
                    m.hfnpdu.empty() ? m.kind : m.hfnpdu, m.icao ? hex6(m.icao) : "", m.reg, m.flight, m.summary, m.acarsText}, (double)m.wallTime);
         }
-        resexp::saveButton(x, "hfdl_messages", note, "svhfmsg");
+        return x;
+        };
+        resexp::saveButton(xTable, "hfdl_messages", note, "svhfmsg");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const float H = ImGui::GetContentRegionAvail().y;
@@ -550,7 +552,7 @@ void aircraftView(const App& a) {
     const dect2::HfdlTelemetry& t = a.rx.hfdl;
     {
         static std::string note;
-        resexp::Table x; x.cols = {"icao", "registration", "flight", "lat", "lon", "alt_ft", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"icao", "registration", "flight", "lat", "lon", "alt_ft", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
         if (live(a)) for (const auto& c : t.aircraft) {
             if (!c.hasPos || expired(c)) continue;
             const derivedkin::Info k = kinOf(c, t.nowSec);
@@ -558,7 +560,9 @@ void aircraftView(const App& a) {
                    k.d.ok ? resexp::num(k.d.gsKt, 0) : "", k.d.ok && k.d.hasTrack ? resexp::num(k.d.trackDeg, 0) : "", k.d.ok && k.d.hasVs ? resexp::num(k.d.vsFpm, 0) : "",
                    k.d.ok ? resexp::num(k.d.dtSec, 0) : ""});
         }
-        resexp::saveButton(x, "hfdl_aircraft", note, "svhfair");
+        return x;
+        };
+        resexp::saveButton(xTable, "hfdl_aircraft", note, "svhfair");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
         ImGui::SameLine(0, 12 * gUi); onlyPosBox();
     }

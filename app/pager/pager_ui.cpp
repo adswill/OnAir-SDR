@@ -391,21 +391,23 @@ void messageView(App& a) {
         ImGui::SetClipboardText(txt.c_str());
     }
     {   // Save... / Auto-save to file: the pages that match the filter, oldest first
-        std::vector<dect2::msglog::Row> rows;
-        for (const auto& raw : all) {
-            const dect2::PagerMessage m = resolved(raw);
-            if (!shows(m)) continue;
-            dect2::msglog::Row r;
-            r.epoch = m.wallTime;
-            r.mode = dect2::pagerProtoName(m);
-            r.freqHz = (m.carrierId > 0 ? radioCenterMhz(a) + m.carrierHz / 1e6 : a.freqMhz) * 1e6;
-            r.address = std::to_string(m.address);
-            if (const std::string nm = aliasOf(m); !nm.empty()) r.address += " " + nm;
-            r.text = m.type == dect2::kPagerTone ? std::string("(tone only)") : m.text;
-            rows.push_back(std::move(r));
-        }
-        std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
-        msglog_ui::bar("pager", "pager", rows);
+        msglog_ui::bar("pager", "pager", [&] {
+            std::vector<dect2::msglog::Row> rows;
+            for (const auto& raw : all) {
+                const dect2::PagerMessage m = resolved(raw);
+                if (!shows(m)) continue;
+                dect2::msglog::Row r;
+                r.epoch = m.wallTime;
+                r.mode = dect2::pagerProtoName(m);
+                r.freqHz = (m.carrierId > 0 ? radioCenterMhz(a) + m.carrierHz / 1e6 : a.freqMhz) * 1e6;
+                r.address = std::to_string(m.address);
+                if (const std::string nm = aliasOf(m); !nm.empty()) r.address += " " + nm;
+                r.text = m.type == dect2::kPagerTone ? std::string("(tone only)") : m.text;
+                rows.push_back(std::move(r));
+            }
+            std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
+            return rows;
+        });
     }
     if (ImGui::BeginTable("##pgmsg", 6 + (wide ? 1 : 0) + (S.aliases.empty() ? 0 : 1), ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) {
         ImGui::TableSetupScrollFreeze(0, 1);

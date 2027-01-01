@@ -53,7 +53,7 @@ void nodeTable(const App& a, bool compact) {
     const bool on = live(a);
     if (!compact) {
         static std::string note;
-        resexp::Table x;
+        const auto xTable = [&] { resexp::Table x;
         x.cols = {"time", "frequency_hz", "mode", "name", "short_name", "id", "hardware", "role", "lat", "lon", "alt_m", "snr_db", "hops", "battery_pct",
                   "voltage", "battery_time", "temp_c", "humidity_pct", "pressure_hpa", "sensors_time", "heard_s_ago", "packets"};
         const double now = dect2::timesrc::wallNow();
@@ -65,12 +65,14 @@ void nodeTable(const App& a, bool compact) {
                    n->voltage >= 0 ? resexp::num(n->voltage, 2) : "", meshTime(meshEpoch(t, n->devSec, now)), n->hasEnv ? resexp::num(n->tempC, 1) : "",
                    n->hasEnv ? resexp::num(n->humidity, 0) : "", n->hasEnv ? resexp::num(n->pressureHpa, 1) : "", meshTime(meshEpoch(t, n->envSec, now)), n->lastHeard >= 0 ? resexp::num(t.timeSec - n->lastHeard, 0) : "", std::to_string(n->packets)}, ep);
         }
-        resexp::saveButton(x, "mesh-nodes", note, "svmn");
+        return x;
+        };
+        resexp::saveButton(xTable, "mesh-nodes", note, "svmn");
         sameLineIf(ImGui::CalcTextSize(tr("Report...")).x + 2 * ImGui::GetStyle().FramePadding.x);
         if (ImGui::SmallButton(tr("Report..."))) {   // a short text summary: copied to the clipboard and saved as .txt
             char mhz[32];
             snprintf(mhz, sizeof mhz, "  %.3f MHz", a.freqMhz);
-            const std::string rep = dect2::meshReport(t, std::string(kPlans[effRegion(a)].shortName) + (t.custom ? "  (custom LoRa setting)" : "") + mhz, now);
+            const std::string rep = dect2::meshReport(t, std::string(kPlans[effRegion(a)].shortName) + (t.custom ? "  (custom LoRa setting)" : "") + mhz, dect2::timesrc::wallNow());
             ImGui::SetClipboardText(rep.c_str());
             const std::string path = saveFileDialog(("mesh-report-" + resexp::stamp() + ".txt").c_str());
             if (!path.empty()) {
@@ -145,7 +147,7 @@ void telemetryTable(const App& a) {
     auto opt = [](double v, int dec) { return v >= 0 ? resexp::num(v, dec) : std::string(); };
     {
         static std::string note;
-        resexp::Table x;
+        const auto xTable = [&] { resexp::Table x;
         x.cols = {"time", "frequency_hz", "mode", "name", "id", "battery_pct", "voltage", "channel_util_pct", "air_util_tx_pct", "uptime_s", "temp_c", "humidity_pct",
                   "pressure_hpa", "lat", "lon", "alt_m"};
         const double now = dect2::timesrc::wallNow();
@@ -157,7 +159,9 @@ void telemetryTable(const App& a) {
                    r.hasEnv ? resexp::num(r.pressureHpa, 1) : "", r.hasPosition ? resexp::num(r.lat, 6) : "", r.hasPosition ? resexp::num(r.lon, 6) : "",
                    r.hasPosition ? resexp::num(r.altM, 0) : ""}, ep);
         }
-        resexp::saveButton(x, "mesh-telemetry", note, "svmt");
+        return x;
+        };
+        resexp::saveButton(xTable, "mesh-telemetry", note, "svmt");
         ImGui::SameLine();
         ImGui::TextDisabled(tr("%zu reports (the last %d kept); KML / GPX: one point per position"), t.readings.size(), 2000);
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
@@ -202,7 +206,7 @@ void packetTable(const App& a) {
     const bool on = live(a);
     {
         static std::string note;
-        resexp::Table x;
+        const auto xTable = [&] { resexp::Table x;
         x.cols = {"time", "frequency_hz", "mode", "type", "from", "to", "channel", "bytes", "decrypted", "hop_limit", "hop_start", "snr_db", "level_dbfs", "sf", "bw_hz",
                   "detail", "raw", "packet_id", "relay_node", "next_hop", "via_mqtt", "cfo_hz", "jumps_fixed"};
         const double now = dect2::timesrc::wallNow();
@@ -221,7 +225,9 @@ void packetTable(const App& a) {
                    resexp::num(p.snrDb, 1), resexp::num(p.levelDb, 1), std::to_string(p.sf), resexp::num(p.bwHz, 0), p.detail.empty() ? p.note : p.detail, p.raw,
                    pid, rel, nxt, mt ? (p.viaMqtt ? "yes" : "no") : "", resexp::num(p.cfoHz, 0), std::to_string(p.jumpsFixed)}, ep);
         }
-        resexp::saveButton(x, "mesh-packets", note, "svmp");
+        return x;
+        };
+        resexp::saveButton(xTable, "mesh-packets", note, "svmp");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     ImGui::Checkbox(tr("raw payload"), &S.rawView);

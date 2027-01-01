@@ -323,14 +323,16 @@ void reportsView(App& a) {
     static std::string note;
     static int filter = 0;
     static uint64_t selN = 0;
-    resexp::Table x; x.cols = {"time_unix", "mmsi", "dest_mmsi", "message_type", "dac", "fi", "category", "title", "summary", "lat", "lon", "repeats", "fields"};
+    const auto xTable = [&] { resexp::Table x; x.cols = {"time_unix", "mmsi", "dest_mmsi", "message_type", "dac", "fi", "category", "title", "summary", "lat", "lon", "repeats", "fields"};
     for (const auto& r : apps) {
         std::string fs;
         for (const auto& f : r.fields) { if (!fs.empty()) fs += "; "; fs += f.key + "=" + f.value; }
         x.add({resexp::num(r.utc, 3), std::to_string(r.mmsi), r.destMmsi ? std::to_string(r.destMmsi) : "", std::to_string(r.type), r.dac >= 0 ? std::to_string(r.dac) : "", r.fi >= 0 ? std::to_string(r.fi) : "", dect2::aisAppCategoryText(r.category),
                r.title, r.summary, r.hasPos ? resexp::num(r.lat, 6) : "", r.hasPos ? resexp::num(r.lon, 6) : "", std::to_string(r.count), fs}, r.utc);
     }
-    resexp::saveButton(x, "ais_reports", note, "svaisr");
+    return x;
+    };
+    resexp::saveButton(xTable, "ais_reports", note, "svaisr");
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     ImGui::SameLine();
     ImGui::Checkbox(tr("on the map"), &S.showReports);
@@ -488,14 +490,16 @@ void vesselTable(App& a, bool compact) {
     const int cols = compact ? 3 : 9;
     if (!compact) {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "name", "mmsi", "type", "sog_kn", "lat", "lon", "heard_s_ago", "channel", "long_range", "received_unix", "country_iso", "mmsi_type"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "name", "mmsi", "type", "sog_kn", "lat", "lon", "heard_s_ago", "channel", "long_range", "received_unix", "country_iso", "mmsi_type"};
         const std::string now = resexp::stamp();
         for (const auto& v : t.vessels)
             if (aisUiFilter().matches(v))   // the files hold what the table shows
             x.add({now, resexp::num(dect2::aisChannelHz(dect2::aisChannelIndex(v.channel)), 0), "AIS", nameOf(v), std::to_string(v.mmsi), v.shipType >= 0 ? dect2::aisShipTypeText(v.shipType) : dect2::aisClassText(v.cls),
                    v.sog >= 0 ? resexp::num(v.sog, 1) : "", v.hasPos ? resexp::num(v.lat, 6) : "", v.hasPos ? resexp::num(v.lon, 6) : "", resexp::num(v.ageSec, 0), chLabel(v.channel),
                    v.longRange ? "1" : "0", v.lastUtc > 0 ? resexp::num(v.lastUtc, 3) : "", dect2::aisMmsiInfo(v.mmsi).iso, dect2::aisMmsiKindText(dect2::aisMmsiInfo(v.mmsi).kind)}, v.lastUtc);
-        resexp::saveButton(x, "ais", note, "svais");
+        return x;
+        };
+        resexp::saveButton(xTable, "ais", note, "svais");
         {
             static std::string tnote;
             const auto shownVessels = [&] { std::vector<AisVessel> out; for (const auto& v : t.vessels) if (aisUiFilter().matches(v)) out.push_back(v); return out; };

@@ -7,15 +7,16 @@
 
 namespace kit {
 
-void exportBar(const resexp::Table& t, const char* kind, std::string& note, const char* id) {
+void exportBar(const resexp::TableFn& table, const char* kind, std::string& note, const char* id) {
     ImGui::PushID(id);
-    resexp::saveButton(t, kind, note, "sv");
+    resexp::saveButton(table, kind, note, "sv");
     sameLineIf(ImGui::CalcTextSize(tr("Copy CSV")).x + 12 * gUi, -1.f);
     if (ImGui::SmallButton(tr("Copy CSV"))) {
+        const resexp::Table t = table();
         ImGui::SetClipboardText(clipboardCsv(t).c_str());
         note = std::string(tr("copied")) + " " + std::to_string(t.rows.size()) + " " + tr("rows");
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", hasPositions(t) ? tr("Copy the table as CSV to the clipboard (positions included)") : tr("Copy the table as CSV to the clipboard"));
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", hasPositions(table()) ? tr("Copy the table as CSV to the clipboard (positions included)") : tr("Copy the table as CSV to the clipboard"));
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     ImGui::PopID();
 }

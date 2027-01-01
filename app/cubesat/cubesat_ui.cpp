@@ -116,13 +116,15 @@ void framesView(App& a) {
     ImGui::SameLine();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "satellite", "framing", "baud", "from_to", "bytes", "rs_errors", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "satellite", "framing", "baud", "from_to", "bytes", "rs_errors", "text"};
         for (const auto& f : fr) {
             if (!passes(f)) continue;
             x.add({clock(f.wallTime, f.timeSec), f.sat.empty() ? "-" : f.sat, framingShort(f.framing), std::to_string(f.baud), addrText(f),
                    std::to_string(f.data.size()), std::to_string(f.rsErrors), asciiOf(f.payload)});
         }
-        resexp::saveButton(x, "cubesat_frames", note, "svcbt");
+        return x;
+        };
+        resexp::saveButton(xTable, "cubesat_frames", note, "svcbt");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const float h = ImGui::GetContentRegionAvail().y;

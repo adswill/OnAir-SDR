@@ -435,13 +435,15 @@ void scanBar(App& a) {
     flowNext(10 * gUi);
     {
         static std::string note;
-        resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "network", "location_area", "colour_code", "encryption", "carrier", "level_db", "snr_db"};
+        const auto tTable = [&] { resexp::Table t; t.cols = {"time", "frequency_hz", "mode", "network", "location_area", "colour_code", "encryption", "carrier", "level_db", "snr_db"};
         const std::string now = resexp::stamp();
         for (const auto& c : a.rx.tetra.cells)
             t.add({now, resexp::num(c.nominalHz, 0), "TETRA", netText(c), c.la >= 0 ? std::to_string(c.la) : "", std::to_string(c.colourCode),
                    c.hasSysinfo ? airEncShort(c) : "", c.hasSysinfo ? (c.isMain ? "main" : "other") : "",
                    resexp::num(c.levelDb, 0), resexp::num(c.snrDb, 0)});
-        resexp::saveButton(t, "tetra", note, "svtetra");
+        return t;
+        };
+        resexp::saveButton(tTable, "tetra", note, "svtetra");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowNext(4 * gUi);
@@ -563,11 +565,13 @@ void carrierView(App& a) {
 void messageView(App& a) {
     const auto& t = a.rx.tetra;
     static std::string note;
-    resexp::Table x; x.cols = {"time_unix", "from_issi", "to_address", "kind", "text", "lat", "lon", "repeats", "frequency_hz"};
+    const auto xTable = [&] { resexp::Table x; x.cols = {"time_unix", "from_issi", "to_address", "kind", "text", "lat", "lon", "repeats", "frequency_hz"};
     for (const auto& r : t.sds)
         x.add({std::to_string(r.wallTime), r.fromIssi >= 0 ? std::to_string(r.fromIssi) : "", r.toAddr >= 0 ? std::to_string(r.toAddr) : "", r.kind, r.text,
                r.hasPos ? resexp::num(r.lat, 6) : "", r.hasPos ? resexp::num(r.lon, 6) : "", std::to_string(r.count), resexp::num(r.freqHz, 0)}, (double)r.wallTime);
-    resexp::saveButton(x, "tetra_sds", note, "svtetrasds");
+    return x;
+    };
+    resexp::saveButton(xTable, "tetra_sds", note, "svtetrasds");
     if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     if (t.sds.empty()) { ImGui::TextDisabled("%s", tr("no clear messages heard")); return; }
     if (ImGui::BeginTable("##tsds", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Borders, ImVec2(0, ImGui::GetContentRegionAvail().y))) {
@@ -661,11 +665,13 @@ void talkgroupView(App& a) {
     ImGui::TextDisabled("%s", tr("Talkgroups (GSSI) heard in calls that are not encrypted. The list is kept when you close OnAir SDR (tetra_talkgroups.csv in the data folder) and stays on this computer. Terminal numbers (ISSI) are not kept."));
     ImGui::PopTextWrapPos();
     static std::string note;
-    resexp::Table t; t.cols = {"gssi", "name", "first_heard_utc", "last_heard_utc", "calls_seen", "frequency_hz", "slot"};
+    const auto tTable = [&] { resexp::Table t; t.cols = {"gssi", "name", "first_heard_utc", "last_heard_utc", "calls_seen", "frequency_hz", "slot"};
     for (const auto& kv : gTg)
         t.add({std::to_string(kv.first), gssiName(kv.first), tgTime(kv.second.first, dect2::timefmt::Zone::Utc), tgTime(kv.second.last, dect2::timefmt::Zone::Utc), std::to_string(kv.second.count),
                std::to_string((long long)kv.second.hz), std::to_string(kv.second.slot)}, (double)kv.second.last);
-    resexp::saveButton(t, "tetra_talkgroups", note, "svtetratg");
+    return t;
+    };
+    resexp::saveButton(tTable, "tetra_talkgroups", note, "svtetratg");
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Copy GSSI list##tetratg"))) {
         std::string l; for (const auto& kv : gTg) l += std::to_string(kv.first) + "\n";

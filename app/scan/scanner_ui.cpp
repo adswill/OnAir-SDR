@@ -248,12 +248,14 @@ void logTable() {
     ImGui::SameLine();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "name", "what", "level_db", "duration_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "frequency_hz", "mode", "name", "what", "level_db", "duration_s"};
         for (const Hit& h : S.log) {
             char tb[32]; std::tm tmv{}; dect2::localTime(h.wall, &tmv); std::strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tmv);
             x.add({tb, resexp::num(h.mhz * 1e6, 0), h.mode, h.name, h.what, resexp::num(h.levelDb, 1), h.endT > h.startT ? resexp::num(h.endT - h.startT, 1) : ""});
         }
-        resexp::saveButton(x, "scanner", note, "svscanner");
+        return x;
+        };
+        resexp::saveButton(xTable, "scanner", note, "svscanner");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;

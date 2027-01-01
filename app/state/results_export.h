@@ -3,6 +3,7 @@
 
 // Shared "Save results..." export: columns + rows -> CSV or JSON. No GUI includes here, so tests can link it.
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,12 @@ std::string stamp();                  // YYYYmmdd-HHMM, local time
 
 // GUI half (results_export_ui.cpp): floppy-icon "Save results..." button; kind = "lte", "dvb"...
 // Asks for a file (.csv default, .json by file name), writes it, puts a status line in `note`.
-bool saveButton(const Table& t, const char* kind, std::string& note, const char* id = "saveres", bool localize = false);
+// The table is given as a function: filling it made every cell of every row a string at every frame, for a button nobody pressed.
+// It is called at a click, and once a second for the radio clips.
+using TableFn = std::function<Table()>;
+bool saveButton(const TableFn& table, const char* kind, std::string& note, const char* id = "saveres", bool localize = false);
+inline bool saveButton(const Table& t, const char* kind, std::string& note, const char* id = "saveres", bool localize = false) {   // a small table that is there anyway
+    return saveButton([&] { return t; }, kind, note, id, localize);
+}
 
 }  // namespace resexp

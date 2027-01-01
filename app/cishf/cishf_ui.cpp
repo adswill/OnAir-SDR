@@ -60,9 +60,11 @@ void tab(App& a) {
     ImGui::SeparatorText(tr("Events"));
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time_s", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time_s", "text"};
         for (const auto& e : t.events) x.add({resexp::num(e.timeSec, 1), e.text});
-        resexp::saveButton(x, "cishf_events", saveNote, "svcishf");
+        return x;
+        };
+        resexp::saveButton(xTable, "cishf_events", saveNote, "svcishf");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     for (const auto& e : t.events) ImGui::Text("%7.1f s  %s", e.timeSec, e.text.c_str());

@@ -78,11 +78,13 @@ void framesView(App& a) {
     ImGui::SameLine();
     {
         static std::string note;
-        resexp::Table x; x.cols = {"time_utc", "satellite", "sf", "bw_khz", "doppler_hz", "rate_hz_s", "snr_db", "level_db", "crc", "payload_hex", "text"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time_utc", "satellite", "sf", "bw_khz", "doppler_hz", "rate_hz_s", "snr_db", "level_db", "crc", "payload_hex", "text"};
         for (const auto& r : t.log)
             x.add({clock(r.wallTime), r.sat, std::to_string(r.sf), resexp::num(r.bwHz / 1e3, 1), resexp::num(r.cfoStartHz, 0), resexp::num(r.rateHzS, 0),
                    resexp::num(r.snrDb, 1), resexp::num(r.levelDb, 0), !r.hasCrc ? "none" : r.crcOk ? "ok" : "bad", r.hex, r.ascii});
-        resexp::saveButton(x, "lorasat_frames", note, "svlsf");
+        return x;
+        };
+        resexp::saveButton(xTable, "lorasat_frames", note, "svlsf");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     flowBreak();

@@ -95,11 +95,13 @@ void burstsView(App& a) {
     const float tableH = std::max(110.f * gUi, ImGui::GetContentRegionAvail().y * 0.55f);
     {
         static std::string note;
-        resexp::Table x; x.cols = {"seen_utc", "format", "platform_id", "data_hex", "offset_hz", "level_dbfs", "snr_db"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"seen_utc", "format", "platform_id", "data_hex", "offset_hz", "level_dbfs", "snr_db"};
         for (const auto& e : t.log)
             x.add({clockText(e.wallTime), kindName(e.kind), e.kind == 1 ? e.msg.idHex : "-", e.kind == 1 ? argos::hexOf(e.msg.data) : "-",
                    resexp::num(e.carrierHz, 0), resexp::num(e.levelDb, 0), resexp::num(e.snrDb, 0)});
-        resexp::saveButton(x, "argos_bursts", note, "svargos");
+        return x;
+        };
+        resexp::saveButton(xTable, "argos_bursts", note, "svargos");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (ImGui::BeginTable("##arglog", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit, ImVec2(0, tableH))) {

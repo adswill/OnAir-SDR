@@ -120,7 +120,7 @@ void tetraMap(App& a) {
     ImGui::SameLine(0, 10 * gUi);
     ImGui::Checkbox(tr("tracks"), &S.tracks);
     ImGui::SameLine(0, 10 * gUi);
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"time_unix", "id", "lat", "lon", "alt_m", "uncertainty_m", "speed_kmh", "heading_deg", "mode", "to_address", "frequency_hz", "source"};
     for (const auto& p : t.positions) {
         if (!pass(p, now)) continue;
@@ -129,7 +129,9 @@ void tetraMap(App& a) {
                std::string("ISSI ") + idText(p.issi) + (p.pduType == 1 ? ", LIP long" : ", LIP short"), p.toAddr >= 0 ? std::to_string(p.toAddr) : "",
                resexp::num(p.freqHz, 0), p.source}, (double)p.wallTime);
     }
-    resexp::saveButton(x, "tetra_map", S.note, "svtetramap");   // CSV, KML or GPX: one point per report, the ISSI as the name, the time of reception
+    return x;
+    };
+    resexp::saveButton(xTable, "tetra_map", S.note, "svtetramap");   // CSV, KML or GPX: one point per report, the ISSI as the name, the time of reception
     if (!S.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", S.note.c_str()); }
 
     const float W = ImGui::GetContentRegionAvail().x, H = ImGui::GetContentRegionAvail().y;

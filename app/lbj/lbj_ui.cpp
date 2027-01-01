@@ -65,11 +65,13 @@ void tab(App& a) {
     }
     {
         static std::string saveNote;
-        resexp::Table x; x.cols = {"time", "train", "speed_kmh", "km_post", "direction", "locomotive", "route", "level_db", "crc_ok"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "train", "speed_kmh", "km_post", "direction", "locomotive", "route", "level_db", "crc_ok"};
         for (const auto& m : t.messages)
             x.add({dect2::timefmt::clock(m.wallTime), m.train, m.speedKmh, m.kmMarker, m.direction, m.loco, m.route,
                    m.rssiDb > -199 ? resexp::num(m.rssiDb, 0) : std::string(), m.crcOk ? "1" : "0"}, (double)m.wallTime);
-        resexp::saveButton(x, "lbj", saveNote, "svlbj");
+        return x;
+        };
+        resexp::saveButton(xTable, "lbj", saveNote, "svlbj");
         if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     }
     if (ImGui::BeginTable("##lbjlog", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2(0, ImGui::GetContentRegionAvail().y * 0.7f))) {

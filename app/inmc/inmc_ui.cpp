@@ -137,18 +137,20 @@ void messageView(App& a) {
     ImGui::Combo("##inmkind", &S.kindFilter, kinds, 3);
     ImGui::SameLine(0, 12 * gUi);
     {   // Save... / Auto-save to file: the messages that pass the filter, oldest first (time, service, area and subject, number, text)
-        std::vector<dect2::msglog::Row> rows;
-        for (const auto& m : t.messages) {
-            if (!passes(m)) continue;
-            dect2::msglog::Row r;
-            r.epoch = m.rxUnix; r.mode = std::string("Inmarsat-C ") + (m.kind == 1 ? "SafetyNET" : m.kind == 2 ? "FleetNET" : "system") + " " + dect2::inmc::priorityName(m.priority);
-            r.freqHz = a.freqMhz * 1e6;
-            r.address = (m.navarea.empty() ? "" : m.navarea + " ") + (m.ident.empty() ? "" : m.ident + " ") + "#" + std::to_string(m.id);
-            r.text = (m.subject.empty() ? "" : "[" + m.subject + "] ") + (m.complete ? "" : "[incomplete] ") + m.text;
-            rows.push_back(std::move(r));
-        }
-        std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
-        msglog_ui::bar("inmc", "inmarsat-c", rows);
+        msglog_ui::bar("inmc", "inmarsat-c", [&] {
+            std::vector<dect2::msglog::Row> rows;
+            for (const auto& m : t.messages) {
+                if (!passes(m)) continue;
+                dect2::msglog::Row r;
+                r.epoch = m.rxUnix; r.mode = std::string("Inmarsat-C ") + (m.kind == 1 ? "SafetyNET" : m.kind == 2 ? "FleetNET" : "system") + " " + dect2::inmc::priorityName(m.priority);
+                r.freqHz = a.freqMhz * 1e6;
+                r.address = (m.navarea.empty() ? "" : m.navarea + " ") + (m.ident.empty() ? "" : m.ident + " ") + "#" + std::to_string(m.id);
+                r.text = (m.subject.empty() ? "" : "[" + m.subject + "] ") + (m.complete ? "" : "[incomplete] ") + m.text;
+                rows.push_back(std::move(r));
+            }
+            std::stable_sort(rows.begin(), rows.end(), [](const dect2::msglog::Row& x, const dect2::msglog::Row& y) { return x.epoch < y.epoch; });
+            return rows;
+        });
     }
     const float H = ImGui::GetContentRegionAvail().y;
     const float listH = std::max(120.f * gUi, H * 0.5f);

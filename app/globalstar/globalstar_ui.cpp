@@ -61,11 +61,13 @@ void channelsView(App& a) {
     const dect2::GlobalstarTelemetry& t = a.rx.globalstar;
     if (!t.chan.empty()) {
         static std::string note;
-        resexp::Table x; x.cols = {"channel", "mhz", "in_view", "active", "power_db", "snr_db", "occupancy", "doppler_hz", "events"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"channel", "mhz", "in_view", "active", "power_db", "snr_db", "occupancy", "doppler_hz", "events"};
         for (const dect2::GsChannel& c : t.chan)
             x.add({std::to_string(c.index + 1), resexp::num(c.centreMhz, 2), c.inView ? "1" : "0", c.active ? "1" : "0", c.inView ? resexp::num(c.powerDb, 1) : "",
                    c.active ? resexp::num(c.snrDb, 1) : "", resexp::num(c.occupancy, 3), c.active ? resexp::num(c.dopplerHz, 0) : "", std::to_string(c.events)});
-        resexp::saveButton(x, "globalstar_channels", note, "svgsc");
+        return x;
+        };
+        resexp::saveButton(xTable, "globalstar_channels", note, "svgsc");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (ImGui::BeginTable("##gsc", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) {

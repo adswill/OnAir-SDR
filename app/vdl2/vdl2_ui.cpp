@@ -550,7 +550,7 @@ void aircraftView(const App& a) {
         static std::string note;
         double refLat = 0, refLon = 0;
         receiverLocation(refLat, refLon);
-        resexp::Table x; x.cols = {"icao", "registration", "type", "flight", "lat", "lon", "alt_ft", "distance_nm", "gs_kt", "track_deg", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"icao", "registration", "type", "flight", "lat", "lon", "alt_ft", "distance_nm", "gs_kt", "track_deg", "gs_derived_kt", "track_derived_deg", "vrate_derived_fpm", "derived_dt_s"};
         if (live(a)) for (const auto& c : t.aircraft) {
             if (!c.hasPos) continue;
             const derivedkin::Info k = kinOf(c, t.nowSec);
@@ -561,7 +561,9 @@ void aircraftView(const App& a) {
                    k.d.ok ? resexp::num(k.d.gsKt, 0) : "", k.d.ok && k.d.hasTrack ? resexp::num(k.d.trackDeg, 0) : "", k.d.ok && k.d.hasVs ? resexp::num(k.d.vsFpm, 0) : "",
                    k.d.ok ? resexp::num(k.d.dtSec, 0) : ""});
         }
-        resexp::saveButton(x, "vdl2_aircraft", note, "svvdair");
+        return x;
+        };
+        resexp::saveButton(xTable, "vdl2_aircraft", note, "svvdair");
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
     if (!ImGui::BeginTable("##vdair", 14, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;

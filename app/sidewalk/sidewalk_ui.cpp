@@ -34,7 +34,7 @@ void presets(App& a) {
 void packetsView(App& a) {
     const auto& pk = a.rx.sidewalk.packets;
     static std::string saveNote;
-    resexp::Table x;
+    const auto xTable = [&] { resexp::Table x;
     x.cols = {"utc", "channel", "channel_mhz", "level_db", "kind", "from", "to", "sequence", "payload_len", "hop_seed", "hop_number"};
     char from[24], to[24];
     for (const auto& p : pk) {
@@ -47,7 +47,9 @@ void packetsView(App& a) {
                p.beacon ? std::to_string(p.hopSeed) : "", p.beacon ? std::to_string(p.hopSeq) : ""},
               (double)p.utc);
     }
-    resexp::saveButton(x, "sidewalk_packets", saveNote, "svswp");
+    return x;
+    };
+    resexp::saveButton(xTable, "sidewalk_packets", saveNote, "svswp");
     if (!saveNote.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(saveNote.c_str())); }
     if (!ImGui::BeginTable("##swp", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);

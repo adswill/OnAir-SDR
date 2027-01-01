@@ -157,7 +157,7 @@ void logTab(App& a) {
     kit::toggleButton(U.desc ? tr("Desc") : tr("Asc"), &U.desc);
     ImGui::SameLine(0, kit::px(k.s8));
     {
-        static resexp::Table x;
+        static const auto xTable = [&] { resexp::Table x;
         if (changed) { x = {}; x.cols = {"time_unix", "frequency_hz", "mode", "proof", "duration_ms", "radio", "tags"}; }
         if (changed) for (int i : ix) {
             const lv::LogRow& r = rows[(size_t)i];
@@ -165,7 +165,9 @@ void logTab(App& a) {
             for (const std::string& t : r.tags) tags += (tags.empty() ? "" : " ") + t;
             x.add({resexp::num(r.timeMs / 1000.0, 3), resexp::num(r.freqHz, 0), r.mode, r.proof, std::to_string(r.durationMs), radioText(r.radioId), tags}, r.timeMs / 1000.0);
         }
-        resexp::saveButton(x, "scan_log", U.note, "svscanlog");
+        return x;
+        };
+        resexp::saveButton(xTable, "scan_log", U.note, "svscanlog");
     }
     if (!U.note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", U.note.c_str()); }
 

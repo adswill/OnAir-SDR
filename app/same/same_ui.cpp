@@ -190,14 +190,16 @@ void alertsView(App& a) {
     }
     {
         static std::string xnote;
-        resexp::Table x; x.cols = {"time", "valid", "event_code", "event", "originator", "areas", "purge_min", "issue_day", "issue_hour_utc", "issue_min_utc", "callsign", "repeats", "agreeing", "raw"};
+        const auto xTable = [&] { resexp::Table x; x.cols = {"time", "valid", "event_code", "event", "originator", "areas", "purge_min", "issue_day", "issue_hour_utc", "issue_min_utc", "callsign", "repeats", "agreeing", "raw"};
         for (const SameAlert& al : t.alerts) {
             const bool ok = al.valid && !al.eom;
             x.add({clockText(al.wall), al.valid ? "1" : "0", ok ? al.msg.event : "", eventTitle(al), ok ? al.msg.org : "", areasText(al, 999),
                    ok ? std::to_string(al.msg.purgeMin) : "", ok ? std::to_string(al.msg.issueDay) : "", ok ? std::to_string(al.msg.issueHour) : "",
                    ok ? std::to_string(al.msg.issueMin) : "", ok ? al.msg.callsign : "", std::to_string(al.bursts), std::to_string(al.agreeing), al.raw}, (double)al.wall);
         }
-        resexp::saveButton(x, "same_alerts", xnote, "samex");
+        return x;
+        };
+        resexp::saveButton(xTable, "same_alerts", xnote, "samex");
         if (!xnote.empty()) ImGui::TextDisabled("%s", tr(xnote.c_str()));
     }
     if (t.alerts.empty()) { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("no alert received yet: the weather radio sends one only when something is issued, and a test on Wednesdays (the required weekly test)")); ImGui::PopTextWrapPos(); }
