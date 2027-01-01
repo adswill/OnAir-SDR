@@ -908,14 +908,14 @@ void hamConsentPopup(App& a) {
 
 void consentPopup(App& a) {
     App& s = rootApp(a);
-    if (gAskConsent) { ImGui::OpenPopup("##mapconsent"); gAskConsent = false; }
+    static bool shareMsgs = true;
+    if (gAskConsent) { ImGui::OpenPopup("##mapconsent"); gAskConsent = false; shareMsgs = mapMsgsInitial(s.mapConsent, s.mapMsgs); }
     ImGui::SetNextWindowSizeConstraints(ImVec2(420 * gUi, 0), ImVec2(520 * gUi, 400 * gUi));
     if (!ImGui::BeginPopupModal("##mapconsent", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::PushTextWrapPos(480 * gUi);
     ImGui::TextUnformatted(tr("When this is on, positions decoded from the signals you receive are sent to map.on-air.dev so they can appear on the public map. Catalogue satellite orbits, your receiver location, drone operator locations, privacy-flagged FLARM aircraft, and the built-in test signal are not sent. Your name is not sent unless you choose to type one under Server > Your name on the map; if you do, it is public, shown on the icons you were the last to hear, and searchable. You can turn this off at any time from Server."));
     ImGui::Dummy(ImVec2(0, 4 * gUi));
     ImGui::TextUnformatted(tr("Messages that aircraft send by ACARS (free text and crew, operations, company and maintenance messages) can be shown on the aircraft's card as well, with phone numbers and e-mail addresses removed. This is a separate choice that you can change in the Server menu."));
-    static bool shareMsgs = true;
     ImGui::Checkbox(tr("Also share interesting ACARS messages (text becomes public on the map)"), &shareMsgs);
     ImGui::Dummy(ImVec2(0, 4 * gUi));
     ImGui::TextUnformatted(tr("OnAir SDR asks this question at every start. \"No, do not ask again\" stops it until OnAir SDR is updated."));

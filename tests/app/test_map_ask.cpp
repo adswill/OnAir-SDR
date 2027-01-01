@@ -18,6 +18,9 @@ int main() {
     CHECK(mapShouldAsk(true, false, "0.2.7", "0.2.7", false), "a stored version without the declined flag does not stop it");
     CHECK(!mapShouldAsk(false, false, "", "0.2.7", true), "never while transmitting");
     CHECK(!mapShouldAsk(true, true, "0.2.6", "0.2.7", true), "never while transmitting, also after an update");
+    CHECK(mapMsgsInitial(false, false), "a new user sees the message box ticked");
+    CHECK(!mapMsgsInitial(true, false), "switched off earlier: stays off when the question comes again");
+    CHECK(mapMsgsInitial(true, true), "on earlier: stays on");
     printf(fails ? "FAILED\n" : "OK\n");
     return fails ? 1 : 0;
 }
