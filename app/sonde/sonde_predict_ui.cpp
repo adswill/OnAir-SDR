@@ -681,8 +681,10 @@ void hearingHelp(App&, ImDrawList* dl, const dect2::SondeInfo& s, Entry& e) {
     std::lock_guard<std::mutex> l(h.mu);
     if (!h.have || h.forSerial != s.serial || !h.r.ok) return;
     char b[128];
-    std::snprintf(b, sizeof b, tr("you should hear it down to about %.0f m above ground"), h.r.lowestAglM);
-    adsbmap::mapLabel(dl, at, col, b);
+    if (!e.seenDesc || aglOf(e, s) > h.r.lowestAglM) {   // already heard lower on its way down: the answer is out of date (#1046)
+        std::snprintf(b, sizeof b, tr("you should hear it down to about %.0f m above ground"), h.r.lowestAglM);
+        adsbmap::mapLabel(dl, at, col, b);
+    }
     if (h.spot.ok) {
         const ImVec2 q = adsbmap::project(h.spot.lat, h.spot.lon);
         dl->AddCircle(q, 7 * gUi, col, 18, 1.8f * gUi);
