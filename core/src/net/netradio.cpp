@@ -296,7 +296,7 @@ static std::vector<RemoteSoapyDevice> soapyRemoteListNoBlock(const NetRadio& r) 
     }
     if (injected) return soapyRemoteList(r);
     if (cached) return v;
-    static std::mutex fm; static std::map<std::string, bool> flying;
+    static auto& fm = *new std::mutex; static auto& flying = *new std::map<std::string, bool>;   // never destroyed: the thread below may outlive the program's statics
     { std::lock_guard<std::mutex> fl(fm); if (flying[key]) return {}; flying[key] = true; }
     std::thread([r, key] { try { soapyRemoteList(r); } catch (...) {} std::lock_guard<std::mutex> fl(fm); flying[key] = false; }).detach();
     return {};

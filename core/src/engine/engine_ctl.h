@@ -8,5 +8,5 @@
 #include <mutex>
 
 namespace dect2 {
-inline std::recursive_mutex& engineControlMutex() { static std::recursive_mutex m; return m; }
+inline std::recursive_mutex& engineControlMutex() { static auto* m = new std::recursive_mutex; return *m; }   // never destroyed: a thread may still hold it at exit
 }

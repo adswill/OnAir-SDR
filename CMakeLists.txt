@@ -3979,6 +3979,9 @@ if(DECT2_BUILD_TESTS)
   add_executable(test_stream_watchdog tests/source/test_stream_watchdog.cpp)   # the USB stall ladder (Android freeze)
   target_link_libraries(test_stream_watchdog PRIVATE dect2core)
   add_test(NAME stream_watchdog COMMAND test_stream_watchdog)
+  add_executable(test_log_at_exit tests/common/test_log_at_exit.cpp)   # a line logged while the program exits
+  target_link_libraries(test_log_at_exit PRIVATE dect2core)
+  add_test(NAME log_at_exit COMMAND test_log_at_exit)
   add_executable(test_chosen_rate_reaches_radio tests/engine/test_chosen_rate_reaches_radio.cpp)   # a fake HackRF records the rate it is asked for
   target_link_libraries(test_chosen_rate_reaches_radio PRIVATE dect2core)
   add_test(NAME chosen_rate_reaches_radio COMMAND test_chosen_rate_reaches_radio)

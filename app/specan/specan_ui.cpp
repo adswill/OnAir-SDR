@@ -85,7 +85,7 @@ struct State {
     double latMine = 0, lonMine = 0, lonSat = 19.2;
 };
 State S;
-std::mutex& autoMu() { static std::mutex m; return m; }
+std::mutex& autoMu() { static auto* m = new std::mutex; return *m; }   // never destroyed: a search may still run at exit
 // a bin width as text: the real value, since the FFT size is a power of two and only some widths exist
 std::string rbwText(double hz) {
     char t[32];

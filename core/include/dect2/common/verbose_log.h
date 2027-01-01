@@ -22,8 +22,9 @@ inline bool verboseLogging() { return verboseLoggingFlag().load(std::memory_orde
 inline void setVerboseLogging(bool on) { verboseLoggingFlag().store(on); }
 
 // held while a line is written: once setDiagSink() returns, no thread is in the old sink any more (recursive: a sink may log itself)
-inline std::recursive_mutex& diagSinkMutex() { static std::recursive_mutex m; return m; }
-inline std::function<void(const std::string&)>& diagSink() { static std::function<void(const std::string&)> f; return f; }
+// (both are never destroyed: a helper thread that logs while the program exits found a destroyed mutex, which ends it with std::terminate on macOS)
+inline std::recursive_mutex& diagSinkMutex() { static auto* m = new std::recursive_mutex; return *m; }
+inline std::function<void(const std::string&)>& diagSink() { static auto* f = new std::function<void(const std::string&)>; return *f; }
 // the app's log: every diagLog / verboseLog line goes through it (pass an empty function to go back to stderr)
 inline void setDiagSink(std::function<void(const std::string&)> f) { std::lock_guard<std::recursive_mutex> lk(diagSinkMutex()); diagSink() = std::move(f); }
 
