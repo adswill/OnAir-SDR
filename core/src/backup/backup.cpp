@@ -150,7 +150,7 @@ std::vector<PrefItem> selectPrefs(const std::vector<PrefItem>& in, Mode mode, co
 // not known at all is treated like a confirm key. Update this table when a setting is added (the test checks that every key of the
 // table is classified and that unknown keys are never silently applied).
 static const char* const kRestoreSafe[] = {
-    "ac.adv", "adslZoom", "acarsChans", "acarsThr", "acarsZoom", "adsbLat", "adsbLon", "adsbMap", "adsbSources", "adsbSpeedUnit", "adsbSrcAny", "adsbUnits",
+    "ac.adv", "adslZoom", "acarsChans", "acarsThr", "acarsZoom", "adsbFix", "adsbLat", "adsbLon", "adsbMap", "adsbSources", "adsbSpeedUnit", "adsbSrcAny", "adsbUnits",
     "adsbWinds", "adsbZoom", "aeroSat", "aeroSnrSound", "aeroZoom", "airChans", "airHang", "airHold", "airNr", "airNrStr", "airOnlyActive",
     "airScan", "airSquelch", "aisZoom", "aleListen", "antWheelMm", "ardopListen", "astroCustom", "astroDeg", "astroFft", "astroInt", "astroLine",
     "astroXVel", "astroY", "atvAspect0", "atvAspect1", "atvAspect2", "atvAspect3", "atvDeint", "audioRecFmt", "audioRecGate", "audioRecKeep", "audioRecSplit", "bleHop", "bleHopSec", "bletrkMin", "clipMinSec",
@@ -175,7 +175,7 @@ static const char* const kRestoreSafe[] = {
     "mbMaskHi", "mbMaskLo", "mbOn", "memDesc", "memGrouped", "memSort", "memTab", "meshCorePreset", "meshMtPreset", "meshMtRegion", "meshPresets",
     "meshRegion", "meshView", "meshZoom", "meteorAutoSave", "meteorEnh", "meteorMod", "meteorView", "monDemod", "monDev", "monDev2", "monLatency",
     "monOut2", "monVol", "monVol2", "monWav", "monYield", "msgAreaOpen", "mt63Bandwidth", "mt63Interleave", "mt63Listen", "navChime", "navNight", "navZoom",
-    "ndbListen", "ndbTone", "orbcommMaxCh", "orbcommZoom", "pagerDecodedOnly", "passCubes", "passDopMeasure", "passMinEl", "passNotifyMin",
+    "ndbListen", "ndbTone", "orbcommMaxCh", "orbcommZoom", "p25follow.scanonly", "pagerDecodedOnly", "pagerShowFlex", "pagerShowPocsag", "passCubes", "passDopMeasure", "passMinEl", "passNotifyMin",
     "passResv", "passResvFrom", "passResvTo", "passSched", "passTleAuto", "passTleOk", "passTleTry", "passUseDerived", "pocsagBaud", "pocsagRead",
     "pocsagReadAddr", "popH", "popW", "popX", "popY", "prIll", "prLock", "prMhz", "prNlms", "prSrc", "prTaps", "prTxLat", "prTxLon", "prTxSet",
     "prop_bw", "prop_d", "prop_eirp", "prop_env", "prop_f", "prop_gnd", "prop_h", "prop_lat", "prop_lon", "prop_mi", "prop_mo", "prop_nf",
@@ -185,7 +185,7 @@ static const char* const kRestoreSafe[] = {
     "rcCenter", "rcFloor", "rcFov", "rcHi", "rcLo", "rcMarkers", "rcMin", "rcOn", "rcPic", "rcProj", "recFormat", "recSigmf", "rfiBin", "rfiEvery",
     "rfiFrom", "rfiLat", "rfiLon", "rfiTo", "ridZoom", "rxAltM", "rxOpen", "sameCounties", "sameCountry", "sameListen", "sameZoom", "sarsatView",
     "sarsatZoom", "scanBandDwell", "scanBandMode", "scanBandStart", "scanBandStep", "scanBandStop", "scanDbCity", "scanDbCountry", "scanHang",
-    "scanList", "scanPrio", "scanThr", "scanUseBand", "selfcal.hist", "setupLoc", "setupRegion", "sondeZoom", "specMax", "specMin",
+    "scanList", "scanPrio", "scanThr", "scanUseBand", "selfcal.hist", "setupLoc", "setupRegion", "sondeChannels", "sondeZoom", "specMax", "specMin",
     "specanAutoKeep", "specanAutoSecs", "specxAuto", "specxAvg", "specxBookmarks", "specxFft", "specxLnbKind", "specxLnbLo", "specxLnbOn",
     "specxLnbPreset", "specxPeak", "subMode", "timeAudio", "timeClockPermille", "timeListen", "timePref60", "timeStation", "timeTone", "tmDecim",
     "tmMB", "tmOn", "tmPost", "tmPre", "tmSec", "tmSquelch", "tonesGateCode", "tonesGateInv", "tonesGateKind", "tonesGateMode", "tonesGateTone",
