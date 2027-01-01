@@ -274,7 +274,9 @@ function createRelay(opt = {}) {
 
   function admin(sock, head, body, path) {
     const t = /^authorization:\s*bearer\s+(\S+)/im.exec(head);
-    if (!o.adminToken || !t || t[1].length !== o.adminToken.length || !crypto.timingSafeEqual(Buffer.from(t[1]), Buffer.from(o.adminToken))) return reply(sock, 403, 'Forbidden', 'text/plain', 'no\n');
+    // compare byte lengths: the head is latin1, so a high byte is one character here but two bytes in a Buffer
+    const got = Buffer.from(t ? t[1] : ''), want = Buffer.from(o.adminToken || '');
+    if (!want.length || got.length !== want.length || !crypto.timingSafeEqual(got, want)) return reply(sock, 403, 'Forbidden', 'text/plain', 'no\n');
     let j = {}; try { j = JSON.parse(body.toString() || '{}'); } catch {}
     if (!j || !(typeof j.id === 'string' && j.id || typeof j.ip === 'string' && j.ip))
       return reply(sock, 400, 'Bad Request', 'text/plain', 'expected an id or IP address\n');

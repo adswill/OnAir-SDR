@@ -197,3 +197,13 @@ test('admin ban needs the token and drops the host', async () => {
   await wait(150); assert.ok(h.closed); assert.strictEqual(r.rooms.size, 0);
   r.close();
 });
+
+test('admin refuses a token with high bytes and keeps running', async () => {
+  const { r, port } = await setup({ adminToken: 'x'.repeat(24) });
+  try {
+    // 24 characters as latin1, 48 bytes as UTF-8
+    const req = Buffer.from(`POST /relay/v1/admin/ban HTTP/1.1\r\nHost: ${DOMAIN}\r\nAuthorization: Bearer ${'\xe9'.repeat(24)}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`, 'latin1');
+    assert.match((await browser(port, DOMAIN, req)).text, /^HTTP\/1.1 403/);
+    assert.match((await browser(port, DOMAIN, `GET /relay/v1/status HTTP/1.1\r\nHost: ${DOMAIN}\r\n\r\n`)).text, /"ok":true/);
+  } finally { r.close(); }
+});
