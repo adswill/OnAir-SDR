@@ -448,6 +448,12 @@ test("a private mode or a lost listener place turns Listen off", () => {
   assert.ok(!L.endsListening("refused") && !L.endsListening("busy"));
 });
 
+test("only the owner and a remote control may tune; a visitor with public tune may not", () => {
+  assert.strictEqual(L.canTune("viewer"), false);
+  assert.strictEqual(L.canTune("remote"), true);
+  assert.strictEqual(L.canTune("owner"), true);
+});
+
 test("the lit demodulator button follows the server's demodulator", () => {
   assert.strictEqual(L.barModeFor("am", 5, undefined), "am");
   assert.strictEqual(L.barModeFor("usb", 5, "cw"), "cw");     // CW is heard on USB
@@ -464,14 +470,14 @@ async function pageTest() {
     appendChild() {}, append() {}, replaceChild() {}, addEventListener() {}, focus() {}, contains: () => false });
   const $ = (id) => elements[id] || (elements[id] = element());
   const sockets = [];
-  let role = "viewer", stops = 0, modeLoads = 0;
+  let role = "viewer", publicTune = true, stops = 0, modeLoads = 0;
   const made = [];   // elements the page creates
   class Socket {
     constructor() { this.readyState = 1; sockets.push(this); }
     send() {}
     close() {}
   }
-  const replies = { session: () => ({ role }), info: () => ({}), modes: () => { modeLoads++; return { modes: [], groups: [] }; }, login: () => { role = "owner"; return {}; }, schema: () => ({}), options: () => ({}), devices: () => [] };
+  const replies = { session: () => ({ role }), info: () => ({ publicTune }), modes: () => { modeLoads++; return { modes: [], groups: [] }; }, login: () => { role = "owner"; return {}; }, schema: () => ({}), options: () => ({}), devices: () => [] };
   const window = {
     OnAirLib: L,
     SpectrumView: class { constructor() { this.wf = { width: 1024 }; this.zoom = 1; this.zoomHz = 0; } resize() {} bindPassband() {} },
@@ -489,7 +495,10 @@ async function pageTest() {
   assert.strictEqual(sockets.length, 1, "the page did not connect");
   const say = (o) => sockets[sockets.length - 1].onmessage({ data: JSON.stringify(o) });
 
-  say({ type: "hello" });
+  assert.strictEqual($("modebtn").disabled, false, "a visitor with public tune may pick a mode");
+  assert.strictEqual($("startbtn").disabled, true, "a visitor may not start or stop the radio");
+  assert.strictEqual($("gain").disabled, true);
+  say({ type: "hello", role: "viewer", control: true });
   say({ type: "status", data: { recording: true, options: {} } });
   assert.strictEqual($("recbtn").className, "on", "a recording started elsewhere is not shown");
   say({ type: "status", data: { recording: false } });

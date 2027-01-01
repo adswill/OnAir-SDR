@@ -314,6 +314,8 @@
   function maskToggle(value, bit, on) { const v = (value | 0); return on ? (v | bit) : (v & ~bit); }
 
   // ---- the viewer's state of a session: what the page may do (from hello / session)
+  // the radio itself (frequency, gain, rate, start and stop) is never a visitor's; "control" alone is the mode and the demodulator
+  function canTune(role) { return role === "owner" || role === "remote"; }
   function permissions(hello) {
     const h = hello || {};
     return { control: !!h.control, owner: !!h.owner, role: h.role || "none" };
@@ -380,6 +382,6 @@
   // the errors after which the server no longer sends this page any audio
   function endsListening(code) { return code === "private" || code === "audio"; }
 
-  return { recoverRevoked, endsListening, barMessage, barModeFor, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions,
+  return { recoverRevoked, endsListening, barMessage, barModeFor, BAR_MODES, TONES, bandwidthPresets, bandwidthFromEdge, passbandPx, autoRange, formatMhz, parseFreq, tuneStep, decodeSpectrum, decodeAudio, xToHz, hzToX, RowRing, rowToPixels, binLevels, colourTable, autoBins, modeSearch, buildPanel, tableColumns, humanize, formatValue, groupSettings, settingValue, permissions, canTune,
            zoomStep, zoomCentre, zoomAbout, zoomFollow, ZOOM_MAX, buildOptions, optionValue, maskToggle };
 });

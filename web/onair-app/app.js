@@ -34,7 +34,7 @@
     const s = await api("session");
     S.session = s; S.csrf = s.csrf || "";
     S.info = await api("info");
-    S.perms = { role: s.role, owner: s.role === "owner", control: s.role === "owner" || s.role === "remote" || (s.role === "viewer" && S.info.publicTune) };
+    S.perms = L.permissions({ role: s.role, owner: s.role === "owner", control: s.role === "owner" || s.role === "remote" || (s.role === "viewer" && S.info.publicTune) });
     $("srvname").textContent = S.info.name || "OnAir";
     document.title = (S.info.name || "OnAir") + " - OnAir SDR";
     $("loginbtn").textContent = s.loggedIn ? "Log out" : s.role === "owner" ? "Owner (LAN)" : "Log in";
@@ -42,8 +42,8 @@
     $("settingsbtn").hidden = !S.perms.owner;
     $("recbtn").hidden = !S.perms.owner;
     $("recCard").hidden = !S.perms.owner;
-    const ro = !S.perms.control;
-    for (const id of ["modebtn", "startbtn", "gain", "autogain", "demod", "rate", "bw", "dev", "autostart"]) $(id).disabled = ro;
+    for (const id of ["modebtn", "demod"]) $(id).disabled = !S.perms.control;
+    for (const id of ["startbtn", "gain", "rate", "bw"]) $(id).disabled = !L.canTune(S.perms.role);
     for (const id of ["dev", "autostart"]) $(id).disabled = !S.perms.owner;   // the radio and its autostart are the owner's
     if (s.role === "none") showLogin(s.needs);
     else if (s.role === "owner" && !S.info.hasPassword && s.implicit && !sessionStorage.getItem("onair.setupLater")) showSetup();
@@ -256,14 +256,14 @@
 
   // ---- tuning
   async function tune(hz, live) {
-    if (!S.perms.control || !isFinite(hz)) return;
+    if (!L.canTune(S.perms.role) || !isFinite(hz)) return;
     hz = Math.round(hz);
     S.tuneHz = hz; $("freq").textContent = L.formatMhz(hz); S.spec.setTune(hz);
     if (live) { send({ type: "tune", hz }); return; }
     try { await api("frequency", { hz }); } catch (e) { toast(e.message, true); }
   }
   $("freqbox").onclick = () => {
-    if (!S.perms.control) return;
+    if (!L.canTune(S.perms.role)) return;
     const inp = el("input"); inp.value = L.formatMhz(S.tuneHz); inp.style.width = "160px"; inp.inputMode = "decimal";
     const box = $("freqbox"); const old = $("freq");
     S.editingFreq = true;
