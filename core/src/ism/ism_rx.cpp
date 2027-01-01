@@ -10,6 +10,7 @@
 #include "ism_dsp.h"
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <cmath>
 #include <ctime>
 #include <cstdio>
@@ -50,7 +51,7 @@ struct IsmReceiver::Impl {
     int N = 256, dec = 4;
     double rd = 500e3;
     std::unique_ptr<Fft> fft;
-    std::vector<float> win, floorP, excess, taps;
+    std::vector<float> win, floorP, excess, taps, power;
     std::vector<cf32> fbuf;
     int fpos = 0;
     uint64_t frames = 0;
@@ -175,7 +176,7 @@ struct IsmReceiver::Impl {
         fft = std::make_unique<Fft>(N);
         win.resize(N);
         for (int i = 0; i < N; i++) win[i] = (float)(0.5 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / N));
-        floorP.assign(N, 0); excess.assign(N, 0); fbuf.assign(N, cf32(0, 0));
+        floorP.assign(N, 0); excess.assign(N, 0); power.assign(N, 0); fbuf.assign(N, cf32(0, 0));
         fpos = 0; frames = 0;
         dec = std::max(1, (int)std::lround(rate / kDemodRate));
         rd = rate / dec;
@@ -216,20 +217,31 @@ struct IsmReceiver::Impl {
     void frame(uint64_t endSample) {
         for (int i = 0; i < N; i++) fbuf[i] *= win[i];
         fft->forward(fbuf.data());
-        std::vector<float> p(N);
-        double tot = 0;
-        for (int k = 0; k < N; k++) { p[k] = std::norm(fbuf[k]); tot += p[k]; }
-        if (!std::isfinite(tot)) return;
-        const bool learn = frames < 30;
+        float* const p = power.data();
+        int bad = 0;
+        for (int k = 0; k < N; k++) { p[k] = std::norm(fbuf[k]); bad |= !(p[k] <= FLT_MAX); }
+        if (bad) return;
+        float* const f = floorP.data();
         int act = 0;
-        for (int k = 0; k < N; k++) {
-            float& f = floorP[k];
-            if (frames == 0) f = p[k];
-            else if (learn) f = 0.8f * f + 0.2f * p[k];
-            const bool over = !learn && f > 0 && p[k] > f * thrLin && k > 1 && k < N - 1;
-            if (over) { act++; if (inBurst || true) excess[k] += p[k] - f; }
-            if (!learn) f += (inBurst ? 0.00005f : p[k] < f * thrLin ? 0.01f : 0.00005f) * (p[k] - f);   // held during a burst, so a weak part of it does not lift the floor
-            if (f < 1e-30f) f = 1e-30f;
+        if (frames < 30) {   // learning the floor
+            for (int k = 0; k < N; k++) {
+                if (frames == 0) f[k] = p[k];
+                else f[k] = 0.8f * f[k] + 0.2f * p[k];
+                if (f[k] < 1e-30f) f[k] = 1e-30f;
+            }
+        } else {   // plain loops without branches, so the compiler takes several bins at a time
+            const float thr = thrLin, rise = inBurst ? 0.00005f : 0.01f;   // held during a burst, so a weak part of it does not lift the floor
+            float* const ex = excess.data();
+            for (int k = 2; k < N - 1; k++) {
+                const int over = p[k] > f[k] * thr;   // the floor is never 0
+                act += over;
+                ex[k] += over ? p[k] - f[k] : 0.f;
+            }
+            for (int k = 0; k < N; k++) {
+                const float c = p[k] < f[k] * thr ? rise : 0.00005f;
+                const float v = f[k] + c * (p[k] - f[k]);
+                f[k] = v < 1e-30f ? 1e-30f : v;
+            }
         }
         frames++;
         if (act) {
@@ -244,7 +256,7 @@ struct IsmReceiver::Impl {
             inBurst = false;
             burst();
             std::fill(excess.begin(), excess.end(), 0.f);
-        } else if (!inBurst) std::fill(excess.begin(), excess.end(), 0.f);
+        }   // else outside a burst nothing was added to excess
     }
 
     // ---------------------------------------------------------------- one burst
