@@ -22,7 +22,7 @@ struct Tex { gfx::Image* img = nullptr; int w = 0, h = 0; };
 struct Guide {
     uint16_t eid = 0;
     bool haveEid = false;
-    bool collect = true;                 // collect the guide in the background
+    bool collect = plat::prefs().getB("dabGuideCollect", true);   // collect the guide in the background
     int srcSub = -2, srcAddr = -1;       // what is being collected
     uint32_t srcSid = 0;
     bool fromCache = false;
@@ -293,7 +293,7 @@ void dabGuideTab(App& a) {
         ImGui::PopTextWrapPos();
         return;
     }
-    if (ImGui::Checkbox(tr("Collect the guide in the background"), &g.collect)) {}
+    if (ImGui::Checkbox(tr("Collect the guide in the background"), &g.collect)) plat::prefs().setB("dabGuideCollect", g.collect);
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Clear"))) { a.engine.dabSpi().clearStore(); a.engine.dabSpi().reset(); g.snapSeq = ~0ull; freeTex(g); g.selKey.clear(); }
     ImGui::SameLine();
