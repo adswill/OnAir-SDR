@@ -217,4 +217,21 @@ std::vector<std::pair<double, double>> circlePoints(double lat, double lon, doub
     return v;
 }
 
+void PlaceBook::add(const std::vector<MapMarker>& now, double nowSec) {
+    for (const MapMarker& m : now) {
+        const auto [it, isNew] = m_.try_emplace({m.layer, m.id});
+        const double heard = nowSec - m.ageSec;
+        if (!isNew && it->second.heard > heard) continue;
+        it->second.m = m; it->second.heard = heard;
+    }
+    for (auto it = m_.begin(); it != m_.end();) if (nowSec - it->second.heard > keep_) it = m_.erase(it); else ++it;
+    while (m_.size() > most_)   // the longest silent one goes
+        m_.erase(std::min_element(m_.begin(), m_.end(), [](const auto& a, const auto& b) { return a.second.heard < b.second.heard; }));
+}
+std::vector<MapMarker> PlaceBook::at(double nowSec) const {
+    std::vector<MapMarker> v;
+    for (const auto& [k, p] : m_) if (nowSec - p.heard <= keep_) { v.push_back(p.m); v.back().ageSec = std::max(0.0, nowSec - p.heard); }
+    return v;
+}
+
 }

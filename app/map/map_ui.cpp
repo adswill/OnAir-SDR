@@ -19,6 +19,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -32,11 +33,13 @@ struct State {
     char coordBuf[96] = "", locBuf[16] = "";
     std::string msg;              // why the typed text was not understood
     // layers: shown or not (saved), the data they read (refreshed once a second; kept when the mode is not running), what was clicked
-    bool layerOn[dect2::LayerCount + 1] = {true, true, true, true, true, true, true, true};   // the last one: the receiver
+    bool layerOn[dect2::LayerCount + 1] = {true, true, true, true, true, true, true, true, true};   // the last one: the receiver
     double refreshedAt = -1e9;
     dect2::AdsbTelemetry adsb; dect2::AisTelemetry ais; dect2::TetraTelemetry tetra; dect2::PacketTelemetry packet; dect2::SondeTelemetry sonde; dect2::CellTelemetry cell; dect2::DmrTelemetry dmr; dect2::VdesTelemetry vdes;
     dect2::PacketTelemetry packetWide; dect2::DmrTelemetry dmrWide;   // of the Whole span carriers (map_pick.h)
     std::vector<dect2::MapMarker> markers;
+    dect2::PlaceBook heardWide;   // what "Decode everything in view" heard, of every receiver, kept over a retune
+    std::map<int, double> heardWideAt;   // per receiver
     std::vector<dect2::SatMapPoint> sats;
     std::vector<MapCellTower> towers;
     int selLayer = -1; std::string selId;
@@ -47,18 +50,19 @@ State S;
 std::string trackKey(int layer, const std::string& id) { return std::to_string(layer) + ":" + id; }
 int trackModeOf(int layer, const std::string& id) { const auto it = S.trackMode.find(trackKey(layer, id)); return it == S.trackMode.end() ? 0 : it->second; }
 
+std::string layerKey(int i) { return i == dect2::LayerStation ? "mapLayerStation" : "mapLayer" + std::to_string(i == dect2::LayerCount ? 7 : i); }   // 7 was the receiver before the stations came
 void load() {
     if (S.loaded) return;
     S.loaded = true;
     receiverLocation(S.map.lat, S.map.lon);
     S.map.zoom = (int)plat::prefs().getI("mapZoom", 7);
-    for (int i = 0; i <= dect2::LayerCount; i++) { char k[24]; snprintf(k, sizeof k, "mapLayer%d", i); S.layerOn[i] = plat::prefs().getB(k, true); }
+    for (int i = 0; i <= dect2::LayerCount; i++) S.layerOn[i] = plat::prefs().getB(layerKey(i).c_str(), true);
 }
 
-const char* const kLayerName[] = {"ADS-B aircraft", "AIS ships", "APRS stations", "Radiosondes", "Satellites", "Cell towers", "DMR and TETRA radios", "Receiver"};
+const char* const kLayerName[] = {"ADS-B aircraft", "AIS ships", "APRS stations", "Radiosondes", "Satellites", "Cell towers", "DMR and TETRA radios", "Airports (by frequency)", "Receiver"};
 ImU32 layerColour(int l, int alpha = 255) {
-    static const ImU32 c[] = {IM_COL32(255, 200, 60, 255), IM_COL32(80, 170, 255, 255), IM_COL32(120, 230, 120, 255), IM_COL32(255, 120, 200, 255), IM_COL32(200, 160, 255, 255), IM_COL32(240, 240, 240, 255), IM_COL32(255, 160, 70, 255), IM_COL32(110, 210, 230, 255)};
-    const ImU32 v = c[std::max(0, std::min(7, l))];
+    static const ImU32 c[] = {IM_COL32(255, 200, 60, 255), IM_COL32(80, 170, 255, 255), IM_COL32(120, 230, 120, 255), IM_COL32(255, 120, 200, 255), IM_COL32(200, 160, 255, 255), IM_COL32(240, 240, 240, 255), IM_COL32(255, 160, 70, 255), IM_COL32(180, 200, 220, 255), IM_COL32(110, 210, 230, 255)};
+    const ImU32 v = c[std::max(0, std::min((int)IM_ARRAYSIZE(c) - 1, l))];
     return (v & 0x00FFFFFF) | ((ImU32)alpha << 24);
 }
 
@@ -142,6 +146,14 @@ void refresh(App& a) {
     std::vector<dect2::MapMarker> aprs = dect2::markersFromAprs(heard.packet), dmr = dect2::markersFromDmr(heard.dmr);
     mappick::addMissing(aprs, dect2::markersFromAprs(S.packet)); mappick::addMissing(dmr, dect2::markersFromDmr(S.dmr));
     add(dect2::markersFromAdsb(S.adsb)); add(dect2::markersFromAis(S.ais)); add(dect2::markersFromTetra(S.tetra)); add(dect2::markersFromVdes(S.vdes)); add(std::move(aprs)); add(dect2::markersFromSonde(S.sonde)); add(std::move(dmr));
+    {   // and what the whole band gave, where the receivers' own lists do not have it
+        std::set<std::pair<int, std::string>> there;
+        for (const auto& m : S.markers) there.insert({m.layer, m.id});
+        for (auto& m : S.heardWide.at(now)) {
+            if (m.layer == dect2::LayerAdsb && m.ageSec > 300) continue;   // an aircraft is somewhere else by now
+            if (there.insert({m.layer, m.id}).second) S.markers.push_back(std::move(m));
+        }
+    }
     S.towers.clear();
     cellMapTowers(S.cell, S.towers);
     S.sats.clear();
@@ -197,7 +209,7 @@ void drawLayers(ImDrawList* dl, const ImVec2& p0, const ImVec2& size) {
         }
     for (const dect2::MapMarker& m : S.markers) {
         if (!on[m.layer]) continue;
-        const ImU32 col = layerColour(m.layer);
+        const ImU32 col = layerColour(m.layer, m.ageSec > 120 ? 120 : 255);   // silent for a while: faded
         const int tm = trackModeOf(m.layer, m.id);
         if (m.track.size() > 1 && tm != 2) {
             const bool hi = tm == 1;
@@ -218,6 +230,8 @@ void drawLayers(ImDrawList* dl, const ImVec2& p0, const ImVec2& size) {
             const float h = (float)(m.headingDeg * M_PI / 180.0), sx = std::sin(h), sy = -std::cos(h), r = 6 * gUi;
             dl->AddTriangleFilled(ImVec2(q.x + sx * r, q.y + sy * r), ImVec2(q.x - sx * r * 0.7f - sy * r * 0.6f, q.y - sy * r * 0.7f + sx * r * 0.6f),
                                   ImVec2(q.x - sx * r * 0.7f + sy * r * 0.6f, q.y - sy * r * 0.7f - sx * r * 0.6f), col);
+        } else if (m.lookedUp) {   // a table says so, not the signal: hollow
+            dl->AddRect(ImVec2(q.x - 5 * gUi, q.y - 5 * gUi), ImVec2(q.x + 5 * gUi, q.y + 5 * gUi), col, 0, 0, 1.5f * gUi);
         } else dl->AddCircleFilled(q, 4 * gUi, col);
         if (sel) dl->AddCircle(q, 10 * gUi, IM_COL32(255, 255, 255, 230), 24, 1.5f * gUi);
         if (size.x > 300 * gUi) adsbmap::mapLabel(dl, ImVec2(q.x + 8 * gUi, q.y - 7 * gUi), IM_COL32((adsbmap::overlayText() >> 16) & 255, (adsbmap::overlayText() >> 8) & 255, adsbmap::overlayText() & 255, 220), m.label.c_str());
@@ -243,7 +257,7 @@ void infoPopup() {
     const dect2::MapMarker* mk = nullptr;
     for (const auto& m : S.markers) if (m.layer == S.selLayer && m.id == S.selId) mk = &m;
     if (mk) {
-        const char* kind = S.selLayer == dect2::LayerAdsb ? "ICAO" : S.selLayer == dect2::LayerAis ? "MMSI" : S.selLayer == dect2::LayerAprs ? "callsign" : S.selLayer == dect2::LayerDmr ? "Src" : "serial";
+        const char* kind = S.selLayer == dect2::LayerAdsb ? "ICAO" : S.selLayer == dect2::LayerAis ? "MMSI" : S.selLayer == dect2::LayerAprs ? "callsign" : S.selLayer == dect2::LayerDmr ? "Src" : S.selLayer == dect2::LayerStation ? "ICAO" : "serial";
         ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(layerColour(mk->layer)), "%s", mk->label.c_str());
         ImGui::TextDisabled("%s %s, %s", kind, mk->id.c_str(), kLayerName[mk->layer]);
         ImGui::Text("%.5f, %.5f  (%s)", mk->lat, mk->lon, dect2::toMaidenhead(mk->lat, mk->lon, 6).c_str());
@@ -255,6 +269,7 @@ void infoPopup() {
         if (ImGui::Button(tr("Point antenna rotator"))) rotatorPointBearing(brg, 0);
         ImGui::Text(tr("last heard %s ago"), dect2::ageText(mk->ageSec).c_str());
         if (!mk->detail.empty()) ImGui::TextDisabled("%s", mk->detail.c_str());
+        if (mk->lookedUp) ImGui::TextDisabled("%s", tr("Found by its frequency in the airport table. The signal does not send a position."));
         if (mk->track.size() > 1) {   // show, highlight or hide this station's track (sugusly)
             double len = 0;
             for (size_t i = 1; i < mk->track.size(); i++) { double d, b2; dect2::greatCircle(mk->track[i - 1].first, mk->track[i - 1].second, mk->track[i].first, mk->track[i].second, d, b2); len += d; }
@@ -293,7 +308,7 @@ void layerPanel(const ImVec2& p0, const ImVec2& size) {
         ImGui::PushStyleColor(ImGuiCol_CheckMark, ImGui::ColorConvertU32ToFloat4(layerColour(i)));
         char l[64]; snprintf(l, sizeof l, "%s (%d)", kLayerName[i], countOf(i));
         if (i == dect2::LayerCount) snprintf(l, sizeof l, "%s", kLayerName[i]);
-        if (ImGui::Checkbox(l, &S.layerOn[i])) { char k[24]; snprintf(k, sizeof k, "mapLayer%d", i); plat::prefs().setB(k, S.layerOn[i]); }
+        if (ImGui::Checkbox(l, &S.layerOn[i])) plat::prefs().setB(layerKey(i).c_str(), S.layerOn[i]);
         ImGui::PopStyleColor();
         ImGui::PopID();
     }
@@ -403,6 +418,14 @@ void mapView(App& a) {
 } // namespace
 
 void mapKeepHeard(App& a) {
+    const double now = ImGui::GetTime();
+    if (a.engine.wideAll() && a.engine.running() && now - (S.heardWideAt.count(a.rxId) ? S.heardWideAt[a.rxId] : -1e9) >= 1.0) {
+        S.heardWideAt[a.rxId] = now;
+        dect2::WideSession& ws = a.engine.wideAllSession();
+        double la, lo; receiverLocation(la, lo);
+        ws.setLocation(receiverLocationSet(), la, lo);
+        S.heardWide.add(ws.places(), now);
+    }
     heardOf(a).tick(ImGui::GetTime(), wideActive(a), a.rx.standard, a.family, a.engine.running(), a.rx.packet, a.rx.dmr);
 }
 

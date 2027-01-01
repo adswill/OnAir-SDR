@@ -4727,3 +4727,5 @@ Ships and aircraft
 Show only these signals
 Stop the recording first.
 Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.
+Found by its frequency in the airport table. The signal does not send a position.
+Ships, aircraft, radiosondes, stations and radios that were heard, on one map

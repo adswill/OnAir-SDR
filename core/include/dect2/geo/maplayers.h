@@ -11,6 +11,7 @@
 #include "dect2/vdes/vdes_tel.h"
 #include "passes.h"
 #include "dect2/sonde/sonde_tel.h"
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,7 +19,9 @@
 namespace dect2 {
 
 struct TetraTelemetry;
-enum MapLayer { LayerAdsb = 0, LayerAis, LayerAprs, LayerSonde, LayerSat, LayerCell, LayerDmr, LayerCount };
+enum MapLayer { LayerAdsb = 0, LayerAis, LayerAprs, LayerSonde, LayerSat, LayerCell, LayerDmr,
+                LayerStation,   // a fixed station placed by a table, not by anything it sends (MapMarker::lookedUp)
+                LayerCount };
 
 // The APRS symbols the map draws with its own icons (own artwork, drawn with vector primitives; anything else is a dot or heading triangle)
 enum AprsIcon { AprsIconNone = 0, AprsIconCar, AprsIconTruck, AprsIconVan, AprsIconHouse, AprsIconDigipeater, AprsIconIgate, AprsIconWeather,
@@ -42,6 +45,7 @@ struct MapMarker {
     bool hasSpeed = false; double speedKt = 0;
     double headingDeg = -1;            // -1: unknown
     double ageSec = 0;                 // since last heard
+    bool lookedUp = false;             // the position comes from a table by frequency and name, the signal did not send it
     std::string detail;                // one more line for the info popup (type, destination, comment)
     std::vector<std::pair<float, float>> track;   // lat, lon, oldest first
 };
@@ -53,6 +57,21 @@ std::vector<MapMarker> markersFromVdes(const VdesTelemetry& t);     // VDES ASM 
 std::vector<MapMarker> markersFromAprs(const PacketTelemetry& t);   // stations and objects with a position
 std::vector<MapMarker> markersFromSonde(const SondeTelemetry& t);   // sondes with a position, their flight track
 std::vector<MapMarker> markersFromDmr(const DmrTelemetry& t);       // radios with a position, their movement track
+
+// Everything heard lately, whatever the radio is tuned to now: the lists of a receiver start again at every retune, the map does not.
+class PlaceBook {
+public:
+    explicit PlaceBook(double keepSec = 1800, size_t most = 5000) : keep_(keepSec), most_(most) {}
+    void add(const std::vector<MapMarker>& now, double nowSec);   // the newer report of a station replaces the older one
+    std::vector<MapMarker> at(double nowSec) const;               // with their age now
+    void clear() { m_.clear(); }
+    size_t size() const { return m_.size(); }
+private:
+    struct Place { MapMarker m; double heard = 0; };
+    std::map<std::pair<int, std::string>, Place> m_;
+    double keep_;
+    size_t most_;
+};
 
 // A satellite on the map: sub-point, the circle on the ground it sees (above `minElDeg`), and its ground track from
 // `pastMin` before to `futureMin` after `unixSec`, one point per `stepMin`.

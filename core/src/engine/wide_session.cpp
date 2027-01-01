@@ -19,6 +19,8 @@
 #include "dect2/general/am_census.h"
 #include "dect2/sonde/sonde_rx.h"
 #include "dect2/t2/t2rx.h"
+#include "dect2/airports/airports.h"
+#include "dect2/geo/maplayers.h"
 #include "dect2/tetra/tetra_rx.h"
 #include "dect2/tetra/tetra_tel.h"
 #include "dect2/inmsat/inmsat_rx.h"
@@ -155,6 +157,11 @@ void sharpen(std::vector<cf32>& x, double rate, double cutHz) {
 
 // What one service heard on one channel
 struct ServiceRow { double hz = 0, widthHz = 0; double levelDb = -200, snrDb = 0; bool heard = false, locked = false; uint64_t items = 0; std::string identity, info; };
+std::vector<MapMarker> placesOf(const AisTelemetry& t) { return markersFromAis(t); }
+std::vector<MapMarker> placesOf(const AdsbTelemetry& t) { return markersFromAdsb(t); }
+std::vector<MapMarker> placesOf(const SondeTelemetry& t) { return markersFromSonde(t); }
+template <class T> std::vector<MapMarker> placesOf(const T&) { return {}; }
+
 struct Service {
     WsKind kind; double idleHz;      // where its entry stands before anything was heard
     bool on = true;
@@ -163,15 +170,17 @@ struct Service {
     virtual ~Service() = default;
     virtual void feed(const cf32* x, size_t n) = 0;
     virtual std::vector<ServiceRow> rows() = 0;
+    virtual bool places(std::vector<MapMarker>& v) const = 0;   // false: nothing new since the rows() before the last
     virtual void flush() {}
     virtual double threadCpu() { return 0; }   // seconds on a thread of its own
 };
 template <class Rx, class Tel> struct ServiceOf : Service {
     using Rows = std::function<std::vector<ServiceRow>(const Tel&)>;
-    Rx rx; Tel tel; uint64_t seq = 0; Rows make;
+    Rx rx; Tel tel; uint64_t seq = 0; Rows make; bool fresh = false;
     ServiceOf(WsKind k, double hz, Rows m) : Service(k, hz), make(std::move(m)) {}
     void feed(const cf32* x, size_t n) override { rx.feed(x, n); }
-    std::vector<ServiceRow> rows() override { Tel t; if (rx.telemetry(t, seq)) { tel = std::move(t); seq = tel.seq; } return make(tel); }
+    std::vector<ServiceRow> rows() override { Tel t; fresh = rx.telemetry(t, seq); if (fresh) { tel = std::move(t); seq = tel.seq; } return make(tel); }
+    bool places(std::vector<MapMarker>& v) const override { if (fresh) v = placesOf(tel); return fresh; }
     void flush() override { if constexpr (requires { rx.flush(); }) rx.flush(); }
     double threadCpu() override { if constexpr (requires { rx.cpuSeconds(); }) return rx.cpuSeconds(); else return 0; }
 };
@@ -357,6 +366,32 @@ struct WideSession::Impl {
     std::vector<WsEntry> snap;
     WsStatus snapSt;
     uint64_t snapshotSerial = 0;
+    // places(): made once a second, per source (a bank's mode, 1000 + the kind of a service, TETRA and the airports), with the time it reported
+    struct Placed { std::vector<MapMarker> v; double at = 0; };
+    std::map<int, Placed> placesNow;   // analysis thread
+    void placed(int source, std::vector<MapMarker> v) { placesNow[source] = {std::move(v), clock}; }
+    double nextPlaces = 0;
+    std::vector<MapMarker> placeSnap;                   // snapMu
+    struct Airchan { int khz; std::string name; MapMarker at; };
+    std::shared_ptr<const std::vector<Airchan>> airchans, airNow;   // the airports around the receiver, nearest first (ctlMu; the analysis thread's)
+    double locLat = 0, locLon = 0;
+    bool locKnown = false;
+    const Airchan* airportOn(double absHz) const {
+        if (airNow) for (const Airchan& c : *airNow) if (std::fabs(c.khz * 1e3 - absHz) < 3500) return &c;
+        return nullptr;
+    }
+    void airportNames() {   // the voice channels of the air band: whose frequency it is
+        { std::lock_guard<std::mutex> lk(ctlMu); airNow = airchans; }
+        std::vector<MapMarker> v;
+        for (auto& n : nar) {
+            if (n->e.kind != WsKind::Am || !airBand(n->e.absHz)) continue;
+            const Airchan* c = airportOn(n->e.absHz);
+            if (!c) continue;
+            n->e.identity = c->name;
+            if (n->e.active) v.push_back(c->at);
+        }
+        placed(1000 + (int)WsKind::Am, std::move(v));
+    }
     std::atomic<int> identStarted{0};
 
     // ---- the identifier's thread
@@ -470,7 +505,8 @@ struct WideSession::Impl {
         clock = 0; nextTick = kTickSec; winWork = winData = winVfo = 0; loadAnalysis = vfoLoad = tvLoad = loadMeasured = 0;
         for (int i = 0; i < 200; i++) { winBank[i] = bankLoad[i] = 0; rowSeq[i] = 0; wmConfigured[i] = false; }
         bankRows.clear(); lastChange = -100;
-        std::lock_guard<std::mutex> lk(snapMu); snap.clear(); snapSt = WsStatus();
+        placesNow.clear(); nextPlaces = 0;
+        std::lock_guard<std::mutex> lk(snapMu); snap.clear(); snapSt = WsStatus(); placeSnap.clear();
     }
 
     // ------------------------------------------------------------------------------------------------ identification
@@ -656,6 +692,7 @@ struct WideSession::Impl {
             nextService = clock + 1;
             for (auto& s : services) {
                 const std::vector<ServiceRow> rows = s->rows();
+                if (std::vector<MapMarker> at; s->places(at)) placed(1000 + (int)s->kind, std::move(at));
                 const int idle = kRadioIdBase + radioIdx(s->kind) * kRadioIdStep;
                 if (rows.empty()) {
                     Radio& r = radio[idle];
@@ -834,7 +871,10 @@ struct WideSession::Impl {
         for (auto& [m, v] : followNow) {
             if (v.empty()) continue;
             RxTelemetry t; uint64_t seq = rowSeq[m];
-            if (wm.telemetry(m, t, seq)) { rowSeq[m] = seq; bankRows[m] = t.wide; }
+            if (wm.telemetry(m, t, seq)) {
+                rowSeq[m] = seq; bankRows[m] = t.wide;
+                if (m == 10) placed(m, markersFromDmr(t.dmr)); else if (m == 25) placed(m, markersFromAprs(t.packet));
+            }
         }
         // Resolve the GUI's entry ID to the independent WideBank carrier ID.
         // Selecting by mode alone would allow every decoder bank to play at once.
@@ -990,6 +1030,7 @@ struct WideSession::Impl {
     void spanRows() {
         TetraTelemetry tt; InmsatTelemetry it;
         if (spanFeed[0] && tetra.telemetry(tt, tetraSeq)) {
+            placed(1000 + (int)WsKind::Tetra, markersFromTetra(tt));
             tetraSeq = tt.seq;
             char b[120]; snprintf(b, sizeof b, "%zu cells, %llu blocks ok", tt.cells.size(), (unsigned long long)tt.blocksOk);
             spanInfo[0] = b; spanLocked[0] = tt.state == 2; spanItems[0] = tt.blocksOk;
@@ -1033,6 +1074,7 @@ struct WideSession::Impl {
     }
 
     void publish() {
+        airportNames();
         std::vector<WsEntry> v;
         for (auto& n : nar) if (!n->hidden) v.push_back(n->e);
         for (auto& t : tvs) if (!isDabSlot(t->e)) v.push_back(t->e);
@@ -1043,7 +1085,11 @@ struct WideSession::Impl {
         st.droppedForCpu = (int)dropped.size(); st.tooSlow = !dropped.empty(); st.dropEvents = dropEvents;
         for (const WsEntry& e : v) st.running += e.state == WsState::Running;
         st.noiseDb = finder.noiseDb(); st.tvPresent = !tvs.empty(); st.tvWidthMhz = tvWidthMhz;
+        std::vector<MapMarker> at;
+        const bool fresh = clock >= nextPlaces;
+        if (fresh) { nextPlaces = clock + 1; for (const auto& [k, p] : placesNow) for (MapMarker m : p.v) { m.ageSec += clock - p.at; at.push_back(std::move(m)); } }
         std::lock_guard<std::mutex> lk(snapMu);
+        if (fresh) placeSnap = std::move(at);
         st.snapshotSerial = ++snapshotSerial;
         snap = std::move(v); snapSt = st;
     }
@@ -1097,6 +1143,32 @@ void WideSession::wait() {
     for (int i = 0; i < 4000 && p_->tetra.busy(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
 }
 std::vector<WsEntry> WideSession::entries() const { std::lock_guard<std::mutex> lk(p_->snapMu); return p_->snap; }
+std::vector<MapMarker> WideSession::places() const { std::lock_guard<std::mutex> lk(p_->snapMu); return p_->placeSnap; }
+void WideSession::setLocation(bool known, double lat, double lon) {
+    {
+        std::lock_guard<std::mutex> lk(p_->ctlMu);
+        if (known == p_->locKnown && (!known || (lat == p_->locLat && lon == p_->locLon))) return;
+        p_->locKnown = known; p_->locLat = lat; p_->locLon = lon;
+    }
+    auto v = std::make_shared<std::vector<Impl::Airchan>>();
+    if (known) {
+        const AirportDb& db = AirportDb::builtin();
+        for (const AirportHit& h : db.nearby(lat, lon, 150)) {   // farther away the same channel belongs to somebody else as well
+            const Airport& a = db.all()[h.index];
+            for (const AirportFreq& f : a.freqs) {
+                if (!f.airband()) continue;
+                Impl::Airchan c;
+                c.khz = f.khz;
+                c.name = a.icao + " " + airportTypeName(f.type) + ", " + a.name + " (by frequency)";
+                c.at.layer = LayerStation; c.at.lookedUp = true; c.at.id = a.icao; c.at.label = a.icao + " " + airportTypeName(f.type);
+                c.at.lat = a.latDeg; c.at.lon = a.lonDeg; c.at.detail = a.name;
+                v->push_back(std::move(c));
+            }
+        }
+    }
+    std::lock_guard<std::mutex> lk(p_->ctlMu);
+    p_->airchans = std::move(v);
+}
 WsStatus WideSession::status() const { std::lock_guard<std::mutex> lk(p_->snapMu); return p_->snapSt; }
 
 void WideSession::setEnabled(int id, bool on) { if (!on) p_->unlisten(id); std::lock_guard<std::mutex> lk(p_->ctlMu); p_->ctl[id].enabled = on; }

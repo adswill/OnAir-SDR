@@ -6,8 +6,10 @@
 #include "dect2/acars/acars_gen.h"
 #include "dect2/adsb/adsb_gen.h"
 #include "dect2/ais/ais_gen.h"
+#include "dect2/airports/airports.h"
 #include "dect2/engine/signal_log.h"
 #include "dect2/engine/wide_session.h"
+#include "dect2/geo/maplayers.h"
 #include "dect2/sonde/sonde_gen.h"
 #include "dect2/vdl2/vdl2_gen.h"
 #include <cmath>
@@ -47,6 +49,12 @@ static void one(const Case& c) {
         if (e.kind == c.kind && e.active && e.locked && e.items && !e.identity.empty() && !e.info.empty()) heard++;
     }
     CHECK(heard > 0, "%s: nothing heard in the list", name);
+    if (c.kind == WsKind::Ais || c.kind == WsKind::Adsb || c.kind == WsKind::Sonde) {
+        const int layer = c.kind == WsKind::Ais ? LayerAis : c.kind == WsKind::Adsb ? LayerAdsb : LayerSonde;
+        int placed = 0;
+        for (const MapMarker& m : ws.places()) placed += m.layer == layer && !m.id.empty() && !m.lookedUp && m.ageSec < 60;
+        CHECK(placed > 0, "%s: no position for the map", name);
+    }
     int logged = 0;
     for (const SignalRecord& r : log.records()) logged += r.kind == c.kind && !r.lastText.empty();
     CHECK(logged >= heard, "%s: %d in the log, %d heard", name, logged, heard);
@@ -62,6 +70,40 @@ static void one(const Case& c) {
 }
 
 // an empty band: one row that waits, nothing in the log
+// an air band voice: the airport whose frequency it is, marked as looked up
+static void airport() {
+    const AirportDb& db = AirportDb::builtin();
+    const Airport* a = db.find("EYVI");
+    CHECK(a != nullptr, "the airport table");
+    if (!a) return;
+    int khz = 0;
+    for (const AirportFreq& f : a->freqs) if (f.airband() && f.type == "TWR") khz = f.khz;
+    CHECK(khz > 0, "a tower frequency");
+    for (const bool known : {false, true}) {
+        WideSession ws;
+        WsConfig cfg; cfg.spanRate = 2.4e6; cfg.centerHz = khz * 1e3 - 200e3; cfg.cpuBudget = 0; cfg.tv = false;
+        ws.configure(cfg);
+        ws.setLocation(known, a->latDeg + 0.1, a->lonDeg);
+        std::mt19937 r(1); std::normal_distribution<float> g(0, 0.001f);
+        std::vector<cf32> x(120000);
+        double ph = 0, au = 0;
+        for (int i = 0; i < 160; i++) {
+            for (cf32& v : x) {
+                ph += 2 * M_PI * 200e3 / cfg.spanRate; au += 2 * M_PI * 700 / cfg.spanRate;
+                if (ph > M_PI) ph -= 2 * M_PI;
+                if (au > M_PI) au -= 2 * M_PI;
+                v = std::polar(0.1f * (1 + 0.6f * (float)std::sin(au)), (float)ph) + cf32(g(r), g(r));
+            }
+            ws.feed(x.data(), x.size()); ws.wait();
+        }
+        int named = 0;
+        for (const WsEntry& e : ws.entries()) { printf("  %.4f MHz %s '%s'\n", e.absHz / 1e6, wsKindName(e.kind), e.identity.c_str()); named += e.kind == WsKind::Am && e.identity.rfind("EYVI", 0) == 0; }
+        int placed = 0;
+        for (const MapMarker& m : ws.places()) placed += m.layer == LayerStation && m.lookedUp && m.id == "EYVI" && std::fabs(m.lat - a->latDeg) < 1e-6;
+        CHECK(named == (known ? 1 : 0) && placed == named, "location %s: %d named, %d on the map", known ? "set" : "not set", named, placed);
+    }
+}
+
 static void silent() {
     WideSession ws;
     WsConfig cfg; cfg.spanRate = 2.4e6; cfg.centerHz = 403e6; cfg.cpuBudget = 0; cfg.tv = false;
@@ -82,5 +124,6 @@ int main() {
     one({WsKind::Vdl2, 2.4e6, 136.85e6, 12, makeVdl2Synth});
     one({WsKind::Sonde, 2.4e6, 403e6, 12, makeSondeSynth});
     silent();
+    airport();
     return testSummary("wide_session_services");
 }

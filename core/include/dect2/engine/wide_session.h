@@ -29,6 +29,7 @@
 #include <vector>
 
 namespace dect2 {
+struct MapMarker;
 
 class MultiTv;
 struct TvChannelRow;
@@ -134,6 +135,10 @@ public:
 
     std::vector<WsEntry> entries() const;           // strongest rank first
     WsStatus status() const;
+    // Where the signals are: ships, aircraft, radiosondes, APRS stations and radios that send their position, and the airport whose frequency an
+    // air band voice is on (MapMarker::lookedUp; only with a location set). Since the last configure(); a PlaceBook keeps them over a retune
+    std::vector<MapMarker> places() const;          // dect2/geo/maplayers.h
+    void setLocation(bool known, double lat, double lon);   // the receiver's: names the airport on an air band frequency (cheap when unchanged)
 
     // ---- control (any thread)
     void setEnabled(int id, bool on);

@@ -139,6 +139,25 @@ int main() {
         auto pole = circlePoints(89, 0, 500, 36);
         CHECK(pole.size() == 36, "pole");
     }
+    {   // what was heard lately, over a retune
+        MapMarker a; a.layer = LayerAis; a.id = "1"; a.lat = 54; a.ageSec = 10;
+        PlaceBook b(100, 3);
+        b.add({a}, 1000);
+        CHECK(b.size() == 1 && std::fabs(b.at(1020)[0].ageSec - 30) < 1e-9, "the age goes on");
+        a.lat = 55; a.ageSec = 50; b.add({a}, 1000);
+        CHECK(b.at(1000)[0].lat == 54, "an older report does not replace a newer one");
+        a.ageSec = 0; b.add({a}, 1001);
+        CHECK(b.size() == 1 && b.at(1001)[0].lat == 55, "the newer one does");
+        b.add({}, 1050);
+        CHECK(b.size() == 1, "nothing heard: it stays");
+        CHECK(b.at(1102).empty(), "too old to show");
+        b.add({}, 1102);
+        CHECK(b.size() == 0, "and dropped");
+        for (int i = 0; i < 5; i++) { a.id = std::to_string(i); b.add({a}, 2000 + i); }
+        CHECK(b.size() == 3 && b.at(2004)[0].id == "2", "the longest silent ones go: %zu", b.size());
+        MapMarker s = a; s.layer = LayerSonde; b.clear(); b.add({a, s}, 3000);
+        CHECK(b.size() == 2, "the same id in two layers");
+    }
     {   // satellite
         Tle t;
         CHECK(parseTle("1 06251U 62025E   06176.82412014  .00008885  00000-0  12808-3 0  3985",

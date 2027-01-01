@@ -17258,3 +17258,5 @@ Ships and aircraft	船舶和飞机
 Show only these signals	只显示这些信号
 Stop the recording first.	请先停止录制。
 Tune to this signal in its own mode. The receiver leaves the whole-band list: press Decode everything in view to come back.	以该信号自己的模式调谐到它。接收机将离开全频段列表：按“解码视野内全部”即可返回。
+Found by its frequency in the airport table. The signal does not send a position.	根据频率在机场表中找到。该信号不发送位置。
+Ships, aircraft, radiosondes, stations and radios that were heard, on one map	在一张地图上显示收到的船舶、飞机、探空仪、电台和对讲机

@@ -305,6 +305,9 @@ void wideAllWindow(App& a) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Frequency, mode or any part of the text"));
         ImGui::SameLine();
         signalGroupCombo(S.group);
+        ImGui::SameLine();
+        if (ImGui::Button(tr("Map"))) a.mapOpen = true;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Ships, aircraft, radiosondes, stations and radios that were heard, on one map"));
         int shown = 0;
         for (const WsEntry& e : es) shown += signalInGroup(e.kind, (SignalGroup)S.group) && signalMatches(e, S.filter);
         ImGui::SameLine();
