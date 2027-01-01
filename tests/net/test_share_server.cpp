@@ -6,6 +6,7 @@
 // without it or with a wrong one, a silent one is dropped, the loopback client needs none, and "no token" (the default) lets everyone in.
 #include "../../core/src/net/tcp_client.h"
 #include "dect2/net/share.h"
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -158,7 +159,7 @@ static void testToken(ShareServer& sh) {
 }
 
 // Every offered sample reaches a client that keeps up, in order, or is counted as dropped; nothing is lost because the server thread was busy.
-// A client that starts reading late (a backlog of several MB) gets its bytes in order too.
+// A client that starts reading late (a backlog of several MB) gets its bytes in order too. Less than the 8 MB limit is offered, so nothing is dropped.
 static void testNothingLost(ShareServer& sh, int lateMs) {
     ShareConfig off; sh.configure(off);
     ShareConfig c; c.on = true; c.port = 0;
@@ -168,7 +169,7 @@ static void testNothingLost(ShareServer& sh, int lateMs) {
     size_t h = 0;
     while (h < sizeof hello) { const long long k = gotWithin(s, hello + h, sizeof hello - h, 2000); if (k <= 0) break; h += (size_t)k; }
     CHECK(h == sizeof hello, "greeted (%d)", (int)h);
-    constexpr size_t kBlock = 8192, kBlocks = 600, kTotal = 2 * kBlock * kBlocks;   // about 10 MB
+    constexpr size_t kBlock = 8192, kBlocks = 370, kTotal = 2 * kBlock * kBlocks;   // about 6 MB
     size_t got = 0, wrong = 0;
     std::thread reader([&] {
         sleepMs(lateMs);
@@ -188,8 +189,46 @@ static void testNothingLost(ShareServer& sh, int lateMs) {
     }
     reader.join();
     const uint64_t dropped = sh.status().droppedBytes;
-    CHECK(got + dropped == kTotal, "late %d ms: %llu received + %llu dropped of %llu bytes", lateMs, (unsigned long long)got, (unsigned long long)dropped, (unsigned long long)kTotal);
-    if (!dropped) CHECK(wrong == 0, "late %d ms: %llu bytes out of order", lateMs, (unsigned long long)wrong);
+    CHECK(got == kTotal && dropped == 0, "late %d ms: %llu received, %llu dropped of %llu bytes", lateMs, (unsigned long long)got, (unsigned long long)dropped, (unsigned long long)kTotal);
+    CHECK(wrong == 0, "late %d ms: %llu bytes out of order", lateMs, (unsigned long long)wrong);
+    sockClose(s);
+}
+
+// Two engines offer at the same time (the app's and the TX studio's decode check): every block arrives whole.
+static void testTwoCallers(ShareServer& sh) {
+    ShareConfig off; sh.configure(off);
+    ShareConfig c; c.on = true; c.port = 0;
+    sh.configure(c);
+    sock_t s = dial("127.0.0.1", sh.config().port);
+    unsigned char hello[12];
+    size_t h = 0;
+    while (h < sizeof hello) { const long long k = gotWithin(s, hello + h, sizeof hello - h, 2000); if (k <= 0) break; h += (size_t)k; }
+    CHECK(h == sizeof hello, "greeted (%d)", (int)h);
+    constexpr size_t kBlocks = 40, kSize[2] = {40000, 50000};   // 7.2 MB in all: nothing is dropped
+    constexpr unsigned char kByte[2] = {10, 200};
+    constexpr size_t kTotal = 2 * kBlocks * (kSize[0] + kSize[1]);
+    size_t got = 0, count[2] = {0, 0};
+    std::thread reader([&] {
+        std::vector<unsigned char> b(1 << 16);
+        while (got < kTotal) {
+            const long long k = gotWithin(s, b.data(), b.size(), 1500);
+            if (k <= 0) break;
+            for (long long j = 0; j < k; j++, got++)
+                for (int t = 0; t < 2; t++) count[t] += b[(size_t)j] == kByte[t];
+        }
+    });
+    std::atomic<int> ready{0};
+    auto caller = [&](int t) {
+        const float v = ((float)kByte[t] - 127.4f) / 128.f;
+        const std::vector<cf32> iq(kSize[t], cf32(v, v));
+        for (ready++; ready.load() < 2;) std::this_thread::yield();
+        for (size_t i = 0; i < kBlocks; i++) sh.offer(iq.data(), iq.size());
+    };
+    std::thread a(caller, 0), b2(caller, 1);
+    a.join(); b2.join();
+    reader.join();
+    CHECK(got == kTotal && count[0] == 2 * kBlocks * kSize[0] && count[1] == 2 * kBlocks * kSize[1],
+          "two callers: %llu of %llu bytes, %llu and %llu of each", (unsigned long long)got, (unsigned long long)kTotal, (unsigned long long)count[0], (unsigned long long)count[1]);
     sockClose(s);
 }
 
@@ -201,6 +240,7 @@ int main() {
     testToken(sh);
     testNothingLost(sh, 0);
     testNothingLost(sh, 300);
+    testTwoCallers(sh);
     ShareConfig off; sh.configure(off);
     return testSummary("share_server");
 }

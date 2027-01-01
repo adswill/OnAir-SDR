@@ -82,9 +82,9 @@ struct ShareServer::Impl {
     std::vector<Client> clients;
     std::vector<ShareCommand> cmds;
     ShareStatus st;
-    // the engine's side: offer() only takes stageMu, which the server thread holds just to swap the buffer out
+    // the engines' side: offer() only takes stageMu, which the server thread holds just to swap the buffer out
     std::mutex stageMu;
-    std::vector<unsigned char> stage, block, taken;   // stage: under stageMu; block: offer()'s; taken: the server thread's
+    std::vector<unsigned char> stage, taken;   // stage: under stageMu; taken: the server thread's
     std::atomic<int> listeners{0};                    // clients that get samples
     std::atomic<uint64_t> stageDropped{0};
     std::thread th;
@@ -271,10 +271,12 @@ void ShareServer::offer(const cf32* x, size_t n) {
     if (!active_.load(std::memory_order_relaxed) || n == 0) return;
     Impl& p = *p_;
     if (p.listeners.load() == 0) return;
-    shareToU8(x, n, p.block);   // the engine never waits for the network: no lock here that is held across a socket call
-    std::lock_guard<std::mutex> lk(p.stageMu);
-    if (p.stage.size() + p.block.size() > kMaxPending) { p.stageDropped += p.block.size(); return; }
-    p.stage.insert(p.stage.end(), p.block.begin(), p.block.end());
+    // one buffer per calling thread: a second engine (the TX studio's decode check) offers at the same time
+    static thread_local std::vector<unsigned char> block;
+    shareToU8(x, n, block);
+    std::lock_guard<std::mutex> lk(p.stageMu);   // the engine never waits for the network: this lock is not held across a socket call
+    if (p.stage.size() + block.size() > kMaxPending) { p.stageDropped += block.size(); return; }
+    p.stage.insert(p.stage.end(), block.begin(), block.end());
 }
 
 std::vector<ShareCommand> ShareServer::takeCommands() {
