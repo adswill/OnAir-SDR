@@ -386,11 +386,18 @@ int stationRegion(bool* known = nullptr) {
 }
 int voiceRegion() { return S.hvRegion ? S.hvRegion : stationRegion(); }
 int demodOf(dect2::ham::VoiceMode m) { return m == dect2::ham::VoiceMode::Nfm ? dect2::GenNfm : m == dect2::ham::VoiceMode::Usb ? dect2::GenUsb : dect2::GenLsb; }
+// the tuning step the band plan gives for the band at hz (#1115); a band without one leaves the step alone
+void useBandStep(const App& a, double hz) {
+    const int i = genlayout::bandStepIndex(bandPlanStepAt(a, hz));
+    if (i >= 0) S.step[S.demod] = i;
+}
+
 void hamVoiceTune(App& a, const dect2::ham::HamVoiceSeg& g) {
     const int d = demodOf(g.mode);
     setDemod(d);
     S.width[d] = dect2::generalClampWidth(d, g.bwHz);
     S.chanOff = 0;
+    useBandStep(a, g.tuneHz);
     tuneFreq(a, g.tuneHz / 1e6);
     S.lastDial = a.freqMhz;
     save();
@@ -495,19 +502,13 @@ void fmVoicePresetsUi(App& a) {
     }
 }
 
-// the tuning step the band plan gives for the band at hz (#1115); a band without one leaves the step alone
-void useBandStep(const App& a, double hz) {
-    const int i = genlayout::bandStepIndex(bandPlanStepAt(a, hz));
-    if (i >= 0) S.step[S.demod] = i;
-}
-
 // medium wave and the shortwave broadcast bands (kHz: the band centre, or a common frequency): the AM broadcast entry's tune list
 void broadcastPresetsUi(App& a) {
     static const struct { const char* name; double khz; } kPre[] = {{"MW 531", 531}, {"MW 999", 999}, {"MW 1368", 1368}, {"MW 1566", 1566}};
     ImGui::TextDisabled(tr("presets"));
     for (const auto& pr : kPre) {
         nxt(4);
-        if (ImGui::SmallButton(pr.name)) { S.chanOff = 0; useBandStep(a, pr.khz * 1e3); tuneFreq(a, pr.khz / 1e3); S.lastDial = a.freqMhz; save(); }
+        if (ImGui::SmallButton(pr.name)) { setDemod(dect2::GenAm); S.chanOff = 0; useBandStep(a, pr.khz * 1e3); tuneFreq(a, pr.khz / 1e3); S.lastDial = a.freqMhz; save(); }
     }
     size_t nsw = 0;
     const dect2::SwBand* sw = dect2::swBroadcastBands(nsw);
