@@ -173,7 +173,7 @@ std::vector<EventInfo> build() {
         {"dial_mhz", 'n', "dial frequency", "14.074"}, {"cq", 'b', "a CQ call", "true"}, {"dbm", 'n', "WSPR power, dBm", "37"}, {"lat", 'n', "from the locator", "54.5"}, {"lon", 'n', "from the locator", "25"},
         {"new_dxcc", 'b', "an entity not in the logbook", "false"}, {"new_dxcc_band", 'b', "an entity not worked on this band", "false"}, {"new_grid", 'b', "a grid not in the logbook", "false"},
         {"new_grid_band", 'b', "a grid not worked on this band", "false"}, {"worked", 'b', "the call is in the logbook", "false"}, {"worked_band", 'b', "worked on this band and mode", "false"}}});
-    v.push_back({"session.digest", "The daily digest at the time set (Settings: digestMinute, 21:00 by default): a line from each mode that heard something today", "All", "", 0, {
+    v.push_back({"session.digest", "The daily digest at the time set (21:00 by default, set in the rule): a line from each mode that heard something today", "All", "", 0, {
         {"day", 's', "local date", "2026-11-10"}, {"text", 's', "the digest", "312 aircraft (4 new ever), farthest 412 km; 2 new DXCC (Bouvet, Tonga)"}, {"empty", 'b', "nothing was heard", "false"}}});
     v.push_back({"lora.node_silent", "A watched mesh node has not been heard for the set hours, or is heard again (back)", "Mesh", "Mesh", 869.525e6, {
         {"id", 's', "node id", "!1a2b3c4d"}, {"name", 's', "long name", "Hill router"}, {"hours", 'n', "hours silent (0 when back)", "6.5"}, {"back", 'b', "heard again after the alert", "false"},

@@ -826,6 +826,10 @@ void windowPanel(App& a) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The oldest pictures are deleted when the folder gets bigger than this"));
     ImGui::SameLine();
+    bool geoLoop = plat::prefs().getB("galleryGeoLoop", true);
+    if (ImGui::Checkbox(tr("Full-disk loops"), &geoLoop)) plat::prefs().setB("galleryGeoLoop", geoLoop);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Makes a moving picture of the last 24 full disks of a geostationary satellite, in the folder loops"));
+    ImGui::SameLine();
     char mt[48]; snprintf(mt, sizeof mt, "%s (%zu)##mosaic", tr("Mosaic"), S.mosaic.size());
     if (ImGui::Selectable(mt, S.showMosaic, 0, ImVec2(80 * gUi, 0))) S.showMosaic = !S.showMosaic;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Stitch several projected passes into one map"));

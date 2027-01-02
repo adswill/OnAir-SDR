@@ -310,6 +310,14 @@ void ruleEditor(Item& it, App& root) {
         for (const TrigOpt& o : opts) if (ImGui::Selectable(o.trigger == "*" ? tr("Any event") : o.label.c_str(), o.trigger == r.trigger)) { r.trigger = o.trigger; e.ch = true; }
         ImGui::EndCombo();
     }
+    if (r.trigger == "session.digest") {   // when the day's digest is sent: one time for every rule that waits for it
+        int at = std::max(0, std::min(24 * 60 - 1, (int)plat::prefs().getI("digestMinute", 21 * 60))), h = at / 60, m = at % 60;
+        ImGui::SetNextItemWidth(60 * gUi); bool ch = ImGui::InputInt("##digesth", &h, 0, 0);
+        ImGui::SameLine(0, 4 * gUi); ImGui::TextUnformatted(":"); ImGui::SameLine(0, 4 * gUi);
+        ImGui::SetNextItemWidth(60 * gUi); ch |= ImGui::InputInt("##digestm", &m, 0, 0);
+        ImGui::SameLine(); ImGui::TextDisabled("%s", tr("local time of the daily digest"));
+        if (ch) plat::prefs().setI("digestMinute", std::max(0, std::min(23, h)) * 60 + std::max(0, std::min(59, m)));
+    }
     const std::vector<std::string> fields = fieldsOf(r.trigger);
     if (fields.empty()) ImGui::TextDisabled("%s", tr("Pick one event type to choose its fields from a list."));
     ImGui::Spacing();

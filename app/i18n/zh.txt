@@ -17282,3 +17282,6 @@ For coverage of your own receiver. Leave it off when the receiver is somebody el
 Near %.4g MHz: %+.1f dB against the model, give or take %.0f dB (%d measured)	%.4g MHz 附近：相对模型 %+.1f dB，误差约 %.0f dB（已测 %d 次）
 Nothing measured near %.4g MHz yet.	%.4g MHz 附近尚无测量结果。
 Pass of %s: a recording is the source. Choose a radio to receive it.	%s 过境：当前信号源是录音。请选择电台设备来接收。
+local time of the daily digest	每日摘要的本地时间
+Full-disk loops	全圆盘动图
+Makes a moving picture of the last 24 full disks of a geostationary satellite, in the folder loops	把静止卫星最近 24 幅全圆盘图像制成动图，保存在 loops 文件夹中
