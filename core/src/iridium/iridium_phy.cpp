@@ -454,6 +454,47 @@ DECT2_SIMD_BODY void stepsBody(const float* __restrict g, float* __restrict re, 
 }
 DECT2_AVX2_DISPATCH(void, steps, (const float* g, float* re, float* im, float* mag, int n), (g, re, im, mag, n))
 
+// The full demodulator's filters: out[j] = sum over t of x[by j + t] h2[t], real taps written twice (pairs of re, im), n2 floats
+DECT2_SIMD_BODY void firEveryBody(const float* x, size_t by, const float* h2, int n2, float* out, size_t n) {
+    for (size_t j = 0; j < n; j++, x += 2 * by) {
+        V4 s0 = {0, 0, 0, 0}, s1 = s0;
+        int t = 0;
+        for (; t + 8 <= n2; t += 8) {
+            V4 x0, x1, a, b;
+            ld4(x0, x + t); ld4(x1, x + t + 4); ld4(a, h2 + t); ld4(b, h2 + t + 4);
+            s0 += x0 * a; s1 += x1 * b;
+        }
+        float r[8];
+        std::memcpy(r, &s0, 16); std::memcpy(r + 4, &s1, 16);
+        for (; t < n2; t++) r[t & 7] += x[t] * h2[t];
+        out[2 * j] = r[0] + r[2] + r[4] + r[6];
+        out[2 * j + 1] = r[1] + r[3] + r[5] + r[7];
+    }
+}
+DECT2_AVX2_DISPATCH(void, firEvery, (const float* x, size_t by, const float* h2, int n2, float* out, size_t n), (x, by, h2, n2, out, n))
+
+// y[k] y*[k - D] for k = 0 .. n - 1, in two parts and its magnitude
+DECT2_SIMD_BODY void lagBody(const float* __restrict y, int D, float* __restrict re, float* __restrict im, float* __restrict mag, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        const float *p = y + 2 * k, *q = p - 2 * D;
+        const float r = p[0] * q[0] + p[1] * q[1], i = p[1] * q[0] - p[0] * q[1];
+        re[k] = r; im[k] = i; mag[k] = std::sqrt(r * r + i * i);
+    }
+}
+DECT2_AVX2_DISPATCH(void, lag, (const float* y, int D, float* re, float* im, float* mag, size_t n), (y, D, re, im, mag, n))
+
+// The sums over the known symbols (1 .. kKnown - 1, off[j] samples on) at kBlock positions: c = downlink re, im, uplink re, im, magnitudes
+DECT2_SIMD_BODY void knownSumsBody(const float* __restrict re, const float* __restrict im, const float* __restrict mag, const int* off, const float* dl, const float* ul, float* __restrict c) {
+    float ar[kBlock] = {}, ai[kBlock] = {}, br[kBlock] = {}, bi[kBlock] = {}, e[kBlock] = {};
+    for (int j = 1; j < kKnown; j++) {
+        const float *r = re + off[j], *i = im + off[j], *m = mag + off[j], gd = dl[j], gu = ul[j];
+        for (int p = 0; p < kBlock; p++) { ar[p] += r[p] * gd; ai[p] += i[p] * gd; br[p] += r[p] * gu; bi[p] += i[p] * gu; e[p] += m[p]; }
+    }
+    std::memcpy(c, ar, sizeof ar); std::memcpy(c + kBlock, ai, sizeof ai); std::memcpy(c + 2 * kBlock, br, sizeof br);
+    std::memcpy(c + 3 * kBlock, bi, sizeof bi); std::memcpy(c + 4 * kBlock, e, sizeof e);
+}
+DECT2_AVX2_DISPATCH(void, knownSums, (const float* re, const float* im, const float* mag, const int* off, const float* dl, const float* ul, float* c), (re, im, mag, off, dl, ul, c))
+
 inline cf32 mul(cf32 a, cf32 b) { return cf32(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real()); }
 inline cf32 mulConj(cf32 a, cf32 b) { return cf32(a.real() * b.real() + a.imag() * b.imag(), a.imag() * b.real() - a.real() * b.imag()); }
 inline int quadrant(cf32 y) {    // iridium_qpsk_demod_impl.cc demod_qpsk
@@ -508,20 +549,11 @@ struct BurstDemod::Second {
         return y0 * c0 + y1 * c1 + y2 * c2 + y3 * c3;
     }
     // sum of x[i] h[i] over interleaved re/im (h doubled: h2[2i] = h2[2i+1] = h[i]), with 8 partial sums the compiler vectorises
-    inline cf32 firInterleaved(const cf32* x, const float* h2, int n2) {
-        const float* xs = reinterpret_cast<const float*>(x);
-        float a[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-        int t = 0;
-        for (; t + 8 <= n2; t += 8)
-            for (int u = 0; u < 8; u++) a[u] += xs[t + u] * h2[t + u];
-        for (; t < n2; t++) a[t & 7] += xs[t] * h2[t];
-        return cf32(a[0] + a[2] + a[4] + a[6], a[1] + a[3] + a[5] + a[7]);
-    }
-
     double rate_ = 0, fs1_ = 0, fs2_ = 0, sps_ = 0, freqBase_ = 0, delay_ = 0, step_ = 1;
     int q_ = 1;
     std::vector<float> hb_, hb2_, rrc_, rrc2_, cic2_;
-    std::vector<cf32> s1Base_, s1_, s2_, mf_, d_;
+    std::vector<cf32> s1Base_, s1_, s2_, mf_;
+    std::vector<float> dRe_, dIm_, dAbs_, mDl_, mUl_;
 
     // fs1: the rate of the first step's output, m1 its decimation and taps the length of its filter
     void configure(double inputRate, double fs1, int m1, size_t taps) {
@@ -559,7 +591,7 @@ struct BurstDemod::Second {
         const size_t L = cic2_.size() / 2;
         if (n < L + 64) return;
         s1Base_.resize((n - L) / q_ + 1);
-        for (size_t j = 0; j < s1Base_.size(); j++) s1Base_[j] = firInterleaved(x + j * q_, cic2_.data(), (int)(2 * L));
+        firEvery(reinterpret_cast<const float*>(x), (size_t)q_, cic2_.data(), (int)(2 * L), reinterpret_cast<float*>(s1Base_.data()), s1Base_.size());
         demodAt(freqHz, maxSymbols, out);
         // the usual case: a downlink burst whose carrier the detector found within a few kHz
         if (out.uwOk && std::fabs(out.freqHz - freqHz) < 4e3) return;
@@ -605,18 +637,16 @@ struct BurstDemod::Second {
         const size_t n2 = n1 / 2;
         s2_.assign(n2 + 2 * rh + 2, cf32(0, 0));
         cf32* s2 = s2_.data() + rh;
-        for (size_t k = 0; k < n2; k++) s2[k] = firInterleaved(s1 + 2 * k - hl, hb2_.data(), 2 * L);
+        firEvery(reinterpret_cast<const float*>(s1 - hl), 2, hb2_.data(), 2 * L, reinterpret_cast<float*>(s2), n2);
         // 3. matched filter (centred)
         mf_.assign(n2, cf32(0, 0));
-        for (size_t k = 0; k < n2; k++) mf_[k] = firInterleaved(s2 + k - rh, rrc2_.data(), 2 * R);
+        firEvery(reinterpret_cast<const float*>(s2 - rh), 1, rrc2_.data(), 2 * R, reinterpret_cast<float*>(mf_.data()), n2);
         // input time of fs2 sample k
         auto inputTime = [&](double k2) { return (2 * k2 * step_ + delay_) / rate_; };
 
         // 4. unique word search: differential correlation over the last 16 preamble symbols and the unique word
         const int D = (int)std::lround(sps_);
         const int nk = kPreambleShort + kUwLen;
-        d_.assign(n2, cf32(0, 0));
-        for (size_t k = D; k < n2; k++) d_[k] = mf_[k] * std::conj(mf_[k - D]);
         int off[nk];
         for (int j = 0; j < nk; j++) off[j] = (int)std::lround(j * sps_);
         std::vector<uint8_t> refDl(nk), refUl(nk);
@@ -630,36 +660,33 @@ struct BurstDemod::Second {
         // the unique word starts within the first long preamble + the detector's margin
         const long lastP = std::min((long)n2 - off[nk - 1] - 2 * D - 1, (long)((kPreambleLong + 24) * sps_ + 0.6e-3 * fs2_));
         if (lastP < 1) return;
-        const long nd = std::min((long)n2, lastP + off[nk - 1] + 1);
-        std::vector<float> dAbs(nd);
-        for (long k = 0; k < nd; k++) dAbs[k] = std::sqrt(std::norm(d_[k]));
-        std::vector<float> mDl(lastP + 1), mUl(lastP + 1);
-        std::vector<cf32> cDl(lastP + 1), cUl(lastP + 1);
+        const size_t nd = std::min(n2, (size_t)(lastP + off[nk - 1] + 1));
+        dRe_.assign(nd + kBlock, 0.f); dIm_.assign(nd + kBlock, 0.f); dAbs_.assign(nd + kBlock, 0.f);   // whole blocks are looked at
+        if (nd > (size_t)D) lag(reinterpret_cast<const float*>(mf_.data() + D), D, dRe_.data() + D, dIm_.data() + D, dAbs_.data() + D, nd - D);
+        mDl_.resize((size_t)lastP + 1); mUl_.resize((size_t)lastP + 1);
         long best = -1; bool bestDl = true; float bestM = 0;
-        for (long p = 0; p <= lastP; p++) {
-            cf32 a(0, 0), b(0, 0);
-            float e = 0;
-            for (int j = 1; j < nk; j++) {
-                const cf32 v = d_[p + off[j]];
-                a += v * sgnDl[j]; b += v * sgnUl[j];
-                e += dAbs[p + off[j]];
+        cf32 cc(0, 0);
+        for (long p0 = 0; p0 <= lastP; p0 += kBlock) {
+            float c[5 * kBlock];
+            knownSums(dRe_.data() + p0, dIm_.data() + p0, dAbs_.data() + p0, off, sgnDl, sgnUl, c);
+            for (long q = 0; q < kBlock && p0 + q <= lastP; q++) {
+                const long p = p0 + q;
+                const cf32 a(c[q], c[kBlock + q]), b(c[2 * kBlock + q], c[3 * kBlock + q]);
+                const float e = std::max(c[4 * kBlock + q], 1e-30f);
+                mDl_[p] = math::mag(a) / e; mUl_[p] = math::mag(b) / e;
+                if (mDl_[p] > bestM) { bestM = mDl_[p]; best = p; bestDl = true; cc = a; }
+                if (mUl_[p] > bestM) { bestM = mUl_[p]; best = p; bestDl = false; cc = b; }
             }
-            e = std::max(e, 1e-30f);
-            cDl[p] = a; cUl[p] = b;
-            mDl[p] = math::mag(a) / e; mUl[p] = math::mag(b) / e;
-            if (mDl[p] > bestM) { bestM = mDl[p]; best = p; bestDl = true; }
-            if (mUl[p] > bestM) { bestM = mUl[p]; best = p; bestDl = false; }
         }
         if (best < 0 || bestM < 0.3f) return;
         out.found = true;
         out.downlink = bestDl;
-        const std::vector<float>& m = bestDl ? mDl : mUl;
+        const std::vector<float>& m = bestDl ? mDl_ : mUl_;
         double pf = (double)best;
         if (best > 0 && best < lastP) {
             const double a = m[best - 1], b = m[best], c = m[best + 1], den = a - 2 * b + c;
             if (std::fabs(den) > 1e-12) pf += std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
         }
-        const cf32 cc = bestDl ? cDl[best] : cUl[best];
         // rotation per symbol (the lag D is sps rounded: scale to a whole symbol)
         double wSym = std::arg(cc) * sps_ / D;           // radians per symbol
         const std::vector<uint8_t>& ref = bestDl ? refDl : refUl;
