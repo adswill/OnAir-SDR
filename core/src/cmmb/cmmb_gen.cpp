@@ -6,6 +6,7 @@
 #include "dect2/common/mathconst.h"
 #include "dect2/common/stable_random.h"
 #include "dect2/tv/demo_ts.h"
+#include "../dsp/pulse_stream.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -158,35 +159,26 @@ void SignalState::ensure(int64_t upTo) {
 }
 
 void SignalState::generate(cf32* out, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        const int64_t i0 = (int64_t)std::floor(tau_);
-        ensure(i0 + kHalf + 1);
-        const int64_t first = i0 - kHalf + 1;
-        // the filter: the pulse at the fractional phase, over the samples around the position
-        float ar = 0.f, ai = 0.f;
-        const int p = (int)std::lround((tau_ - (double)i0) * phases_);
-        const float* w = &table_[(size_t)(p >= phases_ ? phases_ - 1 : p) * (size_t)taps_];
-        const int64_t off = first - base_;
-        for (int k = 0; k < taps_; k++) {
-            const int64_t j = off + k;
-            if (j < 0) continue;                    // before the start of the stream
-            ar += w[k] * re_[(size_t)j];
-            ai += w[k] * im_[(size_t)j];
-        }
-        cf32 v(ar, ai);
-        if (!hist_.empty()) {
-            hist_[histPos_ & (kHist - 1)] = v;
-            cf32 acc(0, 0);
-            for (const Path& pa : paths_) acc += (float)pa.gain * hist_[(histPos_ - (size_t)pa.delay) & (kHist - 1)];
-            histPos_++;
-            v = acc;
-        }
-        // the carrier offset
-        v *= cur_;
-        cur_ *= rot_;
-        if ((++produced_ & 4095) == 0) cur_ /= std::abs(cur_);
-        out[i] = v;
-        tau_ += step_;
+    for (size_t done = 0; done < n;) {
+        const size_t len = std::min(dsp::kPulseRun, n - done);
+        cf32* const o = out + done;
+        ensure(ifloor(tau_ + step_ * (double)len) + kHalf + 2);
+        dsp::pulseRun(re_, im_, base_, table_, phases_, kHalf, tau_, step_, o, len);
+        if (!hist_.empty())
+            for (size_t i = 0; i < len; i++) {
+                hist_[histPos_ & (kHist - 1)] = o[i];
+                cf32 acc(0, 0);
+                for (const Path& pa : paths_) acc += (float)pa.gain * hist_[(histPos_ - (size_t)pa.delay) & (kHist - 1)];
+                histPos_++;
+                o[i] = acc;
+            }
+        if (dph_ != 0)   // carrier offset
+            for (size_t i = 0; i < len; i++) {
+                o[i] *= cur_;
+                cur_ *= rot_;
+                if ((++produced_ & 4095) == 0) cur_ /= std::abs(cur_);
+            }
+        done += len;
     }
     // the noise, in chunks so that the pool is not walked in step with the signal
     if (noiseSigma_ > 0) {
@@ -196,7 +188,7 @@ void SignalState::generate(cf32* out, size_t n) {
             const uint32_t r = xorshift(rnd_);
             const size_t start = r & (kPool - 1);
             const float sgn = (r >> 31) ? -1.f : 1.f;
-            for (size_t k = 0; k < len; k++) out[i + k] += noiseSigma_ * sgn * pool_[(start + k) & (kPool - 1)];
+            dsp::addNoise(out + i, len, pool_, start, noiseSigma_ * sgn);
             i += len;
         }
     }
