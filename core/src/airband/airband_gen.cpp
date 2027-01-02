@@ -98,7 +98,20 @@ void AirbandGenerator::generate(cf32* out, size_t n) {
     const double rate = m.cfg.rate;
     for (size_t k = 0; k < m.ch.size(); k++) {
         GenChan& g = m.ch[k];
+        std::complex<double> turn = std::polar(1.0, g.ph);
+        const std::complex<double> step = std::polar(1.0, g.step);
+        // pieces of at most 1 ms: between edges the key is the same all through, with the ramps' 2 ms either side (looked at every millisecond or less)
+        const size_t piece = std::max<size_t>(1, (size_t)(rate * 1e-3));
+        bool steady = false;
+        double level = 0;
         for (size_t i = 0; i < n; i++) {
+            if (i % piece == 0 && !g.c.continuous) {
+                const double ta = (double)(m.n + (int64_t)i) / rate - kRamp, tb = (double)(m.n + (int64_t)std::min(n, i + piece)) / rate + kRamp;
+                const bool on = keyed((int)k, ta);
+                steady = true;
+                for (int s = 1; s <= 8 && steady; s++) steady = keyed((int)k, ta + (tb - ta) * s / 8) == on;
+                level = on ? 1 : 0;
+            }
             const double t = (double)(m.n + (int64_t)i) / rate;
             // the audio at 16 kHz, linearly interpolated
             const double at = t * kAudRate;
@@ -112,6 +125,7 @@ void AirbandGenerator::generate(cf32* out, size_t n) {
             // keying with 2 ms ramps
             double env;
             if (g.c.continuous) env = 1;
+            else if (steady) env = level;
             else {
                 const bool on = keyed((int)k, t), onA = keyed((int)k, t - kRamp), onB = keyed((int)k, t + kRamp);
                 env = on && onA ? 1.0 : 0.0;
@@ -121,13 +135,16 @@ void AirbandGenerator::generate(cf32* out, size_t n) {
                     env = d / 21.0;
                 }
             }
-            if (env <= 0) { g.ph = std::remainder(g.ph + g.step, 2 * kPi); continue; }
+            const std::complex<double> w = turn;
+            turn = std::complex<double>(turn.real() * step.real() - turn.imag() * step.imag(), turn.real() * step.imag() + turn.imag() * step.real());
+            if ((i & 1023) == 1023) turn /= std::abs(turn);
+            if (env <= 0) continue;
             double e = 1 + g.c.mod * a;
             if (e < 0) e = 0;   // overmodulation: the transmitter clips the envelope at zero
             const double v = g.amp * env * e;
-            out[i] += cf32((float)(v * std::cos(g.ph)), (float)(v * std::sin(g.ph)));
-            g.ph = std::remainder(g.ph + g.step, 2 * kPi);
+            out[i] += cf32((float)(v * w.real()), (float)(v * w.imag()));
         }
+        g.ph = std::remainder(g.ph + g.step * (double)n, 2 * kPi);
     }
     m.n += (int64_t)n;
     if (m.sigma > 0) m.noise.add(out, n, m.sigma);

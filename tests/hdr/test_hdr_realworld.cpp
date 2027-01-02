@@ -60,10 +60,18 @@ static std::vector<cf32> band(const std::vector<cf32>& x, double lo, double hi) 
         h[(size_t)(k + H)] = (float)(sinc * w) * std::polar(1.f, (float)(2 * M_PI * f0 * k));
     }
     std::vector<cf32> y(x.size());
-    for (size_t n = (size_t)H; n + (size_t)H < x.size(); n++) {
-        cf32 a = 0;
-        for (int k = -H; k <= H; k++) a += h[(size_t)(k + H)] * x[n - (size_t)k];
-        y[n] = a;
+    // a block of outputs for one tap after the other: four plain sums the compiler runs in vectors
+    constexpr size_t B = 512;
+    const float* px = reinterpret_cast<const float*>(x.data());
+    for (size_t n0 = (size_t)H; n0 + (size_t)H < x.size(); n0 += B) {
+        const size_t m = std::min(B, x.size() - (size_t)H - n0);
+        float a[2 * B] = {}, b[2 * B] = {};   // the sums with the taps' real and imaginary parts
+        for (int k = -H; k <= H; k++) {
+            const float *p = px + 2 * (n0 - (size_t)k), hr = h[(size_t)(k + H)].real(), hi = h[(size_t)(k + H)].imag();
+            for (size_t i = 0; i < 2 * m; i++) a[i] += hr * p[i];
+            for (size_t i = 0; i < 2 * m; i++) b[i] += hi * p[i];
+        }
+        for (size_t i = 0; i < m; i++) y[n0 + i] = cf32(a[2 * i] - b[2 * i + 1], a[2 * i + 1] + b[2 * i]);
     }
     return y;
 }

@@ -151,8 +151,9 @@ struct MeteorGenerator::Impl {
             float re = 0, im = 0;
             for (int64_t k = k0 - kSpan; k <= k0 + kSpan + 1; k++) {
                 if (k < 0 || k < symN - 64) continue;
-                re += I[(size_t)(k & 63)] * h(t - (double)k);
-                im += Q[(size_t)(k & 63)] * h(t - (double)k - (oqpsk ? 0.5 : 0.0));
+                const float hi = h(t - (double)k), hq = oqpsk ? h(t - (double)k - 0.5) : hi;
+                re += I[(size_t)(k & 63)] * hi;
+                im += Q[(size_t)(k & 63)] * hq;
             }
             std::complex<double> s((double)re * scale, (double)im * scale);
             s *= rot;

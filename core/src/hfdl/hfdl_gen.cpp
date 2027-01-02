@@ -34,6 +34,16 @@ float pulseAt(double t) {          // t in symbols
 cf32 cubic(const std::vector<cf32>& x, double pos) {
     const int i = (int)std::floor(pos);
     const float f = (float)(pos - i);
+    if (i >= 1 && i + 2 < (int)x.size()) {   // inside: the four samples as they are, real and imaginary part apart
+        const float* p = reinterpret_cast<const float*>(x.data() + (i - 1));
+        float r[2];
+        for (int q = 0; q < 2; q++) {
+            const float a = p[q], b = p[2 + q], c = p[4 + q], d = p[6 + q];
+            const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2.f * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
+            r[q] = ((c3 * f + c2) * f + c1) * f + b;
+        }
+        return cf32(r[0], r[1]);
+    }
     auto at = [&](int k) { return k >= 0 && k < (int)x.size() ? x[(size_t)k] : cf32(0, 0); };
     const cf32 a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
     const cf32 c0 = b, c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2.f * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
