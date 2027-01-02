@@ -266,7 +266,7 @@ static void toolbarGain(App& a, bool vertical, bool running, bool& retune) {
         // a range not known yet (max not above min) leaves the slider open rather than capping it at 1 dB
         ImGui::SliderFloat("##gain", &gdb, (float)curDev.gainMinDb, (float)(curDev.gainMaxDb > curDev.gainMinDb ? curDev.gainMaxDb : 200.0), "%.0f dB");
         a.tune.gainDb = std::round(gdb);
-        if (!curDev.gainNote.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", curDev.gainNote.c_str());
+        if (!curDev.gainNote.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr(curDev.gainNote.c_str()));
         if (a.tune.gainDb != gWas && ImGui::IsItemEdited()) {   // live, while the slider moves: the tuning thread takes the newest value
             retune = true; a.agcOn = false;
             if (dect2::ag::overallTakesOver(dect2::ag::radioProfileFor(curDev), a.tune)) saveRadioSettings(a);   // #614

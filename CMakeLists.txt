@@ -332,7 +332,7 @@ target_sources(dect2core PRIVATE core/src/tv/avsplus_dec.cpp)
 target_sources(dect2core PRIVATE core/src/tv/ip_out.cpp)   # IP output of DVB-H MPE and DVB-C2 GSE: pcap file and UDP forward
 target_sources(dect2core PRIVATE core/src/sweep/survey.cpp core/src/sweep/panorama.cpp core/src/fastscan/floor.cpp core/src/fastscan/hits.cpp core/src/fastscan/plan.cpp core/src/fastscan/radio_caps.cpp core/src/fastscan/record.cpp core/src/fastscan/scanner.cpp core/src/fastscan/profile.cpp core/src/fastscan/qualify.cpp core/src/fastscan/fwsweep.cpp core/src/fastscan/hunt.cpp)
 target_sources(dect2core PRIVATE core/src/source/usb_fd.cpp core/src/source/usb_fd_io.cpp core/src/source/audio_push.cpp)   # radios opened by the platform and handed over as USB descriptors (Android): rtl_fd_shim.h
-target_sources(dect2core PRIVATE core/src/source/mirics_regs.cpp core/src/source/mirics_usb.cpp core/src/source/elad_usb.cpp)   # ELAD FDM-DUO own USB driver (#251); SDRplay RSP1 / Mirics MSi2500 + MSi001: OnAir's own libusb driver (#503)
+target_sources(dect2core PRIVATE core/src/source/mirics_regs.cpp core/src/source/mirics_usb.cpp core/src/source/elad_usb.cpp core/src/source/source_funcube.cpp)   # FUNcube Dongle (sound card + USB HID); ELAD FDM-DUO own USB driver (#251); SDRplay RSP1 / Mirics MSi2500 + MSi001: OnAir's own libusb driver (#503)
 # the built-in band plans: data/bandplans/builtin.json compiled in as text (bandplan.cpp parses it); a changed file configures again
 file(READ ${ONAIR_ROOT}/data/bandplans/builtin.json _bp_txt)
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/bandplans_data.inc CONTENT "static const char kBuiltinBandPlans[] = R\"OnAirBP(${_bp_txt})OnAirBP\";\n" @ONLY)
@@ -2737,6 +2737,9 @@ if(DECT2_BUILD_TESTS)
   target_include_directories(test_elad PRIVATE ${LIBUSB_INCLUDE_DIRS})   # a pretend libusb (not on Windows)
   target_link_libraries(test_elad PRIVATE dect2core)
   add_test(NAME elad COMMAND test_elad)
+  # the FUNcube Dongle's HID protocol: the command allowlist, reports, frequency and gain encoding, no radio
+  add_executable(test_funcube tests/source/test_funcube.cpp)
+  add_test(NAME funcube COMMAND test_funcube)
 
   add_executable(test_rx_fault tests/engine/test_rx_fault.cpp)   # 5.2: a receiver that throws is reset, the engine keeps running (Engine::feedReceiver)
   target_link_libraries(test_rx_fault PRIVATE dect2core)

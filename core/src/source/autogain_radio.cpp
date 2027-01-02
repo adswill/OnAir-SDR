@@ -361,6 +361,11 @@ static RadioProfile radioProfileForBase(const DeviceInfo& d) {
     if (b == "rx888") return withRange(pick("rx888"));
     if (b == "spyserver") return withRange(pick("spyserver"));
     if (b == "kiwisdr") return withRange(pick("kiwisdr"));
+    if (b == "funcube") {   // one overall gain (the IF gain); the samples are a 16-bit sound card's
+        RadioProfile r = genericProfile(d.name, d.gainMinDb, d.gainMaxDb, 1);
+        r.adcBits = 16;
+        return r;
+    }
     RadioProfile r = genericProfile(d.name, d.gainMinDb, d.gainMaxDb, 1);
     r.remote = d.isNetwork();
     if (r.remote) r.settleSec = 0.7;
