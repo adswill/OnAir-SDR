@@ -2,7 +2,7 @@
 
 Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/mode_table.cpp` by `tools/gen_modes_list.py`; don't edit by hand. The quick gate fails when this file is out of date.
 
-**416 modes.**
+**418 modes.**
 
 ## TV (22)
 
@@ -89,7 +89,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **PilotAware P3i** - PilotAware P3i aircraft on 869.525 MHz
 - **DJI drones** - DJI drones: OcuSync / Lightbridge-like signals by shape, and DroneID packets decoded
 
-## Maritime (7)
+## Maritime (8)
 
 - **AIS** - AIS: ship positions and identities
 - **VDES** - VDES: ASM frames decoded, VDE-TER bursts logged and classified
@@ -98,6 +98,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Weather fax** - Weather fax: HF radiofax charts for ships
 - **Marine VHF** - Marine VHF: channel picker, scan, 16 watch, whole-span activity list, recording; regional plans (ITU, Europe, Baltic, USA, Canada)
 - **ATIS (inland waterways)** - ATIS: identity of the ship that just stopped talking (country, call sign, name), message list, stations heard, narrow FM audio of the channel
+- **NAVDAT (maritime broadcast)** - NAVDAT: messages and files to ships by digital radio, 500 kHz and shortwave
 
 ## Navigation (6)
 
@@ -423,7 +424,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Ham FM repeaters** - Ham FM repeaters: 2 m and 70 cm outputs with offsets, the tone heard on each, call log and recording (receive only)
 - **HF packet 300 Bd** - HF packet 300 Bd: AX.25 frames, full decode
 
-## HF Data (16)
+## HF Data (17)
 
 - **PACTOR-II** - PACTOR-II: HF D-PSK carriers, symbols and frame structure (physical layer, PACTOR-II text unvalidated)
 - **PACTOR-III** - PACTOR-III: HF multi-carrier D-PSK, carrier set and frame structure (physical layer only; no text)
@@ -441,6 +442,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Robust Packet (RPR, needs a user test)** - Robust Packet: HF AX.25 packet, 8 OFDM carriers, speed level and bursts (physical layer only, needs a recording)
 - **HF ALE** - HF ALE: who calls whom, soundings and AMD messages
 - **PACTOR-I (experimental)** - PACTOR-I: HF ARQ and FEC packets of both stations, monitor only (experimental)
+- **Wideband HF data (110D)** - Wideband HF data: 3 to 48 kHz wide shortwave modem signals, up to 240 kbit/s
 
 ## HF Telegraph & FSK (17)
 

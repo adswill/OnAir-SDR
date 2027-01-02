@@ -540,6 +540,8 @@
         <item>未知信號讀取器</item>
         <item>ATCS（美國列車控制）</item>
         <item>PTC（主動式列車控制）</item>
+        <item>NAVDAT（海事廣播）</item>
+        <item>寬頻短波資料（110D）</item>
     </string-array>
     <string-array name="mode_blurbs">
         <item>DVB-T2 / DVB-T，自動檢測</item>
@@ -1042,6 +1044,8 @@
         <item>對準任意信號：它會說明這是什麼信號，並顯示其比特、文字和幀。加密或未知的內容保持為比特</item>
         <item>美國和加拿大鐵路 900 MHz 列車控制，僅接收：軌旁號誌設備的狀態指示和調度員的控制指令解碼為封包，含位址、類型和原始位元組，同時接收所擷取頻寬內的每個頻道，並列出聽到的軌旁設備。目前只用我們自己的測試訊號檢查過，尚未用真實錄音檢查</item>
         <item>美國主動式列車控制（PTC）無線電（220 MHz），僅接收：同時接收所擷取頻寬內所有頻道上軌旁設備、基地台和機車的突發，含軌旁狀態訊息、其編號和號誌位元組、無線電識別碼以及原始位元組。認證碼只顯示，不驗證。目前只用我們自己的測試訊號檢查過，尚未用真實錄音檢查</item>
+        <item>NAVDAT 海事廣播（ITU-R M.2010 和 M.2058），僅接收：NAVTEX 的數位後繼系統，使用 500 kHz 和短波，頻寬 1、3、5 或 10 kHz。自動識別模式、頻寬、調變和碼率；由封包拼合文字和檔案，也可跨多次廣播拼合。目前僅用我們自己的測試訊號檢驗，尚未用真實錄音檢驗</item>
+        <item>寬頻短波資料數據機（MIL-STD-188-110D 附錄 D），僅接收：自動發現 3 至 48 kHz 所有頻寬的傳輸，從前導碼讀取波形和交錯器，並列出每則訊息及其位元組，75 bit/s 至 240 kbit/s。位元組按傳送原樣顯示，不做任何解密。目前僅用我們自己的測試訊號檢驗，尚未用真實錄音檢驗</item>
     </string-array>
     <string-array name="mode_subs">
         <item>T2 與 T，自動識別</item>
@@ -1544,6 +1548,8 @@
         <item>識別並讀取任意信號</item>
         <item>4800 bit/s FSK，896 - 937 MHz</item>
         <item>DQPSK，217.6 - 222 MHz</item>
+        <item>海事 OFDM 廣播，1 - 10 kHz</item>
+        <item>MIL-STD-188-110D 附錄 D，3 - 48 kHz</item>
     </string-array>
     <string-array name="mode_keys">
         <item>T2 與 T，自動識別</item>
@@ -2046,5 +2052,7 @@
         <item>unknown signal reader identify analyze analyzer what is this fsk psk ook bits demodulate 識別並讀取任意信號</item>
         <item>atcs advanced train control system aar spec 200 railroad railway train usa canada bnsf union pacific csx norfolk southern wayside dispatcher codeline indication control 896 935 936 900 mhz 4800 bit/s FSK，896 - 937 MHz</item>
         <item>ptc positive train control itcm interoperable wayside status 220 mhz railroad railway train usa amtrak bnsf union pacific csx norfolk southern locomotive base DQPSK，217.6 - 222 MHz</item>
+        <item>navdat maritime ship coast station digital navtex successor ofdm 500 khz m.2010 m.2058 safety gmdss file 海事 OFDM 廣播，1 - 10 kHz</item>
+        <item>wideband hf data wbhf mil-std-188-110d 110d appendix d 3 khz 48 khz modem military qam walsh utility MIL-STD-188-110D 附錄 D，3 - 48 kHz</item>
     </string-array>
 </resources>

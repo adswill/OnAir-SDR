@@ -2,7 +2,7 @@
 
 <h1 align="center">OnAir SDR</h1>
 
-<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->416<!-- /modecount --> modes with one software-defined radio.</b><br>
+<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->418<!-- /modecount --> modes with one software-defined radio.</b><br>
 Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center">
@@ -37,7 +37,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy and many others) into a receiver for most of what is on the air. Plug in an antenna, pick a mode, and watch the spectrum, the sync, the error correction and the decoded data.
 
-- <!-- modecount -->416<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
+- <!-- modecount -->418<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
 - It transmits too: with a transmit-capable radio it sends your own text, voice, pictures, video and data in about 100 modes. You need a licence or permission to transmit; see [Transmit](docs/TRANSMIT.md).
@@ -81,7 +81,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 ## Modes
 
 <!-- MODES:START -->
-416 modes in 36 groups. Open a group to see every mode in it.
+418 modes in 36 groups. Open a group to see every mode in it.
 
 <details><summary><b>TV</b> (22 modes)</summary>
 
@@ -180,7 +180,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>Maritime</b> (7 modes)</summary>
+<details><summary><b>Maritime</b> (8 modes)</summary>
 
 - **AIS** - AIS: ship positions and identities
 - **VDES** - VDES: ASM frames decoded, VDE-TER bursts logged and classified
@@ -189,6 +189,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **Weather fax** - Weather fax: HF radiofax charts for ships
 - **Marine VHF** - Marine VHF: channel picker, scan, 16 watch, whole-span activity list, recording; regional plans (ITU, Europe
 - **ATIS (inland waterways)** - ATIS: identity of the ship that just stopped talking (country, call sign, name), message list
+- **NAVDAT (maritime broadcast)** - NAVDAT: messages and files to ships by digital radio, 500 kHz and shortwave
 
 </details>
 
@@ -556,7 +557,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>HF Data</b> (16 modes)</summary>
+<details><summary><b>HF Data</b> (17 modes)</summary>
 
 - **PACTOR-II** - PACTOR-II: HF D-PSK carriers, symbols and frame structure (physical layer, PACTOR-II text unvalidated)
 - **PACTOR-III** - PACTOR-III: HF multi-carrier D-PSK, carrier set and frame structure (physical layer only; no text)
@@ -574,6 +575,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **Robust Packet (RPR, needs a user test)** - Robust Packet: HF AX.25 packet, 8 OFDM carriers, speed level and bursts (physical layer only
 - **HF ALE** - HF ALE: who calls whom, soundings and AMD messages
 - **PACTOR-I (experimental)** - PACTOR-I: HF ARQ and FEC packets of both stations, monitor only (experimental)
+- **Wideband HF data (110D)** - Wideband HF data: 3 to 48 kHz wide shortwave modem signals, up to 240 kbit/s
 
 </details>
 

@@ -453,7 +453,9 @@
     "HDZero (digital FPV)": "HDZero（数字 FPV）",
     "Unknown signal reader": "未知信号读取器",
     "ATCS (US train control)": "ATCS（美国列车控制）",
-    "PTC (positive train control)": "PTC（主动式列车控制）"
+    "PTC (positive train control)": "PTC（主动式列车控制）",
+    "NAVDAT (maritime broadcast)": "NAVDAT（海事广播）",
+    "Wideband HF data (110D)": "宽带短波数据（110D）"
   },
   "mode_blurbs": {
     "DVB-T2 / DVB-T, detected automatically": "DVB-T2 / DVB-T，自动检测",
@@ -872,7 +874,9 @@
     "Point it at any signal: it says what the signal is and shows its bits, text and frames. Encrypted or unknown contents stay as bits": "对准任意信号：它会说明这是什么信号，并显示其比特、文字和帧。加密或未知的内容保持为比特",
     "Time and frequency stations: DCF77 (77.5 kHz), ALS162 (162 kHz), MSF and WWVB (60 kHz), JJY (40 / 60 kHz), WWV / WWVH (2.5 - 20 MHz): the time, date, summer time and leap second flags, the seconds tick, and how far the computer clock is off after the path delay": "时间和频率站：DCF77 (77.5 kHz)、ALS162 (162 kHz)、MSF 和 WWVB (60 kHz)、JJY (40 / 60 kHz)、WWV / WWVH (2.5 - 20 MHz)：时间、日期、夏令时和闰秒标志、秒数以及路径延迟后计算机时钟关闭的距离",
     "US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet": "美国主动式列车控制（PTC）无线电（220 MHz），仅接收：同时接收所采集带宽内所有信道上轨旁设备、基站和机车的突发，含轨旁状态消息、其编号和信号字节、无线电标识以及原始字节。认证码只显示，不验证。目前只用我们自己的测试信号检查过，尚未用真实录音检查",
-    "US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment\\'s indications and the dispatcher\\'s controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet": "美国和加拿大铁路 900 MHz 列车控制，仅接收：轨旁信号设备的状态指示和调度员的控制指令解码为数据包，含地址、类型和原始字节，同时接收所采集带宽内的每个信道，并列出听到的轨旁设备。目前只用我们自己的测试信号检查过，尚未用真实录音检查"
+    "US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment\\'s indications and the dispatcher\\'s controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet": "美国和加拿大铁路 900 MHz 列车控制，仅接收：轨旁信号设备的状态指示和调度员的控制指令解码为数据包，含地址、类型和原始字节，同时接收所采集带宽内的每个信道，并列出听到的轨旁设备。目前只用我们自己的测试信号检查过，尚未用真实录音检查",
+    "NAVDAT maritime broadcast (ITU-R M.2010 and M.2058), receive only: the digital successor of NAVTEX on 500 kHz and shortwave, 1, 3, 5 or 10 kHz wide. Mode, width, modulation and code rate are found by themselves; texts and files are put together from their packets, also over several broadcasts. Checked with our own test signals only, not with a real recording yet": "NAVDAT 海事广播（ITU-R M.2010 和 M.2058），仅接收：NAVTEX 的数字后继系统，使用 500 kHz 和短波，带宽 1、3、5 或 10 kHz。自动识别模式、带宽、调制和码率；由数据包拼合文本和文件，也可跨多次广播拼合。目前仅用我们自己的测试信号检验，尚未用真实录音检验",
+    "Wideband HF data modem (MIL-STD-188-110D Appendix D), receive only: finds transmissions in all bandwidths from 3 to 48 kHz by itself, reads waveform and interleaver from the preamble and lists every message with its bytes, 75 bit/s to 240 kbit/s. The bytes are shown as sent, nothing is decrypted. Checked with our own test signals only, not with a real recording yet": "宽带短波数据调制解调器（MIL-STD-188-110D 附录 D），仅接收：自动发现 3 至 48 kHz 所有带宽的传输，从前导码读取波形和交织器，并列出每条消息及其字节，75 bit/s 至 240 kbit/s。字节按发送原样显示，不做任何解密。目前仅用我们自己的测试信号检验，尚未用真实录音检验"
   },
   "mode_subs": {
     "T2 and T, automatic": "T2 和 T，自动",
@@ -1257,6 +1261,8 @@
     "Digital FPV video, 5.8 GHz": "数字 FPV 视频，5.8 GHz",
     "Identify and read any signal": "识别并读取任意信号",
     "4800 bit/s FSK, 896 - 937 MHz": "4800 bit/s FSK，896 - 937 MHz",
-    "DQPSK, 217.6 - 222 MHz": "DQPSK，217.6 - 222 MHz"
+    "DQPSK, 217.6 - 222 MHz": "DQPSK，217.6 - 222 MHz",
+    "Maritime OFDM broadcast, 1 - 10 kHz": "海事 OFDM 广播，1 - 10 kHz",
+    "MIL-STD-188-110D App. D, 3 - 48 kHz": "MIL-STD-188-110D 附录 D，3 - 48 kHz"
   }
 }

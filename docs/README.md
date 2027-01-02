@@ -85,7 +85,9 @@ The table below is the list of topic pages.
 | [nrf24.md](nrf24.md) | nRF24L01 | Enhanced ShockBurst frames on one 2.4 GHz channel, 250 kbit/s / 1 / 2 Mbit/s, address sniffer (needs a 2.4 GHz SDR; needs a user test). |
 | [INMARSAT.md](INMARSAT.md) | Inmarsat (all carriers) | Every Aero P and Inmarsat-C carrier of one wide capture at once; C voice not decoded (needs a user test). |
 | [ebicab.md](ebicab.md) | EBICab / Eurobalise | Balise up-link telegrams per SUBSET-036 (needs a user test); EBICab formats not public. |
+| [navdat.md](navdat.md) | NAVDAT | Maritime broadcast on 500 kHz and shortwave (checked with our own test signals only). |
 | [rail.md](rail.md) | ATCS, PTC | US train control on 900 and 220 MHz: wayside indications, controls and status messages (checked with our own test signals only). |
+| [wbhf.md](wbhf.md) | Wideband HF data | MIL-STD-188-110D Appendix D, 3 to 48 kHz (checked with our own test signals only). |
 | [rpr.md](rpr.md) | Robust Packet (RPR) | HF OFDM packet: carriers, bursts and speed level (physical layer only; the coding is not public; needs a recording). |
 | [cats.md](cats.md) | CATS | Balloon packet radio, 9600 baud 2-FSK: callsign, time, position, altitude, comment (clean packets only; simulated signals). |
 | [crossfire.md](crossfire.md) | TBS Crossfire | 868 / 915 MHz RC link identified from its 150 Hz hop pattern: band, packet rate, hop channels, level (identification only; simulated signals). |
