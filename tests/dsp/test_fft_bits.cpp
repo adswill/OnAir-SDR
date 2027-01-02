@@ -239,6 +239,7 @@ int main() {
     }
     // the filter memory: the sum with the taps, the oldest value first, as a ring read with a remainder a tap gives it
     for (size_t n : {1, 7, 8, 31, 36, 129}) {
+        char what[64];
         dsp::TapLine line; dsp::TapLineC linec;
         line.assign(n); linec.assign(n);
         std::vector<float> taps(n), ring(n, 0.f);
