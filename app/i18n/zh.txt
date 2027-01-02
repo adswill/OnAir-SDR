@@ -7045,7 +7045,6 @@ No speech heard in the last 10 s.	最近 10 s 未听到语音。
 No spots yet.	尚无通联报告点。
 No standard's own mask is built in for this mode: the generic shoulder above is a guide, not a compliance test.	此模式未内置其标准自身的模板：上面的通用肩部指标仅供参考，不是合规测试。
 No start-up application in the carousel yet.	轮播中尚无启动应用。
-No station list ships with the program. Give your own schedule file (EiBi or HFCC style). The language comes from your installed speech model.	程序不附带台站列表。请提供您自己的时间表文件（EiBi 或 HFCC 格式）。语言取决于您安装的语音模型。
 No station on this frequency in the list.	列表中此频率无台站。
 No sun outage in the next 200 days for this dish.	未来 200 天内此天线锅无日凌中断。
 No thanks	不用了
