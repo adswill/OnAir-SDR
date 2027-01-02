@@ -394,27 +394,49 @@ struct Receiver::Impl {
         return true;
     }
 
+    // The discriminator and the powers a block at a time (the compiler works on several samples side by side), then the running sums
     void push(Chan& c, const cf32* z, size_t n) {
         const float toHz = (float)(c.r2 / (2 * kPi));
-        for (size_t i = 0; i < n; i++) {
-            cf32 v = z[i];
-            float p = v.real() * v.real() + v.imag() * v.imag();
-            if (!std::isfinite(p)) { v = cf32(0, 0); p = 0; }
-            const cf32 a = c.prev;
-            c.prev = v;
-            const float d = toHz * fastAtan2(v.imag() * a.real() - v.real() * a.imag(), v.real() * a.real() + v.imag() * a.imag());
-            c.fr.push_back(d); c.pw.push_back(p);
-            c.maSum += d;
-            const int64_t idx = c.end() - 1;
-            if (idx - c.W >= c.base) c.maSum -= c.at(c.fr, idx - c.W);
-            if ((idx & 4095) == 0 && idx - c.W + 1 >= c.base) {   // against rounding drift
-                double s = 0;
-                for (int64_t j = idx - c.W + 1; j <= idx; j++) s += c.at(c.fr, j);
-                c.maSum = s;
+        const size_t at0 = c.fr.size();
+        c.fr.resize(at0 + n); c.pw.resize(at0 + n); c.mf.resize(at0 + n);
+        float* fr = c.fr.data(); float* pw = c.pw.data(); float* mf = c.mf.data();
+        constexpr size_t kPush = 256;
+        float re[kPush + 1], im[kPush + 1];
+        for (size_t i0 = 0; i0 < n; i0 += kPush) {
+            const size_t m = std::min(kPush, n - i0);
+            re[0] = c.prev.real(); im[0] = c.prev.imag();
+            float* p = pw + at0 + i0;
+            for (size_t i = 0; i < m; i++) {
+                float a = z[i0 + i].real(), b = z[i0 + i].imag();
+                float q = a * a + b * b;
+                if (!std::isfinite(q)) { a = 0; b = 0; q = 0; }
+                re[i + 1] = a; im[i + 1] = b; p[i] = q;
             }
-            c.mf.push_back((float)(c.maSum / c.W));
-            c.blk += p;
-            if (++c.blkN == kNoiseBlock) {
+            c.prev = cf32(re[m], im[m]);
+            float* d = fr + at0 + i0;
+            for (size_t i = 0; i < m; i++)
+                d[i] = toHz * fastAtan2(im[i + 1] * re[i] - re[i + 1] * im[i], re[i + 1] * re[i] + im[i + 1] * im[i]);
+        }
+        const size_t W = (size_t)c.W;
+        double sum = c.maSum;
+        for (size_t i = at0; i < at0 + n; i++) {
+            const int64_t idx = c.base + (int64_t)i;
+            sum += fr[i];
+            if (i >= W) sum -= fr[i - W];
+            if ((idx & 4095) == 0 && i + 1 >= W) {   // against rounding drift
+                double s = 0;
+                for (size_t j = i + 1 - W; j <= i; j++) s += fr[j];
+                sum = s;
+            }
+            mf[i] = (float)(sum / c.W);
+        }
+        c.maSum = sum;
+        for (size_t i = at0; i < at0 + n;) {
+            const size_t m = std::min(at0 + n - i, (size_t)(kNoiseBlock - c.blkN));
+            double blk = c.blk;
+            for (size_t j = i; j < i + m; j++) blk += pw[j];
+            c.blk = blk; c.blkN += m; i += m;
+            if (c.blkN == kNoiseBlock) {
                 c.blocks[c.blkPos] = c.blk / (double)kNoiseBlock;
                 c.blkPos = (c.blkPos + 1) % kNoiseBlocks;
                 c.nBlocks = std::min(kNoiseBlocks, c.nBlocks + 1);

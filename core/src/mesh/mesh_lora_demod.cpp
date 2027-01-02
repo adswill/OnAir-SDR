@@ -57,17 +57,25 @@ float binPowers(const float* re, const float* im, float* pw, int N) {
 }
 // replaces the spectrum in hist by pw * inv, keeps sum up to date; returns the largest sum of two neighbouring bins (cyclic)
 float searchStep(const float* pw, float inv, float* hist, float* sum, int N) {
-    for (int k = 0; k < N; k += 4) {
-        const Vec4f v = load4(pw + k) * inv;
+    // eight at a time (two sets that do not wait for each other)
+    for (int k = 0; k < N; k += 8) {
+        const Vec4f v = load4(pw + k) * inv, w = load4(pw + k + 4) * inv;
         store4(sum + k, load4(sum + k) + (v - load4(hist + k)));
-        store4(hist + k, v);
+        store4(sum + k + 4, load4(sum + k + 4) + (w - load4(hist + k + 4)));
+        store4(hist + k, v); store4(hist + k + 4, w);
     }
-    Vec4f most = {};
+    Vec4f most = {}, most2 = {};
     int k = 0;
+    for (; k + 9 <= N; k += 8) {
+        const Vec4f q = load4(sum + k) + load4(sum + k + 1), r = load4(sum + k + 4) + load4(sum + k + 5);
+        most = q > most ? q : most;
+        most2 = r > most2 ? r : most2;
+    }
     for (; k + 5 <= N; k += 4) {
         const Vec4f q = load4(sum + k) + load4(sum + k + 1);
         most = q > most ? q : most;
     }
+    most = most2 > most ? most2 : most;
     float mq = std::max(std::max(most[0], most[1]), std::max(most[2], most[3]));
     for (; k < N; k++) mq = std::max(mq, sum[k] + sum[(k + 1) & (N - 1)]);
     return mq;
@@ -78,11 +86,12 @@ float searchStep(const float* pw, float inv, float* hist, float* sum, int N) {
 
 void ChanBuf::trim(int64_t keepFrom) {
     if (keepFrom <= base_) return;
-    const int64_t drop = std::min<int64_t>(keepFrom - base_, (int64_t)x_.size());
-    // move rarely: only when the dead part is large
-    if (drop < (int64_t)(1 << 15) && drop * 4 < (int64_t)x_.size()) return;
-    x_.erase(x_.begin(), x_.begin() + drop);
+    const int64_t n = end() - base_, drop = std::min<int64_t>(keepFrom - base_, n);
+    // forget only when the dead part is large, and move the rest to the front only when that is no more than what was forgotten
+    if (drop < (int64_t)(1 << 15) && drop * 4 < n) return;
+    head_ += (size_t)drop;
     base_ += drop;
+    if (head_ >= x_.size() - head_) { x_.erase(x_.begin(), x_.begin() + (std::ptrdiff_t)head_); head_ = 0; }
 }
 
 namespace {
@@ -216,16 +225,16 @@ const float* cubicTable() {
 void ChipStream::extend(const ChanBuf& b) {
     // chip m needs samples floor(m rho) - 1 .. floor(m rho) + 2
     int64_t m = end();
-    if (re_.empty()) { const int64_t first = (int64_t)std::ceil(((double)b.begin() + 2) / rho_); if (first > m) { base_ = first; m = first; } }
+    if (end() == base_) { const int64_t first = (int64_t)std::ceil(((double)b.begin() + 2) / rho_); if (first > m) { base_ = first; m = first; } }
     else if ((double)m * rho_ - 2 < (double)b.begin()) {            // the buffer dropped what the next chip needs: restart there
-        re_.clear(); im_.clear();
+        re_.clear(); im_.clear(); head_ = 0;
         m = base_ = (int64_t)std::ceil(((double)b.begin() + 2) / rho_);
     }
     const double lastPos = (double)b.end() - 4;
     if ((double)m * rho_ > lastPos) return;
     const int64_t mEnd = (int64_t)std::floor(lastPos / rho_);
     if (mEnd < m) return;
-    const size_t n = (size_t)(mEnd - m + 1), r0 = re_.size();
+    const size_t n = (size_t)(mEnd - m + 1), r0 = re_.size();   // r0: behind the forgotten front as well
     re_.resize(r0 + n); im_.resize(r0 + n);
     const int64_t whole = (int64_t)rho_;
     if ((double)whole == rho_) {   // every chip sits on a sample (the shared channeliser at 4 Msps: 2 per chip): the interpolator would return it unchanged
@@ -249,11 +258,15 @@ void ChipStream::extend(const ChanBuf& b) {
 void ChipStream::trimToSample(int64_t keepSample) {
     const int64_t keepChip = (int64_t)std::floor((double)keepSample / rho_);
     if (keepChip <= base_) return;
-    const int64_t drop = std::min<int64_t>(keepChip - base_, (int64_t)re_.size());
-    if (drop < (1 << 14) && drop * 4 < (int64_t)re_.size()) return;
-    re_.erase(re_.begin(), re_.begin() + drop);
-    im_.erase(im_.begin(), im_.begin() + drop);
+    const int64_t n = end() - base_, drop = std::min<int64_t>(keepChip - base_, n);
+    if (drop < (1 << 14) && drop * 4 < n) return;
+    head_ += (size_t)drop;
     base_ += drop;
+    if (head_ >= re_.size() - head_) {
+        re_.erase(re_.begin(), re_.begin() + (std::ptrdiff_t)head_);
+        im_.erase(im_.begin(), im_.begin() + (std::ptrdiff_t)head_);
+        head_ = 0;
+    }
 }
 
 // ------------------------------------------------------------------ demodulator
@@ -344,28 +357,42 @@ struct Demod::Impl {
     // the N chips from chip index c0 of the shared stream; fuse: +1 / -1 also removes an up-chirp / down-chirp (the next spectrum() call
     // with the same direction skips its own de-chirp pass)
     int fused = 0;
+    template <bool Conj, bool Down> void dechirp(const float* __restrict sr, const float* __restrict si, float* __restrict yr, float* __restrict yi) const {
+        const float* __restrict dr = dnRe.data(); const float* __restrict di = dnIm.data();
+        for (int i = 0; i < N; i++) {
+            const float vr = sr[i], vi = Conj ? -si[i] : si[i], cr = dr[i], ci = Down ? -di[i] : di[i];
+            yr[i] = vr * cr - vi * ci; yi[i] = vr * ci + vi * cr;
+        }
+    }
     bool fetch(int64_t c0, int fuse) {
         fused = 0;
         if (c0 < cs->begin() || c0 + N > cs->end()) return false;
         const float* sr = cs->re(c0); const float* si = cs->im(c0);
+        float* yr = re.data(); float* yi = im.data();
         if (fuse) {
-            const float* dr = dnRe.data(); const float* di = dnIm.data();
-            const float sg = fuse < 0 ? -1.f : 1.f, sv = imSign;
-            for (int i = 0; i < N; i++) { const float vr = sr[i], vi = sv * si[i], cr = dr[i], ci = sg * di[i]; re[i] = vr * cr - vi * ci; im[i] = vr * ci + vi * cr; }
-        } else { std::copy(sr, sr + N, re.begin()); for (int i = 0; i < N; i++) im[(size_t)i] = imSign * si[i]; }
+            // the two signs (inverted IQ, up or down) are applied to the sum's terms, so there is no multiplication by them per chip
+            if (imSign > 0) fuse < 0 ? dechirp<false, true>(sr, si, yr, yi) : dechirp<false, false>(sr, si, yr, yi);
+            else fuse < 0 ? dechirp<true, true>(sr, si, yr, yi) : dechirp<true, false>(sr, si, yr, yi);
+        } else { std::copy(sr, sr + N, yr); for (int i = 0; i < N; i++) yi[i] = imSign * si[i]; }
         fused = fuse;
         return true;
     }
 
     // accurate: mix out cfo (bins), low-pass to the LoRa band and resample at t0 + i * step
     std::vector<float> mre, mim;
-    static float dot8(const float* h, const float* x, int K) {
-        float acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    // the filter on both parts at once: eight running sums each, as two sets of four
+    static void dot2(const float* h, const float* x, const float* y, int K, float& sx, float& sy) {
+        Vec4f a = {}, b = {}, c = {}, d = {};
         int k = 0;
-        for (; k + 8 <= K; k += 8) for (int l = 0; l < 8; l++) acc[l] += h[k + l] * x[k + l];
-        float s = ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7]));
-        for (; k < K; k++) s += h[k] * x[k];
-        return s;
+        for (; k + 8 <= K; k += 8) {
+            const Vec4f h0 = load4(h + k), h1 = load4(h + k + 4);
+            a += h0 * load4(x + k); b += h1 * load4(x + k + 4);
+            c += h0 * load4(y + k); d += h1 * load4(y + k + 4);
+        }
+        a += b; c += d;
+        float s = (a[0] + a[1]) + (a[2] + a[3]), t = (c[0] + c[1]) + (c[2] + c[3]);
+        for (; k < K; k++) { s += h[k] * x[k]; t += h[k] * y[k]; }
+        sx = s; sy = t;
     }
     bool extract(const ChanBuf& b, double t0, double step, double cfo) {
         const int64_t lo = (int64_t)std::floor(firstSample(t0)), hi = (int64_t)std::ceil(lastSample(t0, step));
@@ -393,7 +420,7 @@ struct Demod::Impl {
             int r = (int)std::lround((t - (double)n0) * kP);
             const float* h = &sincTab[(size_t)r * K];
             const size_t o = (size_t)(n0 - K / 2 + 1);
-            re[i] = dot8(h, &mre[o], K); im[i] = dot8(h, &mim[o], K);
+            dot2(h, &mre[o], &mim[o], K, re[(size_t)i], im[(size_t)i]);
         }
         return true;
     }

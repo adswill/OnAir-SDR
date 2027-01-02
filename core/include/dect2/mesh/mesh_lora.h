@@ -157,14 +157,15 @@ public:
     double rho() const { return rho_; }
     void extend(const ChanBuf& b);                             // appends the chips the buffer holds enough samples for
     int64_t begin() const { return base_; }
-    int64_t end() const { return base_ + (int64_t)re_.size(); }
-    const float* re(int64_t m) const { return re_.data() + (m - base_); }
-    const float* im(int64_t m) const { return im_.data() + (m - base_); }
+    int64_t end() const { return base_ + (int64_t)(re_.size() - head_); }
+    const float* re(int64_t m) const { return re_.data() + head_ + (m - base_); }
+    const float* im(int64_t m) const { return im_.data() + head_ + (m - base_); }
     void trimToSample(int64_t keepSample);                     // forgets the chips before this channel sample
 private:
     double rho_;
     int64_t base_ = 0;
     std::vector<float> re_, im_;
+    size_t head_ = 0;            // as in ChanBuf
 };
 
 // Demodulator of one spreading factor on one channel. The channel samples arrive at fsChan (>= 2 x bandwidth) with the channel at 0 Hz.
@@ -193,14 +194,15 @@ private:
 // History of a channel's samples with absolute indices
 class ChanBuf {
 public:
-    void clear(int64_t base = 0) { x_.clear(); base_ = base; }
+    void clear(int64_t base = 0) { x_.clear(); head_ = 0; base_ = base; }
     void append(const cf32* x, size_t n) { x_.insert(x_.end(), x, x + n); }
     void trim(int64_t keepFrom);                               // forget samples before keepFrom
     int64_t begin() const { return base_; }
-    int64_t end() const { return base_ + (int64_t)x_.size(); }
-    const cf32* at(int64_t i) const { return x_.data() + (i - base_); }
+    int64_t end() const { return base_ + (int64_t)(x_.size() - head_); }
+    const cf32* at(int64_t i) const { return x_.data() + head_ + (i - base_); }
 private:
     std::vector<cf32> x_;
+    size_t head_ = 0;            // forgotten samples still at the front of x_ (moved out only now and then)
     int64_t base_ = 0;
 };
 
