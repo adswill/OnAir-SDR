@@ -113,6 +113,7 @@ void Signal::generate(cf32* out, size_t n) {
                 cur_ *= rot_;
                 if ((++produced_ & 4095) == 0) cur_ /= std::abs(cur_);
             }
+        else produced_ += len;
         done += len;
     }
     // noise and level, in chunks so that the pool is not walked in step with the signal

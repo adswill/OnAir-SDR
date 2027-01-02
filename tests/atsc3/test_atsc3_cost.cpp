@@ -18,18 +18,18 @@ using namespace dect2::atsc3;
 
 static const double kRate = 10e6;
 
-static double chainNs() {
+static double chainNs(double secs) {
     volatile float seed = 1.0000001f;
     const float k = seed;
     float v = 1.f;
     double n = 0;
-    const double t0 = processCpuSecs();
+    const double t0 = threadCpuSecs();
     double t = t0;
-    while (t - t0 < 0.5) {
+    while (t - t0 < secs) {
         for (int i = 0; i < 1000000; i++) v = v * k;
         if (v > 2.f) v = 1.f;
         n += 1e6;
-        t = processCpuSecs();
+        t = threadCpuSecs();
     }
     seed = v;
     return (t - t0) / n * 1e9;
@@ -65,7 +65,6 @@ static std::vector<cf32> oneFrame(int version) {
 }
 
 int main() {
-    const double chain = chainNs();
     const std::vector<cf32> first = oneFrame(0), second = oneFrame(1);
     CHECK(first.size() > 400000 && second.size() == first.size(), "the frames have %zu and %zu samples", first.size(), second.size());
     // 1.2 s of one bootstrap version, then, from the middle of a frame on, 0.6 s of another
@@ -80,13 +79,21 @@ int main() {
     rx.setDecodeAllPlps(true);
     Atsc3Sync s(kRate, &rx);
     const size_t block = 100000, warm = (size_t)(0.2 * kRate);
-    double t0 = 0, cost = 0;
+    double cost = 0, chain = 0;   // the product is timed between the blocks: a machine that changes its speed half way slows both alike
+    double t0 = 0, calib = 0;
+    int timed = 0;
     long before = 0, bad = 0;
     for (size_t i = 0; i < all; i += block) {
         if (i == warm) t0 = processCpuSecs();
-        if (i == change) { cost = (processCpuSecs() - t0) * 1e9 / (double)(change - warm); before = rx.stats().bbPackets; bad = rx.stats().bbBad; }
+        if (i == change) { cost = (processCpuSecs() - t0 - calib) * 1e9 / (double)(change - warm); before = rx.stats().bbPackets; bad = rx.stats().bbBad; }
         s.push(&x[i], std::min(block, all - i));
+        if (i < warm || i >= change) continue;
+        const double c0 = threadCpuSecs();
+        chain += chainNs(0.01);
+        calib += threadCpuSecs() - c0;
+        timed++;
     }
+    chain /= timed;
     const long after = rx.stats().bbPackets - before;
     printf("  one product %.2f ns; a sample costs %.1f products (%ld packets, %ld bad), %ld packets after the change\n", chain, cost / chain, before, bad, after);
     CHECK(before >= 12 * 20 && bad == 0, "%ld good packets and %ld bad ones", before, bad);

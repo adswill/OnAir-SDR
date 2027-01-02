@@ -71,7 +71,7 @@ static Frame make(int mod, double snrDb, uint32_t seed, int hole) {
 static double stepNs(const Frame& f, void (*decode)(const Cost*, const uint8_t*, int, int, int, uint8_t*)) {
     std::vector<uint8_t> out(f.cost.size());
     double best = 1e30;
-    for (int k = 0; k < 5; k++) {
+    {
         const double t0 = threadCpuSecs();
         double t = t0;
         int n = 0;
@@ -163,7 +163,13 @@ int main() {
 #endif
     for (int mod : {(int)kTc8psk23, (int)kQpsk12}) {
         const Frame good = make(mod, 20, 7, 0), weak = make(mod, mod == kTc8psk23 ? 11 : 4, 8, 0);
-        const double g = stepNs(good, viterbi16) / chain, w = stepNs(weak, viterbi16) / chain, all = stepNs(weak, viterbi16All) / chain;
+        // in turns: the three are compared with each other, and a machine that slows down half way must not hit only one of them
+        double g = 1e30, w = 1e30, all = 1e30;
+        for (int k = 0; k < 6; k++) {
+            g = std::min(g, stepNs(good, viterbi16) / chain);
+            w = std::min(w, stepNs(weak, viterbi16) / chain);
+            all = std::min(all, stepNs(weak, viterbi16All) / chain);
+        }
         printf("  one product %.2f ns; %s: a step costs %.2f products at 20 dB, %.2f near the threshold, %.2f in the decoder over everything\n", chain, modName(mod), g, w, all);
         CHECK(g < 3.0 * room, "%s: a step of a good signal costs %.2f products", modName(mod), g);
         CHECK(g < 0.5 * all, "%s: a step of a good signal costs %.2f products, the decoder over everything %.2f", modName(mod), g, all);
