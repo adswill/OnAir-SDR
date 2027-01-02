@@ -223,6 +223,10 @@ struct GoesDcsReceiver::Impl {
         std::vector<double> fs = floorv;
         std::nth_element(fs.begin(), fs.begin() + (long)fs.size() / 2, fs.end());
         const double medFloor = fs[fs.size() / 2];
+        // A signal without any noise (a file made by software; a radio's floor is never 100 dB under its strongest line): the rounding of the sums, up to
+        // 90 dB below it, would pass as carriers and take every slot.
+        const double peak = *std::max_element(p.begin(), p.end());
+        if (medFloor < peak * 1e-10) for (double& v : floorv) v = std::max(v, peak * 1e-8);
         noiseDb = (float)(10 * std::log10(medFloor / ((double)N * (double)N * 0.375) + 1e-30));
         // waterfall row and spectrum
         std::copy(wf.begin() + kDcsWfCols, wf.end(), wf.begin());
