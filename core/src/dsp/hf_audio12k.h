@@ -4,6 +4,7 @@
 // Shared by the receivers that work on a 12 kHz complex HF channel (cishf, w1a): the step from 24 kHz, and the engine's test signal.
 #pragma once
 #include "dect2/common/ring.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/engine/mode_synth.h"
 #include <algorithm>
 #include <cmath>
@@ -56,40 +57,48 @@ public:
     explicit LoopSynth(double rate) : rate_(rate) {}
     double sampleRate() const override { return rate_; }
     void generate(cf32* out, size_t n) override {
-        const size_t L = sig_.size();
-        if (!L) { std::fill(out, out + n, cf32(0, 0)); return; }
+        if (!len_) { std::fill(out, out + n, cf32(0, 0)); return; }
+        static const std::vector<float> kTable = table();
         for (size_t i = 0; i < n; i++) {
             // 12-tap windowed-sinc interpolation of the 12 kHz signal (the signal is narrower than 6 kHz, so the images are small)
-            const double fl = std::floor(pos_);
-            const double fr = pos_ - fl;
-            const long b = (long)fl;
-            cf32 acc(0, 0);
-            for (int k = -5; k <= 6; k++) {
-                const double t = k - fr;
-                const double sinc = std::fabs(t) < 1e-9 ? 1.0 : std::sin(kPi * t) / (kPi * t);
-                const double win = 0.5 + 0.5 * std::cos(kPi * t / 6.5);
-                acc += sig_[(size_t)(((b + k) % (long)L + (long)L) % (long)L)] * (float)(sinc * win);
-            }
-            out[i] = acc * rot_ * 0.5f;
-            rot_ *= rotStep_;
-            if ((++cnt_ & 1023) == 0) rot_ /= std::abs(rot_);
+            const size_t b = (size_t)pos_;
+            const float* h = &kTable[(size_t)((pos_ - (double)b) * kPhases + 0.5) * kSpan];
+            const float* x = reinterpret_cast<const float*>(&sig_[b]);   // sig_ carries kSpan - 1 samples more, of its other end
+            float re = 0, im = 0;
+            for (int k = 0; k < kSpan; k++) { re += x[2 * k] * h[k]; im += x[2 * k + 1] * h[k]; }
+            out[i] = cf32(re, im) * 0.5f;
             pos_ += step_;
-            if (pos_ >= (double)L) pos_ -= (double)L;
+            if (pos_ >= (double)len_) pos_ -= (double)len_;
         }
+        turn_.mix(out, n, out);
     }
 protected:
     void start(std::vector<cf32> signal, double signalRate) {
-        sig_ = std::move(signal);
+        len_ = signal.size();
+        sig_.clear();
+        if (!len_) return;
+        sig_.reserve(len_ + kSpan - 1);
+        for (size_t k = 0; k < len_ + kSpan - 1; k++) sig_.push_back(signal[(k + 5 * len_ - 5) % len_]);   // the first tap is 5 samples before the output
         step_ = signalRate / rate_;
-        rot_ = cf32(1, 0);
-        const double w = -2 * kPi * 20000.0 / rate_;   // the dial sits 20 kHz below the radio's centre
-        rotStep_ = cf32((float)std::cos(w), (float)std::sin(w));
+        turn_.ph = 0;
+        turn_.set(-2 * kPi * 20000.0 / rate_);   // the dial sits 20 kHz below the radio's centre
     }
 private:
+    static constexpr int kSpan = 12, kPhases = 1024;
+    static std::vector<float> table() {   // (kPhases + 1) x kSpan
+        std::vector<float> h;
+        for (int p = 0; p <= kPhases; p++)
+            for (int k = -5; k <= 6; k++) {
+                const double t = k - (double)p / kPhases;
+                const double sinc = std::fabs(t) < 1e-9 ? 1.0 : std::sin(kPi * t) / (kPi * t);
+                h.push_back((float)(sinc * (0.5 + 0.5 * std::cos(kPi * t / 6.5))));
+            }
+        return h;
+    }
     double rate_, step_ = 0, pos_ = 0;
     std::vector<cf32> sig_;
-    cf32 rot_, rotStep_;
-    uint32_t cnt_ = 0;
+    size_t len_ = 0;
+    dsp::BlockMixer turn_;
 };
 
 } // namespace dect2::hf12k
