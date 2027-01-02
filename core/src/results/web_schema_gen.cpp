@@ -16183,6 +16183,8 @@ static const WebModeRow kRows[] = {
     {207, "EBICab / Eurobalise (needs a user test)", 16, "Balise up-link: Eurobalise telegrams (SUBSET-036); EBICab bursts listed only (needs a user test)", "", 209, 208, "ebicab"},
     {916, "ATCS (US train control)", 16, "ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz", "", 918, 917, "rail"},
     {917, "PTC (positive train control)", 16, "PTC: wayside status and radio bursts of the US train safety system, 220 MHz", "", 919, 918, "rail"},
+    {918, "NAVDAT (maritime broadcast)", 6, "NAVDAT: messages and files to ships by digital radio, 500 kHz and shortwave", "", 920, 919, "navdat"},
+    {919, "Wideband HF data (110D)", 27, "Wideband HF data: 3 to 48 kHz wide shortwave modem signals, up to 240 kbit/s", "", 921, 920, "wbhf"},
     {208, "Inmarsat (all carriers)", 8, "Inmarsat: all Aero P and Inmarsat-C carriers at once, needs an L-band antenna and a wide radio (needs a user test)", "", 210, 209, "inmsat"},
     {245, "Inmarsat BGAN", 8, "Inmarsat BGAN: forward carriers, bearer types, spot beams and network from the broadcast signalling (needs a user test, signalling only)", "", 247, 246, "bgan"},
     {360, "Reticulum (RNode)", 19, "Reticulum / RNode: LoRa mesh network monitor. Tune the channel and pick bandwidth and spreading factor under Advanced, or leave the automatic search on", "reticulum", 362, 361, "rclink"},

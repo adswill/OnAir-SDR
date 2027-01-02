@@ -3241,3 +3241,36 @@ case 918: {
     { Table tb({"Id", "Time Sec", "Interval Sec", "Freq", "Cfo", "Wall Time", "Channel", "Wayside"}); int n = 0; for (auto it = t.ptc.rbegin(); it != t.ptc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.timeSec), cell(e.intervalSec), cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(e.wallTime), cell(e.channel), cell(e.wayside)}); } if (n) addTable(o, "Ptc", tb); }
     break;
 }
+case 919: {
+    const auto& t = rx.navdat; (void)t;
+    cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Bits Per Sec", t.bitsPerSec);
+    cardIf(o, "Snr dB", t.snrDb);
+    cardIf(o, "Mer dB", t.merDb);
+    cardIf(o, "Cfo", hzText(t.cfoHz));
+    cardIf(o, "Clock Ppm", t.clockPpm);
+    cardIf(o, "Frames Received", t.framesReceived);
+    cardIf(o, "Frames Missing", t.framesMissing);
+    cardIf(o, "Packets Good", t.packetsGood);
+    cardIf(o, "Packets Bad", t.packetsBad);
+    cardIf(o, "Packets Filler", t.packetsFiller);
+    cardIf(o, "Blocks OK", t.blocksOk);
+    { Table tb({"Id", "Type Name", "File Name", "Size", "Received", "Total", "Heard", "Preview"}); int n = 0; for (auto it = t.messages.rbegin(); it != t.messages.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.typeName), cell(e.fileName), cell(e.size), cell(e.received), cell(e.total), cell(e.heard), cell(e.preview)}); } if (n) addTable(o, "Messages", tb); }
+    break;
+}
+case 920: {
+    const auto& t = rx.wbhf; (void)t;
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Snr dB", t.snrDb);
+    cardIf(o, "Cfo", hzText(t.cfoHz));
+    cardIf(o, "Clock Ppm", t.clockPpm);
+    cardIf(o, "Timing Ms", t.timingMs);
+    cardIf(o, "Data In Sec", t.dataInSec);
+    cardIf(o, "Preambles", t.preambles);
+    cardIf(o, "Blocks OK", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Channel Errors", t.channelErrors);
+    cardIf(o, "Channel Bits", t.channelBits);
+    break;
+}

@@ -177,7 +177,7 @@ static const char* const kRestoreSafe[] = {
     "mapKeepTiles", "mapMbMode", "mapZoom", "marineIoc", "marineLpm", "marineSaveNavtex", "marineScanDwell", "marineScanSets", "marineService",
     "mbMaskHi", "mbMaskLo", "mbOn", "memDesc", "memGrouped", "memSort", "memTab", "meshCorePreset", "meshMtPreset", "meshMtRegion", "meshPresets",
     "meshRegion", "meshView", "meshZoom", "meteorAutoSave", "meteorEnh", "meteorMod", "meteorView", "monDemod", "monDev", "monDev2", "monLatency",
-    "monOut2", "monVol", "monVol2", "monWav", "monYield", "msgAreaOpen", "mt63Bandwidth", "mt63Interleave", "mt63Listen", "navChime", "navNight", "navZoom",
+    "monOut2", "monVol", "monVol2", "monWav", "monYield", "msgAreaOpen", "mt63Bandwidth", "mt63Interleave", "mt63Listen", "navChime", "navNight", "navZoom", "navdatAutoAssume",
     "ndbListen", "ndbTone", "orbcommMaxCh", "orbcommZoom", "p25follow.scanonly", "pagerDecodedOnly", "pagerShowFlex", "pagerShowPocsag", "passCubes", "passDopMeasure", "passMinEl", "passNotifyMin", "passAutoRecord", "passAutoStart", "passFollow",
     "passResv", "passResvFrom", "passResvTo", "passSched", "passTleAuto", "passTleOk", "passTleTry", "passUseDerived", "pocsagBaud", "pocsagRead",
     "pocsagReadAddr", "popH", "popW", "popX", "popY", "prIll", "prLock", "prMhz", "prNlms", "prSrc", "prTaps", "prTxLat", "prTxLon", "prTxSet",
@@ -196,7 +196,7 @@ static const char* const kRestoreSafe[] = {
     "tonesListen", "touchStepHz", "tvBufMb", "tvRecAtH", "tvRecAtM", "tvRecAtOn", "tvRecMin", "tvrec_autotune", "tvrec_loss", "tvrec_minfree",
     "tvrec_post", "tvrec_pre", "tvrec_shift", "tvrec_shiftmin", "tvrec_subs", "tvrec_tpl", "tvrec_tuners", "uatLat", "uatLon", "uiTypography",
     "userAccentOn", "vdl2Chans", "vdl2Zoom", "vorDb", "vorDwell", "vorFixA", "vorFixB", "vorIdFilter", "vorScan", "vorZoom", "wbAuto", "wbBaud",
-    "wbCmap", "wbDbMax", "wbDbMin", "wbFft", "wbKind", "wbOvl", "wbWin", "wfMax", "wfMin", "wfRate", "wideMaskHi", "wideMaskLo", "wifiBand",
+    "wbCmap", "wbDbMax", "wbDbMin", "wbFft", "wbKind", "wbOvl", "wbWin", "wbhfBandwidth", "wbhfPlace", "wfMax", "wfMin", "wfRate", "wideMaskHi", "wideMaskLo", "wifiBand",
     "wifiDomain", "wifiDwellMs", "wifiHop", "wifiPsc", "workspaces", "wsBand", "wsRegion", "zbDwell", "zbScan", "zwRegion",
     // 4.0 Settings (docs/SETTINGS-4.0.md)
     "startFreqMode", "startFreqMhz", "startFamily", "startSub", "autoStartRx", "confirmExit", "sessionRestore", "specDefLo", "specDefHi", "dbKeyStep", "aclDefAgc", "aclDefSq", "aclDefSqDb", "audioDevDefault", "recNamePattern", "recSplitMb", "recMinFreeMb", "notifySystem", "notifySound", "cueLock", "cueLost", "cueFound", "cuePass", "cueVol", "notifyBanner", "notifyBannerSec", "notifyQuiet", "notifyQuietFrom", "notifyQuietTo", "settingsProfile",
