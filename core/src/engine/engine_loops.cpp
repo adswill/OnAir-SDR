@@ -4,7 +4,6 @@
 // The engine's two worker threads: the spectrum thread (feedSpectrum, spectrumLoop) and the analysis thread (analysisLoop) that
 // moves samples from the ring into the active receiver.
 #include "dect2/dsp/strobe_bank.h"
-#include "dect2/dsp/simd.h"
 #include "dect2/engine/engine.h"
 #include "dect2/engine/spec_light.h"
 #include "engine_internal.h"
@@ -50,7 +49,6 @@ void Engine::feedSpectrum(const cf32* x, size_t n) {
 
 void Engine::spectrumLoop() {
     setThreadName("onair-spectrum");   // a copy of each block, dropped when behind: never slows the decoder
-    const DenormalsOff quiet;   // x86: no slow paths for the tiny values a decaying filter reaches on silence
     setThreadPriority(ThreadPriority::High);   // the display stays smooth (macOS: a performance core)
     cpu::bindThread(cpuSpec_.load());
     std::vector<cf32> chunk;
@@ -163,7 +161,6 @@ void Engine::flushAfterSweepRetune() {
 
 void Engine::analysisLoop() {
     setThreadName("onair-analysis");
-    const DenormalsOff quiet;   // x86: no slow paths for the tiny values a decaying filter reaches on silence
     setThreadPriority(ThreadPriority::Realtime); // the sample path must never wait for decoders or the UI
     cpu::bindThread(cpuFront_.load());           // ingest() charges the receiver's part to the decoder account
     std::vector<cf32> buf(1 << 16);
