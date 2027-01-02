@@ -257,6 +257,7 @@ int main() {
         const TimeMachineStats s = e.timeMachineStats();
         CHECK(best >= 1, "the live signal was received with the ring running");
         CHECK(!s.saving && s.saves == 1 && s.error.empty(), "the engine's save finished");
+        if (!s.error.empty()) printf("  save error: %s\n", s.error.c_str());
         std::error_code fec;
         const double bytes = fs::exists(path, fec) ? (double)fs::file_size(path, fec) : 0;
         printf("  engine save: %s  %.0f bytes (%.2f s), FM state %d\n", fs::path(path).filename().string().c_str(), bytes, bytes / 2 / kRate, best);

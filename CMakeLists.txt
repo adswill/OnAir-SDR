@@ -5360,6 +5360,7 @@ if(DECT2_BUILD_TESTS)
       eczas_engine    # its test signal carries the computer's clock; the test turns pacing off itself (noPace) for the recordings after it
       kaal_synth      # it wants more than 20 reports: played flat out its 20 s of signal are over in 1.5 s, with 13 to 18 of them (run 52435613225)
       only_tuned      # played flat out, a small machine finishes no GSM-R capture in the time the test listens (runs 52741709234, 52741713167)
+      time_machine    # played flat out, its 3 s memory is written over before a slow disk has opened the file: nothing saved (Windows, run 53268779351)
       marine_engine dvbc_engine)   # played faster, the macOS runners fall behind and drop reports and packets (they pass at real time, as in 5.3)
   get_property(_onair_tests DIRECTORY PROPERTY TESTS)
   foreach(_t ${_onair_tests})
