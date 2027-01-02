@@ -382,6 +382,7 @@ struct Core {
     static constexpr uint64_t kSettle = 500000;
     float pilotRel = 0, pfPow = 0;
     int faded = 0;
+    float pilotSign = 1;   // -1: the pilot came back from a fade upside down and is followed there (pilotLoop())
     bool pilotLock = false;
     int pilotGood = 0;
     // ---- stage C: symbol clock
@@ -644,7 +645,7 @@ struct Core {
         omega0 = 2.0 * kPi * kPilotHz / fs2; omega = omega0; theta = 0; ph = cf32(1, 0); rot = expj(-omega); pf = cf32(0, 0);
         const double fsym = 0.5 * fs2;
         pfA = 1.0 - std::exp(-1.0 / (fsym * 5e-6)); pfAt = 1.0 - std::exp(-1.0 / (fsym * 40e-6)); tracking = false; aimed = false; goodRun = badRun = 0;
-        dcInit = false; dc = 0; pw = 0; pilotLock = false; pilotGood = 0; pilotRel = 0; pfPow = 0; faded = 0;
+        dcInit = false; dc = 0; pw = 0; pilotLock = false; pilotGood = 0; pilotRel = 0; pfPow = 0; faded = 0; pilotSign = 1;
         yR.assign(kSegSyms, 0.f); yI = yR; zR.assign(kHist + kSegSyms, 0.f); zI = zR; halfs.assign(kSegSyms, 0.f);
         accE.assign(kSegSyms, 0.f); accO = accE; lastPeak = -1; peakRun = 0;
         seg = false; rate = 2.0; rr = 0; lowQ = 0; syncQ = 0;
@@ -709,8 +710,9 @@ struct Core {
         // pilot lock: the filtered carrier sits on the real axis and is strong enough; once it has for a while the loop is narrowed
         {
             const double lvl = std::sqrt(std::max(pw, 1e-12));
-            pilotRel = (float)(pf.real() / lvl);
-            const bool good = std::fabs(pf.imag()) < (tracking ? 0.35 : 0.5) * std::fabs(pf.real()) && pf.real() > 0.06 * std::sqrt(weakScale) * lvl;
+            const float pr = pilotSign * pf.real();
+            pilotRel = (float)(pr / lvl);
+            const bool good = std::fabs(pf.imag()) < (tracking ? 0.35 : 0.5) * std::fabs(pr) && pr > 0.06 * std::sqrt(weakScale) * lvl;
             const int nUpd = (int)(done * (kSegSamples / 4));
             if (good) { goodRun += nUpd; badRun = 0; } else { badRun += nUpd; goodRun = 0; }
             if (!tracking && goodRun > 60000) { tracking = true; }          // ~11 ms of a steady pilot
@@ -805,7 +807,11 @@ struct Core {
             }
 #endif
             pfr = sr; pfi = si;
-            const float e = std::max(-1.2f, std::min(1.2f, fastAtan2(si, sr)));
+            // An echo as strong as the signal that turns past it takes the pilot through zero, and it comes back turned by half a turn while nothing
+            // else has changed. The loop then follows it as it is: to turn it back took the phase, the frequency and the symbol clock along, and the
+            // equaliser lost three or four fields at every such fade.
+            if (faded > 0 && fieldLock) pilotSign = sr < 0 ? -1.f : 1.f;
+            const float e = std::max(-1.2f, std::min(1.2f, fastAtan2(pilotSign * si, pilotSign * sr)));
             pfPow += 0.001f * (sr * sr + si * si - pfPow);   // over 0.7 ms
             // a pilot weakened by an echo (its phase then carries more of the data's noise): the loop is as much slower as the pilot is weaker
             // (until the fields are found it goes by the pilot search: a loop whose gain moves before it has settled may never settle)
@@ -976,7 +982,8 @@ struct Core {
                 const double n = std::max(12.0, std::min(200.0, 24.0 * 130.0 / std::max(tt, 1.0)));
                 syncQ += (cc / std::max(tt, 1e-6) - syncQ) / n;
                 lowQ = bc < 2.9 ? lowQ + 1 : 0;
-                lost = syncQ < 0.2 || lowQ > 40;
+                // (a passing echo can weaken the pattern for some 20 ms while the waveform stays what it was: with the fields found, their syncs decide)
+                lost = syncQ < 0.2 || lowQ > (fieldLock ? 4 * kFieldSegs : 40);
                 if (lost && dbg) fprintf(stderr, "[atsc] sync waveform: match %.2f, energy %.0f, pattern %.1f\n", syncQ, tt, bc);
             }
             const float dtau = (float)(-kp * err);
@@ -989,7 +996,7 @@ struct Core {
             for (int k = 0; k < kSyN; k++) sh[k] = syT[k] + (float)mu * (cur[k] - syT[k]);
             for (int k = 0; k < kSyN; k++) syT[k] = sh[k] + dtau * 0.5f * (sh[std::min(k + 1, kSyN - 1)] - sh[std::max(k - 1, 0)]);
         }
-        if (lost) { if (dbg) fprintf(stderr, "[atsc] segment sync lost at segment %llu\n", (unsigned long long)segAbs); seg = false; std::fill(accE.begin(), accE.end(), 0.f); std::fill(accO.begin(), accO.end(), 0.f); lastPeak = -1; peakRun = 0; fieldLock = false; workerReset(); t.lockLosses++; return; }
+        if (lost) { if (dbg) fprintf(stderr, "[atsc] segment sync lost at segment %llu\n", (unsigned long long)segAbs); seg = false; if (pilotSign < 0) { pilotSign = 1; ph = -ph; pf = -pf; dc = -dc; } std::fill(accE.begin(), accE.end(), 0.f); std::fill(accO.begin(), accO.end(), 0.f); lastPeak = -1; peakRun = 0; fieldLock = false; workerReset(); t.lockLosses++; return; }
         raw.insert(raw.end(), syms, syms + kSegSyms);
         segAbs++;
         checkFieldSync();

@@ -370,9 +370,37 @@ static int paced() {
     return 0;
 }
 
+// An echo that turns past the signal takes the pilot through zero several times a second. After the first second nothing may be lost: the cases
+// above run 1.6 s and allow for the start, so a receiver that lost three fields at every such fade (a third of the picture) passed them.
+static int fades() {
+    const double rate = 10e6, secs = 3.0;
+    const double r22[2][5] = {{8, 3, 4, 3, 12}, {3, 1, 1, 3, 9}};   // R2.2 #2 and #3
+    for (const auto& q : r22) {
+        auto x = withPaths(rate, secs, {{0, 0, 0, 0}, {-1.8, q[0], 125, 0}, {0.15, q[1], 80, 0}, {1.8, q[2], 45, 0}, {5.7, q[3], 0, 5.0}, {39.8, q[4], 90, 0}});
+        addNoise(x, rate, 24, power(x), 7);
+        AtscReceiver rx;
+        rx.configure(rate);
+        rx.setBlocking(true);
+        const auto& ref = refPackets();
+        std::atomic<bool> started{false};
+        std::atomic<size_t> good{0}, bad{0};
+        rx.setPacketCallback([&](const uint8_t* p, size_t n, double) {
+            if (started) for (size_t k = 0; k < n; k++) (!(p[k * 188 + 1] & 0x80) && ref.count(std::string((const char*)p + k * 188, 188)) ? good : bad)++;
+        });
+        for (size_t i = 0; i < x.size(); i += 65536) { started = (double)i > rate; rx.feed(x.data() + i, std::min<size_t>(65536, x.size() - i)); }
+        rx.flush();
+        AtscTelemetry t;
+        rx.telemetry(t, 0);
+        printf("echo past the signal at 5 Hz, 24 dB: after the first second good %zu, bad %zu, locks lost %llu\n", (size_t)good, (size_t)bad, (unsigned long long)t.lockLosses);
+        if (good < 0.95 * (secs - 1.0) * kPktPerSec || bad > 60 || t.lockLosses) { printf("FAIL: the fades of the pilot lose packets\n"); fails++; }
+    }
+    return fails ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";
     if (only == "paced") return paced();
+    if (only == "fades") return fades();
     const auto t0 = std::chrono::steady_clock::now();
     for (auto& c : cases()) {
         if (!only.empty()) {
