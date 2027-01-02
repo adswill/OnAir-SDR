@@ -57,6 +57,7 @@ std::unique_ptr<ModeSynth> kbd33(const SynthConfig& s, double rate, double tuneO
 
 void fsqRows(std::vector<TxParamDef>& v) {
     v.push_back(text("fsq.call", "Callsign", "Starts every line, with its check letters. Empty: the text is sent as it is, without a line header.", TxPField::Callsign));
+    v.back().probeSec = 4;   // a few characters in, at 3 baud
     v.push_back(text("fsq.to", "To", "The station the message is for. Empty: a message to everybody.", TxPField::Dest));
     v.back().meta = "after the callsign and its check letters, seconds into the signal; tests/tx/test_tx_own.cpp receives it";
     v.push_back(text("fsq.text", "Text", "What is sent, repeated until Stop. Empty: the built-in test line.", TxPField::Text));

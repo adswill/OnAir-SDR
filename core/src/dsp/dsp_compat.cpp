@@ -558,13 +558,14 @@ void fftSplit(float* re, float* im, int log2n, bool inverse) {
 }
 
 // c[i strideC] = sum_k f[k] a[i step + k] for i < n, k < p. Eight partial sums an output, added in a fixed order, the last p mod 8 products one by one
-// behind them. Four outputs side by side: alone, each addition waited for the one before it. The values do not depend on that.
+// behind them. Four outputs side by side: alone, each addition waited for the one before it. The last one to three go through the same code (their
+// neighbours computed twice): GCC fuses the products of a lone sum differently, and the values would then depend on where the input was cut.
 DECT2_SIMD_BODY void filterBody(const float* a, int step, const float* f, float* c, int strideC, int n, int p) {
     const int p8 = p & ~7;
     const auto fold = [](const Vec8f& v) { return ((v[0] + v[4]) + (v[1] + v[5])) + ((v[2] + v[6]) + (v[3] + v[7])); };
-    int i = 0;
-    for (; i + 4 <= n; i += 4) {
-        const float* x0 = a + (size_t)i * step; const float* x1 = x0 + step; const float* x2 = x1 + step; const float* x3 = x2 + step;
+    for (int i = 0; i < n; i += 4) {
+        const int left = n - i;
+        const float* x0 = a + (size_t)i * step; const float* x1 = left > 1 ? x0 + step : x0; const float* x2 = left > 2 ? x1 + step : x0; const float* x3 = left > 3 ? x2 + step : x0;
         Vec8f s0 = {}, s1 = {}, s2 = {}, s3 = {};
         for (int k = 0; k < p8; k += 8) {
             Vec8f h, u0, u1, u2, u3;
@@ -575,15 +576,10 @@ DECT2_SIMD_BODY void filterBody(const float* a, int step, const float* f, float*
         float r0 = fold(s0), r1 = fold(s1), r2 = fold(s2), r3 = fold(s3);
         for (int k = p8; k < p; k++) { r0 += f[k] * x0[k]; r1 += f[k] * x1[k]; r2 += f[k] * x2[k]; r3 += f[k] * x3[k]; }
         float* o = c + (size_t)i * strideC;
-        o[0] = r0; o[strideC] = r1; o[2 * (size_t)strideC] = r2; o[3 * (size_t)strideC] = r3;
-    }
-    for (; i < n; i++) {
-        const float* x = a + (size_t)i * step;
-        Vec8f s = {};
-        for (int k = 0; k < p8; k += 8) { Vec8f h, u; DECT2_VEC_LOAD(h, f + k); DECT2_VEC_LOAD(u, x + k); s += h * u; }
-        float r = fold(s);
-        for (int k = p8; k < p; k++) r += f[k] * x[k];
-        c[(size_t)i * strideC] = r;
+        o[0] = r0;
+        if (left > 1) o[strideC] = r1;
+        if (left > 2) o[2 * (size_t)strideC] = r2;
+        if (left > 3) o[3 * (size_t)strideC] = r3;
     }
 }
 

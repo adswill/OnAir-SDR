@@ -1312,7 +1312,7 @@ void sceneRows(std::vector<D>& v, const std::string& id, const TxParamCtx& c) {
                                     {"Same as the receiver", "NFM", "WFM", "AM", "USB", "LSB", "CW", "DSB", "RAW", "CW-L"}),
                                 [](TxRequest& r, double x) { r.opt["general.mod"] = x; if (x >= 1) r.synth.modeOpt[0] = (int)x - 1; }), TxPGroup::Modulation),
                          "sets the generator's modulation (synth.modeOpt[0]); tests/tx/test_tx_660_analog_modes.cpp checks every choice"));
-    if (const txown::Mode* own = txown::find(id)) own->rows(v);
+    if (!c.analogVoice) if (const txown::Mode* own = txown::find(id)) own->rows(v);   // analog voice replaces the mode's own signal
     v.push_back(A(custom("scene.options", "Test scene", "This generator sends its built-in test scene; its settings are shared with the receiver's test signal (noise and offsets do not apply here)."), TxPGroup::Modulation));
     analogSwitch(v, c);
     if (id == "general") {
