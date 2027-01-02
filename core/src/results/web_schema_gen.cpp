@@ -16035,6 +16035,8 @@ static const WebModeRow kRows[] = {
     {205, "ROS (HF)", 24, "ROS (HF): detects the ROS weak-signal mode and its sub-mode, marks it on the waterfall; text decoding partial (needs a public spec)", "", 207, 206, "roshf"},
     {206, "SSDV pictures", 13, "SSDV: balloon and satellite pictures, built up packet by packet", "", 208, 207, "ssdv"},
     {207, "EBICab / Eurobalise (needs a user test)", 16, "Balise up-link: Eurobalise telegrams (SUBSET-036); EBICab bursts listed only (needs a user test)", "", 209, 208, "ebicab"},
+    {916, "ATCS (US train control)", 16, "ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz", "", 918, 917, "rail"},
+    {917, "PTC (positive train control)", 16, "PTC: wayside status and radio bursts of the US train safety system, 220 MHz", "", 919, 918, "rail"},
     {208, "Inmarsat (all carriers)", 8, "Inmarsat: all Aero P and Inmarsat-C carriers at once, needs an L-band antenna and a wide radio (needs a user test)", "", 210, 209, "inmsat"},
     {245, "Inmarsat BGAN", 8, "Inmarsat BGAN: forward carriers, bearer types, spot beams and network from the broadcast signalling (needs a user test, signalling only)", "", 247, 246, "bgan"},
     {360, "Reticulum (RNode)", 19, "Reticulum / RNode: LoRa mesh network monitor. Tune the channel and pick bandwidth and spreading factor under Advanced, or leave the automatic search on", "reticulum", 362, 361, "rclink"},

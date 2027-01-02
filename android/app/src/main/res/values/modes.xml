@@ -538,6 +538,8 @@
         <item>GOES SD</item>
         <item>HDZero (digital FPV)</item>
         <item>Unknown signal reader</item>
+        <item>ATCS (US train control)</item>
+        <item>PTC (positive train control)</item>
     </string-array>
     <string-array name="mode_blurbs">
         <item>DVB-T2 / DVB-T, detected automatically</item>
@@ -1038,6 +1040,8 @@
         <item>GOES imager sensor data on 1676 MHz, the raw instrument stream of the GOES-13 to 15 generation that EWS-G2 (the former GOES-15, over the Indian Ocean) sends: BPSK 2.621 Msym/s, the visible and the four infrared channels scan by scan. Needs a dish, an LNA and 6 Msps. Tested on simulated signals only: please send an IQ recording</item>
         <item>HDZero digital FPV video on 5.8 GHz: the live picture, the status packet and the on-screen text, with a channel list of the race channels</item>
         <item>Point it at any signal: it says what the signal is and shows its bits, text and frames. Encrypted or unknown contents stay as bits</item>
+        <item>US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment\'s indications and the dispatcher\'s controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet</item>
+        <item>US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet</item>
     </string-array>
     <string-array name="mode_subs">
         <item>T2 and T, automatic</item>
@@ -1538,6 +1542,8 @@
         <item>GOES sensor data, 1.7 GHz</item>
         <item>Digital FPV video, 5.8 GHz</item>
         <item>Identify and read any signal</item>
+        <item>4800 bit/s FSK, 896 - 937 MHz</item>
+        <item>DQPSK, 217.6 - 222 MHz</item>
     </string-array>
     <string-array name="mode_keys">
         <item></item>
@@ -2038,5 +2044,7 @@
         <item>goes sd sensor data imager raw 1676 ews-g ewsg goes-15 goes-n indian ocean</item>
         <item>hdzero hd zero digital fpv video drone first person view vtx race raceband 5.8 5.8ghz goggles osd</item>
         <item>unknown signal reader identify analyze analyzer what is this fsk psk ook bits demodulate</item>
+        <item>atcs advanced train control system aar spec 200 railroad railway train usa canada bnsf union pacific csx norfolk southern wayside dispatcher codeline indication control 896 935 936 900 mhz</item>
+        <item>ptc positive train control itcm interoperable wayside status 220 mhz railroad railway train usa amtrak bnsf union pacific csx norfolk southern locomotive base</item>
     </string-array>
 </resources>

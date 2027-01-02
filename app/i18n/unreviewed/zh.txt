@@ -4812,3 +4812,9 @@ Connected, the receiver is on %.6f MHz
 No link to the receiver, trying again:
 (receiver!)
 Switch this on when a signal above the tuned frequency shows up below it. Some receivers put out a mirrored IF.
+US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment's indications and the dispatcher's controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet
+ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz
+4800 bit/s FSK, 896 - 937 MHz
+US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet
+PTC: wayside status and radio bursts of the US train safety system, 220 MHz
+DQPSK, 217.6 - 222 MHz

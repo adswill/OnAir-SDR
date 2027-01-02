@@ -2,7 +2,7 @@
 
 Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/mode_table.cpp` by `tools/gen_modes_list.py`; don't edit by hand. The quick gate fails when this file is out of date.
 
-**414 modes.**
+**416 modes.**
 
 ## TV (22)
 
@@ -269,7 +269,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **Voice inversion scrambler** - Voice inversion scrambler: detection and descrambling of full-band inversion
 - **DCR (Japan digital convenience radio)** - DCR: user codes, call signs, calls and data (351 MHz channel scan)
 
-## Cellular & Rail (12)
+## Cellular & Rail (14)
 
 - **End of train (AAR EOT/HOT)** - End of train: US freight train telemetry
 - **Cell towers** - Cell towers: the public broadcast information of LTE cells
@@ -283,6 +283,8 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 - **CDMA2000 cells** - CDMA2000: base stations by pilot PN, SID / NID and system time from the Sync Channel
 - **TD-SCDMA cells** - TD-SCDMA: cells by SYNC-DL code and cell parameter
 - **EBICab / Eurobalise (needs a user test)** - Balise up-link: Eurobalise telegrams (SUBSET-036); EBICab bursts listed only (needs a user test)
+- **ATCS (US train control)** - ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz
+- **PTC (positive train control)** - PTC: wayside status and radio bursts of the US train safety system, 220 MHz
 
 ## Pagers (6)
 

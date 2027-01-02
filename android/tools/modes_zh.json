@@ -451,7 +451,9 @@
     "Motorola DTR (900 MHz FHSS)": "摩托罗拉 DTR (900 MHz FHSS)",
     "GOES SD": "去SD",
     "HDZero (digital FPV)": "HDZero（数字 FPV）",
-    "Unknown signal reader": "未知信号读取器"
+    "Unknown signal reader": "未知信号读取器",
+    "ATCS (US train control)": "ATCS（美国列车控制）",
+    "PTC (positive train control)": "PTC（主动式列车控制）"
   },
   "mode_blurbs": {
     "DVB-T2 / DVB-T, detected automatically": "DVB-T2 / DVB-T，自动检测",
@@ -868,7 +870,9 @@
     "GOES imager sensor data on 1676 MHz, the raw instrument stream of the GOES-13 to 15 generation that EWS-G2 (the former GOES-15, over the Indian Ocean) sends: BPSK 2.621 Msym/s, the visible and the four infrared channels scan by scan. Needs a dish, an LNA and 6 Msps. Tested on simulated signals only: please send an IQ recording": "1676 MHz 上的 GOES 成像仪传感器数据，EWS-G2（以前的 GOES-15，印度洋上空）发送的 GOES-13 至 15 代的原始仪器流：BPSK 2.621 Msym/s，逐次扫描可见光和四个红外通道。需要一个盘、一个 LNA 和 6 Msps。仅在模拟信号上进行测试：请发送 IQ 记录",
     "HDZero digital FPV video on 5.8 GHz: the live picture, the status packet and the on-screen text, with a channel list of the race channels": "5.8 GHz 上的 HDZero 数字 FPV 视频：实时画面、状态包和屏幕叠加文字，并附竞速信道列表",
     "Point it at any signal: it says what the signal is and shows its bits, text and frames. Encrypted or unknown contents stay as bits": "对准任意信号：它会说明这是什么信号，并显示其比特、文字和帧。加密或未知的内容保持为比特",
-    "Time and frequency stations: DCF77 (77.5 kHz), ALS162 (162 kHz), MSF and WWVB (60 kHz), JJY (40 / 60 kHz), WWV / WWVH (2.5 - 20 MHz): the time, date, summer time and leap second flags, the seconds tick, and how far the computer clock is off after the path delay": "时间和频率站：DCF77 (77.5 kHz)、ALS162 (162 kHz)、MSF 和 WWVB (60 kHz)、JJY (40 / 60 kHz)、WWV / WWVH (2.5 - 20 MHz)：时间、日期、夏令时和闰秒标志、秒数以及路径延迟后计算机时钟关闭的距离"
+    "Time and frequency stations: DCF77 (77.5 kHz), ALS162 (162 kHz), MSF and WWVB (60 kHz), JJY (40 / 60 kHz), WWV / WWVH (2.5 - 20 MHz): the time, date, summer time and leap second flags, the seconds tick, and how far the computer clock is off after the path delay": "时间和频率站：DCF77 (77.5 kHz)、ALS162 (162 kHz)、MSF 和 WWVB (60 kHz)、JJY (40 / 60 kHz)、WWV / WWVH (2.5 - 20 MHz)：时间、日期、夏令时和闰秒标志、秒数以及路径延迟后计算机时钟关闭的距离",
+    "US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet": "美国主动式列车控制（PTC）无线电（220 MHz），仅接收：同时接收所采集带宽内所有信道上轨旁设备、基站和机车的突发，含轨旁状态消息、其编号和信号字节、无线电标识以及原始字节。认证码只显示，不验证。目前只用我们自己的测试信号检查过，尚未用真实录音检查",
+    "US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment\\'s indications and the dispatcher\\'s controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet": "美国和加拿大铁路 900 MHz 列车控制，仅接收：轨旁信号设备的状态指示和调度员的控制指令解码为数据包，含地址、类型和原始字节，同时接收所采集带宽内的每个信道，并列出听到的轨旁设备。目前只用我们自己的测试信号检查过，尚未用真实录音检查"
   },
   "mode_subs": {
     "T2 and T, automatic": "T2 和 T，自动",
@@ -1251,6 +1255,8 @@
     "Frequency hopper, 902 - 928 MHz": "跳频器，902 - 928 MHz",
     "GOES sensor data, 1.7 GHz": "GOES 传感器数据，1.7 GHz",
     "Digital FPV video, 5.8 GHz": "数字 FPV 视频，5.8 GHz",
-    "Identify and read any signal": "识别并读取任意信号"
+    "Identify and read any signal": "识别并读取任意信号",
+    "4800 bit/s FSK, 896 - 937 MHz": "4800 bit/s FSK，896 - 937 MHz",
+    "DQPSK, 217.6 - 222 MHz": "DQPSK，217.6 - 222 MHz"
   }
 }

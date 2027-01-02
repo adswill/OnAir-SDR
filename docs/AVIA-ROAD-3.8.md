@@ -35,7 +35,7 @@ Measured sensitivity in the tests: end of train all frames down to 6 dB in 12.5 
 ## Skipped, with reasons
 
 - **ReFLEX**: the Motorola specification is not public; only overview descriptions were found. Nothing was built.
-- **ATCS**: the AAR specifications (200, 250) are not public and no open decoder or layout was found; hobbyist notes (MDC-4800-style sync, block size) are unverified and do not give the coding. Nothing was built.
+- **ATCS**: built later as its own mode, see [rail.md](rail.md).
 - **GBAS VDB content**: the burst format (training sequence, scrambler, FEC layout) is in ICAO Annex 10 Volume I Appendix B and RTCA DO-246, not available publicly here. Only the burst detector exists.
 - **LDACS and AeroMACS content**: structure only, as requested where unpublished.
 - **C-V2X messages**: the specifications are public but decoding needs SLSS sync, PSCCH and turbo PSSCH; not built in this lane.

@@ -538,6 +538,8 @@
         <item>GOES SD</item>
         <item>HDZero（数字 FPV）</item>
         <item>未知信号读取器</item>
+        <item>ATCS（美国列车控制）</item>
+        <item>PTC（主动式列车控制）</item>
     </string-array>
     <string-array name="mode_blurbs">
         <item>DVB-T2 / DVB-T，自动检测</item>
@@ -1038,6 +1040,8 @@
         <item>1676 MHz 上的 GOES 成像仪传感器数据，EWS-G2（以前的 GOES-15，印度洋上空）发送的 GOES-13 至 15 代的原始仪器流：BPSK 2.621 Msym/s，逐次扫描可见光和四个红外通道。需要一个盘、一个 LNA 和 6 Msps。仅在模拟信号上进行测试：请发送 IQ 记录</item>
         <item>5.8 GHz 上的 HDZero 数字 FPV 视频：实时画面、状态包和屏幕叠加文字，并附竞速信道列表</item>
         <item>对准任意信号：它会说明这是什么信号，并显示其比特、文字和帧。加密或未知的内容保持为比特</item>
+        <item>美国和加拿大铁路 900 MHz 列车控制，仅接收：轨旁信号设备的状态指示和调度员的控制指令解码为数据包，含地址、类型和原始字节，同时接收所采集带宽内的每个信道，并列出收到的轨旁设备。目前只用我们自己的测试信号检查过，尚未用真实录音检查</item>
+        <item>美国主动式列车控制（PTC）无线电（220 MHz），仅接收：同时接收所采集带宽内所有信道上轨旁设备、基站和机车的突发，含轨旁状态消息、其编号和信号字节、无线电标识以及原始字节。认证码只显示，不验证。目前只用我们自己的测试信号检查过，尚未用真实录音检查</item>
     </string-array>
     <string-array name="mode_subs">
         <item>T2 与 T，自动识别</item>
@@ -1538,6 +1542,8 @@
         <item>GOES 传感器数据，1.7 GHz</item>
         <item>数字 FPV 视频，5.8 GHz</item>
         <item>识别并读取任意信号</item>
+        <item>4800 bit/s FSK，896 - 937 MHz</item>
+        <item>DQPSK，217.6 - 222 MHz</item>
     </string-array>
     <string-array name="mode_keys">
         <item>T2 与 T，自动识别</item>
@@ -2038,5 +2044,7 @@
         <item>goes sd sensor data imager raw 1676 ews-g ewsg goes-15 goes-n indian ocean GOES 传感器数据，1.7 GHz</item>
         <item>hdzero hd zero digital fpv video drone first person view vtx race raceband 5.8 5.8ghz goggles osd 数字 FPV 视频，5.8 GHz</item>
         <item>unknown signal reader identify analyze analyzer what is this fsk psk ook bits demodulate 识别并读取任意信号</item>
+        <item>atcs advanced train control system aar spec 200 railroad railway train usa canada bnsf union pacific csx norfolk southern wayside dispatcher codeline indication control 896 935 936 900 mhz 4800 bit/s FSK，896 - 937 MHz</item>
+        <item>ptc positive train control itcm interoperable wayside status 220 mhz railroad railway train usa amtrak bnsf union pacific csx norfolk southern locomotive base DQPSK，217.6 - 222 MHz</item>
     </string-array>
 </resources>

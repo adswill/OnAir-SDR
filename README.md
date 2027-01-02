@@ -2,7 +2,7 @@
 
 <h1 align="center">OnAir SDR</h1>
 
-<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->414<!-- /modecount --> modes with one software-defined radio.</b><br>
+<p align="center"><b>Receive TV, radio, aircraft, ships, satellites, two-way radio, pagers, time signals and more: <!-- modecount -->416<!-- /modecount --> modes with one software-defined radio.</b><br>
 Free and open source, for macOS, Windows, Linux and Android.</p>
 
 <p align="center">
@@ -37,7 +37,7 @@ Free and open source, for macOS, Windows, Linux and Android.</p>
 
 OnAir turns a low-cost software-defined radio (a HackRF, an RTL-SDR, an Airspy and many others) into a receiver for most of what is on the air. Plug in an antenna, pick a mode, and watch the spectrum, the sync, the error correction and the decoded data.
 
-- <!-- modecount -->414<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
+- <!-- modecount -->416<!-- /modecount --> modes in 36 groups, from TV and DAB to aircraft, ships, satellites, two-way radio, pagers and sensors.
 - Works with HackRF, RTL-SDR, Airspy, SDRplay, BladeRF, LimeSDR, USRP, Pluto and more, plus network radios, sound cards and Hamlib rigs.
 - Runs on macOS, Windows, Linux and Android. Free and open source (GPL-3.0-or-later).
 - It transmits too: with a transmit-capable radio it sends your own text, voice, pictures, video and data in about 100 modes. You need a licence or permission to transmit; see [Transmit](docs/TRANSMIT.md).
@@ -81,7 +81,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 ## Modes
 
 <!-- MODES:START -->
-414 modes in 36 groups. Open a group to see every mode in it.
+416 modes in 36 groups. Open a group to see every mode in it.
 
 <details><summary><b>TV</b> (22 modes)</summary>
 
@@ -380,7 +380,7 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 
 </details>
 
-<details><summary><b>Cellular & Rail</b> (12 modes)</summary>
+<details><summary><b>Cellular & Rail</b> (14 modes)</summary>
 
 - **End of train (AAR EOT/HOT)** - End of train: US freight train telemetry
 - **Cell towers** - Cell towers: the public broadcast information of LTE cells
@@ -394,6 +394,8 @@ Which radio suits which mode, tested limits and per-radio notes: [docs/RADIOS.md
 - **CDMA2000 cells** - CDMA2000: base stations by pilot PN, SID / NID and system time from the Sync Channel
 - **TD-SCDMA cells** - TD-SCDMA: cells by SYNC-DL code and cell parameter
 - **EBICab / Eurobalise (needs a user test)** - Balise up-link: Eurobalise telegrams (SUBSET-036); EBICab bursts listed only (needs a user test)
+- **ATCS (US train control)** - ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz
+- **PTC (positive train control)** - PTC: wayside status and radio bursts of the US train safety system, 220 MHz
 
 </details>
 

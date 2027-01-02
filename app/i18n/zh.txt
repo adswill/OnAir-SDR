@@ -17339,3 +17339,9 @@ Connected, the receiver is on %.6f MHz	已连接，接收机位于 %.6f MHz
 No link to the receiver, trying again:	与接收机无连接，正在重试：
 (receiver!)	（接收机！）
 Switch this on when a signal above the tuned frequency shows up below it. Some receivers put out a mirrored IF.	当高于调谐频率的信号显示在其下方时，请打开此项。有些接收机输出镜像中频。
+US and Canadian railway train control on 900 MHz, receive only: the wayside signal equipment's indications and the dispatcher's controls are decoded to packets with addresses, kind and raw bytes, every channel in the captured width at the same time, with a list of the waysides heard. Checked with our own test signals only, not with a real recording yet	美国和加拿大铁路 900 MHz 列车控制，仅接收：轨旁信号设备的状态指示和调度员的控制指令解码为数据包，含地址、类型和原始字节，同时接收所采集带宽内的每个信道，并列出听到的轨旁设备。目前只用我们自己的测试信号检查过，尚未用真实录音检查
+ATCS: signal indications and controls between US railway waysides and the dispatcher, 900 MHz	ATCS：美国铁路轨旁设备与调度员之间的信号指示和控制，900 MHz
+4800 bit/s FSK, 896 - 937 MHz	4800 bit/s FSK，896 - 937 MHz
+US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet	美国主动式列车控制（PTC）无线电（220 MHz），仅接收：同时接收所采集带宽内所有信道上轨旁设备、基站和机车的突发，含轨旁状态消息、其编号和信号字节、无线电标识以及原始字节。认证码只显示，不验证。目前只用我们自己的测试信号检查过，尚未用真实录音检查
+PTC: wayside status and radio bursts of the US train safety system, 220 MHz	PTC：美国列车安全系统的轨旁状态和无线电突发，220 MHz
+DQPSK, 217.6 - 222 MHz	DQPSK，217.6 - 222 MHz
