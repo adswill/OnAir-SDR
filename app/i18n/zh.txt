@@ -17414,3 +17414,95 @@ The channels of the base stations	基站的信道
 The channels of the field units	现场单元的信道
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验的数据包不会列出，只计入其信道（见“信道”）。各比特的含义由各地点自行规定。\n\n以下为假定，因为没有公开资料可以确认：频偏按空中信号测得；源地址紧接在目标地址之后，中间没有间隔；带时间戳的码线布局的比特数。安全关键消息的校验方法未公开，因此未作验证。
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验或被截断的突发也会列出：只知道它们的类型和长度。突发不包含方向信息。\n\n以下为假定，因为没有公开资料可以确认：脉冲形状、短块的布局、比特顺序、各字段的位置，以及轨旁单元编号按 3 + 3 + 6 位的划分。最后几个字节是认证码：只显示，不验证。
+Reserved	保留
+Sub-area warning	分区警告
+Coastal warning	沿海警告
+Local warning	本地警告
+Drifting hazards	漂浮危险物
+No message on hand	暂无消息
+GNSS malfunction	GNSS 故障
+LORAN or Chayka malfunction	LORAN 或 Chayka 故障
+Differential correction information	差分校正信息
+ECDIS anomalies	ECDIS 异常
+Search and rescue areas to avoid	应避开的搜救区域
+Piracy and armed robbery	海盗和武装抢劫
+Chart of piracy attacks	海盗袭击分布图
+Tsunami or sea level warning	海啸或海平面警告
+Security information	安保信息
+Chart of security levels	安保等级图
+WHO health advice	世界卫生组织健康建议
+Pandemic warning	疫情警告
+Meteorological warning	气象警告
+Meteorological synopsis	天气概况
+Meteorological forecast	天气预报
+Current and tide	海流和潮汐
+Wave height and direction	浪高和浪向
+Ice chart	冰情图
+Iceberg	冰山
+Polar road information	极地航路信息
+Icebreaker patrol	破冰船巡航
+Distress relay (MAYDAY RELAY)	遇险转发 (MAYDAY RELAY)
+Ship overdue	船舶逾期未到
+Search and rescue coordination	搜救协调
+Search and rescue pattern	搜救航线
+Pilot service	引航服务
+Tug service	拖轮服务
+Time and height of the tide	潮时和潮高
+Port information	港口信息
+Hydrographic and environmental information	水文和环境信息
+Vessel traffic service	船舶交通服务
+Maritime messaging service (MMS)	海事消息服务 (MMS)
+Pollution information	污染信息
+Pollution chart	污染分布图
+LRIT	LRIT
+Nautical chart corrections	海图改正
+Nautical chart update	海图更新
+Fishing regulations	渔业规定
+Fishing maps	渔场图
+Fishing quota	捕捞配额
+Encrypted message	加密消息
+Receiver software update	接收机软件更新
+One ship	单艘船舶
+Group of ships	一组船舶
+Routine	日常
+Urgency	紧急
+Distress	遇险
+unknown, the start was missed	未知，未收到开头
+fragment	片段
+incomplete	不完整
+not readable	无法读取
+, %d nautical miles around it	，周围 %d 海里
+sync symbol seen but the pilots do not fit	检测到同步符号，但导频不匹配
+signal found, its settings are not read yet	已找到信号，尚未读出其参数
+settings read, no good packets at the moment	已读出参数，目前没有正确的数据包
+receiving packets	正在接收数据包
+Receive only. Checked with our own test signals only: there is no real NAVDAT recording yet.\n\nA few points of the standard are unclear. The receiver finds them by trying when a good signal does not decode (Signal > Advanced).\n\nEncrypted messages are only listed.	仅接收。只用我们自己的测试信号检验过：目前还没有真实的 NAVDAT 信号录制。\n\n标准中有几处不明确。当信号良好却无法解码时，接收机会通过尝试来确定（信号 > 高级）。\n\n加密消息只列出。
+Number	编号
+number	编号
+subject	主题
+broadcast number	播发次数
+put together from	拼合自
+%d broadcasts	%d 次播发
+%d packets are missing. The text runs on over the gaps.	缺少 %d 个数据包。文本在缺失处直接相连。
+Save file...	保存文件...
+Copy text	复制文本
+The start of this message was missed, so its kind is not known. The bytes can be saved.	未收到此消息的开头，因此不知道其类型。可以保存其字节。
+A file. Save it to open it with another program.	这是一个文件。请保存后用其他程序打开。
+Forgets every message heard so far	清除至今收到的所有消息
+No message on the air at the moment.	目前没有正在播发的消息。
+messages sent with	消息的发送方式
+%d-QAM, code rate %s	%d-QAM，码率 %s
+station data sent with	电台数据的发送方式
+%d, NAVAREA %d	%d，NAVAREA %d
+broadcast	播发
+from %02d:%02d UTC, %d minutes	从 %02d:%02d UTC 起，%d 分钟
+%llu received, %llu missed	收到 %llu，丢失 %llu
+%llu good, %llu bad, %llu filler	正确 %llu，错误 %llu，填充 %llu
+Find unclear points of the standard by trying	通过尝试确定标准中不明确之处
+The standard is unclear in a few points. When the signal is good but nothing decodes, the receiver tries the other readings by itself.	标准中有几处不明确。当信号良好却无法解码时，接收机会自动尝试其他解读。
+reading in use	当前采用的解读
+the expected one	预期的解读
+Found by trying.	通过尝试得出。
+SNR per carrier	各载波的 SNR
+The frequencies planned for NAVDAT. A station may use another one.	为 NAVDAT 规划的频率。电台也可能使用其他频率。
+MESSAGES	消息

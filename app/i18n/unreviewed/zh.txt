@@ -4887,3 +4887,95 @@ The channels of the base stations
 The channels of the field units
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.
+Reserved
+Sub-area warning
+Coastal warning
+Local warning
+Drifting hazards
+No message on hand
+GNSS malfunction
+LORAN or Chayka malfunction
+Differential correction information
+ECDIS anomalies
+Search and rescue areas to avoid
+Piracy and armed robbery
+Chart of piracy attacks
+Tsunami or sea level warning
+Security information
+Chart of security levels
+WHO health advice
+Pandemic warning
+Meteorological warning
+Meteorological synopsis
+Meteorological forecast
+Current and tide
+Wave height and direction
+Ice chart
+Iceberg
+Polar road information
+Icebreaker patrol
+Distress relay (MAYDAY RELAY)
+Ship overdue
+Search and rescue coordination
+Search and rescue pattern
+Pilot service
+Tug service
+Time and height of the tide
+Port information
+Hydrographic and environmental information
+Vessel traffic service
+Maritime messaging service (MMS)
+Pollution information
+Pollution chart
+LRIT
+Nautical chart corrections
+Nautical chart update
+Fishing regulations
+Fishing maps
+Fishing quota
+Encrypted message
+Receiver software update
+One ship
+Group of ships
+Routine
+Urgency
+Distress
+unknown, the start was missed
+fragment
+incomplete
+not readable
+, %d nautical miles around it
+sync symbol seen but the pilots do not fit
+signal found, its settings are not read yet
+settings read, no good packets at the moment
+receiving packets
+Receive only. Checked with our own test signals only: there is no real NAVDAT recording yet.\n\nA few points of the standard are unclear. The receiver finds them by trying when a good signal does not decode (Signal > Advanced).\n\nEncrypted messages are only listed.
+Number
+number
+subject
+broadcast number
+put together from
+%d broadcasts
+%d packets are missing. The text runs on over the gaps.
+Save file...
+Copy text
+The start of this message was missed, so its kind is not known. The bytes can be saved.
+A file. Save it to open it with another program.
+Forgets every message heard so far
+No message on the air at the moment.
+messages sent with
+%d-QAM, code rate %s
+station data sent with
+%d, NAVAREA %d
+broadcast
+from %02d:%02d UTC, %d minutes
+%llu received, %llu missed
+%llu good, %llu bad, %llu filler
+Find unclear points of the standard by trying
+The standard is unclear in a few points. When the signal is good but nothing decodes, the receiver tries the other readings by itself.
+reading in use
+the expected one
+Found by trying.
+SNR per carrier
+The frequencies planned for NAVDAT. A station may use another one.
+MESSAGES
