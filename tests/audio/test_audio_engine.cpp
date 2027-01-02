@@ -17,6 +17,7 @@
 #include "dect2/hfdig/hfdig_ftx.h"
 #include <set>
 #include "dect2/hfdig/hfdig_rx.h"
+#include "dect2/audio/hf_demod.h"
 #include "dect2/cw/cw_rx.h"
 #include "dect2/psk/psk_rx.h"
 #include "dect2/marine/marine_rx.h"
@@ -279,6 +280,27 @@ static void testTools() {
     CHECK(feed(AudioIqMode::StereoIq, false, 5) >= 1, "a receiver's sound taken as I/Q is found");
     CHECK(feed(AudioIqMode::StereoIq, true, 5) == 0, "an I/Q pair with an offset stays one");
     CHECK(feed(AudioIqMode::MonoReal, false, 5) == 0, "already read as audio");
+    {   // sound on one channel only (a mono plug)
+        AudioIfConfig c; c.mode = AudioIqMode::StereoIq; c.rate = 48000;
+        AudioIfState s;
+        int told = 0;
+        for (int b = 0; b < 50; b++) {
+            for (int i = 0; i < 4800; i++) { in[2 * i] = 0.05f * (float)std::cos(0.3 * (b * 4800 + i)); in[2 * i + 1] = 0; }
+            audioIfProcess(in.data(), 4800, c, out.data(), s);
+            told += audioSourceIsMono();
+        }
+        CHECK(told >= 1, "sound on one channel only is not taken as audio");
+    }
+    {   // #1172: a radio's own sound is not demodulated a second time, an I/Q pair and an IF are
+        AudioIfConfig c; c.mode = AudioIqMode::MonoReal;
+        CHECK(audioPlainDemod(c) == HfDemodUsb, "mono sound: %d", audioPlainDemod(c));
+        c.invert = true;
+        CHECK(audioPlainDemod(c) == HfDemodLsb, "mirrored sound: %d", audioPlainDemod(c));
+        c.invert = false; c.ifHz = 12000;
+        CHECK(audioPlainDemod(c) == -1, "a 12 kHz IF: %d", audioPlainDemod(c));
+        c.ifHz = 0; c.mode = AudioIqMode::StereoIq;
+        CHECK(audioPlainDemod(c) == -1, "an I/Q pair: %d", audioPlainDemod(c));
+    }
 }
 
 

@@ -153,7 +153,7 @@ void logView(App& a) {
 void tick(App& a) {
     load();
     if (!a.engine.running()) { S.pushedDemod = -1; return; }
-    const int d = dect2::hfDemodResolve(S.demod, a.freqMhz);
+    const int d = hamDemod(a, S.demod);
     if (d != S.pushedDemod) { a.engine.roshf().setDemod(d); S.pushedDemod = d; }
 }
 

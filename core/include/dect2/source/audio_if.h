@@ -25,6 +25,9 @@ struct AudioIfConfig {
 // The rate the source delivers for a card at `rate` Hz: a whole multiple of it that reaches minOut, or the card rate itself (minOut 0, or more than the receivers use, 1.5 Msps)
 int audioOutFactor(double rate, double minOut);
 AudioIfConfig audioIfConfigOf(const TuneSettings& s);
+// The card brings a receiver's own sound (a Real mode, no IF above the audio band): it is demodulated already, so a sideband decoder must take it as it is,
+// whatever the dial says. Returns HfDemodUsb, or HfDemodLsb where the settings mirror it; -1 for an I/Q pair or an IF, which still need a demodulator (#1172)
+int audioPlainDemod(const AudioIfConfig& c);
 
 struct AudioIfState {
     AudioHilbert hil;

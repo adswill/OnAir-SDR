@@ -17294,3 +17294,5 @@ Root code	Root 码
 DVB-S2 only. Auto takes 0, or finds the code when the signal has pilots. A signal without pilots and with another code needs the number from the transponder list, as a Gold or a root code.	仅限 DVB-S2。自动模式取 0；信号带有导频时会自动找出加扰码。没有导频且使用其他加扰码的信号，需要填入转发器列表中给出的编号（Gold 码或 Root 码）。
 The steepness of the signal's edges. Auto takes it from the spectrum and from the signal itself.	信号边缘的陡峭程度。自动模式由频谱和信号本身得出。
 Save this table...	保存此表格...
+Demod: the radio's own sound	解调：电台自身的音频
+The sound card brings audio the radio has already demodulated, so it goes to the decoder as it is.	声卡送来的是电台已经解调好的音频，因此会原样交给解码器。

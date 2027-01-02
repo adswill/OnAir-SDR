@@ -180,7 +180,7 @@ void tick(App& a) {
     if (modeset::Load once{S.listenLoaded}) { S.listen = plat::prefs().getB("hfdigListen", false); }
     if (run && (!S.wasRunning || (int)S.listen != S.pushedListen)) { a.engine.hfdig().setListen(S.listen); S.pushedListen = S.listen; }
     loadDemod(a);
-    if (run) a.engine.hfdig().setDemod(dect2::hfDemodResolveFor(S.demod, a.freqMhz, dect2::hfdigSidebandOnly(decMask(a))));   // Auto follows the dial
+    if (run) a.engine.hfdig().setDemod(hamDemod(a, S.demod, dect2::hfdigSidebandOnly(decMask(a))));   // Auto follows the dial
     if (run && a.rx.standard == 26) {
         hfprop_ui::feedFtx(a, a.rx.hfdig.ftx);
         hamFeedFtx(a, a.rx.hfdig.ftx);   // ham.decode (ham/ham_events_ui.h)

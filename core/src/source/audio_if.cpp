@@ -4,6 +4,7 @@
 // See audio_if.h. The shift is done on the analytic signal so the other sideband stays suppressed: shifting the real samples would
 // fold the image on top of the wanted signal.
 #include "dect2/source/audio_if.h"
+#include "dect2/audio/hf_demod.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <atomic>
@@ -44,6 +45,11 @@ float audioSourceLevel() { return gLevel.load(); }
 bool audioSourceClipping() { return gClip.load(); }
 int audioSourceLayoutHint() { return gLayout.load(); }
 bool audioSourceIsMono() { return gMono.exchange(false); }
+
+int audioPlainDemod(const AudioIfConfig& c) {
+    if (c.mode == AudioIqMode::StereoIq || std::fabs(c.ifHz) >= 4000) return -1;
+    return (c.mode == AudioIqMode::Lsb) != c.invert ? HfDemodLsb : HfDemodUsb;
+}
 
 double audioAfViewOffsetHz(const AudioIfConfig& c) {
     if (c.mode == AudioIqMode::StereoIq) return 0;
@@ -102,7 +108,9 @@ void audioIfProcess(const float* stereo, int n, const AudioIfConfig& cfg, cf32* 
     gClip.store(st.clipFrame != 0 && st.frames - st.clipFrame < (uint64_t)(2 * cfg.rate));
     {   // L and R the same signal: |correlation| near 1 (the two channels of an audio feed), against two different ones (I and Q of a pair)
         const double den = std::sqrt(st.sLL * st.sRR);
-        const int layout = den < 1e-9 * cfg.rate ? 0 : std::fabs(st.sLR) / den > 0.98 ? 1 : 2;
+        const double hi = std::max(st.sLL, st.sRR), lo = std::min(st.sLL, st.sRR);
+        const bool oneSilent = hi > 1e-6 * cfg.rate && lo < 1e-5 * hi;   // a mono plug: sound on one channel, nothing on the other. No I/Q pair looks like that
+        const int layout = oneSilent ? 1 : den < 1e-9 * cfg.rate ? 0 : std::fabs(st.sLR) / den > 0.98 ? 1 : 2;
         gLayout.store(layout);
         st.monoRun = layout == 1 && cfg.mode == AudioIqMode::StereoIq ? st.monoRun + (uint64_t)n : 0;
         gMono.store(st.monoRun > (uint64_t)3 * cfg.rate);

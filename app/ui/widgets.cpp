@@ -4,6 +4,7 @@
 // small reusable widgets: pill buttons, lamps, gauges, scatter and history plots, formatting helpers
 #include "web/ui_web.h"
 #include "../app.h"
+#include "dect2/source/audio_if.h"
 #include "typography.h"
 #include "touch.h"
 #include "kit/kit.h"
@@ -592,12 +593,32 @@ int hfDemodLoad(const char* prefKey) {
     return v >= 0 && v < dect2::HfDemodCount ? (int)v : dect2::HfDemodAuto;
 }
 
+// -1: the source is not a sound card that brings a receiver's own sound
+static int plainSoundDemod(const App& a) {
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return -1;
+    if (!a.devices[a.devIdx].isAudio() && a.devices[a.devIdx].kind != dect2::DeviceInfo::Hamlib) return -1;   // a Hamlib rig's sound comes through a sound card as well
+    dect2::AudioIfConfig c;
+    c.mode = (dect2::AudioIqMode)a.audioIqMode; c.ifHz = a.audioIfHz; c.invert = a.audioInvert;
+    return dect2::audioPlainDemod(c);
+}
+
+int hamDemod(const App& a, int choice, bool sidebandOnly) {
+    const int p = plainSoundDemod(a);
+    return p >= 0 ? p : dect2::hfDemodResolveFor(choice, a.freqMhz, sidebandOnly);
+}
+
 bool hfDemodControl(App& a, int& choice, const char* prefKey, const char* id, bool sidebandOnly) {
+    if (plainSoundDemod(a) >= 0) {   // nothing to choose: the radio has demodulated it already
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", tr("Demod: the radio's own sound"));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The sound card brings audio the radio has already demodulated, so it goes to the decoder as it is."));
+        return false;
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s", tr("Demod"));
     sameLineIf(100 * gUi, 5 * gUi);
     char cur[32];
-    if (choice == dect2::HfDemodAuto) snprintf(cur, sizeof cur, tr("Auto (%s)"), dect2::hfDemodName(dect2::hfDemodResolveFor(choice, a.freqMhz, sidebandOnly)));
+    if (choice == dect2::HfDemodAuto) snprintf(cur, sizeof cur, tr("Auto (%s)"), dect2::hfDemodName(hamDemod(a, choice, sidebandOnly)));
     else snprintf(cur, sizeof cur, "%s", dect2::hfDemodName(choice));
     ImGui::PushID(id);
     ImGui::SetNextItemWidth(std::min(110 * gUi, ImGui::GetContentRegionAvail().x));

@@ -185,7 +185,7 @@ void tick(App& a) {
     if (!a.engine.running()) { S.wasRunning = false; return; }
     dect2::PactorReceiver& r = a.engine.pactor();
     if (!S.wasRunning || (int)S.listen != S.pushedListen) { r.setListen(S.listen); S.pushedListen = S.listen; }
-    r.setDemod(dect2::hfDemodResolve(S.demod, a.freqMhz));
+    r.setDemod(hamDemod(a, S.demod));
     if (!S.wasRunning || a.volume != S.pushedVol || a.muted != S.pushedMute) {
         r.setVolume(a.volume); r.setMuted(a.muted);
         S.pushedVol = a.volume; S.pushedMute = a.muted;

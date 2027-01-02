@@ -197,7 +197,7 @@ void tick(App& a) {
     if (!a.engine.running()) { S.wasRunning = false; return; }
     dect2::ArdopReceiver& r = a.engine.ardop();
     if (!S.wasRunning || (int)S.listen != S.pushedListen) { r.setListen(S.listen); S.pushedListen = S.listen; }
-    r.setDemod(dect2::hfDemodResolve(S.demod, a.freqMhz));   // Auto follows the dial
+    r.setDemod(hamDemod(a, S.demod));   // Auto follows the dial
     if (!S.wasRunning || a.volume != S.pushedVol || a.muted != S.pushedMute) {   // the sound controls are shared with the other modes
         r.setVolume(a.volume); r.setMuted(a.muted);
         S.pushedVol = a.volume; S.pushedMute = a.muted;

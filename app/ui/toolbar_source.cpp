@@ -582,12 +582,13 @@ double audioViewOffsetHz(const App& a) {
 
 // A receiver's sound taken as an I/Q pair is unusable in every mode (#1059), and no I/Q pair has twice the same signal: read as audio, without asking
 void audioLayoutTick(App& a) {
-    if (!audioSourceIsMono() || a.audioIqMode != 0 || !a.engine.running() || a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].isAudio()) return;
+    if (!audioSourceIsMono() || a.audioIqMode != 0 || !a.engine.running() || a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return;
+    if (!a.devices[a.devIdx].isAudio() && a.devices[a.devIdx].kind != DeviceInfo::Hamlib) return;
     a.audioIqMode = 3; a.audioChan = 2;
     applyAudioSettings(a);
     savePrefs(a);
     a.engine.retune(a.tune);
-    a.engine.log("sound card: left and right are identical, so it is read as audio (mono), not as I/Q");
+    a.engine.log("sound card: left and right are identical or one is silent, so it is read as audio (mono), not as I/Q");
 }
 
 // a sound-card source: the I/Q mode (stereo IQ, USB, LSB, real mono) with its help, then the IF / AF options

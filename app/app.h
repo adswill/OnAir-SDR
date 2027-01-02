@@ -1033,6 +1033,7 @@ bool listenControls(App& a, bool& on, const char* prefKey, const char* id, const
 void drmMdiLeave(App& a);        // drm_ui.cpp: stops the playback of an MDI file when a receiver starts or the one it plays in leaves DRM (every frame)
 void horusListenLeave(App& a);   // horus_ui.cpp: drops the Horus window's listening row when another mode is chosen (every frame)
 int hfDemodLoad(const char* prefKey);                                         // the remembered HfDemod choice (default Auto)
+int hamDemod(const App& a, int choice, bool sidebandOnly = false);   // the demodulator of a ham front end: the choice, Auto by the dial, and a radio's own sound (sound card) as it is
 bool hfDemodControl(App& a, int& choice, const char* prefKey, const char* id, bool sidebandOnly = false);   // the ham front end's demodulator combo; saves on change
 // rows that wrap in a narrow window: flowNext() between the groups of a row (a label and its control, a lamp, a read-out) instead of
 // ImGui::SameLine(); the next group stays on the line if it fits (as wide as in the last frame). flowBreak() ends the line, like NewLine().
