@@ -378,6 +378,7 @@ target_sources(dect2core PRIVATE core/src/backup/backup.cpp)   # Backup and rest
 # The modes added after FM (DVB-S/S2, DTMB, analog TV, DMR, DRM, ADS-B): every core/src/<mode>/*.cpp belongs to its mode, so a mode can add files without editing this list
   set(DECT2_MODES autodet fsq ifkp cquam selfcal dvbs dtmb atv dmr drm adsb gnss dab sonde ais marine acars inmc aero iridium mesh hdr cdr pager packet hfdig airband vdl2 ism vor ils m17 cell cw dstar hfdl nxdn gsmr psk js8 specx wb specan dvbc dpmr orbcomm uplink tetra tetrapol ale mac astro p25 ble iono qo100 wifi general time rid meteor nr cubesat ccsds goes globalstar vdes hrpt zigbee flarm hfbeacon dji nbiot halow codar datawell same multitone loraraw ant dect elektro ndb lbj railway horus eczas vdl4 uat wisun fpv wmbus tones sarsat mt63 zwave mscatter dgps dme sitor kris kavb kapp kaft eloran mpt1327 trunkpool fusion ardop goesdcs modeac bletrk ltr edacs p25p2 kait satbeacon kaws milhf nfc kaal ham prop antd lorawan lorasat isdbs marinevhf argos sigfox sbas asterix voice)
   list(APPEND DECT2_MODES avroad)   # aviation, rail and road modes (families 400 - 411, docs/AVIA-ROAD-3.8.md): core/src/avroad, app/avroad, tests/avroad
+  list(APPEND DECT2_MODES rail)   # US railway data radio, ATCS and PTC, receive only: core/src/rail, tests/rail (not in the mode list yet)
   list(APPEND DECT2_MODES sigreader)   # the reader of unknown signals: core/src/sigreader, tests/sigreader
   list(APPEND DECT2_MODES adsl)   # ADS-L (family 300, docs/ADSL-3.8.md): core/src/adsl, app/adsl, tests/adsl
   list(APPEND DECT2_MODES autoparam)   # the shared Auto detectors (docs/AUTO-PARAMS-3.8.md)
@@ -4474,7 +4475,7 @@ if(DECT2_BUILD_TESTS)
   endforeach()
   # small checks that were in the tree but never in the build (found 5.4): they run now
   foreach(tn ant/test_anttcx:anttcx common/test_mesh_report:mesh_report general/test_cwzerobeat:cwzerobeat mesh/test_meshcore_channels:meshcore_channels
-             railway/test_klwtrend:klwtrend rclink/test_crsftrend:crsftrend x40/test_merconst:merconst x40/test_ppmapply:ppmapply)
+             rail/test_rail:rail railway/test_klwtrend:klwtrend rclink/test_crsftrend:crsftrend x40/test_merconst:merconst x40/test_ppmapply:ppmapply)
     string(REPLACE ":" ";" tnp ${tn})
     list(GET tnp 0 tnsrc)
     list(GET tnp 1 tnname)
