@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/thuraya/nb_ntn.h"
+#include "dect2/dsp/viterbi27_float.h"
 #include "dect2/dsp/fftutil.h"
 
 #include <algorithm>
@@ -122,33 +123,16 @@ std::vector<uint8_t> rateMatch(const std::vector<uint8_t>& c, int E) {
 std::vector<uint8_t> viterbi(const std::vector<float>& L, int K) {
     constexpr int NS = 64;
     const int steps = 3 * K;
-    std::vector<float> pm(NS, 0.f), nm(NS);
-    std::vector<uint8_t> from((size_t)steps * NS);
-    for (int t = 0; t < steps; t++) {
-        const int k = t % K;
-        const float l0 = L[(size_t)k], l1 = L[(size_t)(K + k)], l2 = L[(size_t)(2 * K + k)];
-        for (int ns = 0; ns < NS; ns++) {
-            const int b = ns >> 5;
-            float best = -1e30f;
-            int bs = 0;
-            for (int x = 0; x < 2; x++) {
-                const int s = ((ns & 0x1F) << 1) | x;
-                const uint32_t r = ((uint32_t)b << 6) | (uint32_t)s;
-                const float mtr = pm[(size_t)s] + ((__builtin_popcount(r & kG[0]) & 1) ? -l0 : l0) + ((__builtin_popcount(r & kG[1]) & 1) ? -l1 : l1) +
-                                  ((__builtin_popcount(r & kG[2]) & 1) ? -l2 : l2);
-                if (mtr > best) { best = mtr; bs = s; }
-            }
-            nm[(size_t)ns] = best;
-            from[(size_t)t * NS + (size_t)ns] = (uint8_t)bs;
-        }
-        const float mx = *std::max_element(nm.begin(), nm.end());
-        for (int s = 0; s < NS; s++) pm[(size_t)s] = nm[(size_t)s] - mx;
-    }
+    std::vector<float> pm(NS, 0.f), soft((size_t)steps * 3);
+    std::vector<uint8_t> dec((size_t)steps * NS);
+    for (int t = 0; t < steps; t++) for (int i = 0; i < 3; i++) soft[(size_t)(3 * t + i)] = L[(size_t)(i * K + t % K)];
+    static const dsp::K7Signs signs(kG, 3, -1.f);
+    dsp::k7Forward(signs, soft.data(), (size_t)steps, pm.data(), dec.data());
     int st = (int)(std::max_element(pm.begin(), pm.end()) - pm.begin());
     std::vector<uint8_t> bits((size_t)steps);
     for (int t = steps - 1; t >= 0; t--) {
         bits[(size_t)t] = (uint8_t)(st >> 5);
-        st = from[(size_t)t * NS + (size_t)st];
+        st = (st & 0x1F) << 1 | dec[(size_t)t * NS + (size_t)st];
     }
     return std::vector<uint8_t>(bits.begin() + K, bits.begin() + 2 * K);
 }

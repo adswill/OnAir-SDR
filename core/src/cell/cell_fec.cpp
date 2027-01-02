@@ -3,6 +3,7 @@
 
 // Cell towers: channel coding of the LTE broadcast channels (3GPP TS 36.212), see cell_fec.h.
 #include "dect2/cell/cell_fec.h"
+#include "dect2/dsp/viterbi27_float.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -104,29 +105,12 @@ std::vector<float> convRateRecover(const float* e, size_t E, size_t K) {
 Bits viterbiTb(const float* llr, size_t K) {
     if (K == 0) return {};
     const size_t N = 3 * K;   // three passes round the tail-biting circle; the middle one is kept
-    std::vector<float> pm(64, 0.f), nm(64);
+    std::vector<float> pm(64, 0.f), soft(3 * N);
     std::vector<uint8_t> dec(N * 64);
-    int outBits[64][3];
-    for (unsigned w = 0; w < 128; w++) { (void)w; }
-    for (int ns = 0; ns < 64; ns++) for (int i = 0; i < 3; i++) outBits[ns][i] = 0;
-    for (size_t t = 0; t < N; t++) {
-        const size_t k = t % K;
-        const float l0 = llr[k], l1 = llr[K + k], l2 = llr[2 * K + k];
-        for (int ns = 0; ns < 64; ns++) {
-            const unsigned u = (unsigned)ns >> 5;
-            float best = -1e30f; int bb = 0;
-            for (int b = 0; b < 2; b++) {
-                const unsigned reg = (((unsigned)ns & 31u) << 1) | (unsigned)b;
-                const unsigned w = (u << 6) | reg;
-                const float m = pm[reg] + (par(w & 0133) ? -l0 : l0) + (par(w & 0171) ? -l1 : l1) + (par(w & 0165) ? -l2 : l2);
-                if (m > best) { best = m; bb = b; }
-            }
-            nm[(size_t)ns] = best;
-            dec[t * 64 + (size_t)ns] = (uint8_t)bb;
-        }
-        const float mx = *std::max_element(nm.begin(), nm.end());
-        for (int s = 0; s < 64; s++) pm[(size_t)s] = nm[(size_t)s] - mx;
-    }
+    for (size_t t = 0; t < N; t++) for (size_t i = 0; i < 3; i++) soft[3 * t + i] = llr[i * K + t % K];
+    static const uint32_t poly[3] = {0133, 0171, 0165};
+    static const dsp::K7Signs signs(poly, 3, -1.f);
+    dsp::k7Forward(signs, soft.data(), N, pm.data(), dec.data());
     int s = (int)(std::max_element(pm.begin(), pm.end()) - pm.begin());
     Bits all(N);
     for (size_t t = N; t-- > 0;) {

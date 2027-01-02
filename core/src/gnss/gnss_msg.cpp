@@ -3,6 +3,7 @@
 
 // Coded navigation messages: SBAS L1 and Galileo I/NAV (see gnss_msg.h).
 #include "dect2/gnss/gnss_msg.h"
+#include "dect2/dsp/viterbi27_float.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
 #include <cmath>
@@ -34,41 +35,15 @@ int convEncode(const uint8_t* bits, int n, bool inv, int state, uint8_t* out) {
 }
 
 void viterbiDecode(const float* soft, int n, bool inv, int startState, int endState, uint8_t* out) {
-    // expected symbols of each (state, input): as +1 for logic 0, -1 for logic 1
-    struct Tab { float e1[128], e2[128]; };
-    static const Tab tab = [] {
-        Tab t;
-        for (unsigned r = 0; r < 128; r++) { t.e1[r] = parity7(r & kG1) ? -1.f : 1.f; t.e2[r] = parity7(r & kG2) ? -1.f : 1.f; }
-        return t;
-    }();
-    const float* e1 = tab.e1;
-    const float* e2 = tab.e2;
-    const float s2 = inv ? -1.f : 1.f;
-    std::vector<float> pm(64), nm(64);
+    // the expected symbols are +1 for logic 0, -1 for logic 1
+    static const uint32_t poly[2] = {kG1, kG2};
+    static const dsp::K7Signs signs(poly, 2, -1.f);
+    std::vector<float> pm(64), turned;
     std::vector<uint8_t> dec((size_t)n * 64);       // the previous state's lowest bit (the one that drops out) for each new state
     const float kNeg = -1e30f;
     for (int s = 0; s < 64; s++) pm[s] = (startState < 0 || s == startState) ? 0.f : kNeg;
-    for (int i = 0; i < n; i++) {
-        const float a = soft[2 * i], b = soft[2 * i + 1] * s2;
-        for (int ns = 0; ns < 64; ns++) {
-            // new state ns = (input << 5) | (old >> 1): input = ns >> 5, old = ((ns & 31) << 1) | x
-            const unsigned in = (unsigned)ns >> 5;
-            float best = kNeg; int bx = 0;
-            for (int x = 0; x < 2; x++) {
-                const unsigned old = ((unsigned)(ns & 31) << 1) | (unsigned)x;
-                const unsigned r = (in << 6) | old;
-                const float m = pm[old] + a * e1[r] + b * e2[r];
-                if (m > best) { best = m; bx = x; }
-            }
-            nm[ns] = best;
-            dec[(size_t)i * 64 + ns] = (uint8_t)bx;
-        }
-        pm.swap(nm);
-        // keep the metrics small
-        float mx = kNeg;
-        for (float v : pm) mx = std::max(mx, v);
-        if (mx > 1e6f) for (auto& v : pm) if (v > kNeg / 2) v -= mx;
-    }
+    if (inv) { turned.assign(soft, soft + 2 * (size_t)n); for (int i = 0; i < n; i++) turned[2 * (size_t)i + 1] = -turned[2 * (size_t)i + 1]; soft = turned.data(); }
+    dsp::k7Forward(signs, soft, (size_t)n, pm.data(), dec.data(), 1e6f);   // the metrics are kept small now and then only
     int s = 0;
     if (endState >= 0) s = endState;
     else { float mx = kNeg; for (int k = 0; k < 64; k++) if (pm[k] > mx) { mx = pm[k]; s = k; } }

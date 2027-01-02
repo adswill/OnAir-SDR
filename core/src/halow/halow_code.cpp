@@ -5,6 +5,7 @@
 // decoder and 2/3, 3/4, 5/6 puncturing, the BCC interleaver and the BPSK ... 256-QAM constellations (halow_phy.h). IEEE 802.11-2020 clause 23.3.11
 // (data field coding, the 11a / 11n / 11ac convolutional code), 17.3.5.7 (puncturing), 21.3.10.9 (QAM mapping).
 #include "dect2/halow/halow_phy.h"
+#include "dect2/dsp/viterbi27_float.h"
 #include "dect2/common/bits.h"
 #include <algorithm>
 #include <cmath>
@@ -90,29 +91,11 @@ std::vector<uint8_t> convEncode(const std::vector<uint8_t>& bits) {
 std::vector<uint8_t> viterbi(const std::vector<float>& llr) {
     const size_t n = llr.size() / 2;
     std::vector<uint8_t> dec(n * 64);
-    float pm[64], nm[64];
+    float pm[64];
     for (int s = 0; s < 64; s++) pm[s] = s == 0 ? 0.f : -1e9f;
-    static const struct Tab {
-        uint8_t o0[2][64], o1[2][64];   // output bits for [input][state]
-        Tab() { for (int b = 0; b < 2; b++) for (int s = 0; s < 64; s++) { const uint32_t r = (uint32_t)(b << 6 | s); o0[b][s] = (uint8_t)bits::parity32(r & 0x5B); o1[b][s] = (uint8_t)bits::parity32(r & 0x79); } }
-    } tab;
-    for (size_t i = 0; i < n; i++) {
-        const float l0 = llr[2 * i], l1 = llr[2 * i + 1];
-        for (int ns = 0; ns < 64; ns++) {
-            const int b = ns >> 5;
-            float best = -1e30f; int bd = 0;
-            for (int d = 0; d < 2; d++) {
-                const int s = (ns & 0x1F) << 1 | d;
-                const float m = pm[s] + (tab.o0[b][s] ? l0 : -l0) + (tab.o1[b][s] ? l1 : -l1);
-                if (m > best) { best = m; bd = d; }
-            }
-            nm[ns] = best;
-            dec[i * 64 + (size_t)ns] = (uint8_t)bd;
-        }
-        float mx = nm[0];
-        for (int s = 1; s < 64; s++) mx = std::max(mx, nm[s]);
-        for (int s = 0; s < 64; s++) pm[s] = nm[s] - mx;
-    }
+    static const uint32_t poly[2] = {0x5B, 0x79};
+    static const dsp::K7Signs signs(poly, 2, 1.f);
+    dsp::k7Forward(signs, llr.data(), n, pm, dec.data());
     std::vector<uint8_t> out(n);
     int s = 0;
     for (size_t i = n; i-- > 0;) {
