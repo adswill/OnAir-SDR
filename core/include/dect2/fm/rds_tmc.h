@@ -41,7 +41,7 @@ struct TmcSystem {
 
 class TmcDecoder {
 public:
-    static constexpr size_t kMaxMessages = 64;
+    static constexpr size_t kMaxMessages = 2048;
     void reset() { *this = TmcDecoder(); }
     // Group 3A (all four blocks good): block B low 5 bits, C and D.
     void onGroup3A(uint16_t b, uint16_t c, uint16_t d);

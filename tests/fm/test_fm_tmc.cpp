@@ -123,6 +123,36 @@ int main() {
             CHECK((m.event == 701 && m.location == 12345) || (m.event == 101 && m.location == 4321), "false message: event %d location %d", m.event, m.location);
         CHECK(t.tmcMessages.size() <= 2, "more messages than were sent (%zu)", t.tmcMessages.size());
     }
+    {   // #1104: capacity above 64 and expired-first eviction
+        TmcDecoder cap;
+        cap.onGroup3A(kB3A, kC3A, 0xCD46);
+        for (int i = 1; i <= 200; i++) {
+            cap.onGroup8A(hdr(8 | 2), (uint16_t)((1 << 14) | 701), (uint16_t)i, t0 + i);
+        }
+        CHECK(cap.messages(t0 + 201).size() == 200, "expected 200 active messages, got %zu", cap.messages(t0 + 201).size());
+
+        // Put an older active long-lived message first, then a short-lived dynamic event (15 min = 900 s),
+        // then fill to kMaxMessages with long-lived roadworks. After expiry, inserting a new message must
+        // evict the expired entry (loc 2) while keeping the oldest active entry (loc 1).
+        TmcDecoder ev;
+        ev.onGroup3A(kB3A, kC3A, 0xCD46);
+        ev.onGroup8A(hdr(8 | 2), 701, 1, t0);       // oldest active (long-lived)
+        ev.onGroup8A(hdr(8 | 1), 101, 2, t0 + 1);   // newer, expires at t0 + 901
+        for (size_t i = 3; i <= TmcDecoder::kMaxMessages; i++) {
+            ev.onGroup8A(hdr(8 | 2), 701, (uint16_t)i, t0 + 2);
+        }
+        ev.onGroup8A(hdr(8 | 2), 701, 50000, t0 + 1000);
+        const auto after = ev.messages(t0 + 1001);
+        CHECK(after.size() == TmcDecoder::kMaxMessages, "expected %zu active messages after expired eviction, got %zu",
+              TmcDecoder::kMaxMessages, after.size());
+        bool hasOldestActive = false, hasExpired = false;
+        for (const auto& msg : after) {
+            if (msg.event == 701 && msg.location == 1) hasOldestActive = true;
+            if (msg.event == 101 && msg.location == 2) hasExpired = true;
+        }
+        CHECK(hasOldestActive, "oldest active message should survive expired-first eviction");
+        CHECK(!hasExpired, "expired message should be evicted first");
+    }
     printf(fails ? "tmc: %d FAILED\n" : "tmc: all passed\n", fails);
     return fails ? 1 : 0;
 }

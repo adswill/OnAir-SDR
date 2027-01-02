@@ -298,8 +298,15 @@ void TmcDecoder::store(TmcMessage m, double now) {
         }
     }
     m.received = m.lastSeen = now; m.expires = now + span;
+    if (msgs_.size() >= kMaxMessages) {
+        // Drop expired entries first so stale traffic never evicts active messages (#1104).
+        msgs_.erase(std::remove_if(msgs_.begin(), msgs_.end(), [now](const TmcMessage& o) { return o.expires <= now; }), msgs_.end());
+    }
     msgs_.push_back(m);
-    if (msgs_.size() > kMaxMessages) msgs_.erase(msgs_.begin());
+    if (msgs_.size() > kMaxMessages) {
+        auto oldest = std::min_element(msgs_.begin(), msgs_.end(), [](const TmcMessage& a, const TmcMessage& b) { return a.lastSeen < b.lastSeen; });
+        if (oldest != msgs_.end()) msgs_.erase(oldest);
+    }
 }
 
 std::vector<TmcMessage> TmcDecoder::messages(double now) const {

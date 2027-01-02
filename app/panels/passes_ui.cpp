@@ -169,7 +169,6 @@ struct State {
     bool loaded = false;
     std::map<int, dect2::Tle> tles;     // by NORAD number: newest epoch wins, pasted and derived ones on top
     std::vector<Sat> sats;
-    dect2::LinkPicks picks;             // the downlinks the user chose (settings key passLinks)
     std::vector<std::string> missing;   // listed satellites without a usable TLE
     std::vector<Row> rows;              // every pass of every satellite, next two days, by AOS
     std::vector<int> visible;           // indices into rows that pass the filters
@@ -193,6 +192,7 @@ struct State {
     bool bigMap = true;                 // 4.0: the world map in the middle of the window (passBigMap; replaces the Sky / Map switch, both show at once)
     adsbmap::View mapView;
     std::vector<int> mapSats;           // 4.0: the satellites chosen for the map (NORAD numbers, passMapSats), drawn with their orbits
+    std::vector<passpick::SavedLink> savedLinks;   // #1136: user-chosen downlink per satellite (passLinks)
     int focusNorad = 0;                 // the satellite picked in the satellite list (shown on the map even when not chosen)
     struct MapTrack { int norad = 0; double at = -1e18; dect2::SatMapPoint pt; };
     std::vector<MapTrack> mapCache;     // the orbits on the map, worked out every two seconds
@@ -335,8 +335,10 @@ void buildSats() {
     };
     for (const dect2::cubesat::TxEntry& t : dect2::cubesat::txTable()) addTx(t);
     for (const dect2::cubesat::TxEntry& t : S.userTx) addTx(t);
-    S.picks.fromText(plat::prefs().getS("passLinks", ""));
-    for (Sat& s : S.sats) if (const int i = S.picks.find(s.norad, s.links); i >= 0) { s.link = i; s.linkChosen = true; }   // the list was made anew: the user's downlinks stay (#1136)
+    for (Sat& s : S.sats) {   // #1136: restore the user's preferred downlink across TLE refreshes and restarts
+        const int idx = passpick::findSavedLinkIndex(S.savedLinks, s.norad, s.links);
+        if (idx >= 0) { s.link = idx; s.linkChosen = true; }
+    }
     S.visDirty = true;
     S.selSat = -1;
     for (int i = 0; i < (int)S.sats.size(); i++) if (!S.selName.empty() && S.sats[i].name == S.selName) S.selSat = i;
@@ -417,6 +419,7 @@ void loadState() {
     S.mapView.zoom = 2;   // (centred on the receiver when first shown)
     S.schedTakeOver = p.getB("passSchedTakeOver", false);
     S.onlyTicked = p.getB("passOnlyTicked", false);
+    S.savedLinks = passpick::decodeLinks(p.getS("passLinks", ""));
     S.recordArmed = p.getB("passRecordArmed", true);
     S.follow = passpick::decode(p.getS("passFollow", ""));
     S.autoStart = p.getB("passAutoStart", false); S.autoRecord = p.getB("passAutoRecord", false);
@@ -620,15 +623,6 @@ void refreshVisible(App& a, double now) {
 
 int armedIdx(int norad, const dect2::Pass& p);
 
-// The user picked another downlink while looking at pass p: kept for this satellite, and that pass uses it when it is armed already
-void chooseLink(Sat& s, int i, const dect2::Pass& p) {
-    s.link = i; s.linkChosen = true;
-    S.picks.set(s.norad, s.ln());
-    plat::prefs().setS("passLinks", S.picks.toText());
-    if (const int q = armedIdx(s.norad, p); q >= 0) { S.queue[q].hz = s.ln().hz; S.queue[q].family = s.ln().family; saveQueue(); }
-    S.visDirty = true; S.planDirty = true;
-}
-
 int armedIdx(int norad, const dect2::Pass& p) {
     for (int i = 0; i < (int)S.queue.size(); i++) if (S.queue[i].norad == norad && dect2::samePass(S.queue[i].p, p)) return i;
     return -1;
@@ -649,14 +643,24 @@ std::string armNextOfFamily(int family) {
     for (const Row& r : S.rows) {
         const Sat& s = S.sats[r.sat];
         if (r.p.los < now || s.retired || r.p.maxElDeg < S.minEl || !s.hasFamily(family)) continue;
+        if (S.run.active() && s.norad == S.run.job().norad && dect2::samePass(r.p, S.run.job().pass)) continue;
         if (!best || r.p.aos < best->p.aos) best = &r;
     }
     if (!best) return "no pass of this satellite is predicted: update the orbits in Receive > Passes";
     Sat& s = S.sats[best->sat];
     const int keepLink = s.link; const bool keepChosen = s.linkChosen;
     for (int i = 0; i < (int)s.links.size(); i++) if (s.links[i].family == family) { s.link = i; s.linkChosen = true; }
-    armRow(*best);
-    if (family == kIssSstv || family == kIssSstvU) { s.link = keepLink; s.linkChosen = keepChosen; }   // an event, not the ISS's usual downlink: the queue keeps the link for this pass
+    if (const int ai = armedIdx(s.norad, best->p); ai >= 0) {
+        if (S.queue[ai].family != family) {
+            S.queue[ai].hz = s.ln().hz;
+            S.queue[ai].family = s.ln().family;
+            saveQueue();
+            S.planDirty = true;
+        }
+    } else {
+        armRow(*best);
+    }
+    s.link = keepLink; s.linkChosen = keepChosen;   // arming a single pass keeps the user's default downlink (the queue already holds this pass's link)
     return "armed " + s.name + " at " + timeText(best->p.aos) + ": the receiver starts, follows the Doppler shift and records by itself";
 }
 
@@ -795,15 +799,39 @@ private:
     App& a_;
 };
 
+dect2::SatLink passLink(const Sat& s, const dect2::Pass& p) {
+    if (S.run.active() && s.norad == S.run.job().norad && dect2::samePass(p, S.run.job().pass)) {
+        dect2::SatLink jobLink;
+        jobLink.hz = S.run.job().hz;
+        jobLink.family = S.run.job().family;
+        jobLink.mode = S.run.job().mode;
+        jobLink.radioFollowsDoppler = S.run.job().radioFollowsDoppler;
+        jobLink.retuneTolHz = S.run.job().retuneTolHz;
+        jobLink.decoder = false;
+        for (const dect2::SatLink& x : s.links) {
+            if (std::fabs(x.hz - jobLink.hz) < 1 && x.family == jobLink.family && x.mode == jobLink.mode) {
+                jobLink.decoder = x.decoder;
+                break;
+            }
+        }
+        return jobLink;
+    }
+    const int ai = armedIdx(s.norad, p);
+    if (ai >= 0) {
+        for (const dect2::SatLink& x : s.links) if (std::fabs(x.hz - S.queue[ai].hz) < 1 && x.family == S.queue[ai].family) return x;
+        if (!S.queue[ai].family) for (const dect2::SatLink& x : s.links) if (std::fabs(x.hz - S.queue[ai].hz) < 1) return x;
+    }
+    return s.ln();
+}
+
 bool jobFromSlot(const dect2::SchedSlot& sl, dect2::RunJob& j) {
     if (sl.sp.sat < 0 || sl.sp.sat >= (int)S.sats.size()) return false;
     const Sat& s = S.sats[sl.sp.sat];
     const int ai = armedIdx(s.norad, sl.sp.pass);
-    const dect2::SatLink* l = &s.ln();
-    if (ai >= 0) for (const dect2::SatLink& x : s.links) if (std::fabs(x.hz - S.queue[ai].hz) < 1 && (!S.queue[ai].family || x.family == S.queue[ai].family)) l = &x;   // the link it was armed with
-    j.norad = s.norad; j.name = s.name; j.mode = l->mode; j.hz = l->hz; j.family = l->family;
+    const dect2::SatLink l = passLink(s, sl.sp.pass);   // the link it is running or was armed with
+    j.norad = s.norad; j.name = s.name; j.mode = l.mode; j.hz = l.hz; j.family = l.family;
     j.pass = sl.sp.pass; j.start = sl.start; j.end = sl.end;
-    j.radioFollowsDoppler = l->radioFollowsDoppler; j.retuneTolHz = l->retuneTolHz;
+    j.radioFollowsDoppler = l.radioFollowsDoppler; j.retuneTolHz = l.retuneTolHz;
     const bool byHand = ai < 0 && !S.sched;   // only followed (Advanced): its own switches
     j.startReceiver = byHand ? S.autoStart : true;
     j.record = passpick::recordIq(byHand, S.autoRecord, S.recordArmed);
@@ -1499,7 +1527,7 @@ void bigMap(const Row* sel, double now, float w, float h) {
 
 // Doppler of the chosen downlink: now during the pass (and how fast it moves), else what it will be at AOS and at LOS
 void dopplerLine(const Sat& s, const Row& r, double now) {
-    const double hz = s.ln().hz;
+    const double hz = passLink(s, r.p).hz;
     dect2::Look l, l2;
     if (now >= r.p.aos && now <= r.p.los) {
         if (lookNow(s, now, l) && lookNow(s, now + 1, l2)) {
@@ -1552,18 +1580,34 @@ void passPanel(App& a, const Row* r, double now, float w, float h) {
         qualityBadge(s, *r);
     }
     dopplerLine(s, *r, now);
-    if (s.links.size() > 1) {
+    const dect2::SatLink shownLink = passLink(s, r->p);
+    const bool thisPassRuns = S.run.active() && s.norad == S.run.job().norad && dect2::samePass(r->p, S.run.job().pass);
+    if (!thisPassRuns && s.links.size() > 1) {
         ImGui::SetNextItemWidth(infoW);
-        char cur[120]; snprintf(cur, sizeof cur, "%s  %.3f MHz", s.ln().mode.c_str(), s.ln().hz / 1e6);
+        char cur[120]; snprintf(cur, sizeof cur, "%s  %.3f MHz", shownLink.mode.c_str(), shownLink.hz / 1e6);
         if (ImGui::BeginCombo("##satlink", cur)) {
             for (int i = 0; i < (int)s.links.size(); i++) {
                 char b[120]; snprintf(b, sizeof b, "%s  %.3f MHz##%d", s.links[i].mode.c_str(), s.links[i].hz / 1e6, i);
-                if (ImGui::Selectable(b, i == s.link)) chooseLink(s, i, r->p);
+                const bool isShown = std::fabs(s.links[i].hz - shownLink.hz) < 1 && s.links[i].family == shownLink.family;
+                if (ImGui::Selectable(b, isShown)) {
+                    s.link = i;
+                    s.linkChosen = true;
+                    passpick::setSavedLink(S.savedLinks, s.norad, s.links[i].hz, s.links[i].family);
+                    plat::prefs().setS("passLinks", passpick::encodeLinks(S.savedLinks));
+                    if (const int ai = armedIdx(s.norad, r->p); ai >= 0) {
+                        S.queue[ai].hz = s.links[i].hz;
+                        S.queue[ai].family = s.links[i].family;
+                        saveQueue();
+                    }
+                    savePrefs(a);
+                    S.visDirty = true;
+                    S.planDirty = true;
+                }
             }
             ImGui::EndCombo();
         }
-    } else ImGui::Text("%s  %.3f MHz", s.ln().mode.c_str(), s.ln().hz / 1e6);
-    ImGui::TextDisabled("%s", tr(yieldsOf(s.ln())));
+    } else ImGui::Text("%s  %.3f MHz", shownLink.mode.c_str(), shownLink.hz / 1e6);
+    ImGui::TextDisabled("%s", tr(yieldsOf(shownLink)));
     {   // the orbit's age for this pass
         const double age = dect2::tleAgeDays(s.sgp.tle(), r->p.aos);
         const dect2::TleFresh f = dect2::tleFreshness(age);
@@ -1688,8 +1732,10 @@ void passTable(App& a, double now) {
             }
             if (active) ImGui::PushStyleColor(ImGuiCol_Text, pal::okGreen());
             if (ImGui::Selectable(s.name.c_str(), sel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) { S.selSat = r.sat; S.selAos = r.p.aos; S.selName = s.name; S.focusNorad = s.norad; }
+            const int ai = armedIdx(s.norad, r.p);
+            const dect2::SatLink shownLink = passLink(s, r.p);
             if (active) ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %s", s.name.c_str(), tr(yieldsOf(s.ln())));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %s", s.name.c_str(), tr(yieldsOf(shownLink)));
             ImGui::TableNextColumn();
             if (n == nextIdx && !active) { const int in = (int)(r.p.aos - now); char b[32]; if (in < 3600) snprintf(b, sizeof b, tr("in %d:%02d"), in / 60, in % 60); else snprintf(b, sizeof b, "%s", timeText(r.p.aos).c_str()); ImGui::TextColored(pal::accent(), "%s", b); }
             else ImGui::TextUnformatted(startsText(r, now).c_str());
@@ -1697,9 +1743,8 @@ void passTable(App& a, double now) {
             ImGui::TableNextColumn(); { const int d = (int)std::lround(r.p.los - r.p.aos); ImGui::Text("%d:%02d", d / 60, d % 60); }
             ImGui::TableNextColumn(); ImGui::Text("%s > %s", compass(r.p.aosAzDeg), compass(r.p.losAzDeg));
             ImGui::TableNextColumn(); qualityBadge(s, r);
-            ImGui::TableNextColumn(); ImGui::Text("%s %.3f", s.ln().mode.c_str(), s.ln().hz / 1e6);
+            ImGui::TableNextColumn(); ImGui::Text("%s %.3f", shownLink.mode.c_str(), shownLink.hz / 1e6);
             ImGui::TableNextColumn();
-            const int ai = armedIdx(s.norad, r.p);
             std::string why;
             const char* st = planStatus(r, &why);
             const bool running = S.run.active() && s.norad == S.run.job().norad && dect2::samePass(r.p, S.run.job().pass);

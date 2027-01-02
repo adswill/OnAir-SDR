@@ -4,6 +4,9 @@
 // and whether a pass saves its IQ recording.
 #pragma once
 #include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <sstream>
 #include <string>
@@ -59,6 +62,81 @@ template <class NameOf> std::string names(const std::vector<int>& v, NameOf name
         s += nm;
     }
     return s;
+}
+
+// Persistent per-satellite downlink choice (#1136).
+struct SavedLink {
+    int norad = 0;
+    double hz = 0;
+    int family = 0;
+};
+
+inline bool validSavedLink(const SavedLink& s) {
+    return s.norad > 0 && s.norad < 10000000 && std::isfinite(s.hz) && s.hz > 0.0 && s.family >= 0;
+}
+
+inline void setSavedLink(std::vector<SavedLink>& v, int norad, double hz, int family) {
+    if (norad <= 0 || norad >= 10000000 || !std::isfinite(hz) || !(hz > 0.0) || family < 0) return;
+    for (SavedLink& s : v) {
+        if (s.norad == norad) {
+            s.hz = hz;
+            s.family = family;
+            return;
+        }
+    }
+    v.push_back({norad, hz, family});
+}
+
+inline std::string encodeLinks(const std::vector<SavedLink>& v) {
+    std::string out;
+    for (const SavedLink& s : v) {
+        if (!validSavedLink(s)) continue;
+        char b[96];
+        std::snprintf(b, sizeof b, "%d|%.1f|%d", s.norad, s.hz, s.family);
+        if (!out.empty()) out += ';';
+        out += b;
+    }
+    return out;
+}
+
+inline std::vector<SavedLink> decodeLinks(const std::string& text) {
+    std::vector<SavedLink> out;
+    std::stringstream ss(text);
+    for (std::string item; std::getline(ss, item, ';');) {
+        if (item.empty()) continue;
+        if (std::count(item.begin(), item.end(), '|') != 2) continue;
+        std::stringstream fields(item);
+        std::string sNorad, sHz, sFam;
+        if (!std::getline(fields, sNorad, '|') || !std::getline(fields, sHz, '|') || !std::getline(fields, sFam, '|')) continue;
+        char* e1 = nullptr; char* e2 = nullptr; char* e3 = nullptr;
+        errno = 0;
+        const long long norad = std::strtoll(sNorad.c_str(), &e1, 10);
+        if (errno != 0 || e1 == sNorad.c_str() || *e1 != 0 || norad <= 0 || norad >= 10000000) continue;
+        errno = 0;
+        const double hz = std::strtod(sHz.c_str(), &e2);
+        if (errno != 0 || e2 == sHz.c_str() || *e2 != 0 || !std::isfinite(hz) || !(hz > 0.0)) continue;
+        errno = 0;
+        const long long family = std::strtoll(sFam.c_str(), &e3, 10);
+        if (errno != 0 || e3 == sFam.c_str() || *e3 != 0 || family < 0 || family > 1000000000LL) continue;
+        setSavedLink(out, (int)norad, hz, (int)family);
+    }
+    return out;
+}
+
+// Match saved link first by (family, hz within 1 kHz), then fallback to hz within 1 kHz.
+template <class Links>
+inline int findSavedLinkIndex(const std::vector<SavedLink>& saved, int norad, const Links& links) {
+    for (const SavedLink& s : saved) {
+        if (s.norad != norad) continue;
+        for (int i = 0; i < (int)links.size(); ++i) {
+            if (links[i].family == s.family && std::abs(links[i].hz - s.hz) < 1000.0) return i;
+        }
+        for (int i = 0; i < (int)links.size(); ++i) {
+            if (std::abs(links[i].hz - s.hz) < 1000.0) return i;
+        }
+        return -1;
+    }
+    return -1;
 }
 
 }  // namespace passpick

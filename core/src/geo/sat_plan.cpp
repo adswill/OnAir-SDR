@@ -33,34 +33,6 @@ int bestLink(const std::vector<SatLink>& links, const RadioCaps& radio, unsigned
     return best;
 }
 
-int LinkPicks::find(int norad, const std::vector<SatLink>& links) const {
-    const auto it = m_.find(norad);
-    if (it == m_.end()) return -1;
-    for (size_t i = 0; i < links.size(); i++) if (links[i].family == it->second.family && std::fabs(links[i].hz - it->second.hz) < 1000) return (int)i;
-    return -1;
-}
-
-std::string LinkPicks::toText() const {
-    std::string o;
-    for (const auto& kv : m_) {
-        char b[80];
-        snprintf(b, sizeof b, "%s%d:%.0f:%d", o.empty() ? "" : ",", kv.first, kv.second.hz, kv.second.family);
-        o += b;
-    }
-    return o;
-}
-
-void LinkPicks::fromText(const std::string& s) {
-    m_.clear();
-    for (size_t at = 0; at < s.size();) {
-        const size_t end = std::min(s.find(',', at), s.size());
-        int norad = 0, family = 0;
-        double hz = 0;
-        if (sscanf(s.substr(at, end - at).c_str(), "%d:%lf:%d", &norad, &hz, &family) == 3 && norad > 0 && hz > 0) m_[norad] = {hz, family};
-        at = end + 1;
-    }
-}
-
 bool passVisible(unsigned tags, bool retired, const std::vector<SatLink>& links, const Pass& p, const PassFilter& f) {
     if (!(tags & f.tagMask)) return false;
     if (retired && !f.showRetired) return false;

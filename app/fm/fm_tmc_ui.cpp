@@ -162,6 +162,14 @@ void fmTmcTick(App& a) {
     gLog.update(fm.tmcMessages, stationOf(a), &gDb, evLang());
 }
 
+// A busy service has hundreds of messages: one that is out of view leaves the room it took when it was last drawn. Call at its top, rowDrawn at its end
+static bool rowOutOfView(float* h) {
+    if (*h <= 0 || ImGui::IsRectVisible(ImVec2(1, *h))) return false;
+    ImGui::Dummy(ImVec2(1, *h));
+    return true;
+}
+static void rowDrawn(float* h, float top) { *h = ImGui::GetCursorPosY() - top - ImGui::GetStyle().ItemSpacing.y; }
+
 void fmTmcPanel(App& a) {
     init();
     fmTmcTick(a);
@@ -184,12 +192,15 @@ void fmTmcPanel(App& a) {
     const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     for (size_t i = 0; i < fm.tmcMessages.size(); i++) {
         const TmcMessage& m = fm.tmcMessages[i];
-        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
         ImGui::PushID((int)i);
+        float* h = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID("h"));
+        const float top = ImGui::GetCursorPosY();
+        if (rowOutOfView(h)) { ImGui::PopID(); continue; }
+        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(tr(p.event.c_str()));
         if (!p.eventKnown) { ImGui::SameLine(); ImGui::TextDisabled("(?)"); hint(); }
-        for (const auto& s : p.details) ImGui::TextDisabled("  + %s", s.c_str());
+        for (const auto& s : p.details) ImGui::TextDisabled("  + %s", tr(s.c_str()));
         std::string where = p.road.empty() ? p.location : p.road + ", " + p.location;
         where += ", " + p.direction;
         ImGui::Text("%s", where.c_str());
@@ -204,6 +215,7 @@ void fmTmcPanel(App& a) {
         ImGui::TextDisabled(tr("%s; received %d min ago, expires in %d min"), raw, (int)std::max(0.0, (now - m.received) / 60), (int)std::max(0.0, (m.expires - now) / 60));
         ImGui::PopTextWrapPos();
         ImGui::Separator();
+        rowDrawn(h, top);
         ImGui::PopID();
     }
     ImGui::EndChild();
@@ -424,10 +436,13 @@ void fmTmcWindow(App& a) {
     std::sort(order.begin(), order.end(), [&](size_t x, size_t y) { return fm.tmcMessages[x].received > fm.tmcMessages[y].received; });   // newest first
     for (size_t k : order) {
         const TmcMessage& m = fm.tmcMessages[k];
-        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
         ImGui::PushID((int)k);
         const std::string key = map ? keyOf(m) : std::string();
         const bool sel = map && key == gMap.sel;
+        float* h = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID("h"));
+        const float top = ImGui::GetCursorPosY();
+        if (!(sel && gMap.scrollTo) && rowOutOfView(h)) { ImGui::PopID(); continue; }
+        const td::Plain p = td::describe(m, haveDb ? &gDb : nullptr, evLang());
         if (sel) ImGui::PushStyleColor(ImGuiCol_Border, pal::accent(1.f));
         ImGui::BeginChild("##card", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
         if (sel) ImGui::PopStyleColor();
@@ -463,6 +478,7 @@ void fmTmcWindow(App& a) {
             const std::vector<td::Place> w = td::stretchOf(m, gDb);
             if (!w.empty()) { gMap.fit = false; mapFit({{k, 0, w}}, 500 * gUi, 400 * gUi); gMap.view.zoom = std::min(gMap.view.zoom, 11); }
         }
+        rowDrawn(h, top);
         ImGui::PopID();
     }
     if (map) ImGui::EndChild();
