@@ -4,6 +4,7 @@
 #include "dect2/source/radio_settings.h"
 #include "dect2/mcp/mcp.h"
 #include "dect2/source/converter.h"
+#include "dect2/source/if_receiver.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,7 +19,8 @@ bool number(const std::string& s, double& v) {
     return e && e != s.c_str() && *e == 0 && std::isfinite(v);
 }
 std::string text(double v) { char b[48]; std::snprintf(b, sizeof b, "%.10g", v); return b; }
-bool isExtra(const std::string& k) { return k == "decim" || k == convKeyPreset() || k == convKeyLo() || k == convKeyMode() || k == convKeyPpm() || k == convKeyInvert(); }
+bool isExtra(const std::string& k) { return k == "decim" || k == convKeyPreset() || k == convKeyLo() || k == convKeyMode() || k == convKeyPpm() || k == convKeyInvert() ||
+                                            k == convKeyIf() || k == convKeyControl() || k == convKeyAddress() || k == convKeyRig() || k == convKeyShown(); }
 const char* typeName(RadioSetting::Type t) { return t == RadioSetting::Bool ? "bool" : t == RadioSetting::Choice ? "choice" : t == RadioSetting::Number ? "number" : "text"; }
 
 bool checkExtra(const std::string& k, const std::string& v, RadioChange& out, std::string& err) {
@@ -30,6 +32,12 @@ bool checkExtra(const std::string& k, const std::string& v, RadioChange& out, st
         return true;
     }
     if (v.empty()) return true;
+    if (k == convKeyAddress() || k == convKeyRig()) {   // where this computer connects to: not for a client to choose
+        err = k + " is set on the server";
+        return false;
+    }
+    if (k == convKeyControl() && v != "net" && v != "rig" && v != "hand") { err = k + " must be net, rig or hand"; return false; }
+    if ((k == convKeyIf() || k == convKeyShown()) && (!number(v, x) || !(x > 0))) { err = k + " must be a number above 0"; return false; }
     if (k == convKeyPreset() && !findConverterPreset(v)) { err = "no such converter: " + v; return false; }
     if (k == convKeyMode() && v != "add" && v != "sub" && v != "high") { err = std::string(convKeyMode()) + " must be add, sub or high"; return false; }
     if (k == convKeyInvert() && v != "0" && v != "1") { err = std::string(convKeyInvert()) + " must be 0 or 1"; return false; }
