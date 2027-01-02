@@ -39,6 +39,12 @@ public:
     std::function<void(double centreSec, int family, int slot, int at)> onBurstTiming;
     // the call on this slot (1 or 2) is marked private/encrypted by its service options: its voice must not be decoded
     bool slotEncrypted(int slot) const { for (const auto& t : tr_) if (t.inCall && slotOf(t) == slot && t.call.privacy) return true; return false; }
+    // Whether the call on this slot is clear or protected is not known yet: no link control of it was readable (missed, or protected by the radio itself)
+    // and no whole superframe has shown whether its voice carries a message indicator.
+    bool slotUndecided(int slot) const {
+        for (const auto& t : tr_) if (t.used && slotOf(t) == slot && t.state == 1 && t.vpos >= 0) return !t.inCall || (!t.call.privacy && !t.clear);
+        return false;
+    }
     // the call on this slot as the voice monitor lists it (voice_monitor.h): IDs, kind, flags, colour code, bit error rate (-1 not known)
     struct VoiceCtx { bool inCall = false; uint32_t src = 0, dst = 0; int kind = 0; bool emergency = false, privacy = false; int cc = -1; float ber = -1.f; std::string alias;
                       bool pi = false; int piAlg = -1, piKey = -1; uint32_t piMi = 0;
@@ -129,6 +135,7 @@ private:
         // header, where a PI header would be; else after two whole superframes that carry neither an indicator nor a key number.
         int lcFid = -1;                             // the manufacturer id in the call's link control
         uint64_t lcAt = 0; bool noPi = false; int plainSupers = 0;
+        bool clear = false, flagged = false;        // the call is known to be clear; one embedded link control, not confirmed yet, calls it protected
         void forgetPi() { noPi = false; plainSupers = 0; pi = false; piAlg = piKey = -1; piMi = 0; miPos = -1; miHave = 0; miNextOk = miSeen = false; encPend = -1; }
         std::string lastBurst;
         int state = 0;                              // as DmrSlot::state

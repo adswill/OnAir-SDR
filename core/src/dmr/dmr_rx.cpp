@@ -251,7 +251,32 @@ struct DmrReceiver::Impl {
         return true;
     }
 
+    // #412: voice of a call that may turn out to be encrypted waits here (at most three superframes) instead of being played scrambled. A clear call
+    // is then played whole, a little later; of a protected one this start is left out.
+    struct Held { int pos; Bits vs; uint8_t rel[216]; };
+    static constexpr size_t kHeldMax = 18;
+    std::vector<Held> held[2];
+    uint64_t heldAt[2] = {0, 0};
+    void playHeld(int s) {
+        std::vector<Held> h;
+        h.swap(held[s]);
+        for (const Held& b : h) playVoiceBurst(s + 1, b.pos, b.vs, b.rel);
+    }
     void voiceBurstAudio(int slot, int pos, const Bits& vs) {
+        const int s = slot == 2 ? 1 : 0;
+        if (link.slotUndecided(slot)) {
+            held[s].push_back({pos, vs, {}});
+            std::copy(link.voiceReliability(), link.voiceReliability() + 216, held[s].back().rel);
+            heldAt[s] = link.samples();
+            if (held[s].size() >= kHeldMax) playHeld(s);
+            return;
+        }
+        if (link.slotEncrypted(slot)) held[s].clear();
+        else if (!held[s].empty()) playHeld(s);
+        playVoiceBurst(slot, pos, vs, link.voiceReliability());
+    }
+
+    void playVoiceBurst(int slot, int pos, const Bits& vs, const uint8_t* reliability) {
         const int s = slot == 2 ? 1 : 0;
         const int want = listenSlot.load();               // 0 the first slot heard, 1 or 2 only that slot
         if (want != 0 && want != slot) return;
@@ -304,7 +329,7 @@ struct DmrReceiver::Impl {
         if (enc) ambe[s]->data49 = [this, s, pos](int k, uint8_t* d) { cryptApply(s, pos * 3 + k, d); };
         else ambe[s]->data49 = nullptr;
         int16_t pcm[480];
-        ambe[s]->decodeBurstSoft(vs, link.voiceReliability(), pcm);
+        ambe[s]->decodeBurstSoft(vs, reliability, pcm);
         if (mon) {   // "No audio: why" (voice_silence.h): a codec that only returns zeros
             bool any = false;
             for (int16_t v : pcm) if (v) { any = true; break; }
@@ -401,7 +426,7 @@ struct DmrReceiver::Impl {
         chan.reset(); mf.reset();
         prevB = cf32(1, 0);
         link.reset();
-        ambe[0].reset(); ambe[1].reset(); audioSlot = -1; aud8.clear(); up.reset(); crypt[0] = Crypt(); crypt[1] = Crypt();
+        ambe[0].reset(); ambe[1].reset(); audioSlot = -1; aud8.clear(); up.reset(); held[0].clear(); held[1].clear(); crypt[0] = Crypt(); crypt[1] = Crypt();
         powAcc = 0; powN = 0; levelDb = -120;
         specBuf.clear();
         std::fill(specPow.begin(), specPow.end(), 0.0);
@@ -480,6 +505,7 @@ struct DmrReceiver::Impl {
             cur = xa.data(); cn = xa.size();
         }
         for (size_t i = 0; i < cn; i++) sample48(cur[i]);
+        for (int s = 0; s < 2; s++) if (!held[s].empty() && link.samples() - heldAt[s] > 4 * 2880) playHeld(s);   // the call ended before it was known
         flushAudio();
         inCount += n;
         reportTiming();

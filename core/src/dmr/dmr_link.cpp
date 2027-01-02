@@ -1119,7 +1119,7 @@ void Link::miCollect(Track& t, int pos, const Bits& vs, const Bits& emb32) {
     uint32_t mi = 0;
     const int fixed = t.miHave == 0x3F ? miDecode(t.miNib, mi) : -1;
     if (named || fixed >= 0) t.plainSupers = 0;
-    else if (t.miHave == 0x3F) t.plainSupers++;
+    else if (t.miHave == 0x3F) { t.plainSupers++; if (!t.flagged) t.clear = true; }
     t.miHave = 0;
     if (fixed < 0) return;
     // Voice of a clear call passes the check now and then: only an indicator that follows from the one before counts as proof, else the call must
@@ -1190,6 +1190,7 @@ void Link::voiceBurst(Track& t, int pos, const Bits& burst, int lcss, const Bits
                 t.embPendKey = key; t.embPendSet = true;
                 const bool idChange = t.inCall && t.call.idsKnown && (t.call.src != f.src || t.call.dst != f.dst);
                 const bool risky = (f.svc & 0x40) || idChange;
+                t.flagged = f.svc & 0x40;
                 if (risky && !agreed) {
                     // wait for the next copy
                 } else if (!t.inCall) startCall(t, kind, f.src, f.dst, f.svc, true, true);
@@ -1202,6 +1203,7 @@ void Link::voiceBurst(Track& t, int pos, const Bits& burst, int lcss, const Bits
                 } else if ((f.svc & 0x40) && !t.call.privacy) {
                     t.call.privacy = true;     // confirmed twice
                 }
+                if (!(f.svc & 0x40)) t.clear = true;
                 if (agreed) t.lcFid = f.fid;
             } else if (f.flco >= kFlcoTalkerAliasHeader && f.flco <= kFlcoTalkerAliasBlock3) {
                 t.ta.add(f);
@@ -1234,6 +1236,7 @@ void Link::startCall(Track& t, int kind, uint32_t src, uint32_t dst, uint8_t svc
     c.src = src; c.dst = dst;
     c.idsKnown = idsKnown;
     c.emergency = svc & 0x80; c.privacy = svc & 0x40;
+    t.clear = idsKnown && !c.privacy; t.flagged = false;
     c.lateEntry = late;
     t.lcFid = -1;
     t.alias.clear();

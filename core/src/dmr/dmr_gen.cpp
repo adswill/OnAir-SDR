@@ -365,9 +365,11 @@ private:
         const size_t first = q_.size();
         Bits info;
         lcBurstInfo(raw, false, info);
+        if (c_.testRas) for (size_t i = 72; i < 96; i++) info[i] ^= (uint8_t)(i % 3 == 0);
         q_.push_back(bptcBurst(kDtVoiceLcHeader, info, !c_.headerSync && family_ == 0));
         Bits frag[4], taFrag[4][4];
         embLcEncode(raw, frag);
+        if (c_.testRas) for (Bits& x : frag) for (size_t i = 0; i < x.size(); i++) x[i] ^= (uint8_t)(i % 2);
         for (int p = 0; p < taPieces; p++) {
             uint8_t r2[9];
             memcpy(r2, ta[p].raw, 9);
@@ -408,6 +410,7 @@ private:
             }
         }
         lcBurstInfo(raw, true, info);
+        if (c_.testRas) for (size_t i = 72; i < 96; i++) info[i] ^= (uint8_t)(i % 3 == 0);
         q_.push_back(bptcBurst(kDtTerminatorLc, info));
         markEnds(first, ti, kind == 1 ? 9 : 8, dst);
         // hang time: the base station keeps the channel reserved with more terminators (TS 102 361-2 clause 5.2)

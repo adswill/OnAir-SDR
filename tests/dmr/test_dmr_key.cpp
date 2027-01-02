@@ -90,9 +90,14 @@ int main() {
     CHECK(good(run({uiKey(kKeyHex, "")}), 150), "right key without a key ID");
     CHECK(good(run({uiKey(kKeyHex, "7", "0x01")}), 150), "algorithm id written without the manufacturer part");
     CHECK(good(run({uiKey("0102030405", ""), uiKey(kKeyHex, "7")}), 150), "the key that names the ID goes before one without");
-    // (the receiver believes the privacy flag of the embedded link control when two copies agree, so the first superframes pass as clear)
     const Result late = run({uiKey(kKeyHex, "7")}, {}, 1.5);
-    CHECK(late.tail > 60 && late.tailRight == late.tail, "switched on in the middle of the call");
+    CHECK(good(late, 90), "switched on in the middle of the call, and its start is not played scrambled");
+    const auto rasCall = [](DmrGenConfig& c) { c.testPi = false; c.testRas = true; };
+    CHECK(good(run({uiKey(kKeyHex, "7")}, rasCall), 120), "restricted access: no header can be read, no scrambled start");
+    CHECK(run({}, rasCall).frames == 0, "the same without a key: nothing is played");
+    // a clear call whose headers cannot be read is played from its first voice burst on
+    const Result plainRas = run({}, [&](DmrGenConfig& c) { rasCall(c); c.encrypted = false; c.testKey.clear(); c.testBasic = 0; });
+    CHECK(good(plainRas, 235), "a clear call with unreadable headers loses nothing");
     CHECK(good(run({uiKey(kKeyHex, "")}, noPi), 60), "PI header missed, key without ID");
     CHECK(good(run({uiKey(kKeyHex, "7")}, [](DmrGenConfig& c) { c.testPi = c.testKeyInF = false; }), 60), "PI header missed, the call never names its key");
     const Result ras = run({uiKey(kKeyHex, "7")}, [](DmrGenConfig& c) { c.testPi = false; c.encrypted = false; });

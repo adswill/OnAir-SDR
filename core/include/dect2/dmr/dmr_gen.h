@@ -48,6 +48,7 @@ struct DmrGenConfig {
     std::vector<uint8_t> testKey;
     int testKeyId = 1;
     bool testPi = true, testKeyInF = true;
+    bool testRas = false;        // the checks of the headers and of the embedded link control never fit, as with restricted access: nobody can read them
     // testBasic: Motorola Basic Privacy with this 16 bit value instead (manufacturer 0x10 in the link control, no PI header); 0 is a clear call
     // whose vocoder frames also go to testPlain. -1: off. Together with testKey only the manufacturer id is taken from it.
     int testBasic = -1;
