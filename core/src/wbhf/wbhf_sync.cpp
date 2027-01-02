@@ -172,7 +172,7 @@ void Watch::chips(const Band& b, double from, double hz, int n) {
     m.mix(cut_.data(), len, cut_.data());
     re_.resize(len); im_.resize(len);
     for (size_t i = 0; i < len; i++) { re_[i] = cut_[i].real(); im_[i] = cut_[i].imag(); }
-    y_.resize((size_t)n + (size_t)(8 / step) + 8);
+    y_.resize((size_t)n + (size_t)((b.half + b.stride + 4) / step) + 2);   // the loop runs on to the end of the input
     double pos = from - (double)first;
     resampleLoop(re_.data(), im_.data(), b.bank.data(), b.stride, kPhases, b.half - 1, (long)len, pos, step, y_.data());
     y_.resize((size_t)n);
