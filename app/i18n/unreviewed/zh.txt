@@ -4818,3 +4818,72 @@ ATCS: signal indications and controls between US railway waysides and the dispat
 US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet
 PTC: wayside status and radio bursts of the US train safety system, 220 MHz
 DQPSK, 217.6 - 222 MHz
+base to field
+field to base
+acknowledgement
+negative acknowledgement
+radio acknowledgement
+not read
+recall
+indication
+slot request
+base beacon
+base control
+wayside status
+status response
+unicast
+Wayside
+Indications
+Recalls
+Last indication
+Bits changed
+Last control
+Status bytes
+Last type
+Last packet
+railroad
+line
+device
+wayside
+%.0f Hz, measured on the air
+address type
+priority
+logical channel
+send number
+receive number
+part
+vital
+yes, its own check is not verified
+code-line bits
+bit layout
+with a time stamp, the bit count is assumed
+symbols repaired
+Code-line bytes
+Whole datagram
+since the last one
+%d bytes
+only the type and the length are known
+radio ID
+to radio ID
+staying on
+message type
+time field
+bytes repaired
+data layout
+another than expected (%d)
+as expected
+Data bytes
+Authentication code (not verified)
+Forgets every packet heard so far
+Waysides
+WAYSIDES
+A packet that fails its check is only counted here: it is not in the list of packets.
+No channel can be received: raise the sample rate or tune to the band.
+%zu received at once, %zu active
+%llu good, %llu failed
+Tunes to the middle of a band. Every channel that fits the sample rate is received at once.
+The PTC channels at 220 MHz
+The channels of the base stations
+The channels of the field units
+Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.
+Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.

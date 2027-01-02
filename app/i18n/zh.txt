@@ -17345,3 +17345,72 @@ ATCS: signal indications and controls between US railway waysides and the dispat
 US Positive Train Control radio (220 MHz), receive only: bursts of waysides, base stations and locomotives on all channels in the captured width, with the wayside status messages, their numbers and signal bytes, radio identities and the raw bytes. The authentication code is shown, not checked. Checked with our own test signals only, not with a real recording yet	美国主动式列车控制（PTC）无线电（220 MHz），仅接收：同时接收所采集带宽内所有信道上轨旁设备、基站和机车的突发，含轨旁状态消息、其编号和信号字节、无线电标识以及原始字节。认证码只显示，不验证。目前只用我们自己的测试信号检查过，尚未用真实录音检查
 PTC: wayside status and radio bursts of the US train safety system, 220 MHz	PTC：美国列车安全系统的轨旁状态和无线电突发，220 MHz
 DQPSK, 217.6 - 222 MHz	DQPSK，217.6 - 222 MHz
+base to field	基站到现场
+field to base	现场到基站
+acknowledgement	确认
+negative acknowledgement	否定确认
+radio acknowledgement	无线电确认
+not read	未能读出
+recall	召回
+indication	表示
+slot request	时隙请求
+base beacon	基站信标
+base control	基站控制
+wayside status	轨旁状态
+status response	状态应答
+unicast	单播
+Wayside	轨旁单元
+Indications	表示
+Recalls	召回
+Last indication	最近的表示
+Bits changed	变化的比特
+Last control	最近的控制
+Status bytes	状态字节
+Last type	最近的类型
+Last packet	最近的数据包
+railroad	铁路
+line	线路
+device	设备
+wayside	轨旁单元
+%.0f Hz, measured on the air	%.0f Hz，按空中信号测得
+address type	地址类型
+priority	优先级
+logical channel	逻辑信道
+send number	发送序号
+receive number	接收序号
+part	分段
+vital	安全关键
+yes, its own check is not verified	是，其自带的校验未验证
+code-line bits	码线比特数
+bit layout	比特布局
+with a time stamp, the bit count is assumed	带时间戳，比特数为假定
+symbols repaired	已修复的符号
+Code-line bytes	码线字节
+Whole datagram	完整数据报
+since the last one	距上一个
+%d bytes	%d 字节
+only the type and the length are known	只知道类型和长度
+radio ID	电台 ID
+to radio ID	目标电台 ID
+staying on	保持开机
+message type	消息类型
+time field	时间字段
+bytes repaired	已修复的字节
+data layout	数据布局
+another than expected (%d)	与预期不同 (%d)
+as expected	符合预期
+Data bytes	数据字节
+Authentication code (not verified)	认证码（未验证）
+Forgets every packet heard so far	清除迄今收到的所有数据包
+Waysides	轨旁单元
+WAYSIDES	轨旁单元
+A packet that fails its check is only counted here: it is not in the list of packets.	未通过校验的数据包只在此处计数，不会出现在数据包列表中。
+No channel can be received: raise the sample rate or tune to the band.	无法接收任何信道：请提高采样率或调谐到该频段。
+%zu received at once, %zu active	同时接收 %zu 个，%zu 个活跃
+%llu good, %llu failed	%llu 个良好，%llu 个失败
+Tunes to the middle of a band. Every channel that fits the sample rate is received at once.	调谐到频段中心。采样率范围内的所有信道会同时接收。
+The PTC channels at 220 MHz	220 MHz 的 PTC 信道
+The channels of the base stations	基站的信道
+The channels of the field units	现场单元的信道
+Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验的数据包不会列出，只计入其信道（见“信道”）。各比特的含义由各地点自行规定。\n\n以下为假定，因为没有公开资料可以确认：频偏按空中信号测得；源地址紧接在目标地址之后，中间没有间隔；带时间戳的码线布局的比特数。安全关键消息的校验方法未公开，因此未作验证。
+Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验或被截断的突发也会列出：只知道它们的类型和长度。突发不包含方向信息。\n\n以下为假定，因为没有公开资料可以确认：脉冲形状、短块的布局、比特顺序、各字段的位置，以及轨旁单元编号按 3 + 3 + 6 位的划分。最后几个字节是认证码：只显示，不验证。
