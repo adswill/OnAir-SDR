@@ -156,15 +156,15 @@ struct P25Receiver::Impl : voice::CallAudio {
         if (tel.levelDb > kPresentDb && now - lastGood > kAutoSecs) setLsm(!useLsm, false);
     }
 
-    void input(std::complex<double> x) {
-        cf32 z;
-        if (!front.decimate(x, z)) return;
-        if (useLsm) { lsmIn.push_back(z); return; }
-        front.resample(z, [&](int64_t first, int phase) {
-            const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
-            if (const double a = afc.push(fq, kFs)) moveLo(a);
-            push(fq);
-            step();
+    void input(const cf32* x, size_t n) {
+        front.decimate(x, n, [&](cf32 z) {
+            if (useLsm) { lsmIn.push_back(z); return; }
+            front.resample(z, [&](int64_t first, int phase) {
+                const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
+                if (const double a = afc.push(fq, kFs)) moveLo(a);
+                push(fq);
+                step();
+            });
         });
     }
 
@@ -918,14 +918,7 @@ void P25Receiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(std::complex<double>(re, im));
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) { m.input(p, k); });
     m.runLsm();
     m.nPower += (int64_t)n;
 }

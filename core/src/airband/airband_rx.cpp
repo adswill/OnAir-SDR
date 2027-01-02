@@ -15,6 +15,8 @@
 #include "dect2/audio/audioout.h"
 #include "dect2/audio/neural_nr.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/strobe_bank.h"
+#include "../dsp/decim_fir.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -117,16 +119,10 @@ struct Chan {
     const Spacing* sp = &k25k;
     double posHz = 0;
     bool inBand = false;
-    // full rate: mixer and CIC
-    double oRe = 1, oIm = 0, sRe = 1, sIm = 0;
-    int renorm = 0;
-    int64_t integ[kCicOrder][2] = {}, comb[kCicOrder][2] = {};
-    int cicPhase = 0;
-    // CIC rate: tuning error mixer, channel FIR
-    double fPh = 0, fStep = 0;
-    const std::vector<float>* taps = nullptr;
-    std::vector<cf32> hist;
-    int hpos = 0, dPhase = 0;
+    dsp::BlockMixer lo;                   // full rate: to 0 Hz
+    dsp::DecimFir cic;                    // to about 48 kHz
+    dsp::BlockMixer fine;                 // there: the tuning error taken out
+    dsp::DecimFir chan;                   // the channel filter, to the channel rate
     std::vector<cf32> wbuf;
     std::vector<float> hold;
     // channel rate
@@ -233,10 +229,9 @@ struct AirbandReceiver::Impl {
     // receiver thread
     AirbandTelemetry tel;
     double curRate = 0, center = kDefaultDialHz, fi = 0, fc = 0;
-    int R = 1, D2 = 1, cicBits = 20;
-    double cicNorm = 1;
+    int R = 1, D2 = 1;
     std::vector<Chan> ch;
-    std::vector<float> taps833, taps25;
+    std::vector<float> taps833, taps25, tapsCic;
     Fft fftN{kBlock}, fftW{kWide};
     std::vector<float> win, winW;
     double winPow = 1, winPowW = 1;
@@ -247,7 +242,7 @@ struct AirbandReceiver::Impl {
     float sql = 6, hang = 0.5f;
     bool scan = false, scanHold = false;
     int scanCh = -1; double scanIdleSince = -1;
-    std::vector<cf32> clean, wide, nb;
+    std::vector<cf32> clean, mixed;
     std::vector<float> mix, pcm;
     Up6 up;
     std::unique_ptr<AudioOut> audioOut;
@@ -262,9 +257,7 @@ struct AirbandReceiver::Impl {
         fi = curRate / R;
         D2 = std::max(1, (int)std::floor(fi / 16000.0));
         fc = fi / D2;
-        const double growth = kCicOrder * std::log2((double)R);
-        cicBits = std::max(8, std::min(24, (int)std::floor(61 - growth)));
-        cicNorm = 1.0 / (std::pow((double)R, kCicOrder) * std::ldexp(1.0, cicBits - 2));
+        tapsCic = dsp::cicTaps(kCicOrder, R);
         taps833 = bbf::overrideTaps("airband", lowpassTaps((k833.pass + k833.stop) / 2, k833.stop - k833.pass, fi), fi, k833.pass + k833.stop);
         taps25 = bbf::overrideTaps("airband", lowpassTaps((k25k.pass + k25k.stop) / 2, k25k.stop - k25k.pass, fi), fi, k25k.pass + k25k.stop);
         win.resize(kBlock); winW.resize(kWide);
@@ -273,7 +266,7 @@ struct AirbandReceiver::Impl {
         for (int i = 0; i < kWide; i++) { winW[(size_t)i] = (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kWide)); winPowW += winW[(size_t)i] * winW[(size_t)i]; }
     }
 
-    void setFine(Chan& c) { c.fStep = -2 * kPi * tuneErr / fi; }
+    void setFine(Chan& c) { c.fine.set(-2 * kPi * tuneErr / fi); }
 
     bool inBandAt(double freqHz) const { return curRate > 0 && std::fabs(freqHz - center) + 12500 + kMaxTuneErr < 0.45 * curRate; }
 
@@ -284,10 +277,9 @@ struct AirbandReceiver::Impl {
         c.sp = c.cfg.is833 ? &k833 : &k25k;
         c.posHz = c.cfg.freqHz - center;
         c.inBand = inBandAt(c.cfg.freqHz);
-        const double w = -2 * kPi * c.posHz / curRate;
-        c.sRe = std::cos(w); c.sIm = std::sin(w);
-        c.taps = c.cfg.is833 ? &taps833 : &taps25;
-        c.hist.assign(2 * c.taps->size(), cf32(0.f, 0.f));
+        c.lo.set(-2 * kPi * c.posHz / curRate);
+        c.cic.configure(tapsCic, R);
+        c.chan.configure(c.cfg.is833 ? taps833 : taps25, D2);
         c.wbuf.clear(); c.wbuf.reserve(kWide);
         c.hold.assign(kWide, 0.f);
         c.ring.assign(kBlock, cf32(0.f, 0.f));
@@ -476,28 +468,9 @@ struct AirbandReceiver::Impl {
     // ------------------------------------------------ one channel, one input block
 
     void runChannel(Chan& c, int idx, const cf32* x, size_t n) {
-        wide.clear();
-        const double sc = std::ldexp(1.0, cicBits - 2);
-        for (size_t i = 0; i < n; i++) {
-            const double re = x[i].real() * c.oRe - x[i].imag() * c.oIm, im = x[i].real() * c.oIm + x[i].imag() * c.oRe;
-            const double nr = c.oRe * c.sRe - c.oIm * c.sIm; c.oIm = c.oRe * c.sIm + c.oIm * c.sRe; c.oRe = nr;
-            if (++c.renorm >= 1024) { const double m = 1.0 / std::sqrt(c.oRe * c.oRe + c.oIm * c.oIm); c.oRe *= m; c.oIm *= m; c.renorm = 0; }
-            int64_t v[2] = {(int64_t)std::llround(re * sc), (int64_t)std::llround(im * sc)};
-            for (int k = 0; k < 2; k++) {
-                uint64_t a = (uint64_t)v[k];
-                for (int s = 0; s < kCicOrder; s++) { c.integ[s][k] = (int64_t)((uint64_t)c.integ[s][k] + a); a = (uint64_t)c.integ[s][k]; }
-                v[k] = (int64_t)a;
-            }
-            if (++c.cicPhase < R) continue;
-            c.cicPhase = 0;
-            double o[2];
-            for (int k = 0; k < 2; k++) {
-                uint64_t a = (uint64_t)v[k];
-                for (int s = 0; s < kCicOrder; s++) { const uint64_t d = a - (uint64_t)c.comb[s][k]; c.comb[s][k] = (int64_t)a; a = d; }
-                o[k] = (double)(int64_t)a * cicNorm;
-            }
-            wide.push_back(cf32((float)o[0], (float)o[1]));
-        }
+        mixed.resize(n);
+        c.lo.mix(x, n, mixed.data());
+        const std::vector<cf32>& wide = c.cic.process(mixed.data(), n);
         // the tuning error spectrum
         for (const cf32& w : wide) {
             c.wbuf.push_back(w);
@@ -510,22 +483,9 @@ struct AirbandReceiver::Impl {
             }
         }
         // tuning error mixer, channel filter, decimation
-        nb.clear();
-        const int L = (int)c.taps->size();
-        const float* h = c.taps->data();
-        for (const cf32& w0 : wide) {
-            const cf32 w = w0 * cf32((float)std::cos(c.fPh), (float)std::sin(c.fPh));
-            c.fPh = std::remainder(c.fPh + c.fStep, 2 * kPi);
-            c.hist[(size_t)c.hpos] = w; c.hist[(size_t)(c.hpos + L)] = w;
-            if (++c.hpos >= L) c.hpos = 0;
-            if (++c.dPhase < D2) continue;
-            c.dPhase = 0;
-            const cf32* hw = &c.hist[(size_t)c.hpos];
-            float ar = 0, ai = 0;
-            for (int k = 0; k < L; k++) { ar += h[k] * hw[k].real(); ai += h[k] * hw[k].imag(); }
-            nb.push_back(cf32(ar, ai));
-        }
-        for (const cf32& z : nb) channelSample(c, idx, z);
+        mixed.resize(wide.size());
+        c.fine.mix(wide.data(), wide.size(), mixed.data());
+        for (const cf32& z : c.chan.process(mixed.data(), mixed.size())) channelSample(c, idx, z);
     }
 
     void channelSample(Chan& c, int idx, cf32 z) {
@@ -885,13 +845,7 @@ void AirbandReceiver::feed(const cf32* x, size_t n) {
     if (m.curRate <= 0 || n == 0) return;
     // bad samples (NaN, infinity, wild values) become silence
     m.clean.resize(n);
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        re = std::max(-2.f, std::min(2.f, re)); im = std::max(-2.f, std::min(2.f, im));
-        m.clean[i] = cf32(re, im);
-        m.power += (double)re * re + (double)im * im;
-    }
+    m.power += dsp::cleanPower(x, n, m.clean.data(), 2.f);
     m.nPower += (int64_t)n;
     // in pieces, so the tuning error and the reports keep their time
     const size_t piece = (size_t)std::max(1024.0, 0.02 * m.curRate);

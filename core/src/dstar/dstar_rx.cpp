@@ -102,9 +102,8 @@ struct DstarReceiver::Impl : voice::CallAudio {
             hc = Cand(); dc_ = Cand(); syncs.clear();
         }
 
-        void input(std::complex<double> x) {
-            cf32 z;
-            if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); });
+        void input(const cf32* x, size_t n) {
+            front.decimate(x, n, [&](cf32 z) { front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); }); });
         }
 
         float pwr = 0;               // the channel power, averaged over about 10 ms
@@ -586,15 +585,12 @@ void DstarReceiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.fr[0].input(std::complex<double>(re, im));
-        m.fr[1].input(std::complex<double>(re, -im));   // the mirrored spectrum (I and Q swapped, or an inverted tuner)
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) {
+        cf32 mirrored[voice::kPiece];
+        voice::mirrorPiece(p, k, mirrored);
+        m.fr[0].input(p, k);
+        m.fr[1].input(mirrored, k);
+    });
     m.nPower += (int64_t)n;
 }
 

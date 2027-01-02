@@ -64,9 +64,8 @@ struct P25p2Receiver::Impl : voice::CallAudio {
         front.design(fir, std::min(0.45, 7000.0 / std::max(1.0, front.midRate())));
     }
 
-    void input(std::complex<double> x) {
-        cf32 z;
-        if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { sample(front.apply(fir, first, phase)); });
+    void input(const cf32* x, size_t n) {
+        front.decimate(x, n, [&](cf32 z) { front.resample(z, [&](int64_t first, int phase) { sample(front.apply(fir, first, phase)); }); });
     }
 
     // ------------------------------------------------------------ symbol filter, parallel differential demodulators, sync search
@@ -839,14 +838,7 @@ void P25p2Receiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(std::complex<double>(re, im));
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) { m.input(p, k); });
     m.nPower += (int64_t)n;
 }
 

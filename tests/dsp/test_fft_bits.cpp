@@ -9,10 +9,12 @@
 //  - RationalResampler (NEON: interleaved samples, outputs in order) against the split path's arithmetic (the portable desamp's
 //    8 partial sums), for several ratios and random block sizes.
 // Built with the portable kernels (DECT2_PORTABLE) from the sources themselves, so it checks what Windows and Linux run on any machine.
+#include "dect2/dsp/cic3.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/dsp/simd.h"
 #include "dect2/dsp/tap_line.h"
+#include "../../core/src/dsp/decim_fir.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -258,6 +260,41 @@ int main() {
         }
         std::snprintf(what, sizeof what, "filter memory of %zu values", n);
         check(worst < 1e-5 && oldest, what);
+    }
+    // the decimating filter with a cascade's taps against the cascade itself, in one piece and cut at random
+    for (int D : {1, 2, 20, 41}) {
+        char what[64];
+        std::vector<cf32> x(6000), whole, cut;
+        for (cf32& v : x) v = {(float)((double)rng() / 4294967296.0 - 0.5), (float)((double)rng() / 4294967296.0 - 0.5)};
+        dsp::DecimFir a, b;
+        a.configure(dsp::cicTaps(3, D), D); b.configure(dsp::cicTaps(3, D), D);
+        whole = a.process(x.data(), x.size());
+        for (size_t i = 0, k; i < x.size(); i += k) {
+            k = std::min<size_t>(1 + rng() % 90, x.size() - i);
+            const auto& o = b.process(&x[i], k);
+            cut.insert(cut.end(), o.begin(), o.end());
+        }
+        Cic3 cic;
+        double worst = 0;
+        size_t n = 0;
+        for (size_t i = 0; i < x.size(); i++) {
+            cic.integrate(x[i]);
+            if ((i + 1) % (size_t)D) continue;
+            const std::complex<double> want = cic.comb() / ((double)D * D * D);
+            if (n < whole.size()) worst = std::max(worst, std::abs(std::complex<double>(whole[n]) - want));
+            n++;
+        }
+        bool same = whole.size() == n && cut.size() == n;
+        for (size_t i = 0; same && i < n; i++) same = std::abs(whole[i] - cut[i]) < 1e-6f;
+        std::snprintf(what, sizeof what, "decimating filter, 3 stages by %d", D);
+        check(same && worst < 3e-6, what);
+    }
+    // one bad or wild value does not touch the others
+    {
+        std::vector<cf32> x(1500, cf32(0.5f, -0.25f)), y(1500);
+        x[3] = cf32(NAN, 1); x[700] = cf32(1, INFINITY); x[1200] = cf32(1e30f, -3);
+        const double p = dsp::cleanPower(x.data(), x.size(), y.data(), 16.f);
+        check(y[3] == cf32(0, 0) && y[700] == cf32(0, 0) && y[1200] == cf32(16, -3) && y[4] == x[4] && std::fabs(p - (1497 * 0.3125 + 265)) < 1e-3, "bad values silenced");
     }
     if (failures) return 1;
     std::printf("fft and resampler kernels: same bits as the plain loops\n");

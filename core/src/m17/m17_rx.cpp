@@ -100,10 +100,9 @@ struct M17Receiver::Impl : voice::CallAudio {
             cands.clear(); locked = false; fails = 0; polarity = 0;
             lastFrameSec = -10;
         }
-        // one input sample (already conjugated on the mirrored path)
-        void input(std::complex<double> x) {
-            cf32 z;
-            if (front.decimate(x, z)) front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); });
+        // input samples (already conjugated on the mirrored path)
+        void input(const cf32* x, size_t n) {
+            front.decimate(x, n, [&](cf32 z) { front.resample(z, [&](int64_t first, int phase) { demod(front.apply(fir, first, phase)); }); });
         }
 
         void demod(cf32 z) {
@@ -530,16 +529,13 @@ void M17Receiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false)) m.resetState();
     m.takeRequests();
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) {
+        cf32 mirrored[voice::kPiece];
+        voice::mirrorPiece(p, k, mirrored);
         // both readings of the spectrum (the frames of one are ignored while the other decodes)
-        m.paths[0].input(std::complex<double>(re, im));
-        m.paths[1].input(std::complex<double>(re, -im));
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+        m.paths[0].input(p, k);
+        m.paths[1].input(mirrored, k);
+    });
     m.nPower += (int64_t)n;
 }
 

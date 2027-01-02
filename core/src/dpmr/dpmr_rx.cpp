@@ -77,19 +77,19 @@ struct DpmrReceiver::Impl : voice::CallAudio {
         prevZ = cf32(0, 0);
     }
 
-    void input(std::complex<double> x) {
-        cf32 z;
-        if (!front.decimate(x, z)) return;
-        front.resample(z, [&](int64_t first, int phase) {
-            const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
-            if (mode == Search) {   // never mid-call: a move there upsets the level tracking
-                if (const double a = afc.push(fq, kFs); a != 0 && std::fabs(afcHz + a) <= MeanAfc::kMaxTotalHz) {
-                    afcHz += a;
-                    front.tune(offset + hopHz() + afcHz);
+    void input(const cf32* x, size_t n) {
+        front.decimate(x, n, [&](cf32 z) {
+            front.resample(z, [&](int64_t first, int phase) {
+                const float fq = voice::discriminatorHz(front.apply(fir, first, phase), prevZ);
+                if (mode == Search) {   // never mid-call: a move there upsets the level tracking
+                    if (const double a = afc.push(fq, kFs); a != 0 && std::fabs(afcHz + a) <= MeanAfc::kMaxTotalHz) {
+                        afcHz += a;
+                        front.tune(offset + hopHz() + afcHz);
+                    }
                 }
-            }
-            push(fq);
-            step();
+                push(fq);
+                step();
+            });
         });
     }
 
@@ -669,14 +669,7 @@ void DpmrReceiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(std::complex<double>(re, im));
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) { m.input(p, k); });
     m.nPower += (int64_t)n;
 }
 

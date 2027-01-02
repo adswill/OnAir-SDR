@@ -76,17 +76,16 @@ struct NxdnReceiver::Impl : voice::CallAudio {
         prevZ = prevZn = cf32(0, 0);
     }
 
-    void input(std::complex<double> x) {
-        cf32 z;
-        if (!front.decimate(x, z)) return;
-        front.resample(z, [&](int64_t first, int phase) {
-            cf32 wide, narrow;
-            front.applyBoth(fir, firN, first, phase, wide, narrow);
-            const float f = voice::discriminatorHz(wide, prevZ);
-            const float fn = voice::discriminatorHz(narrow, prevZn);
-            if (const double a = afc.push(f, kFs)) moveLo(a);
-            ch[0].push(fn); ch[1].push(f);
-            for (int k = 0; k < 2; k++) chainStep(k);
+    void input(const cf32* x, size_t n) {
+        front.decimate(x, n, [&](cf32 z) {
+            front.resample(z, [&](int64_t first, int phase) {
+                const cf32 wide = front.apply(fir, first, phase), narrow = front.apply(firN, first, phase);
+                const float f = voice::discriminatorHz(wide, prevZ);
+                const float fn = voice::discriminatorHz(narrow, prevZn);
+                if (const double a = afc.push(f, kFs)) moveLo(a);
+                ch[0].push(fn); ch[1].push(f);
+                for (int k = 0; k < 2; k++) chainStep(k);
+            });
         });
     }
 
@@ -613,14 +612,7 @@ void NxdnReceiver::feed(const cf32* x, size_t n) {
     m.takeRequests();
     if (m.tapReq.load()) { std::lock_guard<std::mutex> lk(m.mu); m.tap = m.tapSet; m.vtap = m.vtapSet; m.grant = m.grantSet; m.tapReq = false; }
     if (m.rate <= 0 || n == 0) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(std::complex<double>(re, im));
-        m.nIn++;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
+    voice::feedPieces(m, x, n, [&](const cf32* p, size_t k) { m.input(p, k); });
     m.nPower += (int64_t)n;
 }
 
