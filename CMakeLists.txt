@@ -397,7 +397,7 @@ target_sources(dect2core PRIVATE core/src/backup/backup.cpp)   # Backup and rest
   list(APPEND DECT2_MODES whart)   # WirelessHART (family 907, engine standard 909): core/src/whart (wide 802.15.4 channelised, DLPDU and network headers), tests/whart
   list(APPEND DECT2_MODES sidewalk)   # Amazon Sidewalk sub-GHz FSK link (family 905, engine standard 907): core/src/sidewalk, tests/sidewalk
 list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pactor, app/pactor, tests/pactor
-list(APPEND DECT2_MODES navdat)   # NAVDAT, the digital maritime broadcast after NAVTEX (ITU-R M.2010-3, M.2058-2): core/src/navdat, tests/navdat
+list(APPEND DECT2_MODES navdat)   # NAVDAT (family 918, engine standard 920), the digital maritime broadcast after NAVTEX, receive only (ITU-R M.2010-3, M.2058-2): core/src/navdat, tests/navdat
   list(APPEND DECT2_MODES dvbsh)   # DVB-SH OFDM (SH-A) receiver and generator (family 746, docs/DVBSH-3.9.md): core/src/dvbsh, tests/dvbsh
   list(APPEND DECT2_MODES dvbnip)   # DVB-NIP, native IP over DVB-S2 GSE-Lite (family 904, ETSI TS 103 876): core/src/dvbnip (FLUTE receiver, NIF/SIF/service list/gateway config, receiver and generator), tests/dvbnip
   list(APPEND DECT2_MODES x40)   # 4.0 signal modes: RC PPM (family 881), UVB-76 (882), GRAVES echoes (883), Radio Jove (884), beacon monitor (885), docs/X40-4.0.md: core/src/x40, app/x40, tests/x40
@@ -429,7 +429,7 @@ list(APPEND DECT2_MODES navdat)   # NAVDAT, the digital maritime broadcast after
   list(APPEND DECT2_MODES espnow)   # ESP-NOW (family 898, on the Wi-Fi demodulator of core/src/wifi): core/src/espnow, app/espnow, tests/espnow
   list(APPEND DECT2_MODES pskdsp)   # PSK demodulator and analyser (family 202, #282): core/src/pskdsp, app/pskdsp, tests/pskdsp
   list(APPEND DECT2_MODES hfutil)   # HF utility modes (families 430 - 439): core/src/hfutil, app/hfutil, tests/hfutil (docs/HF-UTIL-3.8.md)
-  list(APPEND DECT2_MODES wbhf)   # wideband HF data, MIL-STD-188-110D Appendix D, 3 to 48 kHz (tables, coding and modulator so far): core/src/wbhf, tests/wbhf
+  list(APPEND DECT2_MODES wbhf)   # wideband HF data (family 919, engine standard 921), MIL-STD-188-110D Appendix D, 3 to 48 kHz, receive only: core/src/wbhf, tests/wbhf
   list(APPEND DECT2_MODES cmmb)   # CMMB, the Chinese mobile multimedia broadcasting channel (family 901, GY/T 220.1-2006): core/src/cmmb, app/cmmb, tests/cmmb
   list(APPEND DECT2_MODES cmmb2)   # CMMB receiver being built beside cmmb, from GY/T 220.1-2006: core/src/cmmb2, tests/cmmb2
   list(APPEND DECT2_MODES rpr)   # Robust Packet (RPR, family 899), physical layer only: core/src/rpr, app/rpr, tests/rpr (docs/rpr.md)
@@ -2978,6 +2978,10 @@ if(DECT2_BUILD_TESTS)
     target_link_libraries(test_rail_mode PRIVATE dect2core)
     target_compile_definitions(test_rail_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     add_test(NAME rail_mode COMMAND test_rail_mode)
+    add_executable(test_hfdata_mode tests/app/test_hfdata_mode.cpp)   # NAVDAT and wideband HF data: the engine on the test signals, tuning, engine wiring
+    target_link_libraries(test_hfdata_mode PRIVATE dect2core)
+    target_compile_definitions(test_hfdata_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+    add_test(NAME hfdata_mode COMMAND test_hfdata_mode)
     add_executable(test_dtr_mode tests/app/test_dtr_mode.cpp)   # Motorola DTR: tuning, engine wiring
     target_link_libraries(test_dtr_mode PRIVATE dect2core)
     target_compile_definitions(test_dtr_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")

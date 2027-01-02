@@ -126,6 +126,16 @@ std::string wbhfModeText(const WbhfMode& m) {
                   m.bitRate, m.interleaver.c_str(), m.constraintLength);
     return b;
 }
+ModeTuning wbhfTuning() {
+    ModeTuning t;
+    t.stdMode = 921; t.id = "wbhf"; t.name = "Wideband HF data (110D)";
+    t.minMhz = 1.5; t.maxMhz = 30; t.defMhz = 8;
+    t.sampleRate = 2000000; t.basebandHz = 1750000; t.bandwidthMhz = 0.048;
+    t.minSampleRate = 12000;   // for 3 and 6 kHz; 48 kHz needs about 70 kS/s
+    t.tuneOffsetHz = 60000;    // the radio's DC spike is beside the widest signal, also with the dial of a sideband radio tuned
+    return t;
+}
+
 std::string wbhfSummary(const WbhfTelemetry& t) {
     if (t.state == 2) return "Wideband HF data: " + wbhfModeText(t.mode) + ", " + std::to_string(t.messageBytes) + " bytes";
     if (t.state == 1) return "Wideband HF data: preamble, " + wbhfModeText(t.mode);

@@ -4,6 +4,7 @@
 // Receiver for wideband HF data (MIL-STD-188-110D Appendix D, 3 to 48 kHz): finds every preamble by itself, receives every waveform (WID 0 - 13) and gives the bytes of
 // each message. Receive only. A transmission joined after its preamble is not received.
 #pragma once
+#include "dect2/engine/mode_tuning.h"
 #include "dect2/wbhf/wbhf_sync.h"
 #include <cstdint>
 #include <functional>
@@ -80,6 +81,7 @@ private:
 };
 
 std::string wbhfModeText(const WbhfMode& m);   // "24 kHz WID 7, 8PSK 3/4, 38400 bit/s, short interleaver, K 7"
+ModeTuning wbhfTuning();
 std::string wbhfSummary(const WbhfTelemetry& t);
 
 }   // namespace dect2

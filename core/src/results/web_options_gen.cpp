@@ -74,6 +74,7 @@
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/mt63/mt63_rx.h"
 #include "dect2/muse/muse_rx.h"
+#include "dect2/navdat/navdat_rx.h"
 #include "dect2/nbiot/nbiot_rx.h"
 #include "dect2/ndb/ndb_rx.h"
 #include "dect2/nfc/nfc_engine.h"
@@ -112,6 +113,7 @@
 #include "dect2/vdes/vdes_rx.h"
 #include "dect2/vdl2/vdl2_rx.h"
 #include "dect2/vor/vor_rx.h"
+#include "dect2/wbhf/wbhf_rx.h"
 #include "dect2/whart/whart_rx.h"
 #include "dect2/wifi/wifi_rx.h"
 #include "dect2/wisun/wisun_rx.h"
@@ -1517,6 +1519,19 @@ static bool set_912(Engine& e, const std::string& n, double v) {
     if (n == "setMaxCarriers") { call(r, &Rx<decltype(r)>::setMaxCarriers, v); return true; }
     return false;
 }
+static const char kOpt_919[] = R"JSON([{"n":"setAutoAssume","k":"bool","l":"Auto Assume","h":"on by default: find other values of the open points by itself","t":"s"}])JSON";
+static bool set_919(Engine& e, const std::string& n, double v) {
+    auto& r = e.navdat();
+    if (n == "setAutoAssume") { call(r, &Rx<decltype(r)>::setAutoAssume, v); return true; }
+    return false;
+}
+static const char kOpt_920[] = R"JSON([{"n":"setBandwidthKhz","k":"int","l":"Bandwidth Khz","h":"0: find it among all that fit into the input","u":"kHz","t":"s"},{"n":"setPlacement","k":"choice","c":[{"v":0,"l":"Centred"},{"v":1,"l":"Upper"},{"v":2,"l":"Lower"}],"l":"Placement","t":"s"}])JSON";
+static bool set_920(Engine& e, const std::string& n, double v) {
+    auto& r = e.wbhf();
+    if (n == "setBandwidthKhz") { call(r, &Rx<decltype(r)>::setBandwidthKhz, v); return true; }
+    if (n == "setPlacement") { call(r, &Rx<decltype(r)>::setPlacement, v); return true; }
+    return false;
+}
 struct OptEntry { int standard; const char* schema; bool (*set)(Engine&, const std::string&, double); };
 const OptEntry kOpt[] = {
     {7, kOpt_7, set_7},
@@ -1717,6 +1732,8 @@ const OptEntry kOpt[] = {
     {909, kOpt_909, set_909},
     {910, kOpt_910, set_910},
     {912, kOpt_912, set_912},
+    {919, kOpt_919, set_919},
+    {920, kOpt_920, set_920},
 };
 } // namespace
 

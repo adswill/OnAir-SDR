@@ -183,6 +183,8 @@ Several branches picked numbers on their own; the later ones were moved (integ-3
 | Unknown signal reader | 915 | 917 | 916 | 915 | feat59-new-reader9 | 5.9; says what a signal is keyed like and shows its bits, text and frames; checked with our own test signals only |
 | ATCS (US train control) | 916 | 918 | 917 | 916 | feat60-rail-mode | 6.0; code-line data of the US railroads, 900 MHz, receive only; checked with our own test signal only |
 | PTC (positive train control) | 917 | 919 | 918 | 917 | feat60-rail-mode | 6.0; 220 MHz data radio of the US railroads, receive only; checked with our own test signal only |
+| NAVDAT (maritime broadcast) | 918 | 920 | 919 | 918 | feat60-hfdata-engine | 6.0; digital broadcast of maritime safety information, 500 kHz and HF, receive only; checked with our own test signal only |
+| Wideband HF data (110D) | 919 | 921 | 920 | 919 | feat60-hfdata-engine | 6.0; MIL-STD-188-110D Appendix D, 3 to 48 kHz, receive only; checked with our own test signal only |
 | Plugins | 999 | 1001 | - | - | | |
 | Mode Builder | 19999 | - | - | - | mode-builder-030 | |
 | custom modes (Mode Builder) | 20000+ | family + 2 | - | - | mode-builder-030 | kCustomFamilyBase, saved by number in modes/registered.txt |
