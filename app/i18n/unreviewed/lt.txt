@@ -4918,8 +4918,15 @@ Signal %d, semaphore %d, locomotive role %d
 Action code: 0x%02X, reserved: 0x%02X
 Parameter: %s
 Clock: %s
-binding phrase (optional)
-Your own ExpressLRS binding phrase. Without it only the link structure is shown (SYNC frames, rate and hop index); with it the RC channels of that link are unpacked. It stays in memory and is not saved.
+Binding phrase or UID: (optional)
+Enter your ExpressLRS binding phrase or paste your binding UID as UID:1,2,3,4,5,6 to see RC channels. The binding stays in memory only.
+After UID: enter six comma-separated numbers from 0 to 255.
+Binding required
+Enter your ExpressLRS binding phrase or UID in Advanced to see RC channels.
+Invalid UID
+RC channels
+Stale
+TX power index
 Air speed
 structure only
 no links heard yet

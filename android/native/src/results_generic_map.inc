@@ -2076,7 +2076,7 @@ case 361: {
     cardIf(o, "Elrs Valid", t.elrsValid);
     cardIf(o, "Elrs Invalid", t.elrsInvalid);
     { Table tb({"Utc", "Time Sec", "Proto", "Id", "Type", "Detail", "Hex", "Freq"}); int n = 0; for (auto it = t.frames.rbegin(); it != t.frames.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.utc), cell(e.timeSec), cell(e.proto), cell(e.id), cell(e.type), cell(e.detail), cell(e.hex), cell(hzText(e.freqHz))}); } if (n) addTable(o, "Frames", tb); }
-    { Table tb({"Proto", "Id", "Last Type", "Last Detail", "Count", "First Seen", "Last Seen", "Lat"}); int n = 0; for (auto it = t.devices.rbegin(); it != t.devices.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.proto), cell(e.id), cell(e.lastType), cell(e.lastDetail), cell(e.count), cell(e.firstSeen), cell(e.lastSeen), cell(e.lat)}); } if (n) addTable(o, "Devices", tb); }
+    { Table tb({"Proto", "Id", "Last Type", "Last Detail", "Count", "First Seen", "Link Stats", "Telemetry"}); int n = 0; for (auto it = t.devices.rbegin(); it != t.devices.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.proto), cell(e.id), cell(e.lastType), cell(e.lastDetail), cell(e.count), cell(e.firstSeen), cell(e.linkStats), cell(e.telemetry)}); } if (n) addTable(o, "Devices", tb); }
     break;
 }
 case 381: {
@@ -3076,7 +3076,7 @@ case 907: {
     cardIf(o, "Elrs Valid", t.elrsValid);
     cardIf(o, "Elrs Invalid", t.elrsInvalid);
     { Table tb({"Utc", "Time Sec", "Proto", "Id", "Type", "Detail", "Hex", "Freq"}); int n = 0; for (auto it = t.frames.rbegin(); it != t.frames.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.utc), cell(e.timeSec), cell(e.proto), cell(e.id), cell(e.type), cell(e.detail), cell(e.hex), cell(hzText(e.freqHz))}); } if (n) addTable(o, "Frames", tb); }
-    { Table tb({"Proto", "Id", "Last Type", "Last Detail", "Count", "First Seen", "Last Seen", "Lat"}); int n = 0; for (auto it = t.devices.rbegin(); it != t.devices.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.proto), cell(e.id), cell(e.lastType), cell(e.lastDetail), cell(e.count), cell(e.firstSeen), cell(e.lastSeen), cell(e.lat)}); } if (n) addTable(o, "Devices", tb); }
+    { Table tb({"Proto", "Id", "Last Type", "Last Detail", "Count", "First Seen", "Link Stats", "Telemetry"}); int n = 0; for (auto it = t.devices.rbegin(); it != t.devices.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.proto), cell(e.id), cell(e.lastType), cell(e.lastDetail), cell(e.count), cell(e.firstSeen), cell(e.linkStats), cell(e.telemetry)}); } if (n) addTable(o, "Devices", tb); }
     break;
 }
 case 908: {

@@ -197,6 +197,7 @@
 #include "dect2/qo100/qo100_tel.h"
 #include "dect2/railway/railway_proto.h"
 #include "dect2/railway/railway_tel.h"
+#include "dect2/rclink/rc_proto.h"
 #include "dect2/rclink/rc_tel.h"
 #include "dect2/rid/rid_tel.h"
 #include "dect2/roshf/roshf_tel.h"
@@ -932,6 +933,7 @@ WEB_STRUCT(dect2::ChvFsyncEvent)
 WEB_STRUCT(dect2::ChvMicRow)
 WEB_STRUCT(dect2::ChvTelemetry)
 WEB_STRUCT(dect2::RcFrame)
+WEB_STRUCT(dect2::rclink::ElrsChannels)
 WEB_STRUCT(dect2::RcDevice)
 WEB_STRUCT(dect2::RcTelemetry)
 WEB_STRUCT(dect2::BtcDevice)
@@ -12664,6 +12666,16 @@ WEB_TABLE(dect2::RcFrame)
     WEB_FIELD(snrDb, "SNR dB", "dB")
     WEB_FIELD(encrypted, "Encrypted", "")
 WEB_END("", nullptr)
+WEB_TABLE(dect2::rclink::ElrsChannels)
+    WEB_FIELD(mode, "Mode", "")
+    WEB_FIELD(version, "Version", "")
+    WEB_FIELD(rate, "Rate", "")
+    WEB_FIELD(count, "Highest channel in the observed layout", "")
+    WEB_FIELD(armed, "Armed", "")
+    WEB_FIELD(aux1, "Aux1", "")
+    WEB_FIELD(ack, "Ack", "")
+    WEB_FIELD(power, "Power", "")
+WEB_END("", nullptr)
 WEB_TABLE(dect2::RcDevice)
     WEB_FIELD(proto, "Proto", "")
     WEB_FIELD(id, "ID", "")
@@ -12672,6 +12684,14 @@ WEB_TABLE(dect2::RcDevice)
     WEB_FIELD(count, "Count", "")
     WEB_FIELD(firstSeen, "First Seen", "")
     WEB_FIELD(lastSeen, "Last Seen", "")
+    WEB_FIELD(channels, "Channels", "")
+    WEB_FIELD(lastRcTime, "Last Rc Time", "")
+    WEB_FIELD(powerTime, "Power Time", "")
+    WEB_FIELD(ackTime, "Ack Time", "")
+    WEB_FIELD(linkStats, "Link Stats", "")
+    WEB_FIELD(telemetry, "Telemetry", "")
+    WEB_FIELD(statsTime, "Stats Time", "")
+    WEB_FIELD(telemetryTime, "Telemetry Time", "")
     WEB_FIELD(hasPos, "Has Pos", "")
     WEB_FIELD(lat, "Lat", "")
     WEB_FIELD(lon, "Lon", "")
@@ -15880,7 +15900,7 @@ static const WebModeRow kRows[] = {
     {208, "Inmarsat (all carriers)", 8, "Inmarsat: all Aero P and Inmarsat-C carriers at once, needs an L-band antenna and a wide radio (needs a user test)", "", 210, 209, "inmsat"},
     {245, "Inmarsat BGAN", 8, "Inmarsat BGAN: forward carriers, bearer types, spot beams and network from the broadcast signalling (needs a user test, signalling only)", "", 247, 246, "bgan"},
     {360, "Reticulum (RNode)", 19, "Reticulum / RNode: LoRa mesh network monitor. Tune the channel and pick bandwidth and spreading factor under Advanced, or leave the automatic search on", "reticulum", 362, 361, "rclink"},
-    {360, "ExpressLRS", 20, "ExpressLRS: open-source RC link. Receive only. Tune the middle of the hop plan (EU868 866.4 MHz) with a wide sample rate", "elrs", 362, 361, "rclink"},
+    {360, "ExpressLRS", 20, "ExpressLRS: receive LoRa, GFSK and FLRC links (EU868 866.4 MHz or ISM2G4 2440 MHz at 8 Msps)", "elrs", 362, 361, "rclink"},
     {360, "MAVLink (SiK radio)", 20, "MAVLink over SiK telemetry radios (ArduPilot, PX4). Receive only. A wider capture covers more hop channels", "mavlink", 362, 361, "rclink"},
     {862, "SCADA radio telemetry (Modbus, DNP3)", 18, "SCADA telemetry: Modbus RTU and DNP3 over utility data radios (receive only; check local law; simulated only)", "", 864, 863, "x40"},
     {868, "RTK radio (RTCM3)", 7, "RTK radio links: RTCM 3 corrections, base position and message counts (receive only; simulated only)", "", 870, 869, "x40"},

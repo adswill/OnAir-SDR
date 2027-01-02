@@ -24,6 +24,18 @@ namespace rclink {
 enum Proto { Reticulum = 1, Elrs = 2, Sik = 4, Frsky = 8, Flysky = 16, Sfhss = 32, Dsm = 64, Crossfire = 128 };
 const char* protoName(int p);
 
+// Raw OTA values. A zero maximum marks a channel not carried by the packet.
+// Full 8/12 share a SYNC code on older firmware until a high bank arrives.
+struct ElrsChannels {
+    enum ElrsChannelMode { Unknown, Hybrid, Wide, Full, Full12, Full16, Legacy };
+    ElrsChannelMode mode = Unknown;
+    int version = 0, rate = -1;
+    int count = 0; // highest channel in the observed layout
+    std::array<uint16_t, 16> values = {};
+    std::array<uint16_t, 16> maxima = {};
+    int armed = -1, aux1 = -1, ack = -1, power = -1;
+};
+
 // one decoded frame, protocol independent, as the tables show it
 struct Decoded {
     bool ok = false;           // a valid frame of this protocol (CRC, signature or strict format check passed)
@@ -36,6 +48,11 @@ struct Decoded {
     double lat = 0, lon = 0, altM = 0;
     bool hasVolt = false; double voltV = 0;    // MAVLink SYS_STATUS battery voltage
     bool hasAlt = false; double relAltM = 0;   // MAVLink GLOBAL_POSITION_INT altitude above home
+    ElrsChannels channels;
+    std::string linkStats, telemetry;
+    int fragmentIndex = -1;
+    bool downlink = false;
+    std::vector<uint8_t> fragment;
 };
 
 std::string hexOf(const uint8_t* p, size_t n);
@@ -53,7 +70,7 @@ std::vector<uint8_t> reticulumAnnounce(const uint8_t seed[32], const uint8_t x25
                                        const std::vector<uint8_t>& appData, int hops, std::array<uint8_t, 16>* destOut = nullptr);
 
 // ---- ExpressLRS ----
-inline constexpr int kElrsOtaVersion = 4;      // OTA_VERSION_ID of the 3.x / 4.x firmware
+inline constexpr int kElrsOtaVersion = 4;      // OTA_VERSION_ID of the 4.x firmware
 inline constexpr uint16_t kElrsCrc14Poly = 0x2E57, kElrsCrc16Poly = 0x3D65;
 inline constexpr size_t kElrsOta4 = 8, kElrsOta8 = 13;
 // "-DMY_BINDING_PHRASE=\"phrase\"" through MD5, first six bytes (python/build_flags.py)
@@ -65,10 +82,17 @@ struct ElrsLink {              // what is known about a link: from its SYNC fram
     bool known = false, phrase = false;
     uint8_t uid4 = 0, uid5 = 0;
     std::array<uint8_t, 6> uid{};
+    int version = 0;           // determined by the SYNC CRC
+    int rateIndex = -1;
+    int switchMode = -1;       // SYNC layout and channel bank selection
+    int syncNonce = -1, tlmDenom = 0;
+    double syncTime = -1;       // preamble start in stream seconds
+    bool unversioned = false;  // 3.0.0-RC1 precedes the versioned CRC
 };
-// n is 8 or 13. A SYNC frame checks itself (the UID bytes it carries seed its CRC). Any other frame needs a known link and passes when one of the 256 nonces
-// makes the CRC right. Channels are only unpacked when link.phrase is set.
-Decoded elrsParse(const uint8_t* p, size_t n, ElrsLink& link);
+// A SYNC frame checks itself. Other frames need a known link. Only unpack channels with the user's phrase.
+// Rate indices are band-specific. A SYNC can announce a switch before the radio changes modulation.
+enum class ElrsPhy { SubGHz, LoRa2G4, Flrc2G4, GfskSubGHz, Gfsk2G4 };
+Decoded elrsParse(const uint8_t* p, size_t n, ElrsLink& link, ElrsPhy phy = ElrsPhy::SubGHz, int sf = 0, double timeSec = -1);
 
 // ---- MAVLink ----
 // CRC_EXTRA of a message id; -1: not in the table

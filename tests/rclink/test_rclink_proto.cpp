@@ -4,6 +4,8 @@
 // Packet layers of the RC and mesh links: known answers (values from the upstream sources), self-consistency, damage.
 #include "dect2/rclink/rc_proto.h"
 #include "dect2/rclink/rc_trend.h"
+#include "../../core/src/rclink/rc_elrs_legacy.h"
+#include "../../core/src/rclink/rc_elrs_state.h"
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -44,11 +46,247 @@ int main() {
     ElrsLink noLink;
     CHECK(!elrsParse(rc.data(), rc.size(), noLink).ok, "ELRS frame with no link known must not decode");
 
+    // ExpressLRS 3.3.1 packet layer only. OTA CRC14 vectors for
+    // "onair test", hop 80, nonce 65. A LoRa SYNC can announce a new rate.
+    const uint8_t sync2G4[][8] = {
+        {0x4e, 80, 65, 0x00, 5, 0x89, 0x8c, 0x0e},
+        {0xc6, 80, 65, 0x10, 5, 0x89, 0x8c, 0xc6},
+        {0xe2, 80, 65, 0x20, 5, 0x89, 0x8c, 0xc9},
+        {0x6a, 80, 65, 0x30, 5, 0x89, 0x8c, 0x01}
+    };
+    // 4.1.0 OTA v4 SYNC vectors in the same mode order as above.
+    const uint8_t syncV4[][8] = {
+        {0x32, 80, 65, 33, 5, 0x89, 0x8c, 0x97},
+        {0xe6, 80, 65, 32, 5, 0x89, 0x8c, 0x90},
+        {0x62, 80, 65, 31, 5, 0x89, 0x8c, 0x17},
+        {0xb6, 80, 65, 30, 5, 0x89, 0x8c, 0x10}
+    };
+    const char* modes[] = {"F1000", "F500", "D500", "D250"};
+    const uint8_t slot2[] = {0xf8, 0xab, 0xcd, 0x12, 0x34, 0x56, 0x80, 0xef};
+    const uint8_t slot3[] = {0x74, 0xab, 0xcd, 0x12, 0x34, 0x56, 0x80, 0x1f};
+    for (int i = 0; i < 4; ++i) {
+        ElrsLink ism, sub;
+        auto announcement = elrsParse(sync2G4[i], 8, ism, ElrsPhy::LoRa2G4);
+        CHECK(announcement.ok && announcement.detail.find(modes[i]) != std::string::npos, "ISM2G4 rate %d", i);
+        CHECK(elrsParse(slot2, 8, ism, ElrsPhy::Flrc2G4).ok, "FLRC Wide slot 2");
+        CHECK(!elrsParse(slot3, 8, ism, ElrsPhy::Flrc2G4).ok, "FLRC rejects slot 3");
+        CHECK(elrsParse(slot3, 8, ism, ElrsPhy::LoRa2G4).ok, "rate announcement precedes the switch");
+        auto other = elrsParse(sync2G4[i], 8, sub);
+        CHECK(other.ok && other.detail.find(modes[i]) == std::string::npos, "sub-GHz rate %d", i);
+        auto v4 = elrsParse(syncV4[i], 8, ism, ElrsPhy::LoRa2G4);
+        CHECK(v4.ok && ism.version == 4 && ism.rateIndex == 33 - i &&
+              v4.detail.find(modes[i]) != std::string::npos, "OTA v4 FLRC announcement %d", i);
+    }
+    const uint8_t lora500[] = {0x72, 80, 65, 29, 5, 0x89, 0x8c, 0x4e};
+    ElrsLink loraLink;
+    auto normal = elrsParse(lora500, 8, loraLink, ElrsPhy::LoRa2G4);
+    CHECK(normal.ok && normal.detail.find("LoRa 500 Hz") != std::string::npos, "LoRa 500 Hz mislabeled FLRC");
+
+    // Model ID 10: the advertised byte is 0x8c ^ 0x35, CRC uses 0x8c.
+    const uint8_t modelSync[] = {0x92, 80, 65, 29, 5, 0x89, 0xb9, 0x57};
+    CHECK(!elrsParse(modelSync, 8, noLink, ElrsPhy::LoRa2G4).ok, "missing Model Match UID");
+    auto model = elrsParse(modelSync, 8, withPhrase, ElrsPhy::LoRa2G4);
+    CHECK(model.ok && model.id == "898C" && model.detail.find("Model Match") != std::string::npos,
+          "Model Match SYNC with phrase");
+    CHECK(elrsParse(rc.data(), rc.size(), withPhrase).ok, "Model Match retains original UID");
+
+    // 2.5.2 Hybrid uses a different channel packing from 3.x.
+    const uint8_t legacySync[] = {0x5a, 80, 65, 64, 5, 0x89, 0x8c, 0xb7};
+    const uint8_t legacyRc[] = {0xac, 0xab, 0xcd, 0x12, 0x34, 0x56, 0x80, 0x38};
+    auto legacy = elrsParse(legacySync, 8, withPhrase, ElrsPhy::LoRa2G4);
+    CHECK(legacy.ok && legacy.detail.find("LoRa 250 Hz") != std::string::npos, "legacy 250 Hz");
+    auto channels = elrsParse(legacyRc, 8, withPhrase, ElrsPhy::LoRa2G4);
+    CHECK(channels.ok && channels.detail.starts_with("ch1-4 685 821 73 210") && channels.channels.values[4] == 1, "legacy: %s", channels.detail.c_str());
+
+    // The unversioned Wide layout is initially ambiguous. A CRC slot
+    // of four resolves it. SF8 is already unambiguous on 2.4 GHz.
+    const uint8_t rc1Sync[] = {246, 80, 65, 96, 5, 137, 140, 112};
+    const uint8_t rc1Slow[] = {66, 80, 65, 144, 5, 137, 140, 67};
+    const uint8_t rc1Slot4[] = {88, 171, 205, 18, 52, 86, 128, 1};
+    CHECK(elrsParse(rc1Sync, 8, withPhrase, ElrsPhy::LoRa2G4, 6).ok, "ambiguous SYNC");
+    auto rc1 = elrsParse(rc1Slot4, 8, withPhrase, ElrsPhy::LoRa2G4);
+    CHECK(rc1.ok && withPhrase.unversioned && rc1.detail.starts_with("ch1-4 427 179 833 344, AUX1 1") && rc1.channels.values[4] == 1, "RC1 slot 4");
+    CHECK(elrsParse(rc1Slow, 8, withPhrase, ElrsPhy::LoRa2G4, 8).ok &&
+          withPhrase.unversioned && withPhrase.rateIndex == 9, "RC1 SF8");
+    CHECK(!elrsParse(rc1Slot4, 8, withPhrase, ElrsPhy::LoRa2G4).ok, "50 Hz has only two slots");
+
+    // Early firmware uses two addressed CRC8 formats.
+    const uint8_t earlySync[] = {50, 80, 65, 66, 5, 137, 140, 26};
+    const uint8_t earlyRc[] = {48, 171, 205, 18, 52, 86, 128, 248};
+    const uint8_t r9[] = {50, 80, 65, 0, 5, 137, 140, 158};
+    CHECK(elrsParse(earlySync, 8, withPhrase).detail.find("OTA v0.x") != std::string::npos, "v0 CRC8");
+    CHECK(elrsParse(earlyRc, 8, withPhrase).detail.starts_with("ch1-4 685 821 73 210"), "v0 Hybrid");
+    CHECK(elrsParse(r9, 8, withPhrase).detail.find("OTA R9") != std::string::npos, "R9 CRC8");
+    CHECK(withPhrase.rateIndex == -1, "R9 has no rate field");
+    CHECK(!elrsParse(earlyRc, 8, withPhrase).ok, "mixed addressed CRC formats");
+    const uint8_t oldSync[] = {0, 8, 1, 241, 157, 16, 158, 140};
+    const uint8_t oldRc[] = {2, 20, 3, 4, 5, 6, 59, 127};
+    auto prototype = elrs021Link("onair test");
+    CHECK(!elrs021Parse(oldSync, noLink).ok, "v0.21 needs the full UID");
+    CHECK(!elrs021Parse(oldRc, prototype).ok, "v0.21 requires SYNC");
+    CHECK(elrs021Parse(oldSync, prototype).detail.find("OTA v0.21") != std::string::npos, "v0.21 SYNC");
+    CHECK(elrs021Parse(oldRc, prototype).type == "RC or link stats", "v0.21 type in byte 6");
+
+    // In 16-channel mode the second bank carries no stick values.
+    // 4.2.0-RC1 adds bit 7 of the flags to distinguish 12-channel mode.
+    const uint8_t fullSync[][13] = {
+        {2, 80, 65, 81, 5, 137, 140, 0, 0, 0, 0, 209, 237},
+        {2, 80, 65, 81, 5, 137, 140, 0, 0, 0, 0, 100, 161},
+        {2, 80, 65, 28, 1, 137, 140, 0, 0, 0, 0, 190, 80},
+        {2, 80, 65, 28, 128, 137, 140, 0, 0, 0, 0, 123, 228}
+    };
+    const uint8_t highBank[][13] = {
+        {64, 171, 205, 18, 52, 86, 128, 0, 0, 0, 0, 60, 152},
+        {64, 171, 205, 18, 52, 86, 128, 0, 0, 0, 0, 137, 212},
+        {64, 171, 205, 18, 52, 86, 128, 0, 0, 0, 0, 132, 77}
+    };
+    for (int i = 0; i < 4; ++i) {
+        auto announcement = elrsParse(fullSync[i], 13, withPhrase, ElrsPhy::LoRa2G4);
+        CHECK(announcement.ok && withPhrase.unversioned == (i == 0), "Full SYNC %d", i);
+        auto bank = elrsParse(highBank[i == 3 ? 2 : i], 13, withPhrase, ElrsPhy::LoRa2G4);
+        CHECK(bank.ok && bank.detail.find(i == 3 ? "ch1-4" : "CH9-16") != std::string::npos, "high bank %d", i);
+    }
+
+    // Check raw values and presence separately. A zero switch is valid.
+    auto ota4 = [&](std::array<uint8_t, 8> packet, int version, int slotOrNonce, double time) {
+        uint16_t init = (uid[4] << 8) | uid[5];
+        if (version == 3) {
+            init ^= 3;
+            packet[0] |= slotOrNonce << 2;
+        } else {
+            init = elrsCrcInit(uid[4], uid[5]) ^ slotOrNonce;
+        }
+        const auto sum = elrsCrc(14, kElrsCrc14Poly, packet.data(), 7, init);
+        packet[0] = (packet[0] & 3) | ((sum >> 8) << 2);
+        packet[7] = (uint8_t)sum;
+        return elrsParse(packet.data(), 8, withPhrase, ElrsPhy::Flrc2G4, 0, time);
+    };
+    RcDevice dev;
+    for (int version : {3, 4}) {
+        const auto flags = (uint8_t)(version == 3 ? 1 : 33);
+        CHECK(ota4({2, 80, 65, flags, 5, 137, 140}, version, 0, 0).ok, "Hybrid SYNC");
+        for (int i = 0; i < 7; ++i) {
+            const int value = i == 6 ? 15 : i;
+            const uint8_t sw = 0xc0 | (i << 3) | value;
+            auto frame = ota4({0, 0xab, 0xcd, 0x12, 0x34, 0x56, sw}, version, version == 3 ? 0 : 67 + 2*i, .01);
+            const auto& c = frame.channels;
+            CHECK(c.mode == ElrsChannels::Hybrid && c.count == 12 && c.ack == 1, "Hybrid flags");
+            CHECK(c.values[4] == 1 && c.values[5 + i] == value && c.maxima[5 + i] == (i == 6 ? 15 : 7), "Hybrid CH%d", i + 6);
+            ota::updateChannels(dev, frame, i * .01);
+        }
+        CHECK(dev.channels.maxima[5] == 7 && dev.channels.values[5] == 0 && dev.channels.values[11] == 15, "rotating switches");
+        CHECK(dev.channelTimes[5] == 0 && dev.channelTimes[11] == .06, "per-channel timestamps");
+    }
+    for (int rate = 0; rate < 4; ++rate) {
+        const auto flags = (uint8_t)((rate << 4) | 2);
+        CHECK(ota4({2, 80, 65, flags, 5, 137, 140}, 3, 0, 1).ok, "Wide SYNC");
+        const double tick = rate == 1 ? .002 : .001;
+        auto frame = ota4({0, 0, 0, 0, 0, 0, 0x85}, 3, 1, 1 + tick);
+        CHECK(frame.channels.mode == ElrsChannels::Wide && frame.channels.values[7] == 5, "Wide %s nonce 66", modes[rate]);
+        ota::updateChannels(dev, frame, 1);
+        CHECK(!dev.channels.maxima[11], "reset switches on mode change");
+        frame = ota4({0, 0, 0, 0, 0, 0, 0x43}, 3, 2, 1 + 6 * tick);
+        CHECK(frame.channels.power == 3 && frame.channels.ack == 1, "Wide TX power");
+        for (double time : {1 + tick * 1.49, 1 + tick * 2, 5.0}) {
+            frame = ota4({0, 0, 0, 0, 0, 0, 0x85}, 3, 1, time);
+            CHECK(frame.channels.maxima[4] == 1 && !frame.channels.maxima[7] && !frame.channels.maxima[8],
+                  "unverified Wide index");
+        }
+        CHECK(ota4({2, 80, 65, (uint8_t)(33 - rate), 14, 137, 140}, 4, 0, 2).ok, "v4 Wide SYNC");
+        auto wide4 = ota4({0, 0, 0, 0, 0, 0, 0xc9}, 4, 73, 2.1);
+        CHECK(wide4.channels.values[7] == 9 && wide4.channels.maxima[7] == 63 &&
+              wide4.channels.armed == 1 && wide4.channels.ack == 1, "v4 Wide rotated index");
+        auto stats = ota4({0, 129, 0xb7, 0xc1, 0xe2, 0xf6, 42}, 4, 74, 2.2);
+        CHECK(stats.type == "Link stats" && stats.channels.count == 0 && stats.fragment == std::vector<uint8_t>{42} &&
+              stats.linkStats.find("LQ 98%, RSSI -55/-65 dBm, SNR -2.50 dB") == 0, "v4 stats: %s", stats.detail.c_str());
+    }
+    elrsParse(sync2G4[0], 8, withPhrase, ElrsPhy::Flrc2G4, 0, 1);
+    auto ambiguous = ota4({0, 0, 0, 0, 0, 0, 127}, 3, 1, 1.001);
+    CHECK(!ambiguous.channels.maxima[7] && ambiguous.detail.find("Wide raw 127") != std::string::npos, "TLM off");
+    auto stats3 = ota4({3, 1, 55, 65, 98, 8, 0}, 3, 0, 1);
+    CHECK(stats3.type == "Link stats" && stats3.fragment.empty() && stats3.linkStats.find("MSP ACK 0") != std::string::npos,
+          "v3 short stats");
+    auto msp = ota4({1, 3, 42, 11, 12, 13, 14}, 3, 0, 1);
+    CHECK(msp.type == "MSP" && msp.fragmentIndex == 3 && msp.fragment.size() == 5 && !msp.downlink, "MSP data");
+    for (int version : {3, 4}) {
+        for (int mode : {0, 1, 2}) {
+            if (version == 3 && mode == 2) continue;
+            withPhrase.version = version;
+            withPhrase.switchMode = mode;
+            withPhrase.tlmDenom = 1;
+            withPhrase.unversioned = false;
+            ota::clearChannels(dev);
+            for (int high : {0, 1, 0}) {
+                uint8_t packet[13] = {uint8_t(0x94 | (high << 6)), 171, 205, 18, 52, 86, 128};
+                const uint16_t init = version == 3 ? 0x898f : elrsCrcInit(uid[4], uid[5]) ^ 73;
+                const uint16_t sum = elrsCrc(16, kElrsCrc16Poly, packet, 11, init);
+                packet[11] = (uint8_t)sum;
+                packet[12] = sum >> 8;
+                auto frame = elrsParse(packet, 13, withPhrase, ElrsPhy::LoRa2G4);
+                const auto& c = frame.channels;
+                const int first = high && mode == 1 ? 8 : 0;
+                const int second = mode == 1 ? first + 4 : 4 + (version == 3) + 4 * high;
+                CHECK(c.values[first] == 427 && c.values[second] == 128 && c.power == 3 && c.ack == 1, "Full banks");
+                CHECK((version == 3 ? c.aux1 : c.armed) == 1, "Full arm/AUX1 bit");
+                if (mode == 1 && high) CHECK(!c.maxima[0] && c.maxima[15], "Full high bank");
+                ota::updateChannels(dev, frame, 1);
+            }
+            const int expected = mode == 1 ? 16 : 12 + (version == 3);
+            CHECK(dev.channels.count == expected && dev.channels.maxima[expected - 1] == 1023, "merged Full banks");
+            CHECK(dev.channels.values[0] == 427 && dev.channels.values[4] == (version == 3 && mode != 1 ? 1 : 128), "Full CH5");
+        }
+    }
+    // A fragment may be repeated, lost or corrupted. Require the inner CRC8.
+    std::vector<uint8_t> battery = {0xea, 10, 8, 0, 168, 0, 21, 0, 1, 2, 89};
+    battery.push_back(crc::msbBytes<8, 0xd5>(battery.data() + 2, 9, 0));
+    ota::Assembly assembly;
+    auto part = [&](int index, size_t offset, size_t length) {
+        Decoded frame;
+        frame.fragmentIndex = index;
+        frame.fragment.assign(battery.begin() + offset, battery.begin() + offset + length);
+        assembly.feed(frame, 1);
+        return frame.telemetry;
+    };
+    CHECK(part(1, 0, 5).empty() && part(0, 10, 2).empty(), "missing fragment");
+    part(1, 0, 5);
+    part(2, 5, 5);
+    part(2, 5, 5);
+    CHECK(part(0, 10, 2) == "CRSF Battery 16.8 V, 2.1 A, 258 mAh, 89%", "CRSF reassembly");
+    battery[4] ^= 1;
+    part(1, 0, 5);
+    CHECK(part(0, 5, 7).empty(), "bad CRSF CRC");
+
+    // Barometric altitude can arrive with or without the optional climb rate.
+    auto baro = [](std::vector<uint8_t> bytes) {
+        bytes.push_back(crc::msbBytes<8, 0xd5>(bytes.data() + 2, bytes.size() - 2, 0));
+        Decoded frame;
+        ota::crsf(frame, bytes);
+        return frame.telemetry;
+    };
+    CHECK(baro({0xea, 4, 0x09, 0x27, 0x15}) == "CRSF Baro 0.5 m", "CRSF altitude only");
+    CHECK(baro({0xea, 5, 0x09, 0x80, 42, 0xff}) == "CRSF Baro 42.0 m, -0.03 m/s", "CRSF altitude and descent");
+
     // ---- MAVLink
     CHECK(mavCrcExtra(0) == 50 && mavCrcExtra(33) == 104 && mavCrcExtra(253) == 83, "CRC_EXTRA");
     std::vector<uint8_t> hb = {0, 0, 0, 0, 2, 3, 0x51, 4, 3};
     const auto f1 = mavlinkFrame(1, 0, 5, 1, 1, hb);
     const auto f2 = mavlinkFrame(2, 0, 6, 1, 1, hb);
+    Decoded chunk;
+    chunk.fragmentIndex = 1;
+    chunk.fragment = {0x10, 5, f1[0], f1[1], f1[2], f1[3], f1[4]};
+    assembly.feed(chunk, 2);
+    chunk.fragmentIndex = 0;
+    chunk.fragment = {0};
+    assembly.feed(chunk, 2);
+    CHECK(chunk.telemetry.empty(), "partial MAVLink");
+    chunk.fragmentIndex = 1;
+    chunk.fragment = {0x10, (uint8_t)(f1.size() - 5)};
+    chunk.fragment.insert(chunk.fragment.end(), f1.begin() + 5, f1.end());
+    assembly.feed(chunk, 2.1);
+    chunk.fragmentIndex = 0;
+    chunk.fragment = {0};
+    assembly.feed(chunk, 2.1);
+    CHECK(chunk.telemetry.find("HEARTBEAT") != std::string::npos, "MAVLink over ELRS");
     std::vector<uint8_t> stream = {0x11, 0x22};
     stream.insert(stream.end(), f1.begin(), f1.end());
     stream.insert(stream.end(), f2.begin(), f2.end());

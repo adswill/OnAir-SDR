@@ -11,6 +11,7 @@
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/simd.h"
 #include "dect2/mesh/mesh_lora.h"
+#include "rc_elrs_fsk.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -165,8 +166,10 @@ DECT2_AVX2_DISPATCH(inline void, between8, (const float* a, const float* b, int6
 
 class ElrsFront {
 public:
-    struct Found { int channel; double timeSec; lora::RxFrame frame; };   // timeSec: its end, seconds of the samples fed since the start
+    struct Found { int channel; double timeSec; lora::RxFrame frame; const lora::Params* params; };   // timeSec: its end, seconds of the samples fed since the start
     std::vector<Found> found;                 // finished frames, those of one segment in the order of their time; the owner takes them
+    struct FskFound { int channel; double timeSec; ElrsFsk::Frame frame; };
+    std::vector<FskFound> gfsk;
     uint64_t preambles = 0, starts = 0;       // preambles of the demodulators; how often one was started
 
     ElrsFront(double fs, const std::vector<double>& offsets, double bw, const std::vector<lora::Params>& ps) : fs_(fs), offsets_(offsets), ps_(ps) {
@@ -232,6 +235,7 @@ public:
         xr_.resize((size_t)keepSegs_); xi_ = xr_;
         for (size_t i = 0; i < xr_.size(); i++) { xr_[i].assign((size_t)(M_ + 2 * E_), 0.f); xi_[i] = xr_[i]; }
         vr_.assign((size_t)nMax * 16, 0.f); vi_ = vr_; ur_ = vr_; ui_ = vr_; mag_ = vr_; lr_.assign((size_t)nMax * 2, 0.f); li_ = lr_;
+        if (bw == 500000) fskNext_.resize(C);
         free_.resize(ps.size());
         lastEnd_.assign(C * 2 * ps.size(), 0);
         in_.assign((size_t)O_ / 2, cf32(0, 0));
@@ -273,7 +277,8 @@ private:
     std::vector<double> fr_;
     std::vector<Wide> wide_;
     std::vector<std::vector<float>> yr_, yi_, cr_, ci_;   // per eight channels: the channel samples from yBase_ on, the chips from cBase_ on
-    int64_t yBase_ = 0, cBase_ = 0;
+    int64_t yBase_ = 0, cBase_ = 0, fskChip_ = 0;
+    std::vector<int64_t> fskNext_;
     std::vector<Look> looks_;
     std::vector<std::unique_ptr<Run>> runs_;
     std::vector<std::vector<std::unique_ptr<Run>>> free_;
@@ -326,6 +331,7 @@ private:
             yr.insert(yr.end(), r, r + n * 8); yi.insert(yi.end(), i, i + n * 8);
         }
         if (!half_) chips();
+        if (!fskNext_.empty()) lookFsk();
         for (Look& k : looks_)
             while (k.next + 6 * k.N <= cEnd()) { look(k); k.next += k.step; }
         const int64_t end = block_ * (int64_t)cnt_;
@@ -386,6 +392,45 @@ private:
             for (size_t k = 0; k < (size_t)cnt_; k++) {
                 const float a = z.real() * t[k].real() - z.imag() * t[k].imag(), b = z.real() * t[k].imag() + z.imag() * t[k].real(), r = wr_[skip + k], i = wi_[skip + k];
                 w.x[o + k] = cf32(r * a - i * b, r * b + i * a);
+            }
+        }
+    }
+
+    // The sub-GHz LR1121 sends 136 bits at 300 kbit/s (227 chips at
+    // 500 kHz). Look for its rising edge on the existing chip streams.
+    // Only make the full-rate channel when the burst fits in the history.
+    void lookFsk() {
+        constexpr int window = 16;
+        const double sps = out_ / 300000;
+        const int step = (int)std::round(4 * sps);
+        const int need = (int)std::ceil(136 * sps) + 3 * step + 2;
+        for (; fskChip_ + 288 <= cEnd(); fskChip_ += window) {
+            for (int g = 0; g < G_; ++g) {
+                const auto* re = cr_[g].data() + (fskChip_ - cBase_) * 8;
+                const auto* im = ci_[g].data() + (fskChip_ - cBase_) * 8;
+                float before[8]{}, after[8]{};
+                for (int j = 0; j < window * 8; ++j) {
+                    const int k = j + 2 * window * 8;
+                    before[j % 8] += re[j] * re[j] + im[j] * im[j];
+                    after[j % 8] += re[k] * re[k] + im[k] * im[k];
+                }
+                for (int c = g * 8; c < std::min((g + 1) * 8, (int)offsets_.size()); ++c) {
+                    if (after[c % 8] <= 4 * before[c % 8]) continue;
+                    const int64_t from = (int64_t)(fskChip_ * rho_);
+                    const int64_t to = (int64_t)((fskChip_ + 2 * window) * rho_);
+                    if (fskNext_[c] >= to) continue;
+                    widen(c, from);
+                    const Wide& w = wide_[c];
+                    auto& next = fskNext_[c];
+                    next = std::max(next, from);
+                    for (; next < to; next += step) {
+                        const cf32* x = w.x.data() + (next - w.from * cnt_);
+                        ElrsFsk::Frame frame;
+                        if (!ElrsFsk::detect(x, step, need, out_, false, frame)) continue;
+                        gfsk.push_back({c, (next + frame.startSample) / out_ - padSec_, frame});
+                        next += (int)(125 * sps);
+                    }
+                }
             }
         }
     }
@@ -492,7 +537,7 @@ private:
         for (lora::RxFrame& f : frames_) {
             lastEnd_[last(r.channel, r.pol, r.param)] = (int64_t)f.endSample;
             if (r.pol) f.cfoHz = -f.cfoHz;        // measured on the conjugate
-            found.push_back({r.channel, f.endSample / out_ - padSec_, std::move(f)});
+            found.push_back({r.channel, f.endSample / out_ - padSec_, std::move(f), &ps_[(size_t)r.param]});
         }
         const int64_t keep = std::min(r.buf.end(), r.dm->oldestNeeded());
         r.buf.trim(keep); r.cs->trimToSample(keep);

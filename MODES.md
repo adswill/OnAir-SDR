@@ -332,7 +332,7 @@ Every mode in OnAir's mode list, grouped as in the app. Generated from `app/ui/m
 
 - **RC model PPM (72 MHz)** - RC model PPM: channel count and stick values
 - **Motorola DTR (900 MHz FHSS)** - DTR 900 MHz hopsets, dwell and hop map
-- **ExpressLRS** - ExpressLRS: open-source RC link. Receive only. Tune the middle of the hop plan (EU868 866.4 MHz) with a wide sample rate
+- **ExpressLRS** - ExpressLRS: receive LoRa, GFSK and FLRC links (EU868 866.4 MHz or ISM2G4 2440 MHz at 8 Msps)
 - **MAVLink (SiK radio)** - MAVLink over SiK telemetry radios (ArduPilot, PX4). Receive only. A wider capture covers more hop channels
 - **FrSky RC (D8 / D16)** - FrSky ACCST D8 / D16: 2.4 GHz RC link monitor, receive only. Needs a 2.4 GHz SDR
 - **FlySky RC (AFHDS / 2A)** - FlySky AFHDS / AFHDS 2A: 2.4 GHz RC link monitor, receive only. Needs a 2.4 GHz SDR

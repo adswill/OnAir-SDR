@@ -36,6 +36,8 @@ struct Params {
     double jumpChips = 11.7;
     int syncBins[2] = {-1, -1};  // replace the sync word with two zero-based FFT bins in 0..2^sf-1
     bool detectSync = false;    // in RX, measure the sync symbols without requiring particular bins
+    bool longInterleave = false; // RX: SX128x implicit LoRa, packet-wide interleaving (4/6 through 4/8, no PHY CRC)
+    bool allowLi47 = false;      // RX: accept the shorter 4/7 format on a 4/8 LI channel
 };
 
 // RadioLib turns the low data rate optimisation on when a symbol lasts 16 ms or more (SX126x::setSpreadingFactor, autoLDRO)
@@ -87,7 +89,7 @@ struct SoftSym {
 class FrameDecoder {
 public:
     void start(int sf, bool ldro);
-    void startImplicit(int sf, bool ldro, int len, int cr, bool crc);   // implicit header: no header nibbles, the settings are known
+    void startImplicit(int sf, bool ldro, int len, int cr, bool crc, bool longInterleave = false);   // implicit header: no header nibbles, the settings are known
     void push(uint16_t bin);
     void pushSoft(const SoftSym& s);                           // the bin is s.bin[0]; the rest feeds the soft decoding of every codeword
     int pushed() const { return n_; }
@@ -102,7 +104,7 @@ private:
     void block(size_t at, int cwLen, int sfApp, bool reduced);
     bool assemble(const std::vector<uint8_t>& nib, std::vector<uint8_t>& payload, bool& crcOk) const;
     int sf_ = 11, n_ = 0, need_ = 8, corrected_ = 0, hn_ = 5;   // hn_: header nibbles in front of the payload (5, or 0 implicit)
-    bool ldro_ = false, implicit_ = false, fixed_ = false;
+    bool ldro_ = false, implicit_ = false, fixed_ = false, longInterleave_ = false;
     Header hdr_;
     std::vector<uint16_t> bins_;
     std::vector<SoftSym> soft_;
