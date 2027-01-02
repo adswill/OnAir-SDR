@@ -115,6 +115,11 @@ static void testSegmentedMemory() {
     fillers(100);
     feed();
     CHECK(!pic.expired(), "an unfinished picture is gone");
+    for (int i = 0; i < 500; i++) {   // the worker lets go of segment 1, so that only the file table still holds the picture
+        if (auto p = pic.lock()) { std::lock_guard<std::mutex> lk(p->mu); if (p->segsDone == 1) break; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     segment(2);
     feed();
     bool whole = false;

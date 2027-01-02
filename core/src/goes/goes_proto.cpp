@@ -196,7 +196,7 @@ struct Assembler::Impl {
         bool rawStop = false;             // plain image: data were lost, the offsets of what follows are unknown
         int lastSeq = -1, line = 0;
         size_t rowsWritten = 0;
-        std::shared_ptr<Product> prod;
+        std::shared_ptr<Product> prod, before;   // before: the last file's, held until this one's headers tell whether it goes on with the same picture
     };
     Assembler* self;
     Vc vc[64];
@@ -380,6 +380,7 @@ struct Assembler::Impl {
         f.rice = h.hasImage && nc == 1 && dialect == 0;
         f.rawImage = h.hasImage && nc == 0 && h.compression == 0 && (h.bpp == 8 || h.bpp == 16) && dialect == 0;
         f.prod = productFor(f, vcid, apid);
+        f.before.reset();
         f.line = 0; f.rowsWritten = 0;
     }
 
@@ -515,7 +516,7 @@ struct Assembler::Impl {
         f.active = false;
         std::vector<uint8_t>().swap(f.file);
         for (auto& [key, s] : files)
-            if (!s.active && s.prod && !waitsForSegments(*s.prod)) s.prod.reset();
+            if (!s.active) { if (s.before && !s.prod) s.prod = std::move(s.before); s.before.reset(); if (s.prod && !waitsForSegments(*s.prod)) s.prod.reset(); }   // a broken file in between: the picture goes on waiting
     }
 
     void packet(int vcid, const uint8_t* pk, size_t len) {
@@ -531,7 +532,9 @@ struct Assembler::Impl {
         FileState& f = files[vcid * 2048 + apid];
         if (flags == 1 || flags == 3) {
             if (f.active) finish(f, vcid, apid, true);
+            auto before = std::move(f.prod);
             f = FileState();
+            f.before = std::move(before);
             if (!crcOk || ulen < (size_t)kTpHeader) return;
             f.active = true;
             f.lastSeq = seq;
