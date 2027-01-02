@@ -102,6 +102,7 @@ SHOTS=(
   "w-hamlibadd|--open hamlibAdd"
   "w-tmcmap|env:DECT2_TMCDEMO=1 --pick FM"
   "w-dscchannels|env:DECT2_DSCDEMO=1 --pick DSC"
+  "t-shortwave-dec|env:DECT2_SW_DECODERS=rtty,psk env:DECT2_SW_KHZ=10051.36 --pick Shortwave --autostart --shotdelay 40"
   "t-inmc-map|env:DECT2_SUBNAV=inmcv=4 --pick Inmarsat-C --autostart --shotdelay 75"
   "d-trunk|--trunk-pool"
   "e00-settings-cat0|env:DECT2_SETTINGS=0 --settings"
