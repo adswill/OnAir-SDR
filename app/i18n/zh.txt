@@ -5872,6 +5872,24 @@ Favourite: starred conversations are preferred by auto-listen	收藏：自动收
 Favourites	收藏
 Favourites only	仅收藏
 Fax width	传真宽度
+Cancel realign	取消对齐
+Chart busy or folder not writable. Try again.	图像正在编辑或目录不可写，请重试。
+Concurrent change. Previous file kept at	检测到并发修改，原文件保存在
+The picture changed on disk. Reloading without overwriting it.	磁盘上的图像已变更，正在重新加载，未覆盖文件。
+Could not read the picture. Try again.	无法读取图像，请重试。
+Could not replace the picture.	无法替换图像。
+Only opaque 8-bit greyscale charts can be realigned.	只能对齐不透明的 8 位灰度图像。
+Could not save the preview. Try again.	无法保存预览，请重试。
+Chart realigned.	图像已对齐。
+Could not restore the picture. Try again.	无法还原图像，请重试。
+Realignment undone.	已撤销对齐。
+Realign slip	修正行错位
+Drag sideways from the first slipped row. Apply rewrites the PNG without extra metadata. Undo restores the original file.	从首个错位行开始横向拖动。应用时会重写 PNG，移除附加元数据。撤销可恢复原文件。
+Undo realign	撤销对齐
+From row	起始行
+Apply slip	应用偏移
+Reset slip	重置偏移
+Pixel shift	像素偏移
 Feed hunter: try every narrow carrier	馈源搜寻：尝试每个窄载波
 Fengyun-3 MERSI, X-band	Fengyun-3 MERSI，X 波段
 Fengyun-3 pictures, 1.7 GHz	Fengyun-3 图像，1.7 GHz

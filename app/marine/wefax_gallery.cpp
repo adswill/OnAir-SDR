@@ -5,7 +5,9 @@
 #include "../ui/typography.h"
 #include "app.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/png.h"
 #include "wefax_gallery.h"
+#include "wefax_chart_edit.h"
 #include "platform/platform.h"
 #include "dect2/marine/wefax_archive.h"
 #include "dect2/marine/wefax_rotate.h"
@@ -33,6 +35,15 @@ std::string U(const fs::path& p) { const auto s = p.u8string(); return std::stri
 
 struct Thumb { std::unique_ptr<gfx::Image> img; int w = 0, h = 0; bool failed = false; };
 
+// Keep the last displaced inode until the next edit or exit. Writers that
+// already had it open can still finish. Never unlink a changed recovery file.
+struct PreviousChart {
+    fs::path path;
+    std::string bytes;
+    void release();
+    ~PreviousChart() { release(); }
+};
+
 struct G {
     bool loaded = false;
     bool dirty = true;
@@ -44,6 +55,18 @@ struct G {
     bool starredOnly = false;
     std::string sel;                          // base of the chart in the large view, "" = grid
     std::unique_ptr<gfx::Image> big; int bigW = 0, bigH = 0; std::string bigBase;
+    std::vector<uint8_t> bigGrey;             // empty when the preview is not editable
+    std::string bigFileBytes, bigDir;         // original PNG including any ancillary chunks
+    PreviousChart previous;
+    std::string undoAfterFileBytes;
+    std::string undoBase, undoDir;
+    bool realignOn = false;                   // manual clock-slip realignment editor active (#390)
+    int realignRow = 0;                       // first row (0..bigH-1) affected by the shift
+    int realignShift = 0;                     // horizontal pixel shift applied from realignRow downward
+    bool realignDragging = false;
+    float realignLastX = 0.f;                 // mouse X on previous frame (avoids pre-click jump and keeps release-frame delta)
+    float realignDragAccum = 0.f;             // fractional drag accumulation in image pixels (immune to mid-drag zoom)
+    int realignDragBaseShift = 0;
     float zoom = 0; ImVec2 pan{0, 0};         // zoom 0 = fit
     std::vector<std::string> trashed;         // bases moved to .trash by the last delete (the undo)
     std::string msg;
@@ -61,13 +84,20 @@ void ensureFolder() { std::error_code ec; fs::create_directories(P(folder()), ec
 bool readFile(const fs::path& p, std::string& out) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
-    std::ostringstream ss; ss << f.rdbuf(); out = ss.str();
+    // Require a complete read before using a file as an undo snapshot.
+    f.seekg(0, std::ios::end);
+    const auto size = f.tellg();
+    if (size <= 0 || size > 128 * 1024 * 1024) return false;
+    f.seekg(0);
+    out.resize(static_cast<size_t>(size));
+    if (!f.read(out.data(), size) || f.peek() != EOF || f.bad()) return false;
     return true;
 }
 bool writeFile(const fs::path& p, const std::string& s) {
     dect2::SaveStream f(p, std::ios::binary | std::ios::trunc);
     if (!f) return false;
     f << s;
+    f.close();
     return (bool)f;
 }
 
@@ -99,7 +129,33 @@ void writeMeta(const std::string& base) {
     if (it != g.meta.end()) writeFile(P(folder()) / P(base + ".json"), wefaxMetaToJson(it->second));
 }
 
+void PreviousChart::release() {
+    if (!path.empty()) {
+        std::string current;
+#if defined(__linux__) && defined(F_SETLEASE) && defined(F_SETSIG)
+        if (!wefaxgal::noPendingWriter(path)) path.clear();
+#elif defined(__linux__)
+        path.clear();   // cannot check for a pending writer on this build
+#endif
+        if (!path.empty() && readFile(path, current) && current == bytes) {
+            std::error_code ec;
+            dect2::saveRemove(path, ec);
+            dect2::saveRemove(path.parent_path(), ec);
+        }
+        path.clear();
+    }
+    std::string().swap(bytes);
+}
+
+void clearUndo() {
+    g.undoBase.clear(); g.undoDir.clear(); g.previous.release(); std::string().swap(g.undoAfterFileBytes);
+}
+void invalidateUndoIf(const std::string& base) {
+    if (g.undoBase == base && g.undoDir == folder()) clearUndo();
+}
+
 void removeBase(const std::string& base) {
+    invalidateUndoIf(base);
     std::error_code ec;
     const fs::path d = P(folder());
     dect2::saveRemove(d / P(base + ".png"), ec);
@@ -137,19 +193,124 @@ bool moveBase(const std::string& base, const fs::path& from, const fs::path& to)
     return ok;
 }
 
+void clearPreview() {
+    g.big.reset(); g.bigBase.clear(); g.bigW = g.bigH = 0;
+    std::vector<uint8_t>().swap(g.bigGrey);
+    std::string().swap(g.bigFileBytes);
+    g.realignOn = g.realignDragging = false;
+    g.realignRow = g.realignShift = 0;
+}
+
+// Decode exactly the bytes that Apply will compare and Undo can restore. The core
+// PNG decoder limits the total pixel count, including for tall weather charts.
+bool decodeChart(const std::string& raw, int& w, int& h, std::vector<uint32_t>& px) {
+    std::vector<uint8_t> bytes;
+    return decodePng(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), w, h, bytes)
+        && wefaxgal::chartPixels(w, h, bytes, px);
+}
+
 void loadBig(const std::string& base) {
-    g.big.reset(); g.bigW = g.bigH = 0; g.bigBase = base;
+    clearPreview();
+    g.bigBase = base; g.bigDir = folder();
+    std::string raw;
+    if (!gGfx || !readFile(P(g.bigDir) / P(base + ".png"), raw)) return;
     int w = 0, h = 0; std::vector<uint32_t> px;
-    if (!plat::decodeImage(U(P(folder()) / P(base + ".png")), w, h, px) || w <= 0 || h <= 0 || !gGfx) return;
+    if (!decodeChart(raw, w, h, px)) return;
     g.big.reset(gGfx->createImage(w, h, 0xFF000000u));
+    if (!g.big) return;
     g.big->update(0, 0, w, h, px.data());
     g.bigW = w; g.bigH = h;
+    if (raw.size() < 26 || raw[24] != 8) return;
+    std::vector<uint8_t> grey(px.size());
+    for (size_t i = 0; i < px.size(); i++) {
+        const uint32_t r = px[i] & 0xffu;
+        if (px[i] != (0xff000000u | (r << 16) | (r << 8) | r)) return;
+        grey[i] = (uint8_t)r;
+    }
+    g.bigFileBytes = std::move(raw);
+    g.bigGrey = std::move(grey);
+}
+
+void changedOnDisk(const std::string& base) {
+    invalidateUndoIf(base);
+    g.thumbs.erase(base);
+    clearPreview();
+    g.dirty = true;
+    g.msg = tr("The picture changed on disk. Reloading without overwriting it.");
+}
+
+bool readyToEdit(const StagedChart& stage) {
+    if (!stage.file.empty()) return true;
+    g.msg = incognito::maySave() ? tr("Chart busy or folder not writable. Try again.") : tr("Recording and saving are off in incognito.");
+    return false;
+}
+
+bool replaceChart(StagedChart& stage, const fs::path& png, std::string& expected, const std::string& base) {
+    std::string current;
+    if (!readFile(png, current)) { g.msg = tr("Could not read the picture. Try again."); return false; }
+    if (current != expected) { changedOnDisk(base); return false; }
+    fs::path previous;
+    if (!stage.exchange(png, previous)) {
+        g.msg = tr("Could not replace the picture.");
+        std::error_code ec;
+        if (!previous.empty() && fs::exists(previous, ec)) g.msg += " " + U(previous);
+        return false;
+    }
+    if (!previous.empty()) {
+        if (!readFile(previous, current) || current != expected) {
+            changedOnDisk(base);
+            g.msg = std::string(tr("Concurrent change. Previous file kept at")) + " " + U(previous);
+            return false;
+        }
+    }
+    g.previous.release();
+    g.previous.path = std::move(previous);
+    g.previous.bytes = std::move(expected);
+    g.thumbs.erase(base);
+    g.bigBase.clear();
+    g.dirty = true;
+    return true;
+}
+
+void realignSaved(const std::string& base, int startRow, int shift) {
+    const std::string dir = folder();
+    if (g.bigBase != base || g.bigDir != dir) { changedOnDisk(base); return; }
+    if (g.bigGrey.empty()) { g.msg = tr("Only opaque 8-bit greyscale charts can be realigned."); return; }
+    const int w = g.bigW, h = g.bigH;
+    startRow = std::clamp(startRow, 0, h - 1);
+    shift = std::clamp(shift, -(w / 2), w / 2);
+    if (wefaxPhaseWrap(shift, w) == 0) return;
+    StagedChart stage(P(dir));
+    if (!readyToEdit(stage)) return;
+    FaxImage o; o.width = w; o.height = h;
+    wefaxPhaseShiftFromRow(g.bigGrey.data(), w, h, startRow, shift, o.pix);
+    std::string written;
+    if (!writeGreyPng(stage.file, o) || !readFile(stage.file, written)) {
+        g.msg = tr("Could not save the preview. Try again.");
+        return;
+    }
+    if (!replaceChart(stage, P(dir) / P(base + ".png"), g.bigFileBytes, base)) return;
+    g.undoBase = base; g.undoDir = dir;
+    g.undoAfterFileBytes = std::move(written);
+    g.msg = tr("Chart realigned.");
+}
+
+void undoRealignSaved(const std::string& base) {
+    const std::string dir = folder();
+    if (g.undoBase != base || g.undoDir != dir || g.previous.bytes.empty() || g.undoAfterFileBytes.empty()) return;
+    StagedChart stage(P(dir));
+    if (!readyToEdit(stage)) return;
+    if (!writeFile(stage.file, g.previous.bytes)) { g.msg = tr("Could not restore the picture. Try again."); return; }
+    if (!replaceChart(stage, P(dir) / P(base + ".png"), g.undoAfterFileBytes, base)) return;
+    g.undoBase.clear(); g.undoDir.clear();
+    g.msg = tr("Realignment undone.");
 }
 
 void makeThumb(const std::string& base) {
     Thumb& t = g.thumbs[base];
     int w = 0, h = 0; std::vector<uint32_t> px;
-    if (!gGfx || !plat::decodeImage(U(P(folder()) / P(base + ".png")), w, h, px) || w <= 0 || h <= 0) { t.failed = true; return; }
+    std::string raw;
+    if (!gGfx || !readFile(P(folder()) / P(base + ".png"), raw) || !decodeChart(raw, w, h, px)) { t.failed = true; return; }
     std::vector<uint8_t> grey(px.size());
     for (size_t i = 0; i < px.size(); i++) grey[i] = (uint8_t)(px[i] & 0xFF);
     int tw, th; wefaxThumbSize(w, h, 200, tw, th);
@@ -157,27 +318,33 @@ void makeThumb(const std::string& base) {
     std::vector<uint32_t> rgba(out.size());
     for (size_t i = 0; i < out.size(); i++) rgba[i] = 0xFF000000u | (out[i] << 16) | (out[i] << 8) | out[i];
     t.img.reset(gGfx->createImage(tw, th, 0xFF000000u));
+    if (!t.img) { t.failed = true; return; }
     t.img->update(0, 0, tw, th, rgba.data());
     t.w = tw; t.h = th;
 }
 
 // Turns a saved chart on disk by `turns` quarter turns clockwise: the PNG is rewritten, the side-car gets the new size, the thumbnail goes
 void rotateSaved(const std::string& base, int turns) {
+    StagedChart stage(P(folder()));
+    if (!readyToEdit(stage)) return;
     int w = 0, h = 0; std::vector<uint32_t> px;
     const fs::path png = P(folder()) / P(base + ".png");
-    if (!plat::decodeImage(U(png), w, h, px) || w <= 0 || h <= 0) { DIAG(201001, "The saved weather fax picture %s could not be read for rotating, so it was left as it is.", base.c_str()); g.msg = "could not read the picture"; return; }
+    std::string raw;
+    if (!readFile(png, raw) || !decodeChart(raw, w, h, px)) { DIAG(201001, "The saved weather fax picture %s could not be read for rotating, so it was left as it is.", base.c_str()); g.msg = "could not read the picture"; return; }
     FaxImage grey;
     grey.pix.resize(px.size());
     for (size_t i = 0; i < px.size(); i++) grey.pix[i] = (uint8_t)(px[i] & 0xFF);
     FaxImage o;
     wefaxRotate(grey.pix.data(), w, h, turns, o.pix, o.width, o.height);
-    const fs::path tmp = P(folder()) / P(base + ".rot.png");
+    const auto& tmp = stage.file;
     if (!writeGreyPng(tmp, o)) { DIAG(198735, "Writing the rotated weather fax picture %s failed (the disk may be full), so the picture was not rotated.", base.c_str()); g.msg = "could not write the rotated picture"; return; }
     std::error_code ec;
+    if (!stage.prepare(png)) { g.msg = tr("Could not replace the picture."); return; }
     dect2::saveRename(tmp, png, ec);
     if (ec) { DIAG(387132, "Replacing the weather fax picture %s with its rotated copy failed, so the picture was not rotated.", base.c_str()); dect2::saveRemove(tmp, ec); g.msg = "could not replace the picture"; return; }
     auto mi = g.meta.find(base);
     if (mi != g.meta.end()) { mi->second.width = o.width; mi->second.height = o.height; writeMeta(base); }
+    invalidateUndoIf(base);
     g.thumbs.erase(base);
     g.bigBase.clear();                  // reloaded by the big view
     g.msg = "rotated";
@@ -187,20 +354,25 @@ void rotateSaved(const std::string& base, int turns) {
 // Phases a saved chart: every line moves `shift` pixels to the right (circular); `automatic` searches the black margin bar instead.
 // The PNG is rewritten, so a wrong step is undone by the opposite shift.
 void phaseSaved(const std::string& base, int shift, bool automatic) {
+    StagedChart stage(P(folder()));
+    if (!readyToEdit(stage)) return;
     int w = 0, h = 0; std::vector<uint32_t> px;
     const fs::path png = P(folder()) / P(base + ".png");
-    if (!plat::decodeImage(U(png), w, h, px) || w <= 0 || h <= 0) { g.msg = "could not read the picture"; return; }
+    std::string raw;
+    if (!readFile(png, raw) || !decodeChart(raw, w, h, px)) { g.msg = "could not read the picture"; return; }
     std::vector<uint8_t> grey(px.size());
     for (size_t i = 0; i < px.size(); i++) grey[i] = (uint8_t)(px[i] & 0xFF);
     if (automatic) shift = wefaxPhaseAuto(grey.data(), w, h);
     if (wefaxPhaseWrap(shift, w) == 0) { g.msg = automatic ? "no black bar found" : ""; return; }
     FaxImage o; o.width = w; o.height = h;
     wefaxPhaseShift(grey.data(), w, h, shift, o.pix);
-    const fs::path tmp = P(folder()) / P(base + ".rot.png");
+    const auto& tmp = stage.file;
     if (!writeGreyPng(tmp, o)) { g.msg = "could not write the phased picture"; return; }
     std::error_code ec;
+    if (!stage.prepare(png)) { g.msg = tr("Could not replace the picture."); return; }
     dect2::saveRename(tmp, png, ec);
     if (ec) { dect2::saveRemove(tmp, ec); g.msg = "could not replace the picture"; return; }
+    invalidateUndoIf(base);
     g.thumbs.erase(base);
     g.bigBase.clear();                  // reloaded by the big view
     g.msg = "phased";
@@ -220,17 +392,17 @@ std::string when(long long t) {
 
 void bigView(App&) {
     const auto mi = g.meta.find(g.sel);
-    if (mi == g.meta.end()) { g.sel.clear(); return; }
+    if (mi == g.meta.end()) { clearPreview(); g.sel.clear(); return; }
     WefaxArchiveMeta& m = mi->second;
-    if (g.bigBase != g.sel) { loadBig(g.sel); g.zoom = 0; g.pan = ImVec2(0, 0); }
-    if (ImGui::SmallButton(tr("< Back"))) { g.sel.clear(); g.big.reset(); g.bigBase.clear(); return; }
+    if (g.bigBase != g.sel || g.bigDir != folder()) { loadBig(g.sel); g.zoom = 0; g.pan = ImVec2(0, 0); }
+    if (ImGui::SmallButton(tr("< Back"))) { g.sel.clear(); clearPreview(); return; }
     ImGui::SameLine();
     if (ImGui::SmallButton(m.starred ? "Unstar" : "Star")) { m.starred = !m.starred; writeMeta(g.sel); g.dirty = true; }
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Delete"))) {
         emptyTrash();
-        if (moveBase(g.sel, P(folder()), P(folder()) / ".trash")) { g.trashed = {g.sel}; g.msg = "deleted, Undo brings it back"; }
-        g.sel.clear(); g.big.reset(); g.bigBase.clear(); g.dirty = true;
+        if (moveBase(g.sel, P(folder()), P(folder()) / ".trash")) { invalidateUndoIf(g.sel); g.trashed = {g.sel}; g.msg = "deleted, Undo brings it back"; }
+        g.sel.clear(); clearPreview(); g.dirty = true;
         return;
     }
     ImGui::SameLine();
@@ -243,12 +415,13 @@ void bigView(App&) {
         }
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton(tr("Rotate right"))) { rotateSaved(g.sel, 1); return; }
+    ImGui::BeginDisabled(g.realignOn);
+    if (ImGui::SmallButton(tr("Rotate right"))) { ImGui::EndDisabled(); rotateSaved(g.sel, 1); return; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Turn this saved chart 90 degrees clockwise. The PNG on disk is rewritten."));
     ImGui::SameLine();
-    if (ImGui::SmallButton(tr("left"))) { rotateSaved(g.sel, 3); return; }
+    if (ImGui::SmallButton(tr("left"))) { ImGui::EndDisabled(); rotateSaved(g.sel, 3); return; }
     ImGui::SameLine();
-    if (ImGui::SmallButton("180")) { rotateSaved(g.sel, 2); return; }
+    if (ImGui::SmallButton("180")) { ImGui::EndDisabled(); rotateSaved(g.sel, 2); return; }
     ImGui::SameLine();
     {   // hand phasing of the saved picture: the slider shows the step, it is applied when you let go (the PNG is rewritten)
         static int step = 0; static std::string stepFor;
@@ -256,24 +429,77 @@ void bigView(App&) {
         const int pw = g.bigW > 1 ? g.bigW : 2;
         ImGui::TextDisabled(tr("Phase"));
         ImGui::SameLine();
-        if (ImGui::SmallButton("-##gph-")) { phaseSaved(g.sel, -1, false); return; }
+        if (ImGui::SmallButton("-##gph-")) { ImGui::EndDisabled(); phaseSaved(g.sel, -1, false); return; }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160 * gUi);
         ImGui::SliderInt("##gphase", &step, -(pw / 2), pw / 2, "%d px");
-        if (ImGui::IsItemDeactivatedAfterEdit()) { const int s = step; step = 0; phaseSaved(g.sel, s, false); return; }
+        if (ImGui::IsItemDeactivatedAfterEdit()) { ImGui::EndDisabled(); const int s = step; step = 0; phaseSaved(g.sel, s, false); return; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Slide every line of this saved chart sideways (wrapping round), for a chart whose black margin bar is in the middle. Applied when you let go; the PNG on disk is rewritten, the opposite shift undoes it."));
         ImGui::SameLine();
-        if (ImGui::SmallButton("+##gph+")) { phaseSaved(g.sel, 1, false); return; }
+        if (ImGui::SmallButton("+##gph+")) { ImGui::EndDisabled(); phaseSaved(g.sel, 1, false); return; }
         ImGui::SameLine();
-        if (ImGui::SmallButton(tr("Auto##gpha"))) { phaseSaved(g.sel, 0, true); return; }
+        if (ImGui::SmallButton(tr("Auto##gpha"))) { ImGui::EndDisabled(); phaseSaved(g.sel, 0, true); return; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Finds the darkest vertical bar and moves it to the left edge."));
     }
-    ImGui::SameLine();
+    ImGui::EndDisabled();
+    const auto btnW = [](const char* label) { return ImGui::CalcTextSize(label).x + 2.f * ImGui::GetStyle().FramePadding.x; };
+    const char* realignLbl = g.realignOn ? tr("Cancel realign") : tr("Realign slip");
+    sameLineIf(btnW(realignLbl));
+    ImGui::BeginDisabled(g.bigGrey.empty());
+    if (ImGui::SmallButton(realignLbl)) {
+        g.realignOn = !g.realignOn;
+        g.realignShift = 0;
+        g.realignDragging = false;
+        if (g.realignOn && g.bigH > 0) g.realignRow = std::clamp(g.realignRow, 0, g.bigH - 1);
+    }
+    ImGui::EndDisabled();
+    if (g.bigGrey.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Only opaque 8-bit greyscale charts can be realigned."));
+    else if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Drag sideways from the first slipped row. Apply rewrites the PNG without extra metadata. Undo restores the original file."));
+    if (g.undoBase == g.sel && g.undoDir == folder() && !g.previous.bytes.empty()) {
+        sameLineIf(btnW(tr("Undo realign")));
+        if (ImGui::SmallButton(tr("Undo realign"))) { undoRealignSaved(g.sel); return; }
+    }
+    sameLineIf(btnW(tr("Copy path")));
     if (ImGui::SmallButton(tr("Copy path"))) ImGui::SetClipboardText(U(P(folder()) / P(g.sel + ".png")).c_str());
-    ImGui::SameLine();
+    sameLineIf(btnW(tr("fit")));
     if (ImGui::SmallButton(tr("fit"))) { g.zoom = 0; g.pan = ImVec2(0, 0); }
-    ImGui::SameLine();
+    sameLineIf(btnW("1:1"));
     if (ImGui::SmallButton("1:1")) g.zoom = 1;
+    if (g.realignOn && g.bigW > 1 && g.bigH > 0) {
+        const int pw = g.bigW;
+        g.realignRow = std::clamp(g.realignRow, 0, g.bigH - 1);
+        g.realignShift = std::clamp(g.realignShift, -(pw / 2), pw / 2);
+        ImGui::TextDisabled("%s", tr("From row"));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100 * gUi);
+        ImGui::SliderInt("##grrow", &g.realignRow, 0, g.bigH - 1, "%d", ImGuiSliderFlags_AlwaysClamp);
+        sameLineIf(ImGui::CalcTextSize(tr("Pixel shift")).x + 210 * gUi);
+        ImGui::TextDisabled("%s", tr("Pixel shift"));
+        ImGui::SameLine();
+        if (ImGui::SmallButton("-##grs-")) { g.realignShift = std::max(-(pw / 2), g.realignShift - 1); }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160 * gUi);
+        ImGui::SliderInt("##grshift", &g.realignShift, -(pw / 2), pw / 2, "%d px", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+##grs+")) { g.realignShift = std::min(pw / 2, g.realignShift + 1); }
+        sameLineIf(btnW(tr("Apply slip")));
+        ImGui::BeginDisabled(wefaxPhaseWrap(g.realignShift, pw) == 0);
+        const bool applyClick = ImGui::SmallButton(tr("Apply slip"));
+        ImGui::EndDisabled();
+        if (applyClick) {
+            const int row = std::clamp(g.realignRow, 0, g.bigH - 1);
+            const int sh = std::clamp(g.realignShift, -(pw / 2), pw / 2);
+            realignSaved(g.sel, row, sh);
+            return;
+        }
+        sameLineIf(btnW(tr("Reset slip")));
+        if (ImGui::SmallButton(tr("Reset slip"))) { g.realignShift = 0; }
+    }
+    if (!g.msg.empty()) {
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s", g.msg.c_str());
+        ImGui::PopTextWrapPos();
+    }
     ImGui::PushTextWrapPos(0);
     ImGui::TextDisabled(tr("%s  %.1f kHz USB  %s  IOC %d  %d lpm  %d x %d  sync %s, SNR %.0f dB  ended: %s"),
                         when(m.startUtc).c_str(), m.dialKhz, m.station.empty() ? "station unknown" : m.station.c_str(), m.ioc, m.lpm, m.width, m.height,
@@ -284,7 +510,7 @@ void bigView(App&) {
     if (box.x < 20 || box.y < 20) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p0, ImVec2(p0.x + box.x, p0.y + box.y), IM_COL32(18, 19, 21, 255));
-    ImGui::InvisibleButton("##wfgbig", box);
+    ImGui::InvisibleButton("##wfgbig", box, g.realignOn ? (ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight) : ImGuiButtonFlags_MouseButtonLeft);
     if (!g.big) { dl->AddText(ImVec2(p0.x + 8, p0.y + 8), IM_COL32(150, 154, 158, 255), "could not read the picture"); return; }
     const bool hov = ImGui::IsItemHovered();
     const float fit = std::min(box.x / g.bigW, box.y / g.bigH);
@@ -297,18 +523,72 @@ void bigView(App&) {
         g.pan.y = (mp.y - p0.y) - ((mp.y - p0.y) - g.pan.y) * nz / z;
         g.zoom = nz; z = nz;
     }
-    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+    auto clampPan = [&] {
+        const float w = g.bigW * z, h = g.bigH * z;
+        if (g.zoom <= 0) g.pan = ImVec2((box.x - w) * 0.5f, (box.y - h) * 0.5f);
+        else {
+            g.pan.x = w <= box.x ? (box.x - w) * 0.5f : std::min(0.f, std::max(g.pan.x, box.x - w));
+            g.pan.y = h <= box.y ? (box.y - h) * 0.5f : std::min(0.f, std::max(g.pan.y, box.y - h));
+        }
+    };
+    clampPan();
+    if (g.realignOn) {
+        const ImVec2 mp = ImGui::GetIO().MousePos;
+        const float imgX0 = p0.x + g.pan.x, imgY0 = p0.y + g.pan.y;
+        const float imgX1 = imgX0 + g.bigW * z, imgY1 = imgY0 + g.bigH * z;
+        const bool inImage = mp.x >= imgX0 && mp.x <= imgX1 && mp.y >= imgY0 && mp.y <= imgY1;
+        bool startedClick = false;
+        if (hov && inImage && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            const float imgY = (mp.y - imgY0) / std::max(1e-4f, z);
+            g.realignRow = std::clamp((int)std::floor(imgY), 0, std::max(0, g.bigH - 1));
+            g.realignDragging = true;
+            g.realignLastX = mp.x;
+            g.realignDragAccum = 0.f;
+            g.realignDragBaseShift = std::clamp(g.realignShift, -(g.bigW / 2), g.bigW / 2);
+            startedClick = true;
+        }
+        if (g.realignDragging && !startedClick) {
+            const bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+            const bool released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+            if (!ImGui::IsMousePosValid(&mp)) g.realignDragging = false;
+            else if (down || released) {
+                g.realignDragAccum += (mp.x - g.realignLastX) / std::max(1e-4f, z);
+                g.realignLastX = mp.x;
+                const float limit = (float)(g.bigW / 2);
+                g.realignShift = (int)std::lround(std::clamp(g.realignDragBaseShift + g.realignDragAccum, -limit, limit));
+            }
+            if (!down) g.realignDragging = false;
+        }
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
+            if (g.zoom <= 0) { g.zoom = z; g.pan = ImVec2((box.x - g.bigW * z) * 0.5f, (box.y - g.bigH * z) * 0.5f); }
+            g.pan.x += ImGui::GetIO().MouseDelta.x; g.pan.y += ImGui::GetIO().MouseDelta.y;
+            clampPan();
+        }
+    } else if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
         if (g.zoom <= 0) { g.zoom = z; g.pan = ImVec2((box.x - g.bigW * z) * 0.5f, (box.y - g.bigH * z) * 0.5f); }
         g.pan.x += ImGui::GetIO().MouseDelta.x; g.pan.y += ImGui::GetIO().MouseDelta.y;
+        clampPan();
     }
     const float w = g.bigW * z, h = g.bigH * z;
-    if (g.zoom <= 0) g.pan = ImVec2((box.x - w) * 0.5f, (box.y - h) * 0.5f);
-    else {
-        g.pan.x = w <= box.x ? (box.x - w) * 0.5f : std::min(0.f, std::max(g.pan.x, box.x - w));
-        g.pan.y = h <= box.y ? (box.y - h) * 0.5f : std::min(0.f, std::max(g.pan.y, box.y - h));
-    }
     dl->PushClipRect(p0, ImVec2(p0.x + box.x, p0.y + box.y), true);
-    dl->AddImage(g.big->texture(), ImVec2(p0.x + g.pan.x, p0.y + g.pan.y), ImVec2(p0.x + g.pan.x + w, p0.y + g.pan.y + h));
+    // Split the original texture at the chosen row and wrap point. No 8000-line CPU
+    // copy or texture upload on each mouse move, and the preview preserves RGBA.
+    const ImVec2 origin(p0.x + g.pan.x, p0.y + g.pan.y), end(origin.x + w, origin.y + h);
+    const int shift = g.realignOn ? wefaxPhaseWrap(g.realignShift, g.bigW) : 0;
+    if (shift == 0) {
+        dl->AddImage(g.big->texture(), origin, end);
+    } else {
+        const float u = 1.f - (float)shift / g.bigW, v = (float)g.realignRow / g.bigH;
+        const float x = origin.x + shift * z, y = origin.y + g.realignRow * z;
+        if (g.realignRow > 0)
+            dl->AddImage(g.big->texture(), origin, ImVec2(end.x, y), ImVec2(0, 0), ImVec2(1, v));
+        dl->AddImage(g.big->texture(), ImVec2(origin.x, y), ImVec2(x, end.y), ImVec2(u, v), ImVec2(1, 1));
+        dl->AddImage(g.big->texture(), ImVec2(x, y), end, ImVec2(0, v), ImVec2(u, 1));
+    }
+    if (g.realignOn && g.bigH > 0) {
+        const float lineY = p0.y + g.pan.y + g.realignRow * z;
+        dl->AddLine(ImVec2(p0.x + g.pan.x, lineY), ImVec2(p0.x + g.pan.x + w, lineY), ImGui::GetColorU32(ImGuiCol_PlotLines), 2.f);
+    }
     dl->PopClipRect();
 }
 
@@ -341,14 +621,14 @@ void settingsBlock() {
     static char buf[512]; static bool init = false;
     if (!init) { snprintf(buf, sizeof buf, "%s", plat::prefs().getS("wefaxDir", "").c_str()); init = true; }
     ImGui::SetNextItemWidth(260 * gUi);
-    if (ImGui::InputTextWithHint("##wfgdir", folder().c_str(), buf, sizeof buf)) { plat::prefs().setS("wefaxDir", buf); g.dirty = true; g.thumbs.clear(); }
+    if (ImGui::InputTextWithHint("##wfgdir", folder().c_str(), buf, sizeof buf)) { plat::prefs().setS("wefaxDir", buf); clearUndo(); g.dirty = true; g.thumbs.clear(); }
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Choose..."))) {
         const std::string d = plat::openFolderDialog();
-        if (!d.empty()) { snprintf(buf, sizeof buf, "%s", d.c_str()); plat::prefs().setS("wefaxDir", d); g.dirty = true; g.thumbs.clear(); }
+        if (!d.empty()) { snprintf(buf, sizeof buf, "%s", d.c_str()); plat::prefs().setS("wefaxDir", d); clearUndo(); g.dirty = true; g.thumbs.clear(); }
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton(tr("Default"))) { buf[0] = 0; plat::prefs().setS("wefaxDir", ""); g.dirty = true; g.thumbs.clear(); }
+    if (ImGui::SmallButton(tr("Default"))) { buf[0] = 0; plat::prefs().setS("wefaxDir", ""); clearUndo(); g.dirty = true; g.thumbs.clear(); }
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("Open folder"))) { ensureFolder(); dect2::openUrl(folder()); }
     ImGui::TextDisabled(tr("Disk budget (MB, 0 = no limit)")); ImGui::SameLine();

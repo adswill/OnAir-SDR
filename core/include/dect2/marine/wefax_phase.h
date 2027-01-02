@@ -26,6 +26,26 @@ void wefaxPhaseShift(const T* src, int w, int h, int shift, std::vector<T>& out)
     }
 }
 
+// Realign a clock slip from `startRow` downward (#390): rows 0 .. startRow-1 stay unchanged, and rows startRow .. h-1
+// move `shift` pixels to the right (wrapping round). src and out must be different buffers.
+template <class T>
+void wefaxPhaseShiftFromRow(const T* src, int w, int h, int startRow, int shift, std::vector<T>& out) {
+    out.assign((size_t)(w > 0 ? w : 0) * (size_t)(h > 0 ? h : 0), T());
+    if (w <= 0 || h <= 0 || !src) return;
+    const int r0 = startRow < 0 ? 0 : (startRow > h ? h : startRow);
+    const int s = wefaxPhaseWrap(shift, w);
+    for (int y = 0; y < r0; y++) {
+        const T* in = src + (size_t)y * w;
+        T* o = out.data() + (size_t)y * w;
+        for (int x = 0; x < w; x++) o[x] = in[x];
+    }
+    for (int y = r0; y < h; y++) {
+        const T* in = src + (size_t)y * w;
+        T* o = out.data() + (size_t)y * w;
+        for (int x = 0; x < w; x++) o[(x + s) % w] = in[x];
+    }
+}
+
 // The shift that moves the darkest vertical bar to the left edge. The bar is the window of max(3, w/100) columns with the lowest mean grey
 // (0 black .. 255 white); its left edge ends up at column 0. Returns 0 when the picture is too small or has no contrast (max - min mean < minContrast).
 inline int wefaxPhaseAuto(const uint8_t* pix, int w, int h, int minContrast = 30) {

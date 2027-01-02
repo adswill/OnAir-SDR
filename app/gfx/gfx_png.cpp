@@ -20,12 +20,12 @@ void initCrc() {
 }
 uint32_t crc(const uint8_t* p, size_t n, uint32_t c = 0xFFFFFFFFu) { for (size_t i = 0; i < n; i++) c = crcTable[(c ^ p[i]) & 255] ^ (c >> 8); return c; }
 void be32(std::vector<uint8_t>& v, uint32_t x) { v.push_back(x >> 24); v.push_back(x >> 16); v.push_back(x >> 8); v.push_back(x); }
-void chunk(FILE* f, const char* type, const std::vector<uint8_t>& data) {
+bool chunk(FILE* f, const char* type, const std::vector<uint8_t>& data) {
     std::vector<uint8_t> b; be32(b, (uint32_t)data.size());
     std::vector<uint8_t> td(type, type + 4); td.insert(td.end(), data.begin(), data.end());
     b.insert(b.end(), td.begin(), td.end());
     be32(b, crc(td.data(), td.size()) ^ 0xFFFFFFFFu);
-    fwrite(b.data(), 1, b.size(), f);
+    return fwrite(b.data(), 1, b.size(), f) == b.size();
 }
 }
 
@@ -35,10 +35,10 @@ bool writePng(const char* path, const uint8_t* rgba, int w, int h) {
     FILE* f = dect2::u8fopen(path, "wb");
     if (!f) return false;
     static const uint8_t sig[8] = {137, 80, 78, 71, 13, 10, 26, 10};
-    fwrite(sig, 1, 8, f);
+    bool ok = fwrite(sig, 1, 8, f) == 8;
     std::vector<uint8_t> ihdr; be32(ihdr, w); be32(ihdr, h);
     ihdr.push_back(8); ihdr.push_back(6); ihdr.push_back(0); ihdr.push_back(0); ihdr.push_back(0);
-    chunk(f, "IHDR", ihdr);
+    ok = ok && chunk(f, "IHDR", ihdr);
     std::vector<uint8_t> raw;
     raw.reserve((size_t)(w * 4 + 1) * h);
     for (int y = 0; y < h; y++) { raw.push_back(0); raw.insert(raw.end(), rgba + (size_t)y * w * 4, rgba + (size_t)(y + 1) * w * 4); }
@@ -53,9 +53,9 @@ bool writePng(const char* path, const uint8_t* rgba, int w, int h) {
         pos += n;
     }
     be32(z, (b << 16) | a);
-    chunk(f, "IDAT", z);
-    chunk(f, "IEND", {});
-    fclose(f);
-    return true;
+    ok = ok && chunk(f, "IDAT", z);
+    ok = ok && chunk(f, "IEND", {});
+    const bool closed = fclose(f) == 0;
+    return ok && closed;
 }
 }

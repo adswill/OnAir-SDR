@@ -43,5 +43,55 @@ int main() {
     CHECK(wefaxPhaseAuto(fixed.data(), w, h) == 0, "already phased gives 0");
     std::vector<uint8_t> flat((size_t)w * h, 128);
     CHECK(wefaxPhaseAuto(flat.data(), w, h) == 0, "no contrast gives 0");
+
+    // #390: partial realignment from a chosen row downward (clock slip correction)
+    {
+        const std::vector<uint8_t> img = {
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            9, 10, 11, 12,
+            13, 14, 15, 16,
+        };
+        std::vector<uint8_t> slipped, fixed2;
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 2, 1, slipped);
+        const std::vector<uint8_t> wantSlipped = {
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            12, 9, 10, 11,
+            16, 13, 14, 15,
+        };
+        CHECK(slipped == wantSlipped, "shift from row 2 leaves rows 0..1 intact and wraps rows 2..3");
+        wefaxPhaseShiftFromRow(slipped.data(), 4, 4, 2, -1, fixed2);
+        CHECK(fixed2 == img, "opposite shift from same row restores original");
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 0, 2, fixed2);
+        CHECK(fixed2 == shifted(img, 4, 4, 2), "startRow 0 equals whole-image shift");
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, -5, 2, fixed2);
+        CHECK(fixed2 == shifted(img, 4, 4, 2), "negative startRow clamps to 0");
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 4, 2, fixed2);
+        CHECK(fixed2 == img, "startRow == h leaves image unchanged");
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 99, 2, fixed2);
+        CHECK(fixed2 == img, "startRow > h leaves image unchanged");
+        // last row only
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 3, -1, fixed2);
+        const std::vector<uint8_t> wantLast = {
+            1, 2, 3, 4,
+            5, 6, 7, 8,
+            9, 10, 11, 12,
+            14, 15, 16, 13,
+        };
+        CHECK(fixed2 == wantLast, "shift on last row only");
+        // full-width shift is a no-op
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 1, 4, fixed2);
+        CHECK(fixed2 == img, "full-width shift leaves image unchanged");
+        wefaxPhaseShiftFromRow(img.data(), 4, 4, 1, -4, fixed2);
+        CHECK(fixed2 == img, "negative full-width shift leaves image unchanged");
+        // single-row and single-column degenerate images
+        const std::vector<uint8_t> oneRow = {10, 20, 30};
+        wefaxPhaseShiftFromRow(oneRow.data(), 3, 1, 0, 1, fixed2);
+        CHECK(fixed2 == (std::vector<uint8_t>{30, 10, 20}), "single-row shift");
+        const std::vector<uint8_t> oneCol = {10, 20, 30};
+        wefaxPhaseShiftFromRow(oneCol.data(), 1, 3, 1, 1, fixed2);
+        CHECK(fixed2 == oneCol, "single-column shift is unchanged");
+    }
     return testSummary("marine_wefax_phase");
 }
