@@ -14,7 +14,7 @@
 #include "dect2/dsp/resampler.h"
 #include "dect2/dsp/simd.h"
 #include "dect2/dsp/tap_line.h"
-#include "../../core/src/dsp/decim_fir.h"
+#include "dect2/dsp/decim_fir.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>

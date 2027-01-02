@@ -16,7 +16,7 @@
 #include "dect2/audio/neural_nr.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/strobe_bank.h"
-#include "../dsp/decim_fir.h"
+#include "dect2/dsp/decim_fir.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>

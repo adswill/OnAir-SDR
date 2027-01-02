@@ -12,7 +12,7 @@
 #include "dect2/dsp/strobe_bank.h"
 #include "dect2/dsp/tap_line.h"
 #include "dect2/dsp/window_table.h"
-#include "../dsp/decim_fir.h"
+#include "dect2/dsp/decim_fir.h"
 #include "dect2/dsp/dsp_compat.h"
 #include <algorithm>
 #include <array>

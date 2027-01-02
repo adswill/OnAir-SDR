@@ -5,6 +5,7 @@
 // falls outside the channel, and the channel is shifted back to the centre digitally before any receiver sees it. The radio then needs a
 // higher sample rate to hold the channel off its centre; planOffset() works out the offset and that rate, or says why it cannot be done.
 #pragma once
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -43,30 +44,23 @@ inline OffsetPlan planOffset(double channelHz, double modeRate, double maxRate, 
     return p;
 }
 
-// Shifts a stream by -shiftHz (moves a signal at +shiftHz to DC), phase continuous from one block to the next. The phasor is renormalised
-// every block so that float rounding cannot make it grow or shrink over hours.
+// Shifts a stream by -shiftHz (moves a signal at +shiftHz to DC), phase continuous from one block to the next.
 class OffsetMixer {
 public:
     void set(double shiftHz, double rateHz) {
         if (shiftHz == shift_ && rateHz == rate_) return;
         shift_ = shiftHz; rate_ = rateHz;
-        step_ = std::polar(1.0, rateHz > 0 ? -2 * M_PI * shiftHz / rateHz : 0.0);
-        ph_ = 1;
+        turn_.ph = 0;
+        turn_.set(rateHz > 0 ? -2 * math::kPi * shiftHz / rateHz : 0.0);
     }
     bool active() const { return shift_ != 0 && rate_ > 0; }
     void mix(cf32* x, size_t n) {
-        if (!active()) return;
-        std::complex<double> ph = ph_;
-        for (size_t i = 0; i < n; i++) {
-            x[i] *= cf32((float)ph.real(), (float)ph.imag());
-            ph *= step_;
-        }
-        ph_ = ph / std::abs(ph);
+        if (active()) turn_.mix(x, n, x);
     }
 
 private:
     double shift_ = 0, rate_ = 0;
-    std::complex<double> step_{1, 0}, ph_{1, 0};
+    dsp::BlockMixer turn_;
 };
 
 } // namespace dect2

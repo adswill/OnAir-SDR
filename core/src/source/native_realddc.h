@@ -7,6 +7,7 @@
 #include "native_common.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/common/window.h"
+#include "dect2/dsp/strobe_bank.h"
 
 namespace dect2 {
 namespace native {
@@ -28,7 +29,7 @@ public:
             N_ = 1;
             h_.assign(1, 1.0);
             in_.clear();
-            ph_ = {1, 0};
+            turn_.ph = 0;
             return;
         }
         N_ = 16 * D_;
@@ -43,7 +44,7 @@ public:
         }
         for (auto& v : h_) v /= sum;
         in_.clear();
-        ph_ = {1, 0};
+        turn_.ph = 0;
     }
     void tune(double fsHz, double fcHz, double gain) {
         const double w = 2 * M_PI * fcHz / fsHz;
@@ -53,10 +54,8 @@ public:
             gr_[(size_t)k] = (float)(2 * gain * h_[(size_t)k] * std::cos(a));
             gi_[(size_t)k] = (float)(-2 * gain * h_[(size_t)k] * std::sin(a));
         }
-        step_ = std::polar(1.0, -std::fmod(w * D_, 2 * M_PI));
+        turn_.set(-std::fmod(w * D_, 2 * M_PI));
         mixGain_ = (float)(2 * gain);
-        w_ = w;
-        stepBlock_ = std::polar(1.0, -std::fmod(w * (double)kMixBlock, 2 * M_PI));
     }
     // x: n samples, one every `stride` floats; the output is appended to out
     void process(const float* x, size_t n, size_t stride, std::vector<cf32>& out) {
@@ -78,28 +77,25 @@ public:
     }
 
 private:
-    // D = 1: no filter, y[n] = 2 gain x[n] exp(-jwn). The phasor runs in float within blocks of kMixBlock samples and is re-anchored from a
-    // double one at each block start, so its error does not grow (the RX888 at 128 Msps spends most of its time here).
-    static constexpr size_t kMixBlock = 1024;
+    // D = 1: no filter, y[n] = 2 gain x[n] exp(-jwn) (the RX888 at 128 Msps spends most of its time here): the turn comes from the
+    // mixer's table, so no sample waits for the one before.
     void mixS16(const int16_t* x, size_t n, bool derand, std::vector<cf32>& out) {
         const size_t at = out.size();
         out.resize(at + n);
         cf32* o = out.data() + at;
-        const float sr = (float)step_.real(), si = (float)step_.imag(), g = mixGain_;
-        for (size_t i = 0; i < n;) {
-            const size_t len = std::min(kMixBlock, n - i);
-            float pr = (float)ph_.real(), pi = (float)ph_.imag();
-            for (size_t k = 0; k < len; k++) {
-                const int16_t v = x[i + k];
-                const float s = g * (float)(derand && (v & 1) ? (int16_t)(v ^ -2) : v);
-                o[i + k] = cf32(s * pr, s * pi);
-                const float nr = pr * sr - pi * si;
-                pi = pr * si + pi * sr;
-                pr = nr;
+        constexpr int kMix = dsp::BlockMixer::kMix;
+        for (size_t i = 0; i < n; i += kMix) {
+            const int len = (int)std::min<size_t>(kMix, n - i);
+            float s[kMix];
+            if (derand) for (int k = 0; k < len; k++) { const int16_t v = x[i + (size_t)k]; s[k] = (float)(int16_t)(v ^ (-(v & 1) & -2)); }
+            else for (int k = 0; k < len; k++) s[k] = (float)x[i + (size_t)k];
+            const float c = mixGain_ * (float)std::cos(turn_.ph), q = mixGain_ * (float)std::sin(turn_.ph);
+            float* y = reinterpret_cast<float*>(o + i);
+            for (int k = 0; k < len; k++) {
+                y[2 * k] = s[k] * (turn_.tr[k] * c - turn_.ti[k] * q);
+                y[2 * k + 1] = s[k] * (turn_.tr[k] * q + turn_.ti[k] * c);
             }
-            ph_ *= len == kMixBlock ? stepBlock_ : std::polar(1.0, -std::fmod(w_ * (double)len, 2 * M_PI));
-            ph_ /= std::abs(ph_);
-            i += len;
+            turn_.ph = std::remainder(turn_.ph + turn_.step * len, 2 * M_PI);
         }
     }
     void filter(std::vector<cf32>& out) {
@@ -110,20 +106,15 @@ private:
         desamp(in_.data(), D_, gi_.data(), yi_.data(), (int)m, N_);
         const size_t at = out.size();
         out.resize(at + m);
-        std::complex<double> ph = ph_;
-        for (size_t i = 0; i < m; i++) {
-            out[at + i] = cf32((float)(yr_[i] * ph.real() - yi_[i] * ph.imag()), (float)(yr_[i] * ph.imag() + yi_[i] * ph.real()));
-            ph *= step_;
-        }
-        ph_ = ph / std::abs(ph);
+        for (size_t i = 0; i < m; i++) out[at + i] = cf32(yr_[i], yi_[i]);
+        turn_.mix(out.data() + at, m, out.data() + at);
         in_.erase(in_.begin(), in_.begin() + (std::ptrdiff_t)(m * (size_t)D_));
     }
 
     int D_ = 1, N_ = 16;
     std::vector<double> h_;
     std::vector<float> gr_, gi_, in_, yr_, yi_;
-    std::complex<double> ph_{1, 0}, step_{1, 0}, stepBlock_{1, 0};
-    double w_ = 0;
+    dsp::BlockMixer turn_;
     float mixGain_ = 2;
 };
 

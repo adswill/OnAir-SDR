@@ -7,7 +7,7 @@
 #include "dect2/common/ring.h"
 #include "dect2/dsp/strobe_bank.h"
 #include "dect2/dsp/tap_line.h"
-#include "../dsp/decim_fir.h"
+#include "dect2/dsp/decim_fir.h"
 #include <cstdint>
 #include <vector>
 

@@ -7,7 +7,7 @@
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/dsp/strobe_bank.h"
-#include "../dsp/decim_fir.h"
+#include "dect2/dsp/decim_fir.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/dvbs/dvbs_tel.h"
 #include "dect2/fygeo/fygeo_proto.h"
