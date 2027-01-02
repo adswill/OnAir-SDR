@@ -217,13 +217,25 @@ struct SatDetectReceiver::Impl {
     }
 
     void frameGap(const cf32* x, size_t n) {
-        for (size_t i = 0; i < n; i++) {
-            envSum += std::norm(x[i]);
-            if (++envAcc < envDecim) continue;
+        for (size_t i = 0; i < n;) {
+            const size_t m = std::min<size_t>(n - i, (size_t)(envDecim - envAcc));
+            envSum += sumSquares(reinterpret_cast<const float*>(x + i), 2 * m);
+            i += m;
+            if ((envAcc += (int)m) < envDecim) continue;
             env[envFill++] = envSum / (float)envDecim;
             envAcc = 0; envSum = 0;
             if (envFill == env.size()) { envFill = 0; envBlock(); }
         }
+    }
+
+    // the sum of squares of n floats (I Q in turn), in 16 lanes: one running sum made every addition wait for the one before it
+    static float sumSquares(const float* f, size_t n) {
+        float a[16] = {}, s = 0;
+        size_t i = 0;
+        for (; i + 16 <= n; i += 16) for (int j = 0; j < 16; j++) a[j] += f[i + j] * f[i + j];
+        for (; i < n; i++) s += f[i] * f[i];
+        for (float v : a) s += v;
+        return s;
     }
 
     // A power envelope block: remove its mean, take its spectrum, and add it to the running average of spectra. The frame gap shows as lines at the

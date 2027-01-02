@@ -7,6 +7,7 @@
 #include "dect2/common/mathconst.h"
 #include "dect2/common/str.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -84,7 +85,7 @@ struct EsubghzReceiver::Impl {
     std::atomic<bool> resetReq{true};
     std::function<void(const std::string&)> log;
     // front end (analysis thread)
-    cf32 rot{1, 0}, step{1, 0};
+    dsp::BlockMixer mixer;   // brings the channel to 0 Hz
     int D = 1;
     double chanRate = kChanRate;
     std::vector<float> taps;
@@ -128,8 +129,7 @@ struct EsubghzReceiver::Impl {
         D = std::max(1, (int)std::lround(fs / kChanRate));
         chanRate = fs / D;
         const double w = -2 * kPi * offset.load() / fs;
-        step = cf32((float)std::cos(w), (float)std::sin(w));
-        rot = cf32(1, 0);
+        mixer.set(w); mixer.ph = 0;
         const int N = 12 * D + 1;
         taps.assign((size_t)N, 0);
         const double fc = std::min(kChanCutHz, 0.45 * chanRate) / fs;
@@ -248,11 +248,7 @@ struct EsubghzReceiver::Impl {
             const size_t len = std::min(n - done, kBlock);
             line.resize(N - 1 + len);
             cf32* in = line.data() + N - 1;
-            for (size_t j = 0; j < len; j++) {
-                rot *= step;
-                if (((done + j) & 1023) == 1023) rot /= std::abs(rot);
-                in[j] = x[done + j] * rot;
-            }
+            mixer.mix(x + done, len, in);
             const size_t first = dec - 1 - (size_t)dcount;   // the block sample that completes the first output
             const size_t count = ((size_t)dcount + len) / dec;
             dcount = (int)(((size_t)dcount + len) % dec);
