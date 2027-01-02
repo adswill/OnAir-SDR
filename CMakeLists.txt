@@ -397,6 +397,7 @@ target_sources(dect2core PRIVATE core/src/backup/backup.cpp)   # Backup and rest
   list(APPEND DECT2_MODES whart)   # WirelessHART (family 907, engine standard 909): core/src/whart (wide 802.15.4 channelised, DLPDU and network headers), tests/whart
   list(APPEND DECT2_MODES sidewalk)   # Amazon Sidewalk sub-GHz FSK link (family 905, engine standard 907): core/src/sidewalk, tests/sidewalk
 list(APPEND DECT2_MODES pactor)   # PACTOR-I monitor (family 203): core/src/pactor, app/pactor, tests/pactor
+list(APPEND DECT2_MODES navdat)   # NAVDAT, the digital maritime broadcast after NAVTEX (ITU-R M.2010-3, M.2058-2): core/src/navdat, tests/navdat
   list(APPEND DECT2_MODES dvbsh)   # DVB-SH OFDM (SH-A) receiver and generator (family 746, docs/DVBSH-3.9.md): core/src/dvbsh, tests/dvbsh
   list(APPEND DECT2_MODES dvbnip)   # DVB-NIP, native IP over DVB-S2 GSE-Lite (family 904, ETSI TS 103 876): core/src/dvbnip (FLUTE receiver, NIF/SIF/service list/gateway config, receiver and generator), tests/dvbnip
   list(APPEND DECT2_MODES x40)   # 4.0 signal modes: RC PPM (family 881), UVB-76 (882), GRAVES echoes (883), Radio Jove (884), beacon monitor (885), docs/X40-4.0.md: core/src/x40, app/x40, tests/x40
