@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Sub-GHz sensors receiver, see sensors_rx.h.
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/sensors/sensors_rx.h"
 #include "dect2/sensors/sensors_health.h"
 #include "dect2/sensors/sensors_names.h"
@@ -126,7 +127,7 @@ struct SensorsReceiver::Impl {
     std::vector<int32_t> env;          // auto level: the block's power, measured before the detector runs
     std::vector<uint8_t> u8;           // live: the 8-bit IQ gathered for the next block
     double accI = 0, accQ = 0; int accN = 0;
-    cf32 rot = cf32(1, 0), rotStep = cf32(1, 0);
+    dsp::BlockMixer lo;
 
     // results
     std::mutex telMu;
@@ -402,18 +403,15 @@ void SensorsReceiver::configure(double inputRateHz) {
     s.u8.clear(); s.u8.reserve(1 << 17);
     s.announced = false;
     s.accI = s.accQ = 0; s.accN = 0;
-    const double w = -2 * math::kPi * s.offsetHz / inputRateHz;
-    s.rotStep = cf32((float)std::cos(w), (float)std::sin(w)); s.rot = cf32(1, 0);
+    s.lo.set(-2 * math::kPi * s.offsetHz / inputRateHz);
+    s.lo.ph = 0;
     s.say("Sensors: listening, " + std::to_string(s.enabledCount()) + " decoders (OOK and FSK, PWM / PPM / Manchester / PCM), pulse detector at " + std::to_string(s.rate / 1000) + " ksps");
 }
 
 void SensorsReceiver::setSignalOffset(double hz) {
     Impl& s = *p_;
     s.offsetHz = hz;
-    if (s.inRate > 0) {
-        const double w = -2 * math::kPi * hz / s.inRate;
-        s.rotStep = cf32((float)std::cos(w), (float)std::sin(w));
-    }
+    if (s.inRate > 0) s.lo.set(-2 * math::kPi * hz / s.inRate);
 }
 
 void SensorsReceiver::reset() {
@@ -461,9 +459,10 @@ void SensorsReceiver::feed(const cf32* x, size_t n) {
     if (!s.isReady) return;
     const int D = s.decim;
     const float inv = 127.5f / (float)D;
+    cf32 piece[256];
     for (size_t i = 0; i < n; i++) {
-        const cf32 v = x[i] * s.rot;
-        s.rot *= s.rotStep;
+        if (i % 256 == 0) s.lo.mix(x + i, std::min<size_t>(256, n - i), piece);
+        const cf32 v = piece[i % 256];
         s.accI += v.real(); s.accQ += v.imag();
         if (++s.accN == D) {
             const float fi = (float)s.accI * inv + 127.5f, fq = (float)s.accQ * inv + 127.5f;
@@ -477,9 +476,6 @@ void SensorsReceiver::feed(const cf32* x, size_t n) {
         s.u8.clear();
         s.publish();
     }
-    // keep the unit-magnitude drift of the rotator in check
-    const float m = std::abs(s.rot);
-    if (m > 0) s.rot /= m;
 }
 
 bool SensorsReceiver::telemetry(SensorsTelemetry& out, uint64_t lastSeq) {

@@ -6,6 +6,8 @@
 // slicer (FSK / ASK) or decision-directed PSK carrier loop, then the frame engine: every polarity / PSK rotation and line-code phase is
 // searched for the sync word, and the frame after it is decoded (frames.cpp). Streams: feed() any number of samples, frames come out
 // of take(); flush() at the end of a recording.
+#include "dect2/dsp/decim_fir.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/modebuilder/modebuilder.h"
 #include "dect2/dsp/scalar_math.h"
 #include "ofdm_rx.h"
@@ -29,14 +31,12 @@ struct Receiver::Impl {
     bool fsk = false, psk = false, envelope = false;
     double Rs = 1, dev = 1, bw = 1;
     // mixer
-    cf rot{1, 0}, rotStep{1, 0};
-    int rotCount = 0;
+    dsp::BlockMixer down;
     // decimator
     int D = 1;
     std::vector<float> taps;
-    std::vector<cf> hist;
-    size_t hpos = 0;
-    int decCount = 0;
+    dsp::DecimFir lowpass;
+    std::vector<cf> mixed;
     double fs1 = 0, sps = 1;
     // demodulator and matched filter
     cf prevZ{0, 0};
@@ -105,9 +105,8 @@ struct Receiver::Impl {
         bw = std::min(d.bandwidth(), fsIn * 0.98);
         const double off = d.offsetHz + extraOff;
         const double w = -2 * kPi * off / fsIn;
-        rotStep = cf((float)std::cos(w), (float)std::sin(w));
-        rot = cf(1, 0);
-        rotCount = 0;
+        down.set(w);
+        down.ph = 0;
         const double target = std::max(8 * Rs, 1.6 * bw);
         D = std::max(1, (int)std::floor(fsIn / target));
         fs1 = fsIn / D;
@@ -128,9 +127,7 @@ struct Receiver::Impl {
             sum += s * win;
         }
         for (float& t : taps) t = (float)(t / sum);
-        hist.assign((size_t)N * 2, cf(0, 0));
-        hpos = 0;
-        decCount = 0;
+        lowpass.configure(taps, D);
         // matched filter
         const Pulse pulse = d.pulseShape();
         rrc.clear();
@@ -712,23 +709,13 @@ struct Receiver::Impl {
         if (out.size() > 20000) out.erase(out.begin(), out.begin() + (std::ptrdiff_t)(out.size() - 20000));
     }
 
+    static constexpr size_t kBlock = 4096;
     void feed(const cf* x, size_t n) {
-        const size_t N = taps.size();
-        for (size_t i = 0; i < n; i++) {
-            const cf y = x[i] * rot;
-            rot *= rotStep;
-            if (++rotCount >= 1024) { rot /= std::abs(rot); rotCount = 0; }
-            if (N == 1) { if (++decCount >= D) { decCount = 0; sample1(y * taps[0]); } continue; }
-            hist[hpos] = y;
-            hist[hpos + N] = y;
-            hpos = (hpos + 1) % N;
-            if (++decCount >= D) {
-                decCount = 0;
-                cf acc(0, 0);
-                const cf* h = &hist[hpos];
-                for (size_t k = 0; k < N; k++) acc += h[k] * taps[k];
-                sample1(acc);
-            }
+        mixed.resize(kBlock);
+        for (size_t i = 0; i < n; i += kBlock) {
+            const size_t k = std::min(kBlock, n - i);
+            down.mix(x + i, k, mixed.data());
+            for (const cf& y : lowpass.process(mixed.data(), k)) sample1(y);
         }
         inCount += (long long)n;
         std::lock_guard<std::mutex> lk(mu);

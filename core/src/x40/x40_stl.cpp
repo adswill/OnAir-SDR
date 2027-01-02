@@ -9,6 +9,7 @@
 // measures the channel). The channel filter follows the signal (stl_cfg.h autoWidth): Carson's rule on the measured peak deviation and the content of the multiplex (60 kHz with RDS, 99 kHz with SCA), or the
 // occupied width of the capture if that is more, plus a margin; the carrier offset is measured and removed first, so the filter is centred on the link. Level meters of the sound and the readings of the multiplex are shown. Receive only. Simulated signals only (docs/STL-4.1.md).
 #include "x40_dsp.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/fm/fm_rx.h"
 #include "dect2/x40/stl_cfg.h"
 #include <algorithm>
@@ -56,14 +57,13 @@ public:
         samples_ = 0; skip_ = 0; kind_ = kNone; pending_ = kNone; pendN_ = 0; haveMeas_ = false; first_ = true;
         sumSq_ = 0; peakL_ = peakR_ = 0; sumN_ = 0; ratioDb_ = 0; flatDb_ = 0; widthKhz_ = 0; spectralOk_ = false; fmSeq_ = 0; tel_ = FmTelemetry{};
         rmsDb_ = peakDb_ = -120.f;
-        shift_ = 0; osc_ = cf64(1, 0); rot_ = cf64(1, 0); autoW_ = kStartWidth; devHold_ = 0; shrinkN_ = 0; settled_ = false; hasRegion_ = false; occKhz_ = 0; centroidHz_ = 0; applied_.width = -1;
+        shift_ = 0; lo_.ph = 0; autoW_ = kStartWidth; devHold_ = 0; shrinkN_ = 0; settled_ = false; hasRegion_ = false; occKhz_ = 0; centroidHz_ = 0; applied_.width = -1;
     }
     void feed(const cf32* x, size_t n) override {
         apply();
-        if (shift_ != 0) {                                       // the carrier to 0 Hz, phase continuous (oscillator by recurrence, renormalised per block)
+        if (shift_ != 0) {                                       // the carrier to 0 Hz, phase continuous
             mix_.resize(n);
-            for (size_t i = 0; i < n; i++) { mix_[i] = x[i] * cf32((float)osc_.real(), (float)osc_.imag()); osc_ *= rot_; }
-            osc_ /= std::abs(osc_);
+            lo_.mix(x, n, mix_.data());
             fm_->feed(mix_.data(), n);
         } else fm_->feed(x, n);
         for (size_t i = 0; i < n; i++) {                         // the spectrum of the capture: every fourth block of 1024 samples
@@ -184,7 +184,7 @@ private:
         // the centre: the occupied region's centroid first, then the carrier's own offset after the shift
         // (no feedback from the receiver's own offset reading: that loop hunted and put steps into the sound; the readout adds the receiver's residual to the shift)
         if (hasRegion_ && std::fabs(centroidHz_ - shift_) > 4000) shift_ = centroidHz_;
-        rot_ = cf64(std::cos(-2 * kPi * shift_ / fs_), std::sin(-2 * kPi * shift_ / fs_));
+        lo_.set(-2 * kPi * shift_ / fs_);
     }
     void report() {
         spectrum();
@@ -225,7 +225,7 @@ private:
     std::unique_ptr<FmReceiver> fm_;
     Applied applied_;
     double fs_ = 0; uint64_t samples_ = 0, fmSeq_ = 0;
-    double shift_ = 0, autoW_ = kStartWidth, devHold_ = 0, centroidHz_ = 0; cf64 osc_{1, 0}, rot_{1, 0}; int shrinkN_ = 0; bool settled_ = false; bool hasRegion_ = false; float occKhz_ = 0; std::vector<cf32> mix_;
+    double shift_ = 0, autoW_ = kStartWidth, devHold_ = 0, centroidHz_ = 0; dsp::BlockMixer lo_; int shrinkN_ = 0; bool settled_ = false; bool hasRegion_ = false; float occKhz_ = 0; std::vector<cf32> mix_;
     std::vector<float> win_; std::vector<double> psd_ = std::vector<double>(kFft, 0.0); std::vector<cf32> blk_; int nSeg_ = 0, fill_ = 0, skip_ = 0;
     FmTelemetry tel_;
     Kind kind_ = kNone, pending_ = kNone; int pendN_ = 0; bool haveMeas_ = false, first_ = true, spectralOk_ = false;

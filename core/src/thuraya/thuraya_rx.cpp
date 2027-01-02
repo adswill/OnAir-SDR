@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Thuraya (GMR-1) downlink receiver. See thuraya_rx.h.
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/thuraya/thuraya_rx.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/thuraya/gmr1_l1.h"
@@ -687,14 +688,7 @@ struct ThurayaReceiver::Impl {
     void bpFeed(const cf32* x, size_t n) {
         const double w = -2 * kPi * bp.offHz / fs;
         std::vector<cf32> m(n);
-        // a rotating phasor (one complex multiply per sample, not a sine and a cosine), restarted from the exact phase every call
-        const std::complex<double> step(std::cos(w), std::sin(w));
-        std::complex<double> rot(std::cos(bp.ph), std::sin(bp.ph));
-        for (size_t i = 0; i < n; i++) {
-            m[i] = x[i] * cf32((float)rot.real(), (float)rot.imag());
-            rot *= step;
-        }
-        bp.ph = std::remainder(bp.ph + w * (double)n, 2 * kPi);
+        dsp::mixBlock(x, n, m.data(), bp.ph, w);
         if (bp.d > 1) {
             bp.pre.insert(bp.pre.end(), m.begin(), m.end());
             const size_t d = (size_t)bp.d, len = 2 * d - 1;
@@ -739,14 +733,7 @@ struct ThurayaReceiver::Impl {
         const double f = nb.offHz;   // where it is in the raw input (its offset holds the receiver error already)
         const double w = -2 * kPi * f / fs;
         std::vector<cf32> m(n);
-        // a rotating phasor (one complex multiply per sample, not a sine and a cosine), restarted from the exact phase every call
-        const std::complex<double> step(std::cos(w), std::sin(w));
-        std::complex<double> rot(std::cos(nb.ph), std::sin(nb.ph));
-        for (size_t i = 0; i < n; i++) {
-            m[i] = x[i] * cf32((float)rot.real(), (float)rot.imag());
-            rot *= step;
-        }
-        nb.ph = std::remainder(nb.ph + w * (double)n, 2 * kPi);
+        dsp::mixBlock(x, n, m.data(), nb.ph, w);
         std::vector<cf32> out;
         nb.rs.process(m.data(), n, out);
         nb.buf.insert(nb.buf.end(), out.begin(), out.end());

@@ -6,6 +6,7 @@
 // discriminator, then at each of the 8 sampling phases an integrate-and-dump chip value. A pair of chips is a data bit (second chip above the first
 // = 1), so the carrier offset needs no threshold. The 32 sync bits are hunted at every phase and chip parity; the best phase of a match
 // collects 26 bytes, the CRC and the V6 parity decide.
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/flarm/flarm_rx.h"
 #include "dect2/dmr/dmr_dsp.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -329,11 +330,7 @@ struct FlarmReceiver::Impl {
         // mix the channel down
         c.mixb.resize(n);
         const double w = -2 * kPi * (c.offHz + offsetHz) / fs;
-        const cf32 step((float)std::cos(w), (float)std::sin(w));
-        cf32 rot((float)std::cos(c.phase), (float)std::sin(c.phase));
-        for (size_t i = 0; i < n; i++) { c.mixb[i] = x[i] * rot; rot *= step; }
-        c.phase += w * (double)n;
-        c.phase = std::fmod(c.phase, 2 * kPi);
+        dsp::mixBlock(x, n, c.mixb.data(), c.phase, w);
         c.decb.clear();
         c.lp.process(c.mixb.data(), n, c.decb);
         const std::vector<cf32>* y = &c.decb;

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // CATS receiver and test signal (see cats_rx.h). The packet format is in cats.h.
+#include "dect2/dsp/decim_fir.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/cats/cats_rx.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/net/cats_report.h"
@@ -36,7 +38,7 @@ struct CatsReceiver::Impl {
     double curRate = 0;
     bool running = false;
     // front end: mix by -offset, average down to kFs
-    std::complex<double> rot{1, 0}, rotStep{1, 0};
+    dsp::BlockMixer lo;
     double step = 0, left = 0;
     std::complex<float> acc{0, 0};
     std::vector<std::complex<float>> ring;
@@ -69,8 +71,7 @@ struct CatsReceiver::Impl {
         if (cb && curRate > 0) cb(running ? "CATS: 2-FSK 9600 bd, deviation 4.8 kHz, LDPC rate 1/2; identification, time, position and comment whiskers" : "CATS: the sample rate is too low (250 kHz or more)");
     }
     void setOffset(double hz) {
-        const double w = -2.0 * M_PI * hz / curRate;
-        rotStep = std::polar(1.0, w);
+        lo.set(-2.0 * M_PI * hz / curRate);
     }
     void addEvent(const std::string& s, double sec) {
         CatsEvent e; e.utc = (int64_t)(t0 + sec); e.timeSec = sec; e.text = s;
@@ -153,18 +154,20 @@ void CatsReceiver::feed(const cf32* x, size_t n) {
     if (m.curRate <= 0) return;
     m.nIn += (int64_t)n;
     if (m.running) {
-        for (size_t i = 0; i < n; i++) {
-            std::complex<float> v(x[i].real(), x[i].imag());
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = {0, 0};
-            v *= std::complex<float>((float)m.rot.real(), (float)m.rot.imag());
-            m.rot *= m.rotStep;
-            if ((i & 1023) == 0) m.rot /= std::abs(m.rot);
-            if (m.left > 1.0) { m.acc += v; m.left -= 1.0; }
-            else {
-                m.acc += v * (float)m.left;
-                m.pushOut(m.acc / (float)m.step);
-                m.acc = v * (float)(1.0 - m.left);
-                m.left = m.step - (1.0 - m.left);
+        cf32 piece[dsp::kPiece];
+        for (size_t k; n > 0; x += k, n -= k) {
+            k = std::min(n, dsp::kPiece);
+            dsp::cleanPower(x, k, piece, 1e6f);
+            m.lo.mix(piece, k, piece);
+            for (size_t i = 0; i < k; i++) {
+                const cf32 v = piece[i];
+                if (m.left > 1.0) { m.acc += v; m.left -= 1.0; }
+                else {
+                    m.acc += v * (float)m.left;
+                    m.pushOut(m.acc / (float)m.step);
+                    m.acc = v * (float)(1.0 - m.left);
+                    m.left = m.step - (1.0 - m.left);
+                }
             }
         }
     }

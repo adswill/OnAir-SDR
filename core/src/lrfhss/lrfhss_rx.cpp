@@ -12,6 +12,8 @@
 // The 32-bit sync word is correlated in both polarities and the header is decoded (CRC-8). The header names the hop sequence, so every payload
 // fragment's carrier is known; its time is found by fitting one inter-hop gap to the energy edges of all fragments. Fragments are cut from the
 // ring as soon as they are complete (short 1/16-symbol sum arrays, nothing else is kept), and the soft symbols go to the payload decoder.
+#include "dect2/dsp/decim_fir.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/lrfhss/lrfhss_rx.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/lrfhss/lrfhss.h"
@@ -98,7 +100,7 @@ struct LrfhssReceiver::Impl {
     // front end
     int Np = 0, D = 0;
     double fsO = 0;
-    cd rot{1, 0}, rotStep{1, 0};
+    dsp::BlockMixer lo;
     bool direct = true;
     std::vector<cf> rin;
     double rpos = 8;
@@ -133,7 +135,7 @@ struct LrfhssReceiver::Impl {
         (void)ocw;
         running = curRate >= lrfhssTuning().minSampleRate - 1;
         trks.clear(); pkts.clear(); recent.clear();
-        rot = cd(1, 0);
+        lo.ph = 0;
         nOut = 0; nIn = 0; nextReport = 0; secPow = 0; secN = 0; wr = 0;
         if (running) {
             Np = 1024;
@@ -175,7 +177,7 @@ struct LrfhssReceiver::Impl {
         { std::lock_guard<std::mutex> lk(mu); pub.inputRate = curRate; }
         if (cb && curRate > 0) cb(running ? "LR-FHSS: GMSK 488 bit/s, hopping 137 / 336 / 1523 kHz channels; headers, hop sequence and payload fragments" : "LR-FHSS: the sample rate is too low (500 kHz or more)");
     }
-    void setOffset(double hz) { rotStep = std::polar(1.0, -2.0 * M_PI * hz / curRate); }
+    void setOffset(double hz) { lo.set(-2.0 * M_PI * hz / curRate); }
 
     // ------------------------------------------------------------ front end
     void pushOut(cf v) {
@@ -677,13 +679,13 @@ void LrfhssReceiver::feed(const cf32* x, size_t n) {
     m.ocwCur = ocw;
     m.nIn += (int64_t)n;
     if (m.running) {
-        for (size_t i = 0; i < n; i++) {
-            std::complex<float> v(x[i].real(), x[i].imag());
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = {0, 0};
-            v *= std::complex<float>((float)m.rot.real(), (float)m.rot.imag());
-            m.rot *= m.rotStep;
-            if ((i & 1023) == 0) m.rot /= std::abs(m.rot);
-            if (m.direct) m.pushOut(v); else m.rin.push_back(v);
+        cf32 piece[dsp::kPiece];
+        for (size_t k; n > 0; x += k, n -= k) {
+            k = std::min(n, dsp::kPiece);
+            dsp::cleanPower(x, k, piece, 1e6f);
+            m.lo.mix(piece, k, piece);
+            if (m.direct) for (size_t i = 0; i < k; i++) m.pushOut(piece[i]);
+            else m.rin.insert(m.rin.end(), piece, piece + k);
         }
         if (!m.direct) m.resampleRun();
     }
