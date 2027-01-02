@@ -6,7 +6,9 @@
 #include "dect2/common/incognito.h"
 #include "results_export.h"
 #include "../app.h"
+#include "dect2/common/diag.h"
 #include "../ui/icons.h"
+#include "../ui/table_widths.h"
 #include "../clips/clips.h"
 #include <ctime>
 #include <fstream>
@@ -57,6 +59,20 @@ bool saveButton(const TableFn& table, const char* kind, std::string& note, const
     if (o) ext::exportWritten(path, kind);
     note = o ? std::string(localize ? tr("saved ") : "saved ") + path : std::string(localize ? tr("could not write ") : "could not write ") + path;
     return true;
+}
+
+void tableMenuTick(const std::string& mode, bool menu) {
+    tablew::setSaveLabel(menu ? tr("Save this table...") : nullptr);
+    tablew::Read r;
+    if (!tablew::takeRead(r)) return;
+    Table t; t.cols = std::move(r.cols); t.rows = std::move(r.rows);
+    const std::string path = saveFileDialog(("onair-" + mode + "-" + stamp() + ".csv").c_str());
+    if (path.empty()) return;
+    dect2::SaveStream o(dect2::u8file(path), std::ios::binary);
+    o << render(t, fmtFromPath(path));
+    o.flush();
+    if (o) ext::exportWritten(path, "table");
+    else DIAG_ERROR(417093, "The table could not be written to %s (the disk may be full or the folder read-only).", path.c_str());
 }
 
 }  // namespace resexp

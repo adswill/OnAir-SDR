@@ -13,6 +13,11 @@
 #include <unordered_map>
 #include <vector>
 
+// third_party/imgui: the hooks of "Save this table..."
+extern void (*gOnAirTableMenu)(ImGuiTable* table, bool separator);
+extern void (*gOnAirTableCell)(ImGuiTable* table, int column_n);
+extern ImGuiWindow* gOnAirLogRoot;
+
 namespace {
 constexpr size_t kMaxKept = 400;   // some tables have one id per item (a call, a satellite): the ones dragged longest ago are dropped
 
@@ -99,9 +104,94 @@ bool resetFromMenu(const ImGuiTable* t) {   // "Size all columns" in ImGui's own
     for (int i = 0; i < t->ColumnsCount; i++) if (t->Columns[i].IsEnabled && t->Columns[i].AutoFitQueue != 2) return false;
     return true;
 }
+
+// Saving: the menu names a table, its next headersRow() starts ImGui's text log, and the hooks sort what it writes into cells.
+const char* gSaveLabel = nullptr;
+ImGuiID gWanted = 0;             // the table the menu was opened on
+int gWantedAge = 0;              // frames it has been waited for: a table that is gone is not read when it comes back later
+ImGuiTable* gReading = nullptr;
+int gCol = -1, gFrom = 0, gLastRow = -1;   // the cell being written, and where its text begins in the log
+tablew::Read gRead;
+bool gReady = false;
+
+std::string plain(const char* b, const char* e) {   // one line, without icons and double spaces
+    std::string out;
+    for (const char* p = b; p < e; ) {
+        unsigned c = 0;
+        const int n = ImTextCharFromUtf8(&c, p, e);
+        if (c <= ' ') { if (!out.empty() && out.back() != ' ') out += ' '; }
+        else if (c < 0xE000 || c > 0xF8FF) out.append(p, (size_t)n);
+        p += n > 0 ? n : 1;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+void endCell() {
+    ImGuiTextBuffer& log = ImGui::GetCurrentContext()->LogBuffer;
+    if (gCol >= 0 && log.size() > gFrom) {
+        std::string& cell = gRead.rows.back()[(size_t)gCol];
+        const std::string more = plain(log.begin() + gFrom, log.end());
+        if (!cell.empty() && !more.empty()) cell += ' ';
+        cell += more;
+    }
+    gFrom = log.size();
+}
+
+void onCell(ImGuiTable* t, int col) {
+    if (!gReading) return;
+    if (t != gReading) return;   // a table inside a cell: its text belongs to that cell
+    endCell();
+    gCol = col;
+    if (col < 0) {   // the end of the table
+        ImGui::LogFinish();
+        gOnAirTableCell = nullptr; gOnAirLogRoot = nullptr; gReading = nullptr;
+        std::vector<std::vector<std::string>> rows;
+        for (auto& r : gRead.rows) { bool any = false; for (const auto& c : r) any |= !c.empty(); if (any) rows.push_back(std::move(r)); }
+        gRead.rows = std::move(rows);
+        gReady = true;
+        return;
+    }
+    if (t->CurrentRow != gLastRow) { gLastRow = t->CurrentRow; gRead.rows.emplace_back((size_t)t->ColumnsCount); }
+}
+
+void startReading(ImGuiTable* t) {
+    gWanted = 0;
+    if (ImGui::GetCurrentContext()->LogEnabled) return;
+    gRead = {};
+    for (int i = 0; i < t->ColumnsCount; i++) {
+        const char* n = ImGui::TableGetColumnName(t, i);
+        std::string name = n ? plain(n, ImGui::FindRenderedTextEnd(n)) : std::string();
+        gRead.cols.push_back(name.empty() ? "column " + std::to_string(i + 1) : name);
+    }
+    ImGui::LogToBuffer();
+    gReading = t; gCol = -1; gFrom = 0; gLastRow = -1;
+    gOnAirTableCell = onCell;
+    gOnAirLogRoot = ImGui::GetCurrentWindow()->RootWindow;
+}
+
+void saveMenu(ImGuiTable* t, bool separator) {
+    if (!gSaveLabel) return;
+    if (separator) ImGui::Separator();
+    if (ImGui::MenuItem(gSaveLabel)) { gWanted = t->ID; gWantedAge = 0; }
+}
 }  // namespace
 
 namespace tablew {
+
+void setSaveLabel(const char* label) {
+    gSaveLabel = label;
+    gOnAirTableMenu = label ? saveMenu : nullptr;
+    if (gWanted && ++gWantedAge > 3) gWanted = 0;
+}
+
+bool takeRead(Read& out) {
+    if (!gReady) return false;
+    gReady = false;
+    out = std::move(gRead);
+    gRead = {};
+    return true;
+}
 
 void headersRow() {
     ImGuiTable* t = ImGui::GetCurrentTable();
@@ -161,6 +251,7 @@ void headersRow() {
         }
     }
     ImGui::TableHeadersRow();
+    if (gWanted == t->ID && first && !gReading) startReading(t);
 }
 
 void setMode(const std::string& mode) {

@@ -142,6 +142,69 @@ static void noDirectCalls() {   // new tables get it too
     check(calls == 0, "every table of the program draws its header with tablew::headersRow()");
 }
 
+// "Save this table...": the whole table, also what is scrolled out of view
+static bool wideFrame(int rows, bool hover) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1000, 600); io.DeltaTime = 1.f / 60.f;
+    ImGui::NewFrame();
+    tablew::setSaveLabel("Save this table...");
+    ImGui::SetNextWindowPos(ImVec2(0, 0)); ImGui::SetNextWindowSize(ImVec2(300, 200));
+    ImGui::Begin("##save", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+    ImGui::TextUnformatted("before");
+    static ImVec2 head;
+    if (ImGui::BeginTable("##w", 4, ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX)) {
+        ImGui::TableSetupColumn("Time"); ImGui::TableSetupColumn("Name##x"); ImGui::TableSetupColumn(""); ImGui::TableSetupColumn("Text", ImGuiTableColumnFlags_WidthFixed, 900);
+        tablew::headersRow();
+        head = ImVec2(ImGui::GetCurrentTable()->OuterRect.Min.x + 8, ImGui::GetCurrentTable()->OuterRect.Min.y + 6);
+        ImGuiListClipper clip; clip.Begin(rows);
+        while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::Text("%d", i);
+            ImGui::TableNextColumn(); char id[32]; snprintf(id, sizeof id, "n|%d##r%d", i, i); ImGui::Selectable(id, false, ImGuiSelectableFlags_SpanAllColumns);
+            ImGui::TableSetColumnIndex(3);   // the third column is left out
+            ImGui::TextUnformatted("a \"b\","); ImGui::TextUnformatted("line 2");
+            if (i == 1 && ImGui::BeginTable("##in", 2)) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextUnformatted("in"); ImGui::TableNextColumn(); ImGui::TextUnformatted("side"); ImGui::EndTable(); }
+            if (i == 0) ImGui::SetTooltip("not in the file");
+        }
+        ImGui::EndTable();
+    }
+    ImGui::TextUnformatted("after");
+    const bool logging = ImGui::GetCurrentContext()->LogEnabled;
+    ImGui::End();
+    ImGui::Render();
+    if (hover) io.AddMousePosEvent(head.x, head.y);
+    return !logging;
+}
+
+static void saveTable() {
+    ImGui::DestroyContext(); start(); tablew::reset(); tablew::setMode("save.ini");
+    ImGuiIO& io = ImGui::GetIO();
+    tablew::Read r;
+    for (int i = 0; i < 6; i++) wideFrame(500, true);
+    check(!tablew::takeRead(r), "nothing is read unasked");
+    io.AddMouseButtonEvent(1, true); wideFrame(500, false); io.AddMouseButtonEvent(1, false);
+    for (int i = 0; i < 4; i++) wideFrame(500, false);
+    ImGuiWindow* menu = nullptr;
+    for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows) if (w->Active && (w->Flags & ImGuiWindowFlags_Popup) && !(w->Flags & ImGuiWindowFlags_Tooltip)) menu = w;
+    check(menu != nullptr, "a right click on a header opens the menu");
+    if (!menu) return;
+    io.AddMousePosEvent(menu->Pos.x + menu->Size.x / 2, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 4); wideFrame(500, false); wideFrame(500, false);
+    io.AddMouseButtonEvent(0, true); wideFrame(500, false); io.AddMouseButtonEvent(0, false);
+    bool got = false, off = true;
+    for (int i = 0; i < 4 && !got; i++) { off &= wideFrame(500, false); got = tablew::takeRead(r); }
+    check(got && off, "its entry reads the table, and the log is off after it");
+    check(r.cols == std::vector<std::string>({"Time", "Name", "column 3", "Text"}), "the names of the columns");
+    check(r.rows.size() == 500, "every row, also the ones out of view");
+    bool ok = r.rows.size() == 500;
+    for (size_t i = 0; ok && i < 500; i++)
+        ok = r.rows[i] == std::vector<std::string>({std::to_string(i), "n|" + std::to_string(i), "", i == 1 ? "a \"b\", line 2 in side" : "a \"b\", line 2"});
+    if (!ok && !r.rows.empty()) for (size_t i = 0; i < 3 && i < r.rows.size(); i++) { for (const auto& c : r.rows[i]) printf("  [%s]", c.c_str()); printf("\n"); }
+    check(ok, "every cell in its column: a skipped one, one over two lines, a table in a cell, no tooltip");
+    for (int i = 0; i < 4; i++) wideFrame(500, false);
+    check(!tablew::takeRead(r), "once per click");
+    tablew::setSaveLabel(nullptr);
+}
+
 int main() {
     start();
     Spec s;
@@ -165,6 +228,7 @@ int main() {
     tablew::restore("x;5.ini zz;5.ini 12 0 f1;5.ini 12 13 f-3 s1;;5.ini 0000000A 13.00 f20 s1.5;");
     check(tablew::save() == "5.ini 0000000A 13.00 f20 s1.5;", "damaged entries are dropped");
     noDirectCalls();
+    saveTable();
     ImGui::DestroyContext();
     printf(fails ? "%d FAILED\n" : "ok\n", fails);
     return fails != 0;

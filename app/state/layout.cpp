@@ -7,6 +7,8 @@
 #include "../app.h"
 #include "../platform/platform.h"
 #include "../ui/table_widths.h"
+#include "results_export.h"
+#include "dect2/source/iq_record.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <filesystem>
@@ -32,6 +34,7 @@ void layoutTick(App& a, bool enabled) {
     if (const auto* sm = curSub(a)) subId = sm->id;
     const std::string file = layoutFileName(a.family, subId);
     tableWidthsTick(file);
+    resexp::tableMenuTick(dect2::recordingModeId(a.engine.standardMode()), !a.touchUi);
     if (!enabled) { io.IniFilename = nullptr; gCur.clear(); return; }
     const std::string path = dirPath() + "/" + file;
     if (path == gCur) return;

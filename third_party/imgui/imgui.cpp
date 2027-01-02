@@ -14897,10 +14897,14 @@ void ImGui::LogTextV(const char* fmt, va_list args)
 // Internal version that takes a position to decide on newline placement and pad items according to their depth.
 // We split text into individual lines to add current tree level padding
 // FIXME: This code is a little complicated perhaps, considering simplifying the whole system.
+ImGuiWindow* gOnAirLogRoot = NULL;   // OnAir: while a table is read for saving, only the text inside its window counts, not a tooltip over it
+
 void ImGui::LogRenderedText(const ImVec2* ref_pos, const char* text, const char* text_end)
 {
     ImGuiContext& g = *GImGui;
     ImGuiWindow* window = g.CurrentWindow;
+    if (gOnAirLogRoot != NULL && window->RootWindow != gOnAirLogRoot)
+        return;
 
     const char* prefix = g.LogNextPrefix;
     const char* suffix = g.LogNextSuffix;

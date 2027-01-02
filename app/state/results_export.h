@@ -44,5 +44,8 @@ bool saveButton(const TableFn& table, const char* kind, std::string& note, const
 inline bool saveButton(const Table& t, const char* kind, std::string& note, const char* id = "saveres", bool localize = false) {   // a small table that is there anyway
     return saveButton([&] { return t; }, kind, note, id, localize);
 }
+// "Save this table..." in the right-click menu of every table's header (ui/table_widths.h): every frame, before the windows.
+// mode: the start of the file name; menu false: no menu (the touch layout has no right click)
+void tableMenuTick(const std::string& mode, bool menu);
 
 }  // namespace resexp

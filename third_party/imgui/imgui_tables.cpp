@@ -1343,10 +1343,17 @@ void ImGui::TableUpdateBorders(ImGuiTable* table)
     }
 }
 
+// OnAir: "Save this table" in the right-click menu of every header (app/ui/table_widths.cpp). gOnAirTableMenu draws the entry, and while a
+// table is being read gOnAirTableCell hears about each cell that begins (column_n) and about the end of each table (-1).
+void (*gOnAirTableMenu)(ImGuiTable* table, bool separator) = NULL;
+void (*gOnAirTableCell)(ImGuiTable* table, int column_n) = NULL;
+
 void    ImGui::EndTable()
 {
     ImGuiContext& g = *GImGui;
     ImGuiTable* table = g.CurrentTable;
+    if (table != NULL && gOnAirTableCell != NULL)
+        gOnAirTableCell(table, -1);
     if (table == NULL)
     {
         IM_ASSERT_USER_ERROR(table != NULL, "EndTable() call should only be done while in BeginTable() scope!");
@@ -1964,7 +1971,7 @@ void ImGui::TableEndRow(ImGuiTable* table)
     }
 
     // Logging
-    if (g.LogEnabled)
+    if (g.LogEnabled && gOnAirTableCell == NULL)
         LogRenderedText(NULL, "|");
 
     // Position cursor at the bottom of our row so it can be used for e.g. clipping calculation. However it is
@@ -2216,7 +2223,9 @@ void ImGui::TableBeginCell(ImGuiTable* table, int column_n)
     }
 
     // Logging
-    if (g.LogEnabled && !column->IsSkipItems)
+    if (g.LogEnabled && gOnAirTableCell != NULL)
+        gOnAirTableCell(table, column_n);
+    else if (g.LogEnabled && !column->IsSkipItems)
     {
         LogRenderedText(&window->DC.CursorPos, "|");
         g.LogLinePosY = FLT_MAX;
@@ -3484,7 +3493,7 @@ void ImGui::TableOpenContextMenu(int column_n)
     if (column_n == table->ColumnsCount)                // To facilitate using with TableGetHoveredColumn()
         column_n = -1;
     IM_ASSERT(column_n >= -1 && column_n < table->ColumnsCount);
-    if (table->Flags & (ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable))
+    if (gOnAirTableMenu != NULL || (table->Flags & (ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Hideable)))
     {
         table->IsContextPopupOpen = true;
         table->ContextPopupColumn = (ImGuiTableColumnIdx)column_n;
@@ -3599,7 +3608,10 @@ void ImGui::TableDrawDefaultContextMenu(ImGuiTable* table, ImGuiTableFlags flags
                 other_column->IsUserEnabledNextFrame = !other_column->IsUserEnabled;
         }
         PopItemFlag();
+        want_separator = true;
     }
+    if (gOnAirTableMenu != NULL)
+        gOnAirTableMenu(table, want_separator);
 }
 
 //-------------------------------------------------------------------------
