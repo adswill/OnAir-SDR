@@ -47,7 +47,20 @@ void T2Receiver::Impl::append(const cf32* x, size_t n) {
     if (dcIn.size() < n) dcIn.resize(n);
     constexpr double kA = 1.0 / 65536;
     double mr = dcRe, mi = dcIm;
-    for (size_t i = 0; i < n; i++) {
+    // The estimate moves by a 65536th of a sample at a time, so 16 samples share one value and the loop does not wait for itself on each
+    constexpr size_t kRun = 16;
+    size_t i0 = 0;
+    for (; i0 + kRun <= n; i0 += kRun) {
+        const float* in = reinterpret_cast<const float*>(x + i0);
+        float* out = reinterpret_cast<float*>(dcIn.data() + i0);
+        float s[8] = {};
+        for (size_t k = 0; k < 2 * kRun; k += 8) for (size_t l = 0; l < 8; l++) s[l] += in[k + l];
+        mr += kA * ((double)(s[0] + s[2] + s[4] + s[6]) - (double)kRun * mr);
+        mi += kA * ((double)(s[1] + s[3] + s[5] + s[7]) - (double)kRun * mi);
+        const float fr = (float)mr, fi = (float)mi;
+        for (size_t k = 0; k < 2 * kRun; k += 2) { out[k] = in[k] - fr; out[k + 1] = in[k + 1] - fi; }
+    }
+    for (size_t i = i0; i < n; i++) {
         mr += kA * (x[i].real() - mr); mi += kA * (x[i].imag() - mi);
         dcIn[i] = cf32((float)(x[i].real() - mr), (float)(x[i].imag() - mi));
     }

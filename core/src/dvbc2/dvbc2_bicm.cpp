@@ -321,7 +321,8 @@ BlockResult decodeBlock(const Fec& f, const cf32* cells, const float* n0, std::v
     r.preBer = (double)errs / d.nLdpc;
     bb.assign(word.begin(), word.begin() + d.kBch);
     const uint8_t* rnd = bbRandomiser();
-    for (int i = 0; i < d.kBch; i++) bb[(size_t)i] ^= rnd[i];
+    uint8_t* const b = bb.data();   // in a local: a byte written could be the vector's own pointer, for all the compiler knows
+    for (int i = 0; i < d.kBch; i++) b[i] ^= rnd[i];
     return r;
 }
 

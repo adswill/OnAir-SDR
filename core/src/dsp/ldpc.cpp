@@ -431,6 +431,16 @@ int LdpcCode::failedLayer(const float* llr) const {
     // sign bits, 360 to a group, twice in a row so that a rotation is a read from the middle
     constexpr int Z = kZ, W = 6;                          // 6 words of 64 bits hold a layer
     if (!q_ || groups_ * Z != k_) return 0;
+    // the checks of the first layer straight from the input: with a few wrong bits one of them fails at once, and nothing needs packing
+    for (int m = 0; m < Z; m++) {
+        bool odd = llr[k_ + (size_t)m * q_] < 0;
+        if (m > 0) odd ^= llr[k_ + (size_t)m * q_ - 1] < 0;      // the parity bit before it: the last layer's, one check earlier
+        for (const Conn& c : layers_[0]) {
+            const int at = m + kZ - c.shift;
+            odd ^= llr[(size_t)c.group * kZ + (size_t)(at < kZ ? at : at - kZ)] < 0;
+        }
+        if (odd) return 0;
+    }
     thread_local std::vector<uint64_t> sc;
     const size_t gw = 13;                                 // 720 bits and one word that a read may touch
     sc.assign((size_t)groups_ * gw + (size_t)q_ * W, 0);

@@ -50,9 +50,12 @@ Cadu::Cadu(const XbLink& l) : L_(l) {
     if (l.derand) pn_ = ccsds::randomiser((size_t)std::max(0, l.caduBytes - l.derandFrom));
 }
 
+// (the length and the pointers by value: a byte written could be any of the members, for all the compiler knows, and they were read again for each)
+static void derandomise(uint8_t* c, const uint8_t* pn, int n) { for (int i = 0; i < n; i++) c[i] ^= pn[i]; }
+
 int Cadu::decode(uint8_t* c) const {
     if (L_.invertBytes) for (int i = 4; i < L_.caduBytes; i++) c[i] ^= 0xFF;
-    const auto rnd = [&]() { if (L_.derand) for (int i = L_.derandFrom; i < L_.caduBytes; i++) c[i] ^= pn_[(size_t)i - L_.derandFrom]; };
+    const auto rnd = [&]() { if (L_.derand) derandomise(c + L_.derandFrom, pn_.data(), L_.caduBytes - L_.derandFrom); };
     if (L_.derand && !L_.derandAfterRs) rnd();
     int fixed = 0;
     bool bad = false;
@@ -72,7 +75,7 @@ int Cadu::decode(uint8_t* c) const {
 
 void Cadu::encode(uint8_t* c) const {
     c[0] = kAsm >> 24 & 255; c[1] = kAsm >> 16 & 255; c[2] = kAsm >> 8 & 255; c[3] = kAsm & 255;
-    const auto rnd = [&]() { if (L_.derand) for (int i = L_.derandFrom; i < L_.caduBytes; i++) c[i] ^= pn_[(size_t)i - L_.derandFrom]; };
+    const auto rnd = [&]() { if (L_.derand) derandomise(c + L_.derandFrom, pn_.data(), L_.caduBytes - L_.derandFrom); };
     if (L_.derand && L_.derandAfterRs) rnd();
     if (L_.rsI > 0) {
         std::vector<uint8_t> w((size_t)n_);

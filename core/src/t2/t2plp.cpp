@@ -121,7 +121,8 @@ PlpResult PlpDecoder::decodeNow(const PlpJob& job, int threads, bool useGpu, con
             const float top = 4 * kDmin[job.fec.mod] * kDmin[job.fec.mod] * w / (float)cells;
             static thread_local std::vector<float> even;
             even.resize(llr.size());
-            for (size_t i = 0; i < llr.size(); i++) even[i] = std::min(top, std::max(-top, llr[i]));
+            const float* in = llr.data(); float* out = even.data();   // plain pointers: through the vectors every value reloaded theirs
+            for (size_t i = 0, n = llr.size(); i < n; i++) out[i] = std::min(top, std::max(-top, in[i]));
             int it8 = 0;
             if (!ldpc.decodeFast8(even, 30, hard, &it8, 0.78f, false, false)) t2LdpcDecode(ldpc, llr, 50, hard, &o.iters);
             o.iters += it8;
@@ -168,7 +169,8 @@ PlpResult PlpDecoder::decodeNow(const PlpJob& job, int threads, bool useGpu, con
         const bool measure = (b % 32) == 0;   // (the MER and pre-FEC figures: one block in 32 is plenty, and each costs an LDPC re-encode)
         o.frame.bits.assign(bb.begin(), bb.begin() + d.kBch);
         const uint8_t* rnd0 = bbRandomiser();
-        for (int i = 0; i < d.kBch; i++) o.frame.bits[i] ^= rnd0[i];
+        uint8_t* bits = o.frame.bits.data();   // a byte written may be the vector's own pointer or the length, for all the compiler knows:
+        for (int i = 0, nb = d.kBch; i < nb; i++) bits[i] ^= rnd0[i];   // both in locals, so the loop takes 16 at a time
         parseBbHeader(o.frame.bits.data(), o.frame.header);
         if (!measure) return;
         DECT2_STAGE("t2.measure+constellation");
