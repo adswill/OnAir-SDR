@@ -57,10 +57,7 @@ struct WebTex {
 };
 
 struct State {
-    float pushedVol = -1;
-    bool pushedMute = false;
     int chanFilter = -1;              // 0 off, 1 10 kHz channel, 2 20 kHz channel (pref drmChanFilter); -1: not loaded yet
-    int chanPushed = -1;
     gfx::Image* img = nullptr;        // the slide show picture of that service
     uint64_t imgSeq = 0;
     int imgShort = -1, imgCarrier = 0;
@@ -230,16 +227,16 @@ void tick(App& a) {
         S.mdiPushedVol = -1; S.mdiPushedSel = -2;
     }
     if (!mdi && run && a.rx.standard == kStd) {
-        if (!a.drmPick.running || a.volume != S.pushedVol || a.muted != S.pushedMute) {   // the sound controls are shared with the other modes
+        if (!a.drmPick.running || a.volume != a.drmPick.pushedVol || a.muted != a.drmPick.pushedMute) {   // the sound controls are shared with the other modes
             a.engine.drm().setVolume(a.volume);
             a.engine.drm().setMuted(a.muted);
-            S.pushedVol = a.volume; S.pushedMute = a.muted;
+            a.drmPick.pushedVol = a.volume; a.drmPick.pushedMute = a.muted;
         }
     }
     if (S.chanFilter < 0) S.chanFilter = std::max(0, std::min(2, (int)plat::prefs().getI("drmChanFilter", 0)));
-    if (!mdi && run && (!a.drmPick.running || S.chanFilter != S.chanPushed)) {
+    if (!mdi && run && (!a.drmPick.running || S.chanFilter != a.drmPick.chanPushed)) {
         a.engine.drm().setChannelFilterHz(drmfilter::passHz(S.chanFilter));
-        S.chanPushed = S.chanFilter;
+        a.drmPick.chanPushed = S.chanFilter;
     }
     {
         const auto* shown = shownCarrier(a);

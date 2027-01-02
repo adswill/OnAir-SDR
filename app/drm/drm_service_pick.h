@@ -44,6 +44,7 @@ private:
 
 // what one receiver (RX 1 .. RX 4) has picked; each App has one, as every receiver is ticked in every frame
 struct Receiver {
+    float pushedVol = -1; bool pushedMute = false; int chanPushed = -1;   // the sound and the channel filter this receiver was last given (each receiver its own)
     int sel = -1;       // short id of the audio service, -1: the first
     int dataSel = -1;   // short id of the data service shown instead of the audio one, -1 none
     bool running = false;
