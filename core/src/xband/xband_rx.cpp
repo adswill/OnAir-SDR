@@ -390,6 +390,16 @@ struct XbandReceiver::Impl {
         if (L.nrzm) { const int d = b ^ nrzPrev; nrzPrev = b; b = d; }
         def.push(b);
     }
+    // 64 of them, the first one at the top
+    void outWord(uint64_t w) {
+        if (L.nrzm) { const uint64_t d = w ^ (w >> 1 | (uint64_t)nrzPrev << 63); nrzPrev = (int)(w & 1); w = d; }
+        def.pushBits((uint32_t)(w >> 32), 32); def.pushBits((uint32_t)w, 32);
+    }
+    static uint64_t packBits(const uint8_t* m) {   // 64 bytes of 0 or 1, the first one to the top bit
+        uint64_t w = 0;
+        for (int i = 0; i < 8; i++) { uint64_t v; std::memcpy(&v, m + 8 * i, 8); w = w << 8 | (v * 0x8040201008040201ull) >> 56; }
+        return w;
+    }
     // Coded pairs. G2 is inverted on the link and the decoder expects it not inverted: hence the sign of gb.
     static constexpr float kSoftGain = 14;
     void vitPairs(const float* a, float ga, const float* b, float gb, size_t n) {
@@ -397,10 +407,7 @@ struct XbandReceiver::Impl {
         xband::softPairs(a, ga * kSoftGain, b, -gb * kSoftGain, dsp::BlockViterbi27::kMax, n, soft.data());
         decided.clear();
         vit.push(soft.data(), n, decided);
-        for (uint64_t w : decided) {
-            if (L.nrzm) { const uint64_t d = w ^ (w >> 1 | (uint64_t)nrzPrev << 63); nrzPrev = (int)(w & 1); w = d; }
-            def.pushBits((uint32_t)(w >> 32), 32); def.pushBits((uint32_t)w, 32);
-        }
+        for (uint64_t w : decided) outWord(w);
     }
     void vitPush(float a, float b) { vitPairs(&a, 1, &b, 1, 1); }
     // the end of the signal: the bits that still wait in the decoder
@@ -475,6 +482,24 @@ struct XbandReceiver::Impl {
             vitPairs(b, gb, a + 1, ga, n - 1);
             pendingSoft = b[n - 1] * gb;
             return;
+        } else if (L.mod == kXbBpsk) {
+            uint8_t m[64];
+            for (; k + 64 <= n; k += 64) {
+                for (size_t j = 0; j < 64; j++) m[j] = I[k + j] > 0;
+                outWord(packBits(m));
+            }
+        } else {   // no code: the signs are the bits, 32 symbols at a time
+            const bool swap = L.mod != kXbOqpsk && (hypT & 1);
+            float ga = hypT & 1 ? -1.f : 1.f, gb = hypT & 2 ? -1.f : 1.f;
+            if (L.mod != kXbOqpsk) xform(hypT, 1, 1, ga, gb);
+            const float *a = swap ? Q : I, *b = swap ? I : Q;
+            uint8_t m[64];
+            for (; k + 32 <= n; k += 32) {
+                for (size_t j = 0; j < 32; j++) { m[2 * j] = a[k + j] * ga > 0; m[2 * j + 1] = b[k + j] * gb > 0; }
+                uint64_t w = packBits(m);
+                if (L.railDiff) { const uint64_t d = w ^ (w >> 2 | (uint64_t)(prevI << 1 | prevQ) << 62); prevI = (int)(w >> 1 & 1); prevQ = (int)(w & 1); w = d; }
+                outWord(w);
+            }
         }
         for (; k < n; k++) pathSymbol(I[k], Q[k]);
     }
