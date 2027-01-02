@@ -21,6 +21,7 @@
 float gCpuPct = 0;
 
 namespace {
+static_assert(kPerRxSlots == kMaxReceivers + 1);   // a place for each receiver
 std::unique_ptr<App> gExtra[kMaxReceivers - 1];   // RX 2 ... ; a closed receiver leaves its place empty (the numbers stay)
 App* gFirst = nullptr;
 int gSel = 1, gAudio = 1;
