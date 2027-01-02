@@ -233,8 +233,8 @@ void BlockCodec::viterbi(size_t n) {
     while (base < total) {
         while (fed < total && held < piece + wrap) {
             const size_t m = std::min({n - at, total - fed, piece + wrap - held});
-            if (mode_.k == 7) dsp::k7Forward(kSigns7, &pair_[2 * at], m, pm, &dec_[held * states]);
-            else k9Forward(kSigns9, &pair_[2 * at], m, pm, &dec_[held * states]);
+            if (mode_.k == 7) dsp::k7Forward(kSigns7, &pair_[2 * at], m, pm, dec_.data() + held * states);
+            else k9Forward(kSigns9, &pair_[2 * at], m, pm, dec_.data() + held * states);
             fed += m; held += m; at += m;
             if (at == n) at = 0;
         }
@@ -246,7 +246,7 @@ void BlockCodec::viterbi(size_t n) {
             s = (s & (half - 1)) << 1 | dec_[t * states + s];
         }
         held -= done; base += done;
-        std::memmove(dec_.data(), &dec_[done * states], held * states);
+        std::memmove(dec_.data(), dec_.data() + done * states, held * states);
     }
 }
 
