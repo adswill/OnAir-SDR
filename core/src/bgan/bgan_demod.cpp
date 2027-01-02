@@ -5,6 +5,7 @@
 // fine frequency, the unique word gives the frame start and subtype, then every frame is demodulated with a pilot-based channel estimate.
 #include "dect2/bgan/bgan_demod.h"
 #include "dect2/bgan/bgan_data.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -235,27 +236,28 @@ struct BearerDemod::Impl {
                 rotS[size_t(m + aliases) * 40 + size_t(k)] = std::sin(ph);
             }
         }
+        double sign[40][kSubtypes];
+        for (int k = 0; k < 40; k++)
+            for (int wi = 0; wi < kSubtypes; wi++) sign[k][wi] = (uw[wi] >> (39 - k) & 1) ? 1 : -1;      // sign fixed below for the pilot polarity
         for (int n = -(frameSym / L + 2); n < frameSym / L + 2; n++) {
             const double s = bestStart + n * L - (40 + bestDs);
             if (s < 2) continue;
             const double s4 = s * os;
             if (s4 + 40 * os + 2 >= zn) continue;
+            const int i0 = int(std::lround(s4));
             for (int m = -aliases; m <= aliases; m++) {
                 const double fa = bestF + double(m) / L;
                 const double* cr = &rotC[size_t(m + aliases) * 40];
                 const double* ci = &rotS[size_t(m + aliases) * 40];
-                // cumulative correlator for a list of 15 words with fast sign changes: evaluate per word
+                double re[kSubtypes] = {}, im[kSubtypes] = {};
+                for (int k = 0; k < 40; k++) {
+                    const cf32 v = z[i0 + k * os];
+                    const double pr = v.real() * cr[k] - v.imag() * ci[k];
+                    const double pi = v.real() * ci[k] + v.imag() * cr[k];
+                    for (int wi = 0; wi < kSubtypes; wi++) { re[wi] += sign[k][wi] * pr; im[wi] += sign[k][wi] * pi; }
+                }
                 for (int wi = 0; wi < kSubtypes; wi++) {
-                    double re = 0, im = 0;
-                    const uint64_t word = uw[wi];
-                    for (int k = 0; k < 40; k++) {
-                        const int idx = int(std::lround(s4)) + k * os;
-                        const cf32 v = z[idx];
-                        const double sgn = (word >> (39 - k) & 1) ? 1 : -1;      // sign fixed below for the pilot polarity
-                        re += sgn * (v.real() * cr[k] - v.imag() * ci[k]);
-                        im += sgn * (v.real() * ci[k] + v.imag() * cr[k]);
-                    }
-                    const double met = (re * re + im * im);
+                    const double met = (re[wi] * re[wi] + im[wi] * im[wi]);
                     if (met > bestUw) { bestUw = met; bestS = s; bestFa = fa; bestW = wi; }
                 }
             }
@@ -556,18 +558,28 @@ struct BearerDemod::Impl {
     void feed(const cf32* x, size_t n) {
         if (!ready) return;   // the search needs a bearer list and a matched filter for this rate
         const size_t L = mf.size();
-        for (size_t i = 0; i < n; i++) {
-            // direct form, after the carrier offset found by the search
-            const cf32 rot(float(std::cos(mixPhase)), float(std::sin(mixPhase)));
-            mixPhase -= 2 * kPi * mixHz / fs;
-            if (mixPhase < -kPi) mixPhase += 2 * kPi; else if (mixPhase > kPi) mixPhase -= 2 * kPi;
-            hist.push_back(x[i] * rot);
-            cf32 v(0, 0);
-            const size_t hs = hist.size();
-            for (size_t k = 0; k < L; k++) v += hist[hs - 1 - k] * mf[k];
-            y.push_back(v);
+        const size_t h0 = hist.size(), y0 = y.size();
+        if (mixHz == 0 && mixPhase == 0) hist.insert(hist.end(), x, x + n);
+        else {
+            hist.resize(h0 + n);
+            dsp::mixBlock(x, n, hist.data() + h0, mixPhase, -2 * kPi * mixHz / fs);
         }
-        if (hist.size() > L * 2) hist.erase(hist.begin(), hist.end() - L);
+        // direct form, a block of outputs side by side (each output still adds its taps in order)
+        y.resize(y0 + n);
+        const float* const taps = mf.data();
+        constexpr size_t kRun = 256;
+        for (size_t done = 0; done < n; done += kRun) {
+            const size_t m = std::min(kRun, n - done);
+            float acc[2 * kRun] = {};
+            const float* in = reinterpret_cast<const float*>(hist.data() + h0 + done);
+            for (size_t k = 0; k < L; k++) {
+                const float t = taps[k];
+                const float* s = in - 2 * k;
+                for (size_t j = 0; j < 2 * m; j++) acc[j] += s[j] * t;
+            }
+            std::memcpy(static_cast<void*>(y.data() + y0 + done), acc, m * sizeof(cf32));
+        }
+        if (hist.size() > L - 1) hist.erase(hist.begin(), hist.end() - long(L - 1));
         for (int guard = 0; guard < 8; guard++) {
             if (locked) {
                 if (!processFrame()) break;

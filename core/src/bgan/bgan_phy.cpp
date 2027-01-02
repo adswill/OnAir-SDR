@@ -208,50 +208,48 @@ void mapDecode(int N, const float* ls, const float* lp, const float* apriori, st
     a.assign(size_t(N + 1) * 16, -1e30f);
     b.assign(size_t(N + 1) * 16, -1e30f);
     a[0] = 0;
-    static int nx[16][2], pb[16][2];
-    static const bool init = [] { for (int s = 0; s < 16; s++) for (int u = 0; u < 2; u++) step(s, u, nx[s][u], pb[s][u]); return true; }();
-    (void)init;
+    // The trellis as flat tables, so the three passes are straight runs without branches. A branch metric is one of four values,
+    // index = 2 * (information bit) + (parity bit). A state that cannot be reached yet stays at -1e30: adding a metric does not change it.
+    struct Trellis { int next[16][2], gn[16][2], prev[16][2], gp[16][2]; };
+    static const Trellis tr = [] {
+        Trellis t{};
+        int in[16] = {};
+        for (int s = 0; s < 16; s++)
+            for (int u = 0; u < 2; u++) {
+                int ns, par; step(s, u, ns, par);
+                t.next[s][u] = ns; t.gn[s][u] = 2 * u + par;
+                t.prev[ns][in[ns]] = s; t.gp[ns][in[ns]] = 2 * u + par; in[ns]++;
+            }
+        return t;
+    }();
+    auto metrics = [](float sa, float pa, float* g) { g[0] = sa + pa; g[1] = sa + -pa; g[2] = -sa + pa; g[3] = -sa + -pa; };
+    float* const av = a.data();
+    float* const bv = b.data();
     for (int i = 0; i < N; i++) {
-        const float sa = (ls[i] + apriori[i]) * 0.5f, pa = lp[i] * 0.5f;
-        const float* ap = &a[size_t(i) * 16];
-        float* an = &a[size_t(i + 1) * 16];
-        for (int s = 0; s < 16; s++) {
-            const float v = ap[s];
-            if (v < -1e29f) continue;
-            for (int u = 0; u < 2; u++) {
-                const float g = (u ? -sa : sa) + (pb[s][u] ? -pa : pa);
-                float& t = an[nx[s][u]];
-                t = std::max(t, v + g);
-            }
-        }
+        float g[4];
+        metrics((ls[i] + apriori[i]) * 0.5f, lp[i] * 0.5f, g);
+        const float* ap = av + size_t(i) * 16;
+        float* an = av + size_t(i + 1) * 16;
+        for (int s = 0; s < 16; s++) an[s] = std::max(std::max(-1e30f, ap[tr.prev[s][0]] + g[tr.gp[s][0]]), ap[tr.prev[s][1]] + g[tr.gp[s][1]]);
     }
-    if (terminated) b[size_t(N) * 16] = 0;
-    else for (int s = 0; s < 16; s++) b[size_t(N) * 16 + s] = 0;
+    if (terminated) bv[size_t(N) * 16] = 0;
+    else for (int s = 0; s < 16; s++) bv[size_t(N) * 16 + s] = 0;
     for (int i = N - 1; i > 0; i--) {
-        const float sa = (ls[i] + apriori[i]) * 0.5f, pa = lp[i] * 0.5f;
-        const float* bn = &b[size_t(i + 1) * 16];
-        float* bp = &b[size_t(i) * 16];
-        for (int s = 0; s < 16; s++) {
-            float best = -1e30f;
-            for (int u = 0; u < 2; u++) {
-                const float g = (u ? -sa : sa) + (pb[s][u] ? -pa : pa);
-                best = std::max(best, g + bn[nx[s][u]]);
-            }
-            bp[s] = best;
-        }
+        float g[4];
+        metrics((ls[i] + apriori[i]) * 0.5f, lp[i] * 0.5f, g);
+        const float* bn = bv + size_t(i + 1) * 16;
+        float* bp = bv + size_t(i) * 16;
+        for (int s = 0; s < 16; s++) bp[s] = std::max(std::max(-1e30f, g[tr.gn[s][0]] + bn[tr.next[s][0]]), g[tr.gn[s][1]] + bn[tr.next[s][1]]);
     }
     for (int i = 0; i < N; i++) {
         const float pa = lp[i] * 0.5f;
-        const float* ap = &a[size_t(i) * 16];
-        const float* bn = &b[size_t(i + 1) * 16];
+        const float g[4] = { pa, -pa, pa, -pa };          // the information bit is left out: extrinsic
+        const float* ap = av + size_t(i) * 16;
+        const float* bn = bv + size_t(i + 1) * 16;
         float m0 = -1e30f, m1 = -1e30f;
         for (int s = 0; s < 16; s++) {
-            if (ap[s] < -1e29f) continue;
-            for (int u = 0; u < 2; u++) {
-                const float g = (pb[s][u] ? -pa : pa);
-                const float v = ap[s] + g + bn[nx[s][u]];
-                if (u) m1 = std::max(m1, v); else m0 = std::max(m0, v);
-            }
+            m0 = std::max(m0, ap[s] + g[tr.gn[s][0]] + bn[tr.next[s][0]]);
+            m1 = std::max(m1, ap[s] + g[tr.gn[s][1]] + bn[tr.next[s][1]]);
         }
         ext[i] = m0 - m1;
     }
