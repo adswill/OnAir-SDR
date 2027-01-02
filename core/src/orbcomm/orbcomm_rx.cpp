@@ -229,7 +229,8 @@ struct OrbcommReceiver::Impl {
     }
 
     void release(Dec& d, bool blacklist) {
-        if (blacklist) black.push_back({d.fc, now() + 10});
+        // a carrier that gave packets is a downlink, not a stranger: after a fade it is taken again as soon as it is back
+        if (blacklist && !d.pktOk) black.push_back({d.fc, now() + 10});
         for (auto& [id, s] : sats) if (s.chan == (int)(&d - dec)) s.chan = -1;
         d.state = 0;
     }
@@ -405,6 +406,7 @@ struct OrbcommReceiver::Impl {
         if (!fletcherOk(p)) { d.pktBad++; blocksBad++; if (d.sat >= 0) satEntry(d.sat).bad++; return; }
         d.pktOk++; blocksOk++;
         d.lastGood = now();
+        d.attempts = 0; d.tried.clear();   // the right carrier: after a fade it may be tried again
         const int type = typeOf(p[0]);
         typeCount[type]++;
         if (type == TSync) {

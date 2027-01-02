@@ -172,6 +172,26 @@ int main() {
         for (const auto& p : r.t.log) wrong |= !fletcherOk(p.bytes);
         CHECK(!wrong, "checksum: only good packets in the log");
     }
+    {   // the satellite gone for 6 s (a building in the way): taken again within seconds of coming back, not after the 10 s a stranger is left alone for
+        SignalConfig c = base();
+        Signal s(c);
+        OrbcommReceiver rx;
+        rx.configure(c.sampleRate);
+        rx.setCenterHz(137.275e6);
+        std::vector<cf32> buf(8192);
+        uint64_t before = 0, after = 0;
+        OrbcommTelemetry t;
+        for (size_t done = 0; done < (size_t)(20 * c.sampleRate); done += buf.size()) {
+            const double at = (double)done / c.sampleRate;
+            s.generate(buf.data(), buf.size());
+            if (at >= 6 && at < 12) for (size_t i = 0; i < buf.size(); i++) buf[i] = 1e-3f * cf32((float)((i * 7919) % 17) - 8.f, (float)((i * 104729) % 19) - 9.f);
+            rx.feed(buf.data(), buf.size());
+            if (at < 11) { rx.telemetry(t, 0); before = t.blocksOk; }
+        }
+        rx.telemetry(t, 0); after = t.blocksOk - before;
+        printf("  gap of 6 s: %llu packets before, %llu in the 8 s after\n", (unsigned long long)before, (unsigned long long)after);
+        CHECK(before > 150 && after > 200, "gap: %llu packets before, %llu after", (unsigned long long)before, (unsigned long long)after);
+    }
     {   // nothing but noise: no downlink claimed
         SignalConfig c = base();
         c.snrDb = -40;
