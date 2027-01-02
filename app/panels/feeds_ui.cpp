@@ -22,7 +22,7 @@ void sondeNmeaControls();   // sonde_nmea_ui.cpp
 void sondeLiveKmlControls(const dect2::SondeInfo* s);   // sonde_live_ui.cpp
 
 namespace {
-const char* kKeys[dect2::kNumFeeds] = {"feedSbs", "feedBeast", "feedAis", "feedAprsIs", "feedKiss", "feedAcars", "feedVdl2", "feedGnss", "feedBle", "feedLora"};
+const char* kKeys[dect2::kNumFeeds] = {"feedSbs", "feedBeast", "feedAis", "feedAprsIs", "feedKiss", "feedAcars", "feedVdl2", "feedGnss", "feedBle", "feedLora", "feedDsc"};
 
 void apply(App& a) {
     dect2::Feeds::get().configure(a.feeds);
@@ -443,6 +443,9 @@ void tabPrograms(dect2::FeedConfig& c, bool& changed) {
     programRow(c, "acars", tr("ACARS, acarsdec format (UDP)"), dect2::kFeedAcars, false, changed, &c.acarsHost, c.acarsPort);
     programRow(c, "vdl2", tr("VDL2, dumpvdl2 format (UDP)"), dect2::kFeedVdl2, false, changed, &c.vdl2Host, c.vdl2Port);
     changed |= textField(N_("Station ID"), c.stationId, 0, 120);
+    typo::separatorText(tr("Marine DSC"));
+    programRow(c, "dsc", tr("DSC calls, YADD format (UDP)"), dect2::kFeedDsc, false, changed, &c.dscHost, c.dscPort);
+    ImGui::TextDisabled("%s", tr("One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front."));
     typo::separatorText(tr("GNSS, Bluetooth LE, LoRa (UDP JSON / NMEA)"));
     programRow(c, "gnss", tr("GNSS NMEA RMC/GGA (UDP)"), dect2::kFeedGnss, false, changed, &c.gnssHost, c.gnssPort);
     programRow(c, "ble", tr("Bluetooth LE advertisements, JSON (UDP)"), dect2::kFeedBle, false, changed, &c.bleHost, c.blePort);
@@ -579,6 +582,7 @@ void loadFeedPrefs(App& a) {
     c.gnssHost = d.getS("feedGnssHost", c.gnssHost); c.gnssPort = (int)d.getI("feedGnssPort", c.gnssPort);
     c.bleHost = d.getS("feedBleHost", c.bleHost); c.blePort = (int)d.getI("feedBlePort", c.blePort);
     c.loraHost = d.getS("feedLoraHost", c.loraHost); c.loraPort = (int)d.getI("feedLoraPort", c.loraPort);
+    c.dscHost = d.getS("feedDscHost", c.dscHost); c.dscPort = (int)d.getI("feedDscPort", c.dscPort);
     c.aprsCall = d.getS("feedAprsCall", ""); c.aprsPass = d.getS("feedAprsPass", "");
     c.aprsServer = d.getS("feedAprsServer", c.aprsServer); c.aprsServerPort = (int)d.getI("feedAprsServerPort", c.aprsServerPort);
     c.aprsGate.maxPerMin = (int)d.getI("feedAprsMaxMin", c.aprsGate.maxPerMin); c.aprsGate.perStationPerMin = (int)d.getI("feedAprsStationMin", c.aprsGate.perStationPerMin);
@@ -668,6 +672,7 @@ void saveFeedPrefs(const App& a) {
     d.setS("feedGnssHost", c.gnssHost); d.setI("feedGnssPort", c.gnssPort);
     d.setS("feedBleHost", c.bleHost); d.setI("feedBlePort", c.blePort);
     d.setS("feedLoraHost", c.loraHost); d.setI("feedLoraPort", c.loraPort);
+    d.setS("feedDscHost", c.dscHost); d.setI("feedDscPort", c.dscPort);
     d.setS("feedAprsCall", c.aprsCall); d.setS("feedAprsPass", c.aprsPass);
     d.setS("feedAprsServer", c.aprsServer); d.setI("feedAprsServerPort", c.aprsServerPort);
     d.setI("feedAprsMaxMin", c.aprsGate.maxPerMin); d.setI("feedAprsStationMin", c.aprsGate.perStationPerMin); d.setI("feedAprsDedup", c.aprsGate.dedupSec);

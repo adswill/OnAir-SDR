@@ -113,7 +113,7 @@ struct Feeds::Impl {
 
     static bool isServer(int id) { return id == kFeedSbs || id == kFeedBeast || id == kFeedKiss; }
     static bool isUdp(int id) {
-        return id == kFeedAis || id == kFeedAcars || id == kFeedVdl2 || id == kFeedGnss || id == kFeedBle || id == kFeedLora;
+        return id == kFeedAis || id == kFeedAcars || id == kFeedVdl2 || id == kFeedGnss || id == kFeedBle || id == kFeedLora || id == kFeedDsc;
     }
     void udpTarget(int id, std::string& host, int& port) const {
         host = "127.0.0.1"; port = 0;
@@ -123,6 +123,7 @@ struct Feeds::Impl {
         else if (id == kFeedGnss) { host = live.gnssHost; port = live.gnssPort; }
         else if (id == kFeedBle) { host = live.bleHost; port = live.blePort; }
         else if (id == kFeedLora) { host = live.loraHost; port = live.loraPort; }
+        else if (id == kFeedDsc) { host = live.dscHost; port = live.dscPort; }
     }
     int serverPort(int id) const { return id == kFeedSbs ? live.sbsPort : id == kFeedBeast ? live.beastPort : live.kissPort; }
 
@@ -479,6 +480,13 @@ void Feeds::vdl2(const Vdl2Message& m) {
     std::string st;
     { std::lock_guard<std::mutex> lk(impl_->mu); st = impl_->cfg.stationId; }
     push(kFeedVdl2, feedfmt::vdl2Json(m, st) + "\n");
+}
+
+void Feeds::dsc(const DscCall& c) {
+    if (!wantDsc() || !c.eccOk) return;
+    std::string st;
+    { std::lock_guard<std::mutex> lk(impl_->mu); st = impl_->cfg.stationId; }
+    push(kFeedDsc, feedfmt::dscYadd(c, st));
 }
 
 void Feeds::gnss(const GnssFix& f) {

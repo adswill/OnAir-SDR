@@ -78,6 +78,7 @@ struct State {
     std::string navSel;              // header + time of the selected NAVTEX message
     std::string dscSelKey;
     char dscFilter[64] = "";
+    bool dscHideBad = false;         // leave out the calls whose check failed
     bool namesLoaded = false;             // the ship table (dect2::marine::ShipDb::global()) is read from <data folder>/ship_names.tsv
     double namesSaved = 0;
     std::string dbMsg;
@@ -138,6 +139,7 @@ void loadState() {
     S.listen = d.getB("faxListen", false);
     S.iocIdx = std::max(0, std::min(2, (int)d.getI("marineIoc", 0)));
     S.autoSlant = d.getB("marineAutoSlant", true);
+    S.dscHideBad = d.getB("dscHideBad", false);
     S.rot = dect2::wefaxTurns((int)d.getI("faxRotate", 0));
     S.slant = (float)d.getD("marineSlant", 0.0);
     S.saveNav = d.getB("marineSaveNavtex", true);
@@ -408,6 +410,7 @@ std::string hzText(double hz) {
 }
 
 bool dscMatches(const DscCall& c, const std::string& needle) {
+    if (S.dscHideBad && !c.eccOk) return false;
     if (needle.empty()) return true;
     std::string hay = c.text + "|" + c.kind + "|" + c.fromMmsi + "|" + c.to + "|" + c.distressMmsi + "|" + c.fromCountry + "|" + c.toCountry + "|" + c.distressCountry + "|" + c.natureName + "|" + c.telecmdText + "|" + c.posText + "|" +
                       dect2::marine::ShipDb::global().name(c.fromMmsi) + "|" + dect2::marine::ShipDb::global().name(c.to) + "|" + dect2::marine::ShipDb::global().name(c.distressMmsi);
@@ -421,9 +424,10 @@ std::string csvCell(const std::string& v) {
     return o + "\"";
 }
 
-std::string dscCsv(const std::vector<DscCall>& calls) {
+std::string dscCsv(const std::vector<DscCall>& calls) {   // without the bad calls when they are hidden
     std::string o = "utc,band,kind,category,from,from_name,from_country,to,to_name,to_country,distress_mmsi,nature,lat,lon,position_time_utc,telecommand,freq_rx,freq_tx,eos,check,symbols_lost,symbols_repaired,symbols,heard_on\n";
     for (const DscCall& c : calls) {
+        if (S.dscHideBad && !c.eccOk) continue;
         char pos[48] = "", tm[16] = "";
         if (c.hasPos) snprintf(pos, sizeof pos, "%.5f,%.5f", c.lat, c.lon); else snprintf(pos, sizeof pos, ",");
         if (c.hasTime) snprintf(tm, sizeof tm, "%02d:%02d", c.utcHour, c.utcMin);
@@ -537,7 +541,8 @@ void dscView(App& a) {
     loadNames();
     const DscCall* sel = nullptr;
     for (const auto& c : t.dsc) if (dscKey(c) == S.dscSelKey) sel = &c;
-    if (!sel && !t.dsc.empty()) sel = &t.dsc.back();
+    if (sel && S.dscHideBad && !sel->eccOk) sel = nullptr;
+    for (size_t i = t.dsc.size(); !sel && i-- > 0;) if (!S.dscHideBad || t.dsc[i].eccOk) sel = &t.dsc[i];
     ImGui::BeginChild("##dsc_l", ImVec2(W - dw - 8 * gUi, H));
     {   // a distress alert, relay or acknowledgement among the calls kept: a red banner with the newest one
         const DscCall* d = nullptr;
@@ -551,6 +556,9 @@ void dscView(App& a) {
     incidentBoardUi(a, true);   // sea distress incidents: DSC + AIS + AIS-SART + NAVTEX in one card (marine_incident.h)
     ImGui::SetNextItemWidth(180 * gUi);
     ImGui::InputTextWithHint("##dscf", tr("search calls"), S.dscFilter, sizeof S.dscFilter);
+    flowNext();
+    if (ImGui::Checkbox(tr("Hide bad calls"), &S.dscHideBad)) plat::prefs().setB("dscHideBad", S.dscHideBad);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Leaves out the calls that failed their check, from the list and from the CSV export. Untick to see them again."));
     flowNext();
     ImGui::BeginDisabled(t.dsc.empty());
     const bool csv = ImGui::Button(tr("Export CSV"));

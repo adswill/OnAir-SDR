@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Data feeds out to other programs: ADS-B (SBS-1 BaseStation and Beast TCP servers), AIS (NMEA over UDP), APRS (APRS-IS igate
-// client and a KISS TCP server), ACARS and VDL2 (acarsdec / dumpvdl2 JSON over UDP). All off until the user turns one on.
+// client and a KISS TCP server), ACARS and VDL2 (acarsdec / dumpvdl2 JSON over UDP), DSC (YaDD lines over UDP). All off until the user turns one on.
 // The decoders hand their results to Feeds::get(); the network work runs on the feeds' own thread. A decoder never waits:
 // when the thread or a client is slow, data is dropped (and counted).
 #pragma once
 #include "dect2/acars/acars_tel.h"
 #include "dect2/adsb/adsb_msg.h"
 #include "dect2/gnss/gnss_tel.h"
+#include "dect2/marine/marine_tel.h"
 #include "dect2/net/aprs_gate.h"
 #include "dect2/net/feed_targets.h"
 #include "dect2/net/sonde_upload.h"
@@ -26,7 +27,7 @@
 
 namespace dect2 {
 
-enum FeedId { kFeedSbs, kFeedBeast, kFeedAis, kFeedAprsIs, kFeedKiss, kFeedAcars, kFeedVdl2, kFeedGnss, kFeedBle, kFeedLora, kNumFeeds };
+enum FeedId { kFeedSbs, kFeedBeast, kFeedAis, kFeedAprsIs, kFeedKiss, kFeedAcars, kFeedVdl2, kFeedGnss, kFeedBle, kFeedLora, kFeedDsc, kNumFeeds };
 
 struct FeedConfig {
     bool on[kNumFeeds] = {};
@@ -38,6 +39,7 @@ struct FeedConfig {
     std::string gnssHost = "127.0.0.1"; int gnssPort = 10111;  // UDP, NMEA RMC/GGA
     std::string bleHost = "127.0.0.1"; int blePort = 5620;    // UDP JSON lines: mac, name, rssi
     std::string loraHost = "127.0.0.1"; int loraPort = 5621;  // UDP JSON lines: LoRa / LoRaWAN / Meshtastic
+    std::string dscHost = "127.0.0.1"; int dscPort = 2505;    // UDP, one DSC call a datagram in the YaDD text format
     std::string aprsCall, aprsPass;                            // APRS-IS login; the feed stays idle without a callsign
     std::string aprsServer = "rotate.aprs2.net"; int aprsServerPort = 14580;
     AprsGateConfig aprsGate;                                   // rate limits and the duplicate window of the iGate (aprs_gate.h)
@@ -99,6 +101,8 @@ std::string gnssGsv(const GnssFix& f);
 std::string bleJson(const std::string& mac, const std::string& name, float rssi);
 // kind: "lora", "meshtastic", "meshcore", "lorawan", ... extra: more JSON object fields without braces (may be empty)
 std::string loraJson(const char* kind, const std::string& hex, float snrDb, double freqHz, int sf, const std::string& extra);
+// One DSC call as the YaDD decoder writes it: "[station];kHz;format;to;category;from;tc1;tc2;frequencies;position;end;ECC n OK"
+std::string dscYadd(const DscCall& c, const std::string& station);
 } // namespace feedfmt
 
 class Feeds {
@@ -120,6 +124,8 @@ public:
     bool wantGnss() const { return want_[kFeedGnss].load(std::memory_order_relaxed); }
     bool wantBle() const { return want_[kFeedBle].load(std::memory_order_relaxed); }
     bool wantLora() const { return want_[kFeedLora].load(std::memory_order_relaxed); }
+    bool wantDsc() const { return want_[kFeedDsc].load(std::memory_order_relaxed); }
+    void dsc(const DscCall& c);              // calls whose check failed are not sent
     void adsb(const FeedAdsbFrame& f);
     void ais(const std::vector<std::string>& sentences);
     void aprs(const std::vector<uint8_t>& ax25NoFcs, const std::string& from, const std::string& to, const std::string& path, const std::string& info, bool uiF0);

@@ -4769,3 +4769,8 @@ Demod: the radio's own sound
 The sound card brings audio the radio has already demodulated, so it goes to the decoder as it is.
 Played (HD Radio songs)##hdrpl
 Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.
+Hide bad calls
+Leaves out the calls that failed their check, from the list and from the CSV export. Untick to see them again.
+Marine DSC
+DSC calls, YADD format (UDP)
+One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.

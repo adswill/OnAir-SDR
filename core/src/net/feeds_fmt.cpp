@@ -182,6 +182,74 @@ std::string acarsJson(const AcarsMessage& m, const std::string& station) {
     return o;
 }
 
+// The lines of YaDD as they stand in YaDDNet's public log. A position is degrees.minutes; the nature and the time of a distress call have no field.
+std::string dscYadd(const DscCall& c, const std::string& station) {
+    const char* unk = "UNK/ERR";
+    auto fmtName = [&]() -> const char* {
+        switch (c.format) { case 102: return "AREA"; case 112: return "DIS"; case 114: return "GRP"; case 116: return "ALL"; case 120: return "SEL"; case 123: return "AUT"; default: return unk; }
+    };
+    auto catName = [&]() -> const char* {
+        switch (c.category) { case 100: return "RTN"; case 108: return "SAF"; case 110: return "URG"; case 112: return "DIS"; default: return "UNK"; }
+    };
+    auto tc1 = [&]() -> const char* {
+        switch (c.telecmd1) {
+        case 100: return "F3E/G3E"; case 101: return "F3E/G3E, Duplex TP"; case 103: return "POLL"; case 104: return "UNABLE TO COMPLY"; case 105: return "EOC";
+        case 106: return "DATA"; case 109: return "J3E TP"; case 110: return "DISTRESS ACK"; case 112: return "DISTRESS RELAY"; case 113: return "F1B/J2B TTY-FEC";
+        case 115: return "F1B/J2B TTY-ARQ"; case 118: return "TEST"; case 121: return "POSUPD"; case 126: return "NOINF"; default: return unk;
+        }
+    };
+    auto tc2 = [&]() -> const char* {
+        switch (c.telecmd2) {
+        case 100: return "NO REASON GIVEN"; case 101: return "CONGESTION AT MARITIME CENTRE"; case 102: return "BUSY"; case 103: return "QUEUE INDICATION";
+        case 104: return "STATION BARRED"; case 105: return "NO OPERATOR AVAILABLE"; case 106: return "OPERATOR TEMPORARILY UNAVAILABLE"; case 107: return "EQUIPMENT DISABLED";
+        case 108: return "UNABLE TO USE PROPOSED CHANNEL"; case 109: return "UNABLE TO USE PROPOSED MODE"; case 110: return "SHIPS/AIRCRAFT OF STATES NOT PARTIES TO ARMED CONFLICT";
+        case 111: return "MEDICAL TRANSPORTS"; case 112: return "PAY-PHONE/PUBLIC CALL OFFICE"; case 113: return "FAX/DATA ACCORDING ITU-R M1081"; case 126: return "NOINF"; default: return unk;
+        }
+    };
+    char b[96];
+    std::string id = station, to;
+    for (char& ch : id) if (ch == ';' || ch == '[' || ch == ']' || (unsigned char)ch < 32) ch = ' ';
+    const bool distressPart = c.format == 112 || c.telecmd1 == 110 || c.telecmd1 == 112;   // has a position field, and no frequencies
+    if (c.format == 102) {   // "AREA 45N=>12 020E=>12": the north-west corner, then how far south and east
+        to = "AREA ????";
+        int s[5];
+        bool ok = c.symbols.size() >= 6;
+        for (size_t i = 0; ok && i < 5; i++) { s[i] = c.symbols[i + 1]; ok = s[i] >= 0 && s[i] <= 99; }
+        if (ok) {
+            const int q = s[0] / 10;
+            snprintf(b, sizeof b, "AREA %02d%c=>%02d %03d%c=>%02d", (s[0] % 10) * 10 + s[1] / 10, q == 2 || q == 3 ? 'S' : 'N', s[3], (s[1] % 10) * 100 + s[2], q == 1 || q == 3 ? 'W' : 'E', s[4]);
+            to = b;
+        }
+    } else if (c.format != 112 && c.format != 116) to = c.to;
+    std::string pos = c.format == 102 ? " -- " : "--", freq = "--";
+    if (c.hasPos) {
+        const int la = (int)std::lround(std::fabs(c.lat) * 60), lo = (int)std::lround(std::fabs(c.lon) * 60);
+        snprintf(b, sizeof b, "%02d.%02d%c %03d.%02d%c", la / 60, la % 60, c.lat < 0 ? 'S' : 'N', lo / 60, lo % 60, c.lon < 0 ? 'W' : 'E');
+        pos = b;
+    } else if (distressPart) pos = "????";
+    else {   // "8291.0 kHz", "VHF ch 16", "MF/HF channel 1234" -> "08291.0", "CH016"
+        auto one = [&](const std::string& t) {
+            const size_t d = t.find_first_of("0123456789");
+            if (d == std::string::npos) return std::string();
+            if (t.find(" kHz") != std::string::npos) snprintf(b, sizeof b, "%07.1f", atof(t.c_str() + d)); else snprintf(b, sizeof b, "CH%03d", atoi(t.c_str() + d));
+            return std::string(b);
+        };
+        const std::string f1 = one(c.freqRx), f2 = one(c.freqTx);
+        if (!f1.empty() || !f2.empty()) {
+            freq = f1 + (f1.empty() || f2.empty() ? "" : "/") + f2;
+            if (freq.find("CH") == std::string::npos) freq += "KHz";
+        }
+    }
+    snprintf(b, sizeof b, "%.1f", c.freqHz / 1e3);
+    std::string o = "[" + id + "];" + b + ";" + fmtName() + ";" + to + ";" + catName() + ";" + c.fromMmsi + ";";
+    o += c.format == 112 ? std::string("--;--") : std::string(tc1()) + ";" + (distressPart ? "--" : tc2());
+    o += ";" + freq + ";" + pos + ";" + (c.eos == 117 ? "REQ" : c.eos == 122 ? "ACK" : c.eos == 127 ? "EOS" : unk);
+    int ecc = c.eos & 127;
+    for (int s : c.symbols) ecc ^= s & 127;
+    snprintf(b, sizeof b, ";ECC %d %s", ecc, c.eccOk ? "OK" : "ERR");
+    return o + b;
+}
+
 std::string vdl2Json(const Vdl2Message& m, const std::string& station) {
     auto addrType = [](int t) -> const char* {
         switch (t) {

@@ -15,6 +15,15 @@ Every symbol is sent twice (time diversity, five places apart). The receiver tak
 ## Window
 Search box over all fields, Export CSV (all kept calls incl. raw symbols), red banner for a checked distress call, detail pane with the raw symbols, repair note and a map of the position (no position is sent to a tile server).
 
+`Hide bad calls` leaves the calls whose check failed out of the list and the CSV. When the list is full (100 calls), failed calls are dropped first.
+
+## UDP output for other programs
+Feeds > Programs > "DSC calls, YADD format (UDP)" sends one datagram per checked call, in the text format of the YaDD decoder, to the address you give (default 127.0.0.1, port 2505):
+
+    [station];8414.5;SEL;002371000;SAF;352005002;J3E TP;NOINF;--;36.31N 019.39E;REQ;ECC 49 OK
+
+The fields: receiver name, kHz, format, called station, category, caller, the two telecommands, frequencies, position (degrees.minutes), end of sequence, check number. Checked against lines in YaDDNet's public log.
+
 ## Alerts
 Watchlists: in a Ships list, the entry `DSC distress` raises an alert on every DSC distress alert, relay or acknowledgement; an MMSI entry matches the caller, the called station and the station in distress. DSC calls are also automation events (`dsc.call`) and are kept in the Messages store.
 

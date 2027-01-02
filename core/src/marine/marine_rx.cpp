@@ -11,6 +11,7 @@
 #include "dect2/marine/marine_bands.h"
 #include "dect2/marine/marine_navtex.h"
 #include "dect2/marine/marine_incident.h"
+#include "dect2/net/feeds.h"
 #include "dect2/common/diag.h"
 #include "dect2/results/results_io.h"
 #include <algorithm>
@@ -197,6 +198,7 @@ struct MarineReceiver::Impl {
 
     void list(const DscCall& c) {
         const bool vhfPath = c.vhf;
+        if (Feeds::get().wantDsc()) Feeds::get().dsc(c);   // the data feed out (feeds.h), off unless the user turned it on
         if (automation::wants(automation::FDsc)) {   // the automations (automation/engine.h)
             automation::Event ev("dsc.call");
             ev.at(automation::wallNow(), "Marine", c.freqHz);
@@ -213,7 +215,10 @@ struct MarineReceiver::Impl {
             if (it == chanCalls.end()) chanCalls.push_back({c.freqHz, 1}); else it->second++;
         }
         tel.dsc.push_back(c);
-        if (tel.dsc.size() > 100) tel.dsc.erase(tel.dsc.begin());
+        if (tel.dsc.size() > 100) {   // full: the oldest call that failed its check goes first, so noise does not push out good calls
+            auto old = std::find_if(tel.dsc.begin(), tel.dsc.end() - 1, [](const DscCall& x) { return !x.eccOk; });
+            tel.dsc.erase(old == tel.dsc.end() - 1 ? tel.dsc.begin() : old);
+        }
         tel.dscCount++;
         if (c.eccOk) tel.blocksOk++; else tel.blocksBad++;
         tel.dataValid = true;

@@ -3,6 +3,7 @@
 
 // Data feeds out: the formats (SBS, Beast, AIVDM, KISS, APRS-IS, ACARS / VDL2 JSON) and the feeds' sockets on localhost.
 #include "dect2/net/feeds.h"
+#include "dect2/marine/marine_dsc.h"
 #include "dect2/ais/ais_proto.h"
 #include "../../core/src/net/tcp_client.h"
 #include <chrono>
@@ -136,6 +137,20 @@ static void testJson() {
                           "\"block_id\":\"4\"", "\"ack\":false", "\"tail\":\"N12345\"", "\"flight\":\"AB1234\"", "\"msgno\":\"M01A\"", "\"text\":\"a\\\"b\\nc\"", "\"end\":true"})
         CHECK(j.find(k) != std::string::npos, "ACARS JSON has %s: %s", k, j.c_str());
     CHECK(depth(j) == 0 && j.front() == '{' && j.back() == '}', "ACARS JSON balanced: %s", j.c_str());
+
+    {   // DSC in YaDD's text: call types and fields as they stand in YaDDNet's public log
+        auto line = [](const std::vector<int>& b, int eos, double khz) { DscCall c = marine::dscParseCall(b, eos, true, 0); c.freqHz = khz * 1e3; return feedfmt::dscYadd(c, "St;1"); };
+        const std::string a = line({120, 0, 23, 71, 0, 0, 108, 24, 19, 60, 0, 0, 118, 126, 126, 126, 126, 126, 126, 126}, 117, 12577);
+        CHECK(a == "[St 1];12577.0;SEL;002371000;SAF;241960000;TEST;NOINF;--;--;REQ;ECC 14 OK", "DSC test call: %s", a.c_str());
+        const std::string b = line({120, 63, 60, 17, 98, 60, 108, 0, 50, 30, 0, 10, 109, 126, 8, 29, 10, 8, 29, 10}, 122, 8414.5);
+        CHECK(b == "[St 1];8414.5;SEL;636017986;SAF;005030001;J3E TP;NOINF;08291.0/08291.0KHz;--;ACK;ECC 23 OK", "DSC call with frequencies: %s", b.c_str());
+        const std::string g = line({102, 4, 50, 20, 12, 12, 108, 0, 23, 71, 0, 0, 109, 126, 2, 73, 0, 2, 11, 0}, 127, 2187.5);
+        CHECK(g.find(";AREA;AREA 45N=>12 020E=>12;SAF;002371000;J3E TP;NOINF;02730.0/02110.0KHz; -- ;EOS;ECC ") != std::string::npos, "DSC area call: %s", g.c_str());
+        const std::string p = line({120, 0, 23, 71, 0, 0, 108, 35, 20, 5, 0, 20, 109, 126, 55, 3, 63, 10, 19, 39}, 117, 8414.5);
+        CHECK(p == "[St 1];8414.5;SEL;002371000;SAF;352005002;J3E TP;NOINF;--;36.31N 019.39E;REQ;ECC 49 OK", "DSC position call: %s", p.c_str());
+        const std::string d = line(marine::dscBuildDistress("257088000", 101, -12.5, -3.25, 10, 20, 109), 127, 2187.5);
+        CHECK(d.find(";2187.5;DIS;;DIS;257088000;--;--;--;12.30S 003.15W;EOS;ECC ") != std::string::npos, "DSC distress alert: %s", d.c_str());
+    }
 
     Vdl2Message v;
     v.wallTime = 1760000000; v.freqHz = 136975000; v.levelDb = -30; v.snrDb = 20; v.src = 0x4CA7B5; v.srcType = 1; v.dst = 0x10916; v.dstType = 4;

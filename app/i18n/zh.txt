@@ -17297,3 +17297,8 @@ The steepness of the signal's edges. Auto takes it from the spectrum and from th
 Save this table...	保存此表格...
 Demod: the radio's own sound	解调：电台自身的音频
 The sound card brings audio the radio has already demodulated, so it goes to the decoder as it is.	声卡送来的是电台已经解调好的音频，因此会原样交给解码器。
+Hide bad calls	隐藏错误呼叫
+Leaves out the calls that failed their check, from the list and from the CSV export. Untick to see them again.	在列表和 CSV 导出中不显示校验失败的呼叫。取消勾选即可重新显示。
+Marine DSC	海事 DSC
+DSC calls, YADD format (UDP)	DSC 呼叫，YADD 格式（UDP）
+One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.	每个呼叫一行文本，供读取 YADD 格式的程序使用。校验失败的呼叫不会发送。行首的名称是上面的台站 ID。
