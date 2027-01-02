@@ -1206,13 +1206,19 @@ struct DrmReceiver::Impl {
         double mt = 0; for (double v : w7mse) mt += v; mt /= gy;
         fw.assign((size_t)W, FW{});
         std::vector<std::complex<double>> A((size_t)kL * kL), y((size_t)kL); int have = -1;
+        // No carrier noisier than the others: the matrix depends on the distances of the pilots only and the right side on where the carrier is among
+        // them, so a carrier a whole number of pilots further on has the same solution
+        const bool even = std::all_of(carN.begin(), carN.end(), [](double v) { return v == 1; });
+        std::map<int, int> done;
         for (int k = kEqLo; k <= kEqHi; k++) {
             const double pos = (double)(k - (kG0 + jLo * gx)) / gx; int st = (int)std::lround(pos - 0.5 * (kL - 1)); st = std::max(0, std::min(nJ - kL, st));
-            if (st != have) {
+            if (st != have && (have < 0 || !even)) {
                 have = st;
                 for (int i = 0; i < kL; i++) for (int j = 0; j <= i; j++) { A[(size_t)(i * kL + j)] = Rf((i - j) * gx); if (i == j) A[(size_t)(i * kL + j)] += std::max(1e-6, mt / w7P * noiseMul(kG0 + (jLo + st + i) * gx)); }
                 for (int i = 0; i < kL; i++) for (int j = 0; j <= i; j++) { std::complex<double> v = A[(size_t)(i * kL + j)]; for (int q = 0; q < j; q++) v -= A[(size_t)(i * kL + q)] * std::conj(A[(size_t)(j * kL + q)]); if (i == j) A[(size_t)(i * kL + i)] = std::sqrt(std::max(1e-12, v.real())); else A[(size_t)(i * kL + j)] = v / A[(size_t)(j * kL + j)].real(); }
             }
+            const auto [same, fresh] = done.try_emplace(k - st * gx, k - kEqLo);
+            if (even && !fresh) { FW& f = fw[(size_t)(k - kEqLo)]; f = fw[(size_t)same->second]; f.start = st; continue; }   // solved for an earlier carrier
             // E[h_k conj(g_i)] = Rf(k - k_i); solve (R + N) x = conj -> weights
             std::vector<std::complex<double>> b((size_t)kL);
             for (int i = 0; i < kL; i++) b[(size_t)i] = Rf(kG0 + (jLo + st + i) * gx - k);
