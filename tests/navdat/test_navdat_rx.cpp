@@ -238,7 +238,7 @@ static void startsAndBreaks(int part) {
         CHECKL(look(c).messages.empty() && c.saveResults().empty(), "clear");
         // a text with a hole: marked where it is
         std::vector<uint8_t> words;
-        for (int i = 0; words.size() < 2000; i++) for (char c : "word " + std::to_string(i) + " ") words.push_back((uint8_t)c);
+        for (int i = 0; words.size() < 15000; i++) for (char c : "word " + std::to_string(i) + " ") words.push_back((uint8_t)c);
         Station w(m);
         w.add({headOf(35, 0), words, false, 0});
         Iq y = w.all();
@@ -254,7 +254,7 @@ static void startsAndBreaks(int part) {
         CHECKL(g.messages.size() == 1 && !g.messages[0].complete, "the text with a hole: %zu messages", g.messages.size());
         if (!g.messages.empty()) {
             const std::string s = holed.messageText(g.messages[0].id);
-            CHECKL(s.starts_with("word 0 ") && s.find(" [...] ") != std::string::npos && s.size() > 800, "a hole is not marked: %zu characters", s.size());
+            CHECKL(s.starts_with("word 0 ") && s.find(" [...] ") != std::string::npos && s.size() > 5000 && s.size() < words.size(), "a hole is not marked: %zu characters", s.size());
         }
     } else if (part == 1) {            // gone for 3 s and for 15 s: the message is complete after the repeat
         for (double gap : {3., 15.}) {
