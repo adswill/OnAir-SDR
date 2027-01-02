@@ -17550,5 +17550,4 @@ Centred on the frequency	以频率为中心
 Upper sideband dial	上边带刻度频率
 Lower sideband dial	下边带刻度频率
 Wideband HF data (110D)	宽带短波数据 (110D)
-MESSAGES	消息
 HF data	短波数据

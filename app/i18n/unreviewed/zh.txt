@@ -5023,5 +5023,4 @@ Centred on the frequency
 Upper sideband dial
 Lower sideband dial
 Wideband HF data (110D)
-MESSAGES
 HF data
