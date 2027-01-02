@@ -69,6 +69,7 @@ public:
     void feed(const cf32* iq, size_t n);
     bool telemetry(NavdatTelemetry& out, uint64_t lastSeq) const;
     std::vector<uint8_t> messageData(uint32_t id) const;   // the whole file; what there is of it when it is not complete
+    std::string messageText(uint32_t id) const;            // the same read as text, " [...] " where packets are missing
     void setLogCallback(std::function<void(const std::string&)> cb);   // called from feed()
 private:
     struct Impl;

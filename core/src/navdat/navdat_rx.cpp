@@ -764,6 +764,11 @@ std::vector<uint8_t> NavdatReceiver::messageData(uint32_t id) const {
     const Received* m = p_->lookUp(id);
     return m ? m->data() : std::vector<uint8_t>();
 }
+std::string NavdatReceiver::messageText(uint32_t id) const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    const Received* m = p_->lookUp(id);
+    return m ? m->text(p_->as.text) : std::string();
+}
 void NavdatReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
 
 std::string navdatSummary(const NavdatTelemetry& t) {

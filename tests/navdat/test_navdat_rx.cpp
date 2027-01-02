@@ -236,6 +236,26 @@ static void startsAndBreaks(int part) {
         CHECKL(c.loadResults(b.saveResults()) && has(c, 33, file) && look(c).messages[0].lastSec > 0, "saved");
         c.clearResults();
         CHECKL(look(c).messages.empty() && c.saveResults().empty(), "clear");
+        // a text with a hole: marked where it is
+        std::vector<uint8_t> words;
+        for (int i = 0; words.size() < 2000; i++) for (char c : "word " + std::to_string(i) + " ") words.push_back((uint8_t)c);
+        Station w(m);
+        w.add({headOf(35, 0), words, false, 0});
+        Iq y = w.all();
+        quiet(y, 1);
+        NavdatReceiver whole, holed;
+        whole.configure(kRate);
+        feed(whole, y);
+        CHECKL(has(whole, 35, words) && whole.messageText(look(whole).messages[0].id) == std::string(words.begin(), words.end()), "the text");
+        std::fill_n(y.begin() + (ptrdiff_t)(y.size() * 45 / 100), (size_t)kRate, cf32());
+        holed.configure(kRate);
+        feed(holed, y);
+        const NavdatTelemetry g = look(holed);
+        CHECKL(g.messages.size() == 1 && !g.messages[0].complete, "the text with a hole: %zu messages", g.messages.size());
+        if (!g.messages.empty()) {
+            const std::string s = holed.messageText(g.messages[0].id);
+            CHECKL(s.starts_with("word 0 ") && s.find(" [...] ") != std::string::npos && s.size() > 800, "a hole is not marked: %zu characters", s.size());
+        }
     } else if (part == 1) {            // gone for 3 s and for 15 s: the message is complete after the repeat
         for (double gap : {3., 15.}) {
             Station s(m);

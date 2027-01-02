@@ -4893,3 +4893,95 @@ NAVDAT maritime broadcast (ITU-R M.2010 and M.2058), receive only: the digital s
 Wideband HF data: 3 to 48 kHz wide shortwave modem signals, up to 240 kbit/s
 MIL-STD-188-110D App. D, 3 - 48 kHz
 Wideband HF data modem (MIL-STD-188-110D Appendix D), receive only: finds transmissions in all bandwidths from 3 to 48 kHz by itself, reads waveform and interleaver from the preamble and lists every message with its bytes, 75 bit/s to 240 kbit/s. The bytes are shown as sent, nothing is decrypted. Checked with our own test signals only, not with a real recording yet
+Reserved
+Sub-area warning
+Coastal warning
+Local warning
+Drifting hazards
+No message on hand
+GNSS malfunction
+LORAN or Chayka malfunction
+Differential correction information
+ECDIS anomalies
+Search and rescue areas to avoid
+Piracy and armed robbery
+Chart of piracy attacks
+Tsunami or sea level warning
+Security information
+Chart of security levels
+WHO health advice
+Pandemic warning
+Meteorological warning
+Meteorological synopsis
+Meteorological forecast
+Current and tide
+Wave height and direction
+Ice chart
+Iceberg
+Polar road information
+Icebreaker patrol
+Distress relay (MAYDAY RELAY)
+Ship overdue
+Search and rescue coordination
+Search and rescue pattern
+Pilot service
+Tug service
+Time and height of the tide
+Port information
+Hydrographic and environmental information
+Vessel traffic service
+Maritime messaging service (MMS)
+Pollution information
+Pollution chart
+LRIT
+Nautical chart corrections
+Nautical chart update
+Fishing regulations
+Fishing maps
+Fishing quota
+Encrypted message
+Receiver software update
+One ship
+Group of ships
+Routine
+Urgency
+Distress
+unknown, the start was missed
+fragment
+incomplete
+not readable
+, %d nautical miles around it
+sync symbol seen but the pilots do not fit
+signal found, its settings are not read yet
+settings read, no good packets at the moment
+receiving packets
+Receive only. Checked with our own test signals only: there is no real NAVDAT recording yet.\n\nA few points of the standard are unclear. The receiver finds them by trying when a good signal does not decode (Signal > Advanced).\n\nEncrypted messages are only listed.
+Number
+number
+subject
+broadcast number
+put together from
+%d broadcasts
+%d packets are missing, marked [...] in the text.
+Save file...
+Copy text
+The start of this message was missed, so its kind is not known. The bytes can be saved.
+A file. Save it to open it with another program.
+Forgets every message heard so far
+No message on the air at the moment.
+messages sent with
+%d-QAM, code rate %s
+station data sent with
+%d, NAVAREA %d
+broadcast
+from %02d:%02d UTC, %d minutes
+%llu received, %llu missed
+%llu good, %llu bad, %llu filler
+Find unclear points of the standard by trying
+The standard is unclear in a few points. When the signal is good but nothing decodes, the receiver tries the other readings by itself.
+reading in use
+the expected one
+Found by trying.
+SNR per carrier
+The frequencies planned for NAVDAT. A station may use another one.
+MESSAGES
