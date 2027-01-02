@@ -1379,7 +1379,10 @@ void DvbsReceiver::clearIp() {
     p_->mpe = dvbsip::MpeExtractor(); p_->ule = dvbsip::UleExtractor(); p_->media.clear(); p_->mcastTs.clear();
     if (pc) p_->ipSink.pcap.open(path);
 }
-void DvbsReceiver::setPlScrambling(int n) { p_->plCode = n; }
+void DvbsReceiver::setPlScrambling(int n) {   // a new code: the search starts again with it
+    n = std::max(-1, std::min(262142, n));
+    if (p_->plCode.exchange(n) != n) p_->restartReq = true;
+}
 void DvbsReceiver::setComputeMode(int m) { p_->computeMode = m; p_->s2.setComputeMode(m); p_->s1Compute.mode = m; }
 void DvbsReceiver::setBlocking(bool b) { p_->blocking = b; }
 void DvbsReceiver::flush() {

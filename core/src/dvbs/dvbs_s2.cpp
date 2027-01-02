@@ -876,6 +876,14 @@ const std::vector<uint8_t>& s2ScramblingRn(int n) {
     return *v;
 }
 
+int s2GoldFromRoot(int root) {
+    if (root <= 0 || root > 0x3FFFF) return -1;
+    auto& tbl = plGoldTables();
+    std::lock_guard<std::mutex> lk(tbl.mu);
+    tbl.ensureStatePos();
+    return (int)tbl.xStatePos[(size_t)root];
+}
+
 int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w) {
     if (!frame || frameLen < 90 + 1440 + 36) return -1;
     int nBlocks = 0;

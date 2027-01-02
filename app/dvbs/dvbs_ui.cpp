@@ -18,9 +18,11 @@ struct State {
     bool loaded = false; PerRx<bool> wasRunning{false};
     double srMsym = 0;                  // manual symbol rate in Msym/s, 0 = find it from the spectrum
     int stdHint = 0;                    // 0 automatic, 1 DVB-S only, 2 DVB-S2 only
+    int plKind = 0, plNumber = 0;       // the DVB-S2 PL scrambling code: 0 automatic, 1 the number is a Gold code, 2 a root code
+    double rollOff = 0;                 // 0 automatic
     int txPol = 0, lnbPol = 0;          // polarisation of the wanted transponder / of the LNB supply (0 not set, 1 vertical, 2 horizontal): only used for a warning
     double searchSince = -1;            // ImGui time when the receiver started looking without finding a carrier
-    PerRx<double> pushedSr{-1}; PerRx<int> pushedStd{-1};
+    PerRx<double> pushedSr{-1}; PerRx<int> pushedStd{-1}, pushedPl{-2}; PerRx<double> pushedRoll{-1};
     uint64_t lastSeq = 0;
     bool autoSvc = true;                // start the only service of a signal by itself, and follow it when retuning (#322)
     dect2::AutoServiceState as;
@@ -38,15 +40,24 @@ void loadState() {
     plat::Prefs& d = plat::prefs();
     S.srMsym = std::max(0.0, d.getD("dvbsSr", 0.0));
     S.stdHint = (int)std::max(0L, std::min(2L, d.getI("dvbsStd", 0)));
+    S.plKind = (int)std::max(0L, std::min(2L, d.getI("dvbsPlKind", 0)));
+    S.plNumber = (int)std::max(0L, std::min(262143L, d.getI("dvbsPlNumber", 0)));
+    S.rollOff = std::max(0.0, std::min(0.35, d.getD("dvbsRollOff", 0.0)));
     S.txPol = (int)std::max(0L, std::min(2L, d.getI("dvbsTxPol", 0)));
     S.lnbPol = (int)std::max(0L, std::min(2L, d.getI("dvbsLnbPol", 0)));
     S.autoSvc = d.getB("dvbsAutoSvc", true);
 }
 
+// The Gold code for the receiver: -1 automatic (also for a root code that does not exist)
+int plCode() { return S.plKind == 1 ? std::min(S.plNumber, 262142) : S.plKind == 2 ? dect2::dvbs::s2GoldFromRoot(S.plNumber) : -1; }
+
 void saveState(App& a) {
     plat::Prefs& d = plat::prefs();
     d.setD("dvbsSr", S.srMsym);
     d.setI("dvbsStd", S.stdHint);
+    d.setI("dvbsPlKind", S.plKind);
+    d.setI("dvbsPlNumber", S.plNumber);
+    d.setD("dvbsRollOff", S.rollOff);
     d.setI("dvbsTxPol", S.txPol);
     d.setI("dvbsLnbPol", S.lnbPol);
     d.setB("dvbsAutoSvc", S.autoSvc);
@@ -127,6 +138,9 @@ void tick(App& a) {
         a.engine.dvbs().setStandardHint(S.stdHint);
         S.pushedSr = S.srMsym; S.pushedStd = S.stdHint;
     }
+    if (run && !S.wasRunning) { S.pushedPl = -2; S.pushedRoll = -1; }
+    if (run && S.pushedRoll != S.rollOff) { a.engine.dvbs().setRollOff(S.rollOff); S.pushedRoll = S.rollOff; }
+    if (run && S.pushedPl == -2) { const int n = plCode(); a.engine.dvbs().setPlScrambling(n); S.pushedPl = n; }
     S.wasRunning = run;
     if (run && S.autoSvc && live(a)) {   // one service in the signal: play it, and again after a retune to another signal
         Player& pl = a.engine.player();
@@ -717,6 +731,34 @@ void tuner(App& a, bool& retune) {
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Auto tries DVB-S2 and DVB-S. Choose one to skip the other search on a weak signal."));
+    {   // DVB-S2 without pilots: the scrambling code cannot be found from the signal
+        ImGui::TextDisabled("%s", tr("PL scrambling"));
+        ImGui::SameLine(0, 6 * gUi);
+        const char* kinds[] = {tr("Auto"), tr("Gold code"), tr("Root code")};
+        ImGui::SetNextItemWidth(std::min(100 * gUi, ImGui::GetContentRegionAvail().x));
+        bool newPl = ImGui::Combo("##dvbspl", &S.plKind, kinds, 3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("DVB-S2 only. Auto takes 0, or finds the code when the signal has pilots. A signal without pilots and with another code needs the number from the transponder list, as a Gold or a root code."));
+        if (S.plKind) {
+            sameLineIf(90 * gUi, 6 * gUi);
+            ImGui::SetNextItemWidth(std::min(90 * gUi, ImGui::GetContentRegionAvail().x));
+            int n = S.plNumber;
+            if (ImGui::InputInt("##dvbsplnum", &n, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit()) { S.plNumber = std::max(S.plKind == 2 ? 1 : 0, std::min(S.plKind == 2 ? 262143 : 262142, n)); newPl = true; }
+        }
+        if (newPl) { if (S.plKind == 2) S.plNumber = std::max(1, S.plNumber); S.pushedPl.reset(); ch = true; }
+        ImGui::TextDisabled("%s", tr("Roll-off"));
+        ImGui::SameLine(0, 6 * gUi);
+        static const double kRoll[] = {0, 0.35, 0.25, 0.20, 0.15, 0.10, 0.05};
+        char cur[16]; snprintf(cur, sizeof cur, "%.2f", S.rollOff);
+        ImGui::SetNextItemWidth(std::min(100 * gUi, ImGui::GetContentRegionAvail().x));
+        if (ImGui::BeginCombo("##dvbsroll", S.rollOff > 0 ? cur : tr("Auto"))) {
+            for (double r : kRoll) {
+                char b[16]; snprintf(b, sizeof b, "%.2f", r);
+                if (ImGui::Selectable(r > 0 ? b : tr("Auto"), S.rollOff == r)) { S.rollOff = r; ch = true; }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The steepness of the signal's edges. Auto takes it from the spectrum and from the signal itself."));
+    }
     if (ImGui::Checkbox(tr("Play a single service by itself##dvbsautosvc"), &S.autoSvc)) { if (S.autoSvc) S.as = dect2::AutoServiceState(); ch = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("When the signal carries one service, start its decoder as soon as the transport stream locks, and again after you move to another signal (QO-100 carriers).\nA signal with several services stays manual. Stopping the service by hand keeps it stopped until the signal changes."));
     {   // polarisation: the radio cannot switch the LNB (13 V vertical, 18 V horizontal), so this only warns when the two do not match

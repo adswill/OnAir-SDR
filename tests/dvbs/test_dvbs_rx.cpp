@@ -116,6 +116,25 @@ int main() {
         printf("%s: %llu packets, detected Gold %d, first after %.2f s\n", what, (unsigned long long)r.good, r.tel.plScramblingCode, r.firstPacketSecs);
     }
 
+    // ---- without pilots the code cannot be found: it has to be set by hand
+    for (int hand : {1, 0}) {
+        RunConfig rc = makeRun(2, kQpsk, 5, 2e6, 4e6, 12.0, 3.0);
+        rc.sig.tx.pilots = false;
+        rc.sig.tx.plScramble = 8192;
+        if (hand) rc.plCode = 8192;
+        const RunResult r = runCase(rc);
+        if (hand) expectClean(r, "DVB-S2 no pilots, Gold 8192 set by hand", dvbsNetBitrate(rc.sig.tx) / 1504.0 * 1.6, 1.2);
+        else CHECK(r.good == 0, "no pilots, Gold 8192, automatic: %llu packets", (unsigned long long)r.good);
+        printf("no pilots, Gold 8192, %s: %llu packets\n", hand ? "by hand" : "automatic", (unsigned long long)r.good);
+    }
+    CHECK(s2GoldFromRoot(1) == 0 && s2GoldFromRoot(0) == -1 && s2GoldFromRoot(1 << 18) == -1, "root codes: 1 gives %d", s2GoldFromRoot(1));
+    {   // every root has its own Gold code
+        std::vector<char> seen((1 << 18) - 1, 0);
+        int twice = 0;
+        for (int root = 1; root < (1 << 18); root++) { const int g = s2GoldFromRoot(root); if (g < 0 || g >= (int)seen.size() || seen[(size_t)g]++) twice++; }
+        CHECK(twice == 0, "%d root codes without a Gold code of their own", twice);
+    }
+
     printf(fails ? "dvbs rx: FAILED (%d)\n" : "dvbs rx: ok\n", fails);
     return fails ? 1 : 0;
 }

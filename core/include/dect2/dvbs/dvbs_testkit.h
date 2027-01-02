@@ -32,6 +32,7 @@ struct RunConfig {
     double manualRs = 0;             // Hz, 0 = automatic
     int standardHint = 0;
     double rollOffHint = 0;
+    int plCode = -1;                 // the PL scrambling code set by hand, -1 automatic
     double dropoutAt = -1, dropoutSecs = 0;     // the input is zero for this long (a gap in the samples, not a loss of signal time)
     double resetAt = -1;             // reset() at this time
     double scale = 1.0;              // level applied to the signal before quantisation (the receiver has its own AGC)
@@ -61,6 +62,7 @@ inline RunResult runCase(const RunConfig& rc) {
     if (rc.manualRs > 0) rx.setSymbolRate(rc.manualRs);
     if (rc.standardHint) rx.setStandardHint(rc.standardHint);
     if (rc.rollOffHint > 0) rx.setRollOff(rc.rollOffHint);
+    if (rc.plCode >= 0) rx.setPlScrambling(rc.plCode);
     double inputSecs = 0;
     bool have = false;
     uint64_t expect = 0;
