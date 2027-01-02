@@ -53,7 +53,7 @@ jobs:
       kind: ${{ steps.m.outputs.kind }}
     steps:
       - uses: actions/checkout@v7
-        with: { sparse-checkout: "tools/perf\ncore/src/engine\ntests/qa" }
+        with: { sparse-checkout: "tools/perf\ncore/src\ntests/qa" }
       - id: m
         env: { OSSEL: "${{ inputs.os }}", N: "${{ inputs.shards }}", MODES: "${{ inputs.modes }}", COMPARE: "${{ inputs.compare }}", SECSIN: "${{ inputs.seconds }}", PERF: "${{ inputs.perf }}", KIND: "${{ inputs.kind }}", EV: "${{ github.event_name }}" }
         run: |
@@ -65,7 +65,7 @@ jobs:
           [ -n "$MODES" ] && N=1
           for id in $(echo "$MODES,$PERF" | tr ',' ' '); do   # a name no mode has would only show after the whole build
             id=${id%%:*}; case "$id" in "#"*) continue;; esac
-            grep -rqF "\"$id\"" core/src/engine tests/qa/test_qa_sweep.cpp || { echo "::error::no mode '$id'"; exit 1; }
+            grep -rqF "\"$id\"" core/src tests/qa/test_qa_sweep.cpp || { echo "::error::no mode '$id'"; exit 1; }
           done
           OSL='"linux","macos"'; [ "$OSSEL" = linux ] && OSL='"linux"'; [ "$OSSEL" = macos ] && OSL='"macos"'
           S=$(seq -s, 1 "$N")
