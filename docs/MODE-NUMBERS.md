@@ -181,6 +181,8 @@ Several branches picked numbers on their own; the later ones were moved (integ-3
 | GOES SD | 913 | 915 | 914 | 913 | feat52-satweak | 5.2; GOES imager sensor data of EWS-G2 on 1676 MHz (BPSK 2.621 Msym/s), an sd3 profile; simulated signals only |
 | HDZero (digital FPV video) | 914 | 916 | 915 | 914 | feat59-hdzero-mode | 5.9; digital FPV drone video, 5.8 GHz; checked with our own test signal only |
 | Unknown signal reader | 915 | 917 | 916 | 915 | feat59-new-reader9 | 5.9; says what a signal is keyed like and shows its bits, text and frames; checked with our own test signals only |
+| ATCS (US train control) | 916 | 918 | 917 | 916 | feat60-rail-mode | 6.0; code-line data of the US railroads, 900 MHz, receive only; checked with our own test signal only |
+| PTC (positive train control) | 917 | 919 | 918 | 917 | feat60-rail-mode | 6.0; 220 MHz data radio of the US railroads, receive only; checked with our own test signal only |
 | Plugins | 999 | 1001 | - | - | | |
 | Mode Builder | 19999 | - | - | - | mode-builder-030 | |
 | custom modes (Mode Builder) | 20000+ | family + 2 | - | - | mode-builder-030 | kCustomFamilyBase, saved by number in modes/registered.txt |

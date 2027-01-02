@@ -162,6 +162,7 @@
 #include "dect2/dtr/dtr_rx.h"
 #include "dect2/hdzero/hdzero_live.h"
 #include "dect2/sigreader/sigreader_live.h"
+#include "dect2/rail/rail_rx.h"
 #include "dect2/dvbnip/dvbnip_rx.h"
 #include "dect2/lrfhss/lrfhss_rx.h"
 #include "dect2/auracast/auracast_rx.h"
@@ -361,7 +362,7 @@ public:
     // 8 = DVB-S/S2, 9 = DTMB, 10 = analog TV, 11 = DMR, 12 = DRM, 13 = ADS-B, 14 = GNSS,
     // 15 = radiosonde, 16 = AIS, 17 = marine, 18 = ACARS, 19 = Inmarsat-C, 20 = Inmarsat Aero, 21 = Iridium, 22 = mesh,
     // 23 = HD Radio, 24 = CDR, 25 = pagers, 26 = APRS / packet, 27 = HF digital, 28 = airband, 29 = VDL Mode 2, 30 = ISM sensors, 32 = VOR / ILS, 33 = M17, 34 = cell towers, 35 = D-STAR, 36 = CW, 37 = HFDL, 38 = PSK31, 39 = JS8Call, 42 = DVB-C, 46 = Orbcomm, 40 = NXDN, 41 = GSM-R, 45 = Mode S uplink, 47 = dPMR, 51 = HF ALE, 48 = TETRA, 49 = MAC, 50 = radio astronomy, 51 = HF ALE, 52 = P25, 53 = Bluetooth LE, 54 = ionospheric sounders
-    static constexpr int kPollSeqSlots = 916;   // pollMode() seqs[] indices; LBJ uses slot 76
+    static constexpr int kPollSeqSlots = 918;   // pollMode() seqs[] indices; LBJ uses slot 76
     void setStandard(int m) { stdMode_ = m; stdReq_ = true; refreshIdle(); }
     int standardMode() const { return stdMode_.load(); }
     // The radio decodes the channel itself and sends no samples: no spectrum, no waterfall (DVB-T on an RTL-SDR)
@@ -682,6 +683,8 @@ public:
     ThurayaReceiver& thuraya() { return rxThuraya_; }   // Thuraya GMR-1 (family 911): carriers at once, clear (telemetry through latestRx)
     DtrReceiver& dtr() { return rxDtr_; }   // Motorola DTR hop follower (family 912): clear (telemetry through latestRx)
     HdzeroLive& hdzero() { return rxHd_; }   // HDZero digital FPV video (family 914): the pictures (telemetry through latestRx)
+    RailReceiver& atcs() { return rxAtcs_; }   // ATCS (family 916): clear (telemetry through latestRx)
+    RailReceiver& ptc() { return rxPtc_; }     // PTC (family 917)
     SigReaderLive& sigReader() { return rxSr_; }   // Unknown signal reader (family 915): clear the results (telemetry through latestRx)
     P3iReceiver& p3i() { return rxP3i_; }   // PilotAware P3i (family 909): receiver position, expiry, clear (telemetry through latestRx)
     WhartReceiver& whart() { return rxWhart_; }   // WirelessHART (family 907): clear the tables, channel mask (telemetry through latestRx)
@@ -1237,6 +1240,8 @@ private:
     DtrReceiver rxDtr_;   // Motorola DTR hop follower (family 912)
     HdzeroLive rxHd_;   // HDZero (family 914)
     SigReaderLive rxSr_;   // Unknown signal reader (family 915)
+    RailReceiver rxAtcs_{rail::System::Atcs};   // ATCS (family 916)
+    RailReceiver rxPtc_{rail::System::Ptc};     // PTC (family 917)
     DvbNipReceiver rxDvbNip_;   // DVB-NIP (family 904)
     WhartReceiver rxWhart_;   // WirelessHART (family 907)
     MuseReceiver rxMuse_;   // MUSE (family 908)
@@ -1366,6 +1371,8 @@ private:
     void setVoiceChannel(int a, double hz);
     void placeReceiver(int a, double sigOffHz, double centreHz, double dialHz, double chanHz, bool setOffset = true);
     void placeReceiverAsPrimary(int a, bool setOffset = true);   // back to what start() gave it
+    double decodeCentreHz(const TuneSettings& t, DeviceInfo::Kind k) const;   // the real frequency at 0 Hz of the samples the first mode gets
+    void followDecodeCentre();
     void followRetune(const TuneSettings& tune, bool moved);
     std::atomic<int> placedAct_{-1};
     std::atomic<double> placedOff_{0};   // and the signal offset it was given: it follows the rate asked for, which a live mode change may change (#1036)

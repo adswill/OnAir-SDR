@@ -95,6 +95,8 @@ std::vector<Engine::ResultSlot> Engine::resultSlots() {
         DECT2_RESULT_SLOT("thuraya", 912, rxThuraya_),
         DECT2_RESULT_SLOT("dtr", 913, rxDtr_),
         DECT2_RESULT_SLOT("sigreader", 916, rxSr_),
+        DECT2_RESULT_SLOT("atcs", 917, rxAtcs_),
+        DECT2_RESULT_SLOT("ptc", 918, rxPtc_),
         DECT2_RESULT_SLOT("espnow", 899, rxEspnow_),
         DECT2_RESULT_SLOT("nr", 58, rxNr_),
         DECT2_RESULT_SLOT("time", 59, rxTime_),

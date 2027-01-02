@@ -5,6 +5,7 @@
 #include "dect2/rail/rail_front.h"
 #include "dect2/common/diag.h"
 #include "dect2/dsp/decim_fir.h"
+#include "dect2/results/results_io.h"
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -52,6 +53,24 @@ std::vector<double> railChannels(System system) {
     return out;
 }
 
+ModeTuning railTuning(System system) {
+    const bool atcs = system == System::Atcs;
+    ModeTuning t;
+    t.stdMode = atcs ? 918 : 919;
+    t.id = atcs ? "atcs" : "ptc";
+    t.name = atcs ? "ATCS (US train control)" : "PTC (positive train control)";
+    t.minMhz = atcs ? 896 : 217.6; t.maxMhz = atcs ? 937 : 222;
+    t.defMhz = railCentresMhz(system).front();
+    t.sampleRate = 2400000;
+    t.basebandHz = 0;
+    t.bandwidthMhz = atcs ? 0.0125 : 0.025;
+    t.minSampleRate = atcs ? 48000 : 96000;
+    t.tuneOffsetHz = atcs ? 25000 : 50000;   // ATCS: between its channels, PTC: two channels further, so the spike is never in the tuned one
+    return t;
+}
+
+std::vector<double> railCentresMhz(System system) { return system == System::Atcs ? std::vector<double>{936.4375, 897.4375} : std::vector<double>{220.9}; }
+
 std::string railSummary(const RailTelemetry& t) {
     const std::string name = t.system == System::Atcs ? "ATCS" : "PTC";
     if (t.state == 0) return name + ": waiting for samples";
@@ -71,7 +90,7 @@ struct RailReceiver::Impl : ChannelSink {
     std::vector<double> plan, lastBurst;    // plan: as set by hand
     std::vector<cf32> clean;
     std::function<void(const std::string&)> log;
-    double rate = 0, offset = 0, centre = 0, lastPublish = 0, lastPacket = -1e9;
+    double rate = 0, builtRate = 1, offset = 0, centre = 0, lastPublish = 0, lastPacket = -1e9, start = 0;   // start: the time at which the channels were set up; times go on over a retune
     uint64_t samplesIn = 0, ids = 0;
     bool ready = false, added = false;
 
@@ -84,8 +103,10 @@ struct RailReceiver::Impl : ChannelSink {
         if (std::fabs(offset) + half <= rate / 2 && std::none_of(list.begin(), list.end(), [&](double hz) { return std::fabs(hz - tuned) < half; })) list.push_back(tuned);
         return list;
     }
-    // new channels when something they depend on has changed
+    double now() const { return start + (rate > 0 ? (double)samplesIn / rate : 0); }
+    // new channels when something they depend on has changed; the lists stay
     void build() {
+        start += (double)samplesIn / builtRate;
         const bool isAtcs = tel.system == System::Atcs;
         FrontPlan f;
         f.minRate = isAtcs ? 36000 : 64000;
@@ -109,9 +130,11 @@ struct RailReceiver::Impl : ChannelSink {
         }
         lastBurst.assign(tel.channels.size(), -1);
         samplesIn = 0;
-        lastPublish = 0; lastPacket = -1e9;
+        builtRate = rate > 0 ? rate : 1;
+        lastPublish = start; lastPacket = -1e9;
         tel.inputRate = rate; tel.centerHz = centre;
         tel.state = ready ? 1 : 0;
+        tel.dataValid = false;
         tel.seq++;
     }
     void rebuild() {
@@ -135,13 +158,15 @@ struct RailReceiver::Impl : ChannelSink {
     template <class P> void stamp(P& p, size_t i) {
         ChannelState& c = tel.channels[i];
         p.id = ++ids;
+        p.timeSec += start;
         p.wallTime = (int64_t)std::time(nullptr);
         p.freqHz = c.freqHz; p.channel = c.number;
         p.snrDb = (float)ChannelBank::snrDb(bank.channels()[i]);
         added = true;
     }
     void heard(size_t i, double cfo, double sec) {
-        tel.channels[i].cfoHz = cfo;
+        tel.channels[i].cfoHz = tel.cfoHz = cfo;
+        tel.snrDb = (float)ChannelBank::snrDb(bank.channels()[i]);
         tel.channels[i].lastSec = lastPacket = sec;
     }
     void collect(size_t i) {
@@ -189,17 +214,18 @@ struct RailReceiver::Impl : ChannelSink {
         atcsFound.clear(); ptcFound.clear();
     }
     void publish() {
-        tel.timeSec = (double)samplesIn / rate;
-        tel.good = tel.bad = tel.syncs = 0;
+        tel.timeSec = now();
+        tel.blocksOk = tel.blocksBad = tel.syncs = 0;
         for (size_t i = 0; i < tel.channels.size(); i++) {
             ChannelState& c = tel.channels[i];
             c.levelDb = (float)bank.levelDb(bank.channels()[i]);
             c.snrDb = (float)ChannelBank::snrDb(bank.channels()[i]);
             const auto counts = [&](const auto& d) { c.good = d.good; c.bad = d.bad; tel.syncs += d.syncs; };
             if (!atcs.empty()) { counts(atcs[i]); c.idle = atcs[i].idle; } else counts(ptc[i]);
-            tel.good += c.good; tel.bad += c.bad;
+            tel.blocksOk += c.good; tel.blocksBad += c.bad;
         }
-        tel.state = tel.timeSec - lastPacket < 30 ? 2 : 1;
+        tel.dataValid = tel.timeSec - lastPacket < 30;
+        tel.state = tel.dataValid ? 2 : 1;
         tel.seq++;
         lastPublish = tel.timeSec;
     }
@@ -240,7 +266,6 @@ bool RailReceiver::ready() const {
 }
 void RailReceiver::reset() {
     std::lock_guard<std::mutex> lk(p_->mu);
-    p_->clear();
     p_->build();
 }
 void RailReceiver::clearResults() {
@@ -261,8 +286,23 @@ void RailReceiver::feed(const cf32* iq, size_t n) {
         m.bank.feed(m.clean.data(), k, m);
         m.samplesIn += k;
     }
-    if (m.added || (double)m.samplesIn / m.rate - m.lastPublish >= 0.25) m.publish();
+    if (m.added || m.now() - m.lastPublish >= 0.25) m.publish();
     if (m.added && m.log) m.log(railSummary(m.tel));
+}
+std::string RailReceiver::saveResults() const {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    const RailTelemetry& t = p_->tel;
+    return t.atcs.empty() && t.ptc.empty() ? std::string() : results::pack(t.atcs, t.atcsWaysides, t.ptc, t.ptcWaysides, t.ptcRadios);
+}
+bool RailReceiver::loadResults(const std::string& blob) {
+    std::lock_guard<std::mutex> lk(p_->mu);
+    Impl& m = *p_;
+    if (!results::unpack(blob, m.tel.atcs, m.tel.atcsWaysides, m.tel.ptc, m.tel.ptcWaysides, m.tel.ptcRadios)) return false;
+    // numbers and times go on after the loaded ones
+    const auto after = [&](const auto& list) { if (!list.empty()) { m.ids = std::max(m.ids, list.front().id); m.start = std::max(m.start, list.front().timeSec); } };
+    after(m.tel.atcs); after(m.tel.ptc);
+    m.tel.seq++;
+    return true;
 }
 bool RailReceiver::telemetry(RailTelemetry& out, uint64_t lastSeq) {
     std::lock_guard<std::mutex> lk(p_->mu);

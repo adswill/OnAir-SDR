@@ -43,8 +43,12 @@ struct PtcRadio { int64_t id = 0; double freqHz = 0, lastSec = 0; int64_t lastWa
 } // namespace rail
 
 struct RailTelemetry {
-    uint64_t seq = 0, good = 0, bad = 0, syncs = 0;
+    uint64_t seq = 0;
     int state = 0;                      // 0: no samples can be used, 1: listening, 2: packets in the last 30 s
+    double cfoHz = 0;                   // of the last good packet, with its SNR
+    float snrDb = 0;
+    bool dataValid = false;             // packets in the last 30 s
+    uint64_t blocksOk = 0, blocksBad = 0, syncs = 0;   // packets with a good / a bad check
     double inputRate = 0, centerHz = 0, timeSec = 0;
     rail::System system = rail::System::Atcs;
     std::vector<rail::ChannelState> channels;

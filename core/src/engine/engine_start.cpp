@@ -426,6 +426,8 @@ void Engine::placeNarrowReceivers(const DeviceInfo& dev, const TuneSettings& tun
         if (wants(rxDtr_)) rxDtr_.setSignalOffset(o);
         if (wants(rxDtr_)) rxDtr_.setDialFreqHz(tune.centerHz);
         if (wants(rxSr_)) { rxSr_.setSignalOffset(o); rxSr_.setWidthHz(tune.signalBwMhz() * 1e6); rxSr_.setTunedHz(tune.centerHz); }   // Unknown signal reader: the tuned channel
+        if (wants(rxAtcs_)) { rxAtcs_.setSignalOffset(o); rxAtcs_.setCenterHz(decodeCentreHz(tune, dev.kind)); }   // the channel plan lies at its real frequencies
+        if (wants(rxPtc_)) { rxPtc_.setSignalOffset(o); rxPtc_.setCenterHz(decodeCentreHz(tune, dev.kind)); }
         if (wants(rxLrfhss_)) rxLrfhss_.setSignalOffset(o);
         if (wants(rxAuracast_)) rxAuracast_.setSignalOffset(o);
         if (wants(rxXf_)) rxXf_.setSignalOffset(o);
@@ -883,6 +885,7 @@ void Engine::configureDataReceivers(const DeviceInfo& dev, const TuneSettings& t
     if (wants(rxDtr_)) rxDtr_.configure(rate_);
     if (wants(rxHd_)) rxHd_.configure(rate_);
     if (wants(rxSr_)) rxSr_.configure(rate_);
+    for (RailReceiver* r : {&rxAtcs_, &rxPtc_}) if (wants(*r)) { r->configure(rate_); r->setLogCallback([this](const std::string& s) { rxLog(s); }); }
     if (wants(rxDtr_)) rxDtr_.setLogCallback([this](const std::string& s) { rxLog(s); });
     if (wants(rxHd_)) rxHd_.setLogCallback([this](const std::string& s) { rxLog(s); });
     if (wants(rxDvbNip_)) rxDvbNip_.configure(rate_);

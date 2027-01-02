@@ -484,6 +484,8 @@ void Engine::visitReceivers(int a, F&& f) {
     case 913: f(rxDtr_); break;
     case 915: f(rxHd_); break;
     case 916: f(rxSr_); break;
+    case 917: f(rxAtcs_); break;
+    case 918: f(rxPtc_); break;
     case 905: f(rxDvbNip_); break;
     case 904: f(rxLrfhss_); break;
     case 903: f(rxAuracast_); break;
@@ -820,6 +822,8 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
     if (a == 913) { rxDtr_.feed(x, n); return; }   // Motorola DTR
     if (a == 915) { rxHd_.feed(x, n); return; }   // HDZero
     if (a == 916) { rxSr_.feed(x, n); return; }   // Unknown signal reader
+    if (a == 917) { rxAtcs_.feed(x, n); return; }   // ATCS
+    if (a == 918) { rxPtc_.feed(x, n); return; }   // PTC
     if (a == 905) { rxDvbNip_.feed(x, n); return; }   // DVB-NIP
     if (a == 904) { rxLrfhss_.feed(x, n); return; }   // LR-FHSS
     if (a == 903) { rxAuracast_.feed(x, n); return; }   // Auracast

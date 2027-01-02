@@ -450,6 +450,8 @@ int Engine::pollMode(int a, RxTelemetry& t, uint64_t* seqs, bool second) {
     case 913: return pollStd(rxDtr_, 913, t, seqs[912], &RxTelemetry::dtr);   // Motorola DTR (slot 912)
     case 915: return pollStd(rxHd_, 915, t, seqs[914], &RxTelemetry::hdzero);   // HDZero (slot 914)
     case 916: return pollStd(rxSr_, 916, t, seqs[915], &RxTelemetry::sigreader);   // Unknown signal reader (slot 915)
+    case 917: return pollStd(rxAtcs_, 917, t, seqs[916], &RxTelemetry::rail);   // ATCS (slot 916)
+    case 918: return pollStd(rxPtc_, 918, t, seqs[917], &RxTelemetry::rail);   // PTC (slot 917)
     case 908: return pollStd(rxWhart_, 908, t, seqs[907], &RxTelemetry::whart);   // WirelessHART (slot 907)
     case 909: return pollStd(rxMuse_, 909, t, seqs[908], &RxTelemetry::muse);   // MUSE (slot 908)
     case 903: return pollStd(rxAuracast_, 903, t, seqs[902], &RxTelemetry::auracast);   // Auracast (slot 902)

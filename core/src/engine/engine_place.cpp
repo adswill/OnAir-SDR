@@ -98,6 +98,17 @@ void Engine::setDecodeShiftHz(double hz) {
         const double base = (k == DeviceInfo::File && fileCentreHz_.load() > 0) ? fileCentreHz_.load() : t.centerHz;
         rxSar_.setCenterHz(base + hz);
     }
+    followDecodeCentre();
+}
+
+double Engine::decodeCentreHz(const TuneSettings& t, DeviceInfo::Kind k) const {
+    return (k == DeviceInfo::File ? fileCentreHz_.load() : radioTune(t).centerHz) + decodeShiftHz_.load();
+}
+
+// ATCS and PTC take their channels at the real frequencies: they hear of a decode shift and of a new centre of a recording too
+void Engine::followDecodeCentre() {
+    const int a = activeStd_.load();
+    if (a == 917 || a == 918) placeReceiverAsPrimary(a, false);
 }
 
 // A recording: the tune frequency is the VFO; its offset from the recording's centre is the decode shift, kept inside the usable span
@@ -159,6 +170,7 @@ void Engine::setFileCentreHz(double hz) {
     t.centerHz = hz + decodeShiftHz_.load();
     { std::lock_guard<std::mutex> lk(tuneMu_); lastTune_ = t; }
     rxSar_.setCenterHz(t.centerHz);
+    followDecodeCentre();
 }
 
 double Engine::captureCentreHz() const {
@@ -324,6 +336,8 @@ void Engine::configureReceiver(int a, double r) {
     case 913: rxDtr_.configure(r); break;
     case 915: rxHd_.configure(r); break;
     case 916: rxSr_.configure(r); break;
+    case 917: rxAtcs_.configure(r); break;
+    case 918: rxPtc_.configure(r); break;
     case 905: rxDvbNip_.configure(r); break;
     case 904: rxLrfhss_.configure(r); break;
     case 903: { double c; { std::lock_guard<std::mutex> lk(tuneMu_); c = lastTune_.centerHz; } rxAuracast_.configure(r, c); break; }   // Auracast: the capture's RF centre
@@ -600,6 +614,8 @@ void Engine::placeReceiver(int a, double o, double centreHz, double dialHz, doub
         rxSr_.setSignalOffset(o); rxSr_.setWidthHz(stdMode_.load() == 917 ? w : sigReaderTuning().bandwidthMhz * 1e6); rxSr_.setTunedHz(dialHz > 0 ? dialHz : centreHz);   // as a second mode the width is the mode's own
         break;
     }
+    case 917: off(rxAtcs_); rxAtcs_.setCenterHz(centreHz > 0 ? centreHz : chanHz); break;   // a second mode in a recording: its channel is on the centre
+    case 918: off(rxPtc_); rxPtc_.setCenterHz(centreHz > 0 ? centreHz : chanHz); break;
     case 904: off(rxLrfhss_); break;
     case 903: off(rxAuracast_); break;
     case 907: off(rxXf_); rxXf_.setCenterHz(centreHz); break;
@@ -679,7 +695,8 @@ void Engine::placeReceiverAsPrimary(int a, bool setOffset) {
     const double sarChanHz = k == DeviceInfo::Synthetic ? 0.0 : (file && fileCentreHz_.load() > 0 ? fileCentreHz_.load() : t.centerHz) + decodeShiftHz_.load();
     const double o = mt && !noOff ? -tuneOffsetAt(*mt, t.sampleRate, t.signalBwMhz() * 1e6) : 0.0;
     setOffset = setOffset || a != placedAct_.load() || o != placedOff_.load();   // the radio sits where this tuning puts it: the receiver has to look there
-    placeReceiver(a, o, file ? 0.0 : radioTune(t).centerHz, file ? 0.0 : t.centerHz, a == 93 ? sarChanHz : t.centerHz, setOffset);
+    const double centre = a == 917 || a == 918 ? decodeCentreHz(t, k) : file ? 0.0 : radioTune(t).centerHz;
+    placeReceiver(a, o, centre, file ? 0.0 : t.centerHz, a == 93 ? sarChanHz : t.centerHz, setOffset);
     placedAct_ = a;
     placedOff_ = o;
 }
