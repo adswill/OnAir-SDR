@@ -17303,7 +17303,17 @@ Marine DSC	海事 DSC
 DSC calls, YADD format (UDP)	DSC 呼叫，YADD 格式（UDP）
 One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.	每个呼叫一行文本，供读取 YADD 格式的程序使用。校验失败的呼叫不会发送。行首的名称是上面的台站 ID。
 FUNcube Dongle Pro+ or Pro: a small USB receiver whose I/Q comes in as a sound card, 192 or 96 kHz wide. Receive only; not yet tried on a real device.	FUNcube Dongle Pro+ 或 Pro：小型 USB 接收机，I/Q 以声卡方式输入，带宽 192 或 96 kHz。仅接收；尚未在真实设备上试过。
-IF gain; the LNA and the mixer gain are in the radio settings	中频增益；LNA 和混频器增益在电台设置中
-The low-noise amplifier at the antenna input	天线输入端的低噪声放大器
-The mixer's extra gain	混频器的附加增益
-On: 12 dB, off: 4 dB	开：12 dB，关：4 dB
+Get shortwave schedules	获取短波节目表
+Downloads the ticked schedules from their publishers. Nothing is downloaded before you click.	从各发布者处下载所勾选的节目表。点击之前不会下载任何内容。
+Downloading	正在下载
+Reading the saved schedules...	正在读取已保存的节目表...
+the download failed	下载失败
+the publisher has no file for this season yet	发布者尚未提供本播音季的文件
+the downloaded file has no schedule in it	下载的文件中没有节目表
+downloaded, but it could not be saved	已下载，但无法保存
+list dated	列表日期
+A new broadcast season has started: get the schedules again.	新的播音季已开始：请重新获取节目表。
+No broadcast in the schedules on this frequency now.	节目表中此频率当前没有广播。
+Target area	目标地区
+your file	您的文件
+No station list ships with the program. Get the published schedules with the button above, or give your own schedule file (EiBi, HFCC or AOKI). The language comes from your installed speech model.	本程序不附带电台列表。请用上方按钮获取已发布的节目表，或提供您自己的节目表文件（EiBi、HFCC 或 AOKI）。语言由您安装的语音模型识别。

@@ -4775,7 +4775,17 @@ Marine DSC
 DSC calls, YADD format (UDP)
 One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.
 FUNcube Dongle Pro+ or Pro: a small USB receiver whose I/Q comes in as a sound card, 192 or 96 kHz wide. Receive only; not yet tried on a real device.
-IF gain; the LNA and the mixer gain are in the radio settings
-The low-noise amplifier at the antenna input
-The mixer's extra gain
-On: 12 dB, off: 4 dB
+Get shortwave schedules
+Downloads the ticked schedules from their publishers. Nothing is downloaded before you click.
+Downloading
+Reading the saved schedules...
+the download failed
+the publisher has no file for this season yet
+the downloaded file has no schedule in it
+downloaded, but it could not be saved
+list dated
+A new broadcast season has started: get the schedules again.
+No broadcast in the schedules on this frequency now.
+Target area
+your file
+No station list ships with the program. Get the published schedules with the button above, or give your own schedule file (EiBi, HFCC or AOKI). The language comes from your installed speech model.
