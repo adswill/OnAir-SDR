@@ -1289,15 +1289,16 @@ DECT2_SIMD_BODY void addCarrierBody(const float* code, size_t n, float cr, float
         }
     for (size_t j = 0; j < n; j++) { out[2 * j] += code[j] * zr[j]; out[2 * j + 1] += code[j] * zi[j]; }
 }
-DECT2_SIMD_BODY void codeSamplesBody(const float* el, double r0, double dp, double perSample, float amp, int n, float* code) {
+// Single precision: a block runs over at most 256 samples from r0 < 1, so a position is off by some 2e-5 of a sample, and eight fit a register
+DECT2_SIMD_BODY void codeSamplesBody(const float* el, float r0, float dp, float perSample, float amp, int n, float* code) {
     for (int j = 0; j < n; j++) {
-        const double r = r0 + (double)j * dp;
+        const float r = r0 + (float)j * dp;
         const int i = (int)r;
-        const double f = (r - (double)i) * perSample;
-        code[j] = amp * (el[i] + (el[i + 1] - el[i]) * (float)(f < 1.0 ? f : 1.0));
+        const float f = (r - (float)i) * perSample;
+        code[j] = amp * (el[i] + (el[i + 1] - el[i]) * (f < 1.f ? f : 1.f));
     }
 }
-DECT2_AVX2_DISPATCH(void, codeSamples, (const float* el, double r0, double dp, double perSample, float amp, int n, float* code), (el, r0, dp, perSample, amp, n, code))
+DECT2_AVX2_DISPATCH(void, codeSamples, (const float* el, float r0, float dp, float perSample, float amp, int n, float* code), (el, r0, dp, perSample, amp, n, code))
 DECT2_AVX2_DISPATCH(void, addCarrier, (const float* code, size_t n, float cr, float ci, const float* lr, const float* li, float r8, float i8, float* out),
                     (code, n, cr, ci, lr, li, r8, i8, out))
 } // namespace
@@ -1349,7 +1350,7 @@ void GnssSim::generate(cf32* out, size_t count) {
                 const size_t ne = (size_t)std::max(0.0, r0 + (double)(len - 1) * dpf) + 3;   // 3: the one before, the first, and one for the rounding
                 if (el.size() < ne) el.resize(ne);
                 for (size_t q = 0; q < ne; q++) el[q] = p.element(c, idx - 1 + (int64_t)q);
-                codeSamples(el.data(), r0, dpf, perSample, c.amp, (int)len, code);
+                codeSamples(el.data(), (float)r0, (float)dpf, (float)perSample, c.amp, (int)len, code);
                 const double cy = c.cyc + (double)k0 * c.dcyc, ph0 = 2 * kPiS * (cy - std::floor(cy));
                 const float cr = (float)std::cos(ph0), ci = (float)std::sin(ph0);
                 addCarrier(code, len, cr, ci, lr, li, r8, i8, reinterpret_cast<float*>(o + k0));
