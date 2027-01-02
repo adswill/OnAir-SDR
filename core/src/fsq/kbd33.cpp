@@ -296,7 +296,8 @@ struct Rx::Impl {
         return true;
     }
 
-    // The offset of the tone grid: where the spectral peaks of single frames fall modulo the spacing
+    // The offset of the tone grid: where the spectral peaks of single frames fall modulo the spacing. The band found above knows the last second or
+    // two only, and a short text uses some of the 33 tones only: when the peaks of the whole history fit into one band, its middle goes over theirs.
     bool findLattice(double fcStart, double& base) {
         const double bh = Rx::kFs / kLatN, sp = spec.spacingHz;
         const double flo = std::max(Rx::kLoHz, fcStart - 17 * sp), fhi = std::min(Rx::kHiHz, fcStart + 50 * sp);
@@ -305,6 +306,8 @@ struct Rx::Impl {
         const int64_t histN = std::min<int64_t>(n, (int64_t)10 * 8000);
         cd s(0, 0);
         int cntF = 0;
+        std::vector<std::pair<double, float>> tones;   // frequency and power of each peak
+        float most = 0;
         std::vector<cf32> b(kLatN);
         std::vector<float> p((size_t)(b1 - b0 + 1)), srt;
         const int64_t mask = ((int64_t)1 << kRawBits) - 1;
@@ -326,9 +329,13 @@ struct Rx::Impl {
             const double f = (b0 + im + std::max(-0.5, std::min(0.5, d))) * bh;
             s += std::polar(1.0, 2 * kPi * (f - fcStart) / sp);
             cntF++;
+            tones.emplace_back(f, p[(size_t)im]); most = std::max(most, p[(size_t)im]);
         }
         if (cntF < 10 || std::abs(s) / cntF < 0.45) return false;
         base = fcStart + std::arg(s) / (2 * kPi) * sp;
+        double lowest = 1e30, highest = -1e30;
+        for (const auto& [f, pw] : tones) if (pw >= 0.05f * most) { lowest = std::min(lowest, f); highest = std::max(highest, f); }   // not the noise in a pause
+        if (highest - lowest < kTones * sp) base += sp * std::round(((lowest + highest - (kTones - 1) * sp) / 2 - base) / sp);
         return true;
     }
 
@@ -386,18 +393,27 @@ struct Rx::Impl {
         const int64_t region = gbEnd - (int64_t)std::ceil((M + 1) * nb);
         double E[Rx::kPos];
         for (int phi = 0; phi < (int)std::ceil(nb); phi++) {
-            double pfSum = 0;
-            int rep = 0, prev = -1;
+            double share[24], sums[24], most = 0;
+            int tone[24];
             for (int j = 0; j < M; j++) {
                 const int64_t a = region + phi + (int64_t)std::llround(j * nb), b = region + phi + (int64_t)std::llround((j + 1) * nb);
                 energies(a, b, E);
                 int w = 0; double sum = 0;
                 for (int k = 0; k < Rx::kPos; k++) { sum += E[k]; if (E[k] > E[w]) w = k; }
-                pfSum += sum > 0 ? E[w] / sum : 0;
-                if (w == prev) rep++;
-                prev = w;
+                share[j] = sum > 0 ? E[w] / sum : 0; sums[j] = sum; tone[j] = w;
+                most = std::max(most, sum);
             }
-            const double pf = pfSum / M, rr = (double)rep / std::max(1, M - 1);
+            // the silence between two messages says nothing about the speed: a strong signal is judged by its symbols
+            double pfSum = 0;
+            int rep = 0, prev = -1, heard = 0;
+            for (int j = 0; j < M; j++) {
+                if (sums[j] < 0.1 * most) { prev = -1; continue; }
+                pfSum += share[j]; heard++;
+                if (tone[j] == prev) rep++;
+                prev = tone[j];
+            }
+            if (heard < 6) continue;
+            const double pf = pfSum / heard, rr = (double)rep / std::max(1, heard - 1);
             const double sc = pf * (1 - rr) * (1 - rr);
             if (sc > f.score) { f.score = sc; f.pf = pf; f.rep = rr; f.speed = si; f.start = region + phi; }
         }

@@ -87,6 +87,14 @@ int main() {
         char nm[40]; snprintf(nm, sizeof nm, "noisy %s baud", kbd33::speedName(false, sp));
         expect(nm, run({sig(sp, 1500, 4)}, secsFor(sp) + 12), sp);
     }
+    // A strong short line with long pauses, as a clean transmitter sends it: a few of the 33 tones, and half of the time silence
+    for (int sp : {1, 3, 4})
+        for (double noise : {0.0, 0.02}) {
+            Kbd33GenSignal s;
+            s.ifkp = false; s.speed = sp; s.amplitude = 0.3; s.text = "my own line 73\n"; s.startSec = 0.7;
+            const auto t = run({s}, 25, 0, -1, noise);
+            CHECK(t.text.find("my own line 73") != std::string::npos, "short strong line, speed %d, noise %.2f: '%s'", sp, noise, t.text.c_str());
+        }
     // the calling message from the user's view
     {
         const int csp = L ? 2 : 4;
