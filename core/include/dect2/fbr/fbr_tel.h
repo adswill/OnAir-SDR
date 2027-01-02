@@ -32,7 +32,7 @@ struct FbrTelemetry {
     float snrDb = 0;                // symbol-to-noise ratio in 1.2 kHz, estimated from the differential decisions
     float levelDb = -200;           // input level, dBFS
     bool dataValid = false;
-    uint64_t blocksOk = 0;          // frames passed since the frame alignment
+    uint64_t blocksOk = 0;          // frames passed while aligned (frames: since the last alignment)
     uint64_t blocksBad = 0;         // times the alignment was lost
     // the carrier
     double timeSec = 0, inputRate = 0;

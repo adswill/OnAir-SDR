@@ -132,7 +132,7 @@ struct FbrReceiver::Impl {
         acq.clear();
         nCur = 0; xAcc = 0; xPh = cd(1, 0); s0 = 0; tStrobe = -1; strobeOn = false;
         ppmAcc = 0; prevS = 0; havePrev = false; absRe = 0; imSq = 0; sinceAcq = 0; badTiming = 0;
-        bits.clear(); bitCount = 0; sinceAnalysis = 0; syncCol = -1; lostCount = 0;
+        bits.clear(); bitCount = 0; sinceAnalysis = 0; syncCol = -1; lostCount = 0; blocksBase = 0;
         if (!keepLog) log.clear();
         if (rate > 0) initFront();
         tel.state = 0;
@@ -155,7 +155,7 @@ struct FbrReceiver::Impl {
         acq.clear();
         strobeOn = false; tStrobe = -1; xAcc = 0; s0 = 0; havePrev = false; ppmAcc = 0;
         sinceAcq = 0; badTiming = 0;
-        bits.clear(); bitCount = 0; sinceAnalysis = 0; syncCol = -1; lostCount = 0;
+        bits.clear(); bitCount = 0; sinceAnalysis = 0; syncCol = -1; lostCount = 0; blocksBase = 0;
         dirty = true;
     }
 
@@ -304,7 +304,7 @@ struct FbrReceiver::Impl {
         if (tel.framed && (bitCount - frameBase) >= 16) { /* frames counted in analyse() */ }
         if (++sinceAnalysis >= (uint64_t)kAnalyseEvery) { sinceAnalysis = 0; analyse(); }
     }
-    uint64_t frameBase = 0;
+    uint64_t frameBase = 0, blocksBase = 0;   // blocksBase: the frames of the alignments before this one
 
     void analyse() {
         const size_t n = bits.size();
@@ -356,6 +356,7 @@ struct FbrReceiver::Impl {
                 snprintf(b, sizeof b, "sync channel found, repeats every %d frames: %d channels framed", res[sCol].period, 16);
                 say(b);
                 frameBase = bitCount;
+                blocksBase = tel.blocksOk;
                 tel.frames = 0;
             }
             syncCol = sCol; lostCount = 0;
@@ -368,7 +369,7 @@ struct FbrReceiver::Impl {
             tel.status = st + "]";
             // frames since the alignment: whole frames passed
             tel.frames = (bitCount - frameBase) / 16;
-            tel.blocksOk = tel.frames;
+            tel.blocksOk = blocksBase + tel.frames;
             // the last frames: word = 16 bits starting at a sync column bit
             tel.frameLog.clear();
             // the latest whole frame ends at the global bit index with (index % 16) == (syncCol + 15) % 16
