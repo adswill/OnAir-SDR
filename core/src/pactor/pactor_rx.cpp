@@ -435,6 +435,7 @@ struct PactorReceiver::Impl {
         key.push_back(h.p.header); key.push_back(h.p.status);
         const bool same = haveLast && key == lastKey && ts - lastPktTime < 12.0;
         std::string call;
+        bool space = false;
         char hx[8];
         for (size_t i = 0; i < h.p.data.size(); i++) { snprintf(hx, sizeof hx, "%02X%s", h.p.data[i], i + 1 < h.p.data.size() ? " " : ""); f.hex += hx; }
         if (pactor::callParse(h.p.data, call) && h.p.header == pactor::kHeaderA && !h.fast) {
@@ -447,7 +448,7 @@ struct PactorReceiver::Impl {
                 f.text = pactor::huffDecode(bits);
             } else {
                 f.text = pactor::asciiText(h.p.data);
-                while (!f.text.empty() && (f.text.back() == ' ' || f.text.back() == '\0')) f.text.pop_back();
+                while (!f.text.empty() && (f.text.back() == ' ' || f.text.back() == '\0')) { f.text.pop_back(); space = true; }
             }
             if (st.qrt) f.kind = "QRT";
         }
@@ -455,7 +456,7 @@ struct PactorReceiver::Impl {
             f.repeat = true; repeats++;
             if (csSinceLast == false) f.fec = true;
         } else if (f.kind == "data") {
-            appendText(f.text);
+            appendText(space && !f.text.empty() ? f.text + " " : f.text);   // a packet may end between two words
             // calls named in the text
             std::string tok;
             for (char c : f.text + " ") {
