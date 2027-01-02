@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // CP16 receiver (see cp16_rx.h).
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/cp16/cp16_rx.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/cp16/cp16_proto.h"
@@ -298,10 +299,8 @@ struct Cp16Receiver::Impl {
         std::vector<double> cum((size_t)(cp16::kCarriers * (ks + 1)), 0.0);   // running sums of the 16 envelopes, for dotClarity
         for (int j = 0; j < cp16::kCarriers; j++) {
             const double f = combF + j * combD;
-            const cf32 st = std::polar(1.f, (float)(-2 * kPi * f / kFs));
-            cf32 ph = std::polar(1.f, (float)std::fmod(-2 * kPi * f * (double)w0 / kFs, 2 * kPi));
-            const cf32* x = at(w0);
-            for (int64_t i = 0; i < n; i++) { mixed[(size_t)i] = x[i] * ph; ph *= st; if ((i & 1023) == 1023) ph /= math::mag(ph); }
+            double ph = std::fmod(-2 * kPi * f * (double)w0 / kFs, 2 * kPi);
+            dsp::mixBlock(at(w0), (size_t)n, mixed.data(), ph, -2 * kPi * f / kFs);
             cf32 acc(0, 0);
             for (int64_t i = 0; i < n; i++) {
                 acc += mixed[(size_t)i];
