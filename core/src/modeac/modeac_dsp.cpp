@@ -240,7 +240,7 @@ bool ModeAcDemod::testAt(double s0, Raw& out) {
     const double w = 0.5 * spus_;
     const double off = -0.025 * spus_;          // the window sits on the pulse, 0.025 us early on both sides
     double e[18] = {};
-    for (int k = 0; k <= 14; k++) e[k] = win(s0 + off + k * kSlotUs * spus_, w);
+    for (int k = 0; k <= 16; k++) e[k] = win(s0 + off + k * kSlotUs * spus_, w);
     e[17] = win(s0 + off + 17 * kSlotUs * spus_, w);
     const double L = std::min(e[0], e[14]);
     if (L < kPulse_ * n0_ || std::max(e[0], e[14]) > 4.0 * L) { rejShape_++; return false; }   // framing pulses of one transmitter

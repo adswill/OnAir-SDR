@@ -3,6 +3,7 @@
 
 // Mode A / C reply detector against the generator's own list: replies among Mode S traffic at 2, 4 and 10 Msps, replies only, noise only
 // (no replies), a carrier error, the SPI pulse, an emergency squawk, and a Mode S-only stream (no phantom replies out of message bits).
+#include "dect2/common/stable_random.h"
 #include "dect2/modeac/modeac_gen.h"
 #include "dect2/modeac/modeac_live.h"
 #include "dect2/modeac/modeac_tel.h"
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <set>
 #include <vector>
 using namespace dect2;
@@ -104,6 +106,27 @@ int main() {
         bool found = false;
         for (const auto& k : q.tel.codes) if (k.squawk == 7700 && !k.altValid) found = true;
         CHECK(found, "7700 not in the table (%u codes)", q.tel.codeCount);
+    }
+    {   // pulses between the second framing pulse and the SPI position belong to another transmitter: no reply is made up from them
+        const auto replies = [](std::vector<int> slots) {
+            std::mt19937 rng(7);
+            dect2::normal_distribution<float> nd(0.f, 0.001f);
+            std::vector<cf32> x(400000);
+            for (auto& z : x) { const float re = nd(rng); z = cf32(re, nd(rng)); }
+            for (size_t at = 20000; at + 2000 < x.size(); at += 2000)
+                for (const int s : slots)
+                    for (size_t i = (size_t)std::lround(s * 1.45 * 8), e = (size_t)std::lround((s * 1.45 + 0.45) * 8); i < e; i++) x[at + i] += cf32(0.1f, 0.f);
+            ModeAcDemod d;
+            size_t n = 0;
+            d.setSink([&](const ModeAcDemod::Raw&) { n++; });
+            d.configure(8e6);
+            d.feed(x.data(), x.size());
+            return n;
+        };
+        const size_t clean = replies({0, 3, 9, 14}), spi = replies({0, 3, 9, 14, 17}), in15 = replies({0, 3, 9, 14, 15}), in16 = replies({0, 3, 9, 14, 16});
+        printf("  a pulse behind F2: none %zu, SPI %zu, position 15 %zu, position 16 %zu replies\n", clean, spi, in15, in16);
+        CHECK(clean > 150 && spi == clean, "%zu clean replies, %zu with SPI", clean, spi);
+        CHECK(in15 == 0 && in16 == 0, "%zu and %zu replies with a pulse where none can be", in15, in16);
     }
     return testSummary("modeac dsp");
 }
