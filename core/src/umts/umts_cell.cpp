@@ -5,6 +5,8 @@
 #include "dect2/umts/umts_cell.h"
 #include "dect2/umts/umts_bch.h"
 #include "dect2/common/stable_random.h"
+#include "dect2/dsp/chip_corr.h"
+#include "dect2/dsp/simd.h"
 #include <numeric>
 #include <algorithm>
 #include <chrono>
@@ -56,14 +58,43 @@ struct Gold {
 const Gold& gold() { static const Gold g; return g; }
 void scramble(int n, std::vector<cf32>& out) {
     const Gold& g = gold();
-    const int N = 262143;
     out.resize(38400);
-    for (int i = 0; i < 38400; i++) {
-        const int zi = g.x[(size_t)((i + n) % N)] ^ g.y[(size_t)i];
-        const int ii = (i + 131072) % N;
-        const int zq = g.x[(size_t)((ii + n) % N)] ^ g.y[(size_t)ii];
-        out[(size_t)i] = cf32(zi ? -1.f : 1.f, zq ? -1.f : 1.f);
+    const uint8_t *xi = &g.x[(size_t)n], *xq = &g.x[(size_t)n + 131072], *yi = g.y.data(), *yq = &g.y[131072];   // n <= 8176: never past the end of the period
+    for (int i = 0; i < 38400; i++) out[(size_t)i] = cf32((float)(1 - 2 * (xi[i] ^ yi[i])), (float)(1 - 2 * (xq[i] ^ yq[i])));
+}
+
+using Split = dsp::SplitSignal;
+cf32 dot(const Split& x, size_t at, const Split& c, size_t cAt, int n) { return dsp::correlate(x, at, c, cAt, n); }
+// The primary synchronisation code is a 16-chip piece repeated with signs: d[s] = the piece at chip s, for n positions
+DECT2_SIMD_BODY void pieceBody(const float* x, int n, float* d) {
+    for (int s = 0; s < n; s += 8) {
+        Vec8f sum{}, v;
+        for (int k = 0; k < 16; k++) { DECT2_VEC_LOAD(v, x + s + k); if (a[k] > 0) sum += v; else sum -= v; }
+        DECT2_VEC_STORE(d + s, sum);
     }
+}
+DECT2_AVX2_DISPATCH(void, piece, (const float* x, int n, float* d), (x, n, d))
+// The power of the whole code at n positions (a multiple of 8), for the carrier offsets +w and -w at once: cs, sn = the turn of each of the 16
+// pieces, with the piece's sign in it
+DECT2_SIMD_BODY void codePowerBody(const float* dr, const float* di, const float* cs, const float* sn, int n, float* plus, float* minus) {
+    for (int s = 0; s < n; s += 8) {
+        Vec8f rc{}, ic{}, rs{}, is{}, r, i;
+        for (int b = 0; b < 16; b++) {
+            DECT2_VEC_LOAD(r, dr + s + 16 * b); DECT2_VEC_LOAD(i, di + s + 16 * b);
+            rc += r * cs[b]; ic += i * cs[b]; rs += r * sn[b]; is += i * sn[b];
+        }
+        const Vec8f pr = rc + is, pi = ic - rs, mr = rc - is, mi = ic + rs;
+        const Vec8f p = pr * pr + pi * pi, m = mr * mr + mi * mi;
+        DECT2_VEC_STORE(plus + s, p); DECT2_VEC_STORE(minus + s, m);
+    }
+}
+DECT2_AVX2_DISPATCH(void, codePower, (const float* dr, const float* di, const float* cs, const float* sn, int n, float* plus, float* minus), (dr, di, cs, sn, n, plus, minus))
+// x turned back by a carrier offset, parts apart
+void derotate(const std::vector<cf32>& x, double hz, std::vector<cf32>& tmp, Split& out) {
+    tmp.resize(x.size());
+    double ph = 0;
+    dsp::mixBlock(x.data(), x.size(), tmp.data(), ph, -2 * kPi * hz / kChipRate);
+    out.set(tmp.data(), tmp.size());
 }
 }  // namespace
 
@@ -80,35 +111,35 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
     for (size_t i = 0; i < N; i++) { c[i] = x2[2 * i]; ptot += std::norm(c[i]); }
     ptot /= (double)N;
     if (ptot <= 0) return found;
-    const std::vector<int>& p = psc();
     const int bins = std::max(1, (int)std::ceil(maxCfoHz / 2500.0));
-    std::vector<double> bestByPos;
     struct Pk { int pos; double m; double cfo; int phase; };
     std::vector<Pk> peaks;
     std::vector<double> slot((size_t)kChipsPerSlot * 4);
     // a correlation of 256 chips is split into 16 sub-sums of 16 chips, so each frequency bin only re-sums 16 values; per position the best bin is kept
     for (int phase = 0; phase < 2; phase++) {          // (half-chip timing: this pass uses the other sample of each pair)
-        std::vector<cf32> ch(N);
-        for (size_t i = 0; i < N; i++) ch[i] = x2[2 * i + (size_t)phase * 1];
-        std::vector<cf32> sub(16);
+        Split ch, d;
+        ch.set(x2 + phase, N, 2);
+        d.re.assign(N + 32, 0.f); d.im.assign(N + 32, 0.f);
         std::vector<double> pwr((size_t)kChipsPerSlot, 0.0);
         std::vector<int> cnt((size_t)kChipsPerSlot, 0);
         std::vector<double> frq((size_t)kChipsPerSlot, 0.0);
         const size_t nb = (size_t)(2 * bins + 1);
         std::vector<double> binP((size_t)kChipsPerSlot * nb, 0.0);
-        const size_t lim = N - 256;
-        for (size_t s = 0; s + 256 <= lim; s += 1) {
-            // only every 16th position needs a fresh partial sum; here simple form with a fixed budget of blocks
-            if (s % kChipsPerSlot == 0) {}
-            for (int b = 0; b < 16; b++) { cf32 acc(0, 0); for (int k = 0; k < 16; k++) acc += ch[s + (size_t)b * 16 + (size_t)k] * (float)p[(size_t)b * 16 + (size_t)k]; sub[(size_t)b] = acc; }
-            for (int d = -bins; d <= bins; d++) {
-                const double hz = d * 2500.0;
-                const double w = 2 * kPi * hz * 16 / kChipRate;
-                cf32 acc(0, 0);
-                for (int b = 0; b < 16; b++) { const cf32 ph((float)std::cos(w * b), -(float)std::sin(w * b)); acc += sub[(size_t)b] * ph; }
-                binP[(size_t)(s % kChipsPerSlot) * nb + (size_t)(d + bins)] += std::norm(acc);
+        // the pieces once for every position, then the whole code from 16 of them for each frequency bin
+        const size_t positions = N - 511;
+        piece(ch.re.data(), (int)((N - 16) / 8 * 8), d.re.data());
+        piece(ch.im.data(), (int)((N - 16) / 8 * 8), d.im.data());
+        std::vector<float> plus((size_t)kChipsPerSlot), minus((size_t)kChipsPerSlot);
+        for (int b = 0; b <= bins; b++) {
+            float cs[16], sn[16];
+            for (int q = 0; q < 16; q++) { const double w = 2 * kPi * b * 2500.0 * 16 / kChipRate * q; cs[q] = (float)(pscSeq[q] * std::cos(w)); sn[q] = (float)(pscSeq[q] * std::sin(w)); }
+            for (size_t s = 0; s < positions; s += (size_t)kChipsPerSlot) {
+                const int m = (int)std::min<size_t>((size_t)kChipsPerSlot, positions - s);
+                codePower(&d.re[s], &d.im[s], cs, sn, (m + 7) / 8 * 8, plus.data(), minus.data());
+                for (int i = 0; i < m; i++) binP[(size_t)i * nb + (size_t)(bins + b)] += plus[(size_t)i];
+                if (b) for (int i = 0; i < m; i++) binP[(size_t)i * nb + (size_t)(bins - b)] += minus[(size_t)i];
+                else for (int i = 0; i < m; i++) cnt[(size_t)i]++;
             }
-            cnt[s % kChipsPerSlot]++;
         }
         for (int i = 0; i < kChipsPerSlot; i++) { double bm = -1; int bd = 0; for (int d = 0; d < (int)nb; d++) if (binP[(size_t)i * nb + (size_t)d] > bm) { bm = binP[(size_t)i * nb + (size_t)d]; bd = d; } pwr[(size_t)i] = bm; frq[(size_t)i] = (bd - bins) * 2500.0; }
         double floor = 0; for (int i = 0; i < kChipsPerSlot; i++) { if (cnt[(size_t)i]) pwr[(size_t)i] /= cnt[(size_t)i]; floor += pwr[(size_t)i]; }
@@ -127,23 +158,21 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
     }
     std::sort(peaks.begin(), peaks.end(), [](const Pk& a2, const Pk& b2) { return a2.m > b2.m; });
     if (st && !peaks.empty()) { st->ok = true; st->pos = peaks[0].pos; st->phase = peaks[0].phase; st->cfo = peaks[0].cfo; }
-    const std::vector<std::vector<int>>& S = ssc();
+    static const std::vector<Split> S = [] {   // the secondary codes, for dot()
+        std::vector<Split> v(16);
+        for (int k = 0; k < 16; k++) { std::vector<cf32> t(256); for (int i = 0; i < 256; i++) t[(size_t)i] = cf32((float)ssc()[(size_t)k][(size_t)i], 0.f); v[(size_t)k].set(t.data(), 256); }
+        return v;
+    }();
+    std::vector<cf32> tmp;
+    Split der, cod;   // the block without the cell's carrier offset; a scrambling code
     for (const Pk& pk : peaks) {
         if ((int)found.size() >= maxCells) break;
         // the secondary code of each slot of the block
         const int slots = std::min((int)((N - (size_t)pk.pos) / kChipsPerSlot) - 1, 15 * 6);
         std::vector<std::vector<double>> ms((size_t)slots, std::vector<double>(16, 0.0));
-        const cf32 cosc = 1.f;
-        (void)cosc;
-        for (int sl = 0; sl < slots; sl++) {
-            const size_t base = (size_t)pk.pos + (size_t)sl * kChipsPerSlot;
-            const double phs = 2 * kPi * pk.cfo * (double)base / kChipRate;
-            for (int k = 0; k < 16; k++) {
-                cf32 acc(0, 0);
-                for (int i = 0; i < 256; i++) { const double w = phs + 2 * kPi * pk.cfo * i / kChipRate; acc += c[base + (size_t)i] * cf32((float)std::cos(w), -(float)std::sin(w)) * (float)S[(size_t)k][(size_t)i]; }
-                ms[(size_t)sl][(size_t)k] = std::norm(acc);
-            }
-        }
+        derotate(c, pk.cfo, tmp, der);
+        for (int sl = 0; sl < slots; sl++)
+            for (int k = 0; k < 16; k++) ms[(size_t)sl][(size_t)k] = std::norm(dot(der, (size_t)pk.pos + (size_t)sl * kChipsPerSlot, S[(size_t)k], 0, 256));
         // table 4: the group and the frame position
         double best = -1; int bg = -1, bo = 0;
         for (int g = 0; g < 64; g++) for (int o = 0; o < 15; o++) {
@@ -162,17 +191,22 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
         static thread_local std::vector<cf32> code;
         for (int k = 0; k < 8; k++) {
             scramble(16 * (bg * 8 + k), code);
+            cod.set(code.data(), code.size());
+            // sums of 64 chips, in which the seven carrier offsets tried turn the signal by 7 degrees at most
+            cf32 part[15][40];
+            for (int sl = 0; sl < 15; sl++) for (int q = 0; q < 40; q++) { const size_t ci = (size_t)(sl * 2560 + q * 64); part[sl][q] = dot(der, frame0 + ci, cod, ci, 64); }
             for (int fb = -3; fb <= 3; fb++) {
-                const double cfo = pk.cfo + fb * 400.0;
+                cf32 turn[40];
+                for (int q = 0; q < 40; q++) turn[q] = std::polar(1.f, (float)(-2 * kPi * fb * 400.0 * 64 * q / kChipRate));
                 double m = 0;
                 for (int sl = 0; sl < 15; sl++) {       // coherent over a slot, added in power over the frame: a few hundred Hz of frequency error are harmless
                     cf32 acc(0, 0);
-                    for (int i = 0; i < 2560; i++) { const size_t ci = (size_t)sl * 2560 + (size_t)i; const double w = 2 * kPi * cfo * ((double)frame0 + (double)ci) / kChipRate; acc += c[frame0 + ci] * std::conj(code[ci]) * cf32((float)std::cos(w), -(float)std::sin(w)); }
+                    for (int q = 0; q < 40; q++) acc += part[sl][q] * turn[q];
                     m += std::norm(acc);
                 }
                 m /= 2560.0 * 2560.0 * 15;
                 perCode[k] = std::max(perCode[k], m);
-                if (m > bestC) { bestC = m; bcode = k; bCfo = cfo; }
+                if (m > bestC) { bestC = m; bcode = k; bCfo = pk.cfo + fb * 400.0; }
             }
         }
         for (int k = 0; k < 8; k++) if (k != bcode) sec = std::max(sec, perCode[k]);
@@ -191,6 +225,8 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
         {
             static thread_local std::vector<cf32> code2;
             scramble(16 * (bg * 8 + bcode), code2);
+            cod.set(code2.data(), code2.size());
+            derotate(c, bCfo, tmp, der);
             umts::BchParser parser;
             for (int parity = 0; parity < 2; parity++) {
                 int good = 0;
@@ -200,12 +236,12 @@ std::vector<UmtsCell> searchBlock(const cf32* x2, size_t n, double maxCfoHz, int
                     std::vector<float> soft(540);
                     for (int fr = 0; fr < 2; fr++) for (int sl = 0; sl < 15; sl++) {
                         const size_t sb = start + (size_t)fr * 38400 + (size_t)sl * 2560;
-                        cf32 cp(0, 0);
-                        for (int i = 0; i < 2560; i++) { const double w = 2 * kPi * bCfo * (double)(sb + (size_t)i) / kChipRate; cp += c[sb + (size_t)i] * std::conj(code2[(size_t)(sl * 2560 + i)]) * cf32((float)std::cos(w), -(float)std::sin(w)); }
+                        const cf32 cp = dot(der, sb, cod, (size_t)(sl * 2560), 2560);
                         const cf32 h = cp / cf32(1, 1);                 // the channel, from the pilot (1 + j)
                         for (int sy = 0; sy < 9; sy++) {
-                            cf32 r(0, 0);
-                            for (int i = 0; i < 256; i++) { const size_t ci = (size_t)sl * 2560 + 256 + (size_t)sy * 256 + (size_t)i; const double w = 2 * kPi * bCfo * (double)(start + (size_t)fr * 38400 + ci) / kChipRate; r += c[start + (size_t)fr * 38400 + ci] * std::conj(code2[ci]) * cf32(i < 128 ? 1.f : -1.f, 0) * cf32((float)std::cos(w), -(float)std::sin(w)); }
+                            const size_t ci = (size_t)sl * 2560 + 256 + (size_t)sy * 256;
+                            const size_t at = start + (size_t)fr * 38400 + ci;
+                            const cf32 r = dot(der, at, cod, ci, 128) - dot(der, at + 128, cod, ci + 128, 128);   // code 1: the second half turned over
                             const cf32 z = r * std::conj(h);
                             const size_t idx = (size_t)fr * 270 + (size_t)sl * 18 + (size_t)sy * 2;
                             soft[idx] = z.real(); soft[idx + 1] = z.imag();
@@ -236,7 +272,10 @@ bool clockOf(const cf32* x2, size_t n, const Strongest& st, double& pos0, double
     const std::vector<int>& p = psc();
     const double w = 2 * kPi * st.cfo / (2 * kChipRate);
     std::vector<cf32> pr(256);
-    for (int k = 0; k < 256; k++) pr[(size_t)k] = (float)p[(size_t)k] * cf32((float)std::cos(w * 2 * k), -(float)std::sin(w * 2 * k));
+    for (int k = 0; k < 256; k++) pr[(size_t)k] = (float)p[(size_t)k] * cf32((float)std::cos(w * 2 * k), (float)std::sin(w * 2 * k));
+    Split ref, half[2];   // the code; the even and the odd samples
+    ref.set(pr.data(), 256);
+    half[0].set(x2, n / 2, 2); half[1].set(x2 + 1, n / 2, 2);
     const int R = 48;   // +-24 chips: 80 ms at 75 ppm
     std::vector<std::pair<double, double>> pts;
     for (int f = 0;; f++) {
@@ -247,12 +286,7 @@ bool clockOf(const cf32* x2, size_t n, const Strongest& st, double& pos0, double
             if (c0 + R + 512 > (long)n) break;
             if (c0 - R < 0) continue;
             used++;
-            for (int d = -R; d <= R; d++) {
-                cf32 a(0, 0);
-                const cf32* x = x2 + c0 + d;
-                for (int k = 0; k < 256; k++) a += x[2 * k] * pr[(size_t)k];
-                m[(size_t)(d + R)] += std::norm(a);
-            }
+            for (int d = -R; d <= R; d++) m[(size_t)(d + R)] += std::norm(dot(half[(c0 + d) & 1], (size_t)((c0 + d) >> 1), ref, 0, 256));
         }
         if (used < 8) break;
         int pk = 1;

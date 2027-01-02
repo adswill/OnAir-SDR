@@ -324,6 +324,7 @@ target_sources(dect2core PRIVATE core/src/t2/t2ldpc.cpp core/src/t2/t2mi_out.cpp
 target_sources(dect2core PRIVATE core/src/dsp/synth_wide.cpp)
 target_sources(dect2core PRIVATE core/src/source/synth_group.cpp core/src/source/diversity_source.cpp core/src/dsp/diversity.cpp)   # radio groups: stitched wide (synth_group.h) and diversity pairs (diversity_source.h, dsp/diversity.h)
 target_sources(dect2core PRIVATE core/src/dsp/viterbi27_float.cpp)   # K = 7 Viterbi with float soft values: HaLow, LTE, NB-IoT NTN, GNSS
+target_sources(dect2core PRIVATE core/src/dsp/chip_corr.cpp)   # correlating with a known code, for the cell searches
 target_sources(dect2core PRIVATE core/src/dsp/sharp_row.cpp)   # the sharp waterfall row: long and short transforms merged
 target_sources(dect2core PRIVATE core/src/dsp/zoom_spectrum.cpp)   # 4.0: the zoom spectrum and the display windows (docs/WATERFALL-4.0.md)
 target_sources(dect2core PRIVATE core/src/t2/t2ldpc.cpp)

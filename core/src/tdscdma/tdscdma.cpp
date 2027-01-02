@@ -4,8 +4,9 @@
 // TD-SCDMA (1.28 Mcps TDD) codes, test transmitter and cell search (tdscdma.h for the references).
 #include "dect2/tdscdma/tdscdma.h"
 #include "dect2/common/stable_random.h"
-#include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/chip_corr.h"
 #include "dect2/dsp/rrc.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -140,6 +141,51 @@ std::vector<cf32> generate(const std::vector<TxCell>& cells, size_t samples, dou
 }
 
 // ---------------------------------------------------------------- the search
+namespace {
+// The SYNC-DL codes are +1 / -1 chips times (-j)^(i + 1). With the signal turned by j a chip first, a code is 64 signs, and its correlation is
+// put together from the sums of four chips, which all 32 codes share: 16 additions instead of 64.
+constexpr int kBlk = 512;                          // positions at a time
+struct SyncSigns {
+    uint8_t part[32][16];                          // which of the eight sums of four chips, + 8: turned over
+    SyncSigns() {
+        for (int c = 0; c < 32; c++) {
+            const auto s = syncDl(c);
+            static const cf32 turn[4] = {cf32(0, 1), cf32(-1, 0), cf32(0, -1), cf32(1, 0)};   // j^(i + 1)
+            for (int q = 0; q < 16; q++) {
+                int m = 0;
+                for (int k = 0; k < 4; k++) if ((s[(size_t)(4 * q + k)] * turn[(4 * q + k) & 3]).real() < 0) m |= 1 << k;
+                part[c][q] = (uint8_t)(m & 8 ? 8 | (~m & 7) : m);
+            }
+        }
+    }
+};
+// x: kBlk + 64 chips (one part of the signal); sums[m]: x0 x1 x2 x3 with the signs of m, x3 always +
+DECT2_SIMD_BODY void fourBody(const float* x, int n, float* const* sums) {
+    for (int i = 0; i < n; i += 8) {
+        Vec8f a, b, c, d;
+        DECT2_VEC_LOAD(a, x + i); DECT2_VEC_LOAD(b, x + i + 1); DECT2_VEC_LOAD(c, x + i + 2); DECT2_VEC_LOAD(d, x + i + 3);
+        const Vec8f ab = a + b, a_b = a - b, dc = d + c, d_c = d - c;
+        const Vec8f v[8] = {dc + ab, dc - a_b, dc + a_b, dc - ab, d_c + ab, d_c - a_b, d_c + a_b, d_c - ab};
+        for (int m = 0; m < 8; m++) DECT2_VEC_STORE(sums[m] + i, v[m]);
+    }
+}
+DECT2_AVX2_DISPATCH(void, four, (const float* x, int n, float* const* sums), (x, n, sums))
+// fold += the power of the code at n positions
+DECT2_SIMD_BODY void codeBody(const float* const* re, const float* const* im, const uint8_t* part, int n, float* pw) {
+    for (int i = 0; i < n; i += 8) {
+        Vec8f r{}, m{}, v;
+        for (int q = 0; q < 16; q++) {
+            const int w = part[q] & 7;
+            if (part[q] & 8) { DECT2_VEC_LOAD(v, re[w] + i + 4 * q); r -= v; DECT2_VEC_LOAD(v, im[w] + i + 4 * q); m -= v; }
+            else { DECT2_VEC_LOAD(v, re[w] + i + 4 * q); r += v; DECT2_VEC_LOAD(v, im[w] + i + 4 * q); m += v; }
+        }
+        const Vec8f p = r * r + m * m;
+        DECT2_VEC_STORE(pw + i, p);
+    }
+}
+DECT2_AVX2_DISPATCH(void, code, (const float* const* re, const float* const* im, const uint8_t* part, int n, float* pw), (re, im, part, n, pw))
+}  // namespace
+
 std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* ms) {
     const auto tc = std::chrono::steady_clock::now();
     std::vector<Found> out;
@@ -148,29 +194,34 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
     const int H = 12;
     const auto h = rrcTaps(H);
     double he = 0; for (float v : h) he += v * v;
-    std::vector<cf32> y(n);
-    for (size_t i = 0; i < n; i++) {
-        cf32 a(0, 0);
-        for (int k = -H; k <= H; k++) { const int64_t j = (int64_t)i + k; if (j >= 0 && j < (int64_t)n) a += x[j] * h[(size_t)(k + H)]; }
-        y[i] = a * (float)(1 / he);
-    }
-    // ---- SYNC-DL: FFT correlation with each code, folded over the sub-frames
-    int N = 1; while (N < (int)n + 256) N <<= 1;
-    Fft F(N);
-    std::vector<cf32> Y(N, cf32(0, 0));
-    std::copy(y.begin(), y.end(), Y.begin());
-    F.forward(Y.data());
+    std::vector<cf32> y = dsp::filterBlock(x, n, [&] { std::vector<float> t(h.begin(), h.end()); for (float& v : t) v = (float)(v / he); return t; }());
+    // ---- SYNC-DL: the correlation with each code, folded over the sub-frames. Even and odd samples apart: one sample a chip in each.
     const int nSub = (int)((n - 256) / (size_t)SF);
     std::vector<std::vector<float>> fold(32, std::vector<float>((size_t)SF, 0.f));
-    std::vector<cf32> R(N);
-    for (int c = 0; c < 32; c++) {
-        std::fill(R.begin(), R.end(), cf32(0, 0));
-        const auto s = syncDl(c);
-        for (int i = 0; i < 64; i++) R[(size_t)(2 * i)] = s[(size_t)i];
-        F.forward(R.data());
-        for (int k = 0; k < N; k++) R[(size_t)k] = Y[(size_t)k] * std::conj(R[(size_t)k]);
-        F.inverse(R.data());
-        for (int t = 0; t < nSub * SF; t++) fold[(size_t)c][(size_t)(t % SF)] += std::norm(R[(size_t)t]);
+    {
+        static const SyncSigns signs;
+        std::vector<float> buf((size_t)(16 * (kBlk + 96)));
+        float *re[8], *im[8], xr[kBlk + 96], xi[kBlk + 96], pw[kBlk];
+        for (int m = 0; m < 8; m++) { re[m] = &buf[(size_t)(m * (kBlk + 96))]; im[m] = &buf[(size_t)((m + 8) * (kBlk + 96))]; }
+        for (int odd = 0; odd < 2; odd++)
+            for (int sub = 0; sub < nSub; sub++)
+                for (int at = 0; at < SF / 2; at += kBlk) {
+                    const int m = std::min(kBlk, SF / 2 - at);
+                    const size_t from = (size_t)(2 * (sub * (SF / 2) + at) + odd);
+                    for (int i = 0; i < kBlk + 96; i++) {      // times j^i
+                        const size_t k = from + 2 * (size_t)i;
+                        const cf32 v = k < n ? y[k] : cf32(0, 0);
+                        switch (i & 3) { case 0: xr[i] = v.real(); xi[i] = v.imag(); break; case 1: xr[i] = -v.imag(); xi[i] = v.real(); break;
+                                         case 2: xr[i] = -v.real(); xi[i] = -v.imag(); break; default: xr[i] = v.imag(); xi[i] = -v.real(); }
+                    }
+                    four(xr, kBlk + 64, re);
+                    four(xi, kBlk + 64, im);
+                    for (int c = 0; c < 32; c++) {
+                        code(re, im, signs.part[c], (m + 7) / 8 * 8, pw);
+                        float* f = &fold[(size_t)c][(size_t)(2 * at + odd)];
+                        for (int i = 0; i < m; i++) f[2 * i] += pw[i];
+                    }
+                }
     }
     std::vector<float> all;
     all.reserve((size_t)32 * SF / 8);
@@ -208,9 +259,10 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
         std::vector<cd> sdv((size_t)subs);
         std::vector<std::array<double, 4>> score((size_t)subs);
         std::vector<std::array<cd, 4>> h1((size_t)subs);
-        std::vector<std::vector<cf32>> base(4), ref1(4);
+        dsp::SplitSignal base[4], win;   // the basic midambles twice in a row: every shift in one piece
+        std::vector<std::vector<cf32>> ref1(4);
         for (int p = 0; p < 4; p++) {
-            base[(size_t)p] = basicMidamble(4 * cd0.code + p);
+            { auto b = basicMidamble(4 * cd0.code + p); b.resize(256); std::copy(b.begin(), b.begin() + 128, b.begin() + 128); base[p].set(b.data(), 256); }
             const auto m1 = midamble(4 * cd0.code + p, 1);
             ref1[(size_t)p].assign(m1.begin() + 16, m1.end());
         }
@@ -218,19 +270,15 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
         for (int k = 0; k < subs; k++) {
             const int sb = t0 + k * SF;
             sdv[(size_t)k] = sdAt(sb + 2 * kSyncDlChip, 0, 64, w) / 64.0;
-            cf32 win[128];
-            for (int i = 0; i < 128; i++) { const double tt = sb + 2.0 * (kMidChip + 16 + i); win[i] = y[(size_t)(sb + 2 * (kMidChip + 16 + i))] * std::polar(1.f, (float)(-w * tt)); }
+            cf32 w0[128];
+            for (int i = 0; i < 128; i++) { const double tt = sb + 2.0 * (kMidChip + 16 + i); w0[i] = y[(size_t)(sb + 2 * (kMidChip + 16 + i))] * std::polar(1.f, (float)(-w * tt)); }
+            win.set(w0, 128);
             for (int p = 0; p < 4; p++) {
                 double best = 0;
-                const auto& b = base[(size_t)p];
-                for (int sh = 0; sh < 128; sh += 1) {
-                    cd a = 0;
-                    for (int i = 0; i < 128; i++) a += cd(win[i] * std::conj(b[(size_t)((i + sh) & 127)]));
-                    best = std::max(best, std::norm(a));
-                }
+                for (int sh = 0; sh < 128; sh++) best = std::max(best, (double)std::norm(dsp::correlate(win, 0, base[p], (size_t)sh, 128)));
                 score[(size_t)k][(size_t)p] = best;
                 cd a = 0;
-                for (int i = 0; i < 128; i++) a += cd(win[i] * std::conj(ref1[(size_t)p][(size_t)i]));
+                for (int i = 0; i < 128; i++) a += cd(w0[i] * std::conj(ref1[(size_t)p][(size_t)i]));
                 h1[(size_t)k][(size_t)p] = a / 128.0;
             }
             pw += std::norm(sdv[(size_t)k]);

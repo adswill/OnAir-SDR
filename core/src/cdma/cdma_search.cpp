@@ -6,8 +6,10 @@
 // each pilot is then tracked over the block (timing and sample clock from one correlation per PN period, the carrier from the pilot's
 // phase), the Sync Channel (Walsh 32) is demodulated against the pilot, de-interleaved, Viterbi decoded and its capsules reassembled.
 #include "dect2/cdma/cdma.h"
+#include "dect2/dsp/chip_corr.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/rrc.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -19,8 +21,9 @@ namespace dect2::cdma {
 
 namespace {
 constexpr int kSeg = 1024, kNSeg = kPnLen / kSeg;
-constexpr int kAcqN = 2 * kPnLen;                 // acquisition FFT: two PN periods at one sample per chip
-constexpr double kBinHz = kChipRate / kAcqN;      // 18.75 Hz
+constexpr int kAcqN = 2 * kPnLen;                 // the acquisition looks at two PN periods at one sample per chip
+constexpr int kFftLog = 13, kFftN = 1 << kFftLog, kValid = kFftN - kSeg;   // its transforms: each gives the correlation of one segment at 7168 delays
+constexpr double kBinHz = kChipRate / kFftN;      // 150 Hz
 using cd = std::complex<double>;
 
 const std::vector<cf32>& pnC() {                  // conj of the chip values, (I - jQ)
@@ -31,52 +34,75 @@ const std::vector<cf32>& pnC() {                  // conj of the chip values, (I
     }();
     return v;
 }
-// FFT of each zero padded segment of the reference, conjugated, for the acquisition correlation
-const std::vector<std::vector<cf32>>& segRefs() {
-    static const std::vector<std::vector<cf32>> v = [] {
-        std::vector<std::vector<cf32>> r(kNSeg, std::vector<cf32>(kAcqN, cf32(0, 0)));
-        Fft f(kAcqN);
+// FFT of each zero padded segment of the reference, for the acquisition correlation
+const std::vector<dsp::SplitSignal>& segRefs() {
+    static const std::vector<dsp::SplitSignal> v = [] {
+        std::vector<dsp::SplitSignal> r(kNSeg);
         for (int s = 0; s < kNSeg; s++) {
-            for (int i = 0; i < kSeg; i++) r[(size_t)s][(size_t)(s * kSeg + i)] = std::conj(pnC()[(size_t)(s * kSeg + i)]);   // chip values
-            f.forward(r[(size_t)s].data());
-            for (auto& z : r[(size_t)s]) z = std::conj(z);
+            std::vector<cf32> c(kFftN, cf32(0, 0));
+            for (int i = 0; i < kSeg; i++) c[(size_t)i] = std::conj(pnC()[(size_t)(s * kSeg + i)]);   // chip values
+            r[(size_t)s].set(c.data(), kFftN);
+            fftSplit(r[(size_t)s].re.data(), r[(size_t)s].im.data(), kFftLog, false);
         }
         return r;
     }();
     return v;
 }
-
-cf32 at(const std::vector<cf32>& y, double t) {   // linear interpolation
-    if (t < 0) return cf32(0, 0);
-    const size_t i = (size_t)t;
-    if (i + 1 >= y.size()) return cf32(0, 0);
-    const float f = (float)(t - (double)i);
-    return y[i] * (1 - f) + y[i + 1] * f;
-}
-
-// Non-coherent pilot energy at sample position pos (start of a PN period), carrier w (rad / sample)
-double periodEnergy(const std::vector<cf32>& y, double pos, double w, cd* coh = nullptr) {
-    const auto& r = pnC();
-    double e = 0; cd all = 0;
-    for (int s = 0; s < kNSeg; s++) {
-        cd acc = 0;
-        const double t0 = pos + 2.0 * s * kSeg;
-        const cd rot0 = std::polar(1.0, -w * t0), step = std::polar(1.0, -w * 2.0);
-        cd rot = rot0;
-        for (int i = 0; i < kSeg; i++) {
-            const double t = t0 + 2.0 * i;
-            const size_t k = (size_t)t;
-            if (k + 1 >= y.size()) return e;
-            const float f = (float)(t - (double)k);
-            const cf32 v = y[k] * (1 - f) + y[k + 1] * f;
-            acc += cd(v * r[(size_t)(s * kSeg + i)]) * rot;
-            rot *= step;
+// p = a shifted by sh bins (round the end) times conj(r)
+DECT2_SIMD_BODY void shiftMulBody(const float* ar, const float* ai, int sh, const float* rr, const float* ri, float* pr, float* pi) {
+    const int cut = sh >= 0 ? kFftN - sh : -sh;   // from here on the source is on the other side of the end
+    const int o0 = sh >= 0 ? sh : sh + kFftN, o1 = o0 - kFftN;
+    for (int part = 0; part < 2; part++) {
+        const int o = part ? o1 : o0;
+        for (int k = part ? cut : 0, e = part ? kFftN : cut; k < e; k++) {
+            const float x = ar[k + o], y = ai[k + o];
+            pr[k] = x * rr[k] + y * ri[k];
+            pi[k] = y * rr[k] - x * ri[k];
         }
-        e += std::norm(acc);
-        all += acc;
     }
-    if (coh) *coh = all;
-    return e;
+}
+DECT2_AVX2_DISPATCH(void, shiftMul, (const float* ar, const float* ai, int sh, const float* rr, const float* ri, float* pr, float* pi), (ar, ai, sh, rr, ri, pr, pi))
+DECT2_SIMD_BODY void addPowerBody(const float* re, const float* im, int n, float* acc) { for (int i = 0; i < n; i++) acc[i] += re[i] * re[i] + im[i] * im[i]; }
+DECT2_AVX2_DISPATCH(void, addPower, (const float* re, const float* im, int n, float* acc), (re, im, n, acc))
+
+// The even and the odd samples of the block apart (one sample a chip in each), a carrier offset taken out
+struct Halves {
+    dsp::SplitSignal h[2];
+    size_t n = 0;
+    void set(const std::vector<cf32>& y, double w, std::vector<cf32>& tmp) {
+        n = y.size();
+        tmp.resize(n);
+        double ph = 0;
+        dsp::mixBlock(y.data(), n, tmp.data(), ph, -w);
+        h[0].set(tmp.data(), n / 2, 2); h[1].set(tmp.data() + 1, n / 2, 2);
+    }
+    // chips of the pilot PN sequence from chip c on, m of them (a multiple of 8), against the samples k, k + 2 ...
+    cf32 corr(const dsp::SplitSignal& pn, int64_t k, size_t c, int m) const {
+        if (k < 0 || (size_t)k + 2 * (size_t)m > n) return cf32(0, 0);
+        return dsp::correlate(h[k & 1], (size_t)(k >> 1), pn, c, m);
+    }
+    // the same between two samples: the correlation is linear in the signal, so its two neighbours are interpolated, not the samples
+    cf32 corrAt(const dsp::SplitSignal& pn, double t, size_t c, int m) const {
+        const double fl = std::floor(t);
+        const float f = (float)(t - fl);
+        return corr(pn, (int64_t)fl, c, m) * (1 - f) + corr(pn, (int64_t)fl + 1, c, m) * f;
+    }
+};
+const dsp::SplitSignal& pnSplit() {   // correlate() takes the conjugate of the code: (I + jQ)
+    static const dsp::SplitSignal v = [] { dsp::SplitSignal s; std::vector<cf32> c(pnC()); for (auto& z : c) z = std::conj(z); s.set(c.data(), c.size()); return s; }();
+    return v;
+}
+// Pilot energy of one PN period, non-coherent over the segments, at the sample positions pos - 4 ... pos + 4
+void periodEnergies(const Halves& y, double pos, double e[9]) {
+    const auto& pn = pnSplit();
+    const double fl = std::floor(pos);
+    const float f = (float)(pos - fl);
+    std::fill(e, e + 9, 0.0);
+    for (int s = 0; s < kNSeg; s++) {
+        cf32 c[10];
+        for (int k = 0; k < 10; k++) c[k] = y.corr(pn, (int64_t)fl + k - 4 + 2LL * s * kSeg, (size_t)(s * kSeg), kSeg);
+        for (int k = 0; k < 9; k++) e[k] += std::norm(c[k] * (1 - f) + c[k + 1] * f);
+    }
 }
 
 struct Cand { int d; double m; double cfo; };
@@ -92,35 +118,36 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
     double he = 0;
     for (int k = -H; k <= H; k++) { h[(size_t)(k + H)] = (float)dsp::rrc(k / 2.0, 0.2); he += h[(size_t)(k + H)] * h[(size_t)(k + H)]; }
     for (auto& v : h) v = (float)(v / std::sqrt(he * 2));
-    std::vector<cf32> y(n);
-    for (size_t i = 0; i < n; i++) {
-        cf32 a(0, 0);
-        for (int k = -H; k <= H; k++) { const int64_t j = (int64_t)i + k; if (j >= 0 && j < (int64_t)n) a += x[j] * h[(size_t)(k + H)]; }
-        y[i] = a;
-    }
+    const std::vector<cf32> y = dsp::filterBlock(x, n, h);
     double io = 0;
     for (auto& v : y) io += std::norm(v);
     io /= (double)n;
     if (io <= 0) return out;
 
     // ---- acquisition: one sample per chip (the even samples), two PN periods, all delays of one period
-    std::vector<cf32> A(kAcqN);
-    for (int i = 0; i < kAcqN; i++) A[(size_t)i] = y[(size_t)(2 * i)];
-    Fft F(kAcqN);
-    F.forward(A.data());
+    // Segment s at the delays from 7168 b on needs the samples from 1024 (s + 7 b) on: many of the pieces serve several segments.
+    constexpr int kBlocks = (kPnLen + kValid - 1) / kValid, kStep = kValid / kSeg;
+    std::vector<dsp::SplitSignal> A((size_t)(kNSeg + kStep * (kBlocks - 1)));
+    for (size_t q = 0; q < A.size(); q++) {
+        const int from = (int)q * kSeg, m = std::clamp(kAcqN - from, 0, kFftN);
+        A[q].re.assign(kFftN, 0.f); A[q].im.assign(kFftN, 0.f);
+        for (int i = 0; i < m; i++) { const cf32 v = y[(size_t)(2 * (from + i))]; A[q].re[(size_t)i] = v.real(); A[q].im[(size_t)i] = v.imag(); }
+        fftSplit(A[q].re.data(), A[q].im.data(), kFftLog, false);
+    }
     const auto& R = segRefs();
-    std::vector<float> best(kPnLen, 0.f), bestCfo(kPnLen, 0.f), acc(kPnLen);
-    std::vector<cf32> P(kAcqN);
-    const int binStep = 27;   // 506 Hz
+    std::vector<float> best(kPnLen, 0.f), bestCfo(kPnLen, 0.f), acc(kPnLen), pr(kFftN), pi(kFftN);
+    const int binStep = 3;   // 450 Hz
     const int nb = (int)std::ceil(o.maxCfoHz / (binStep * kBinHz));
     for (int b = -nb; b <= nb; b++) {
         const int sh = b * binStep;
         std::fill(acc.begin(), acc.end(), 0.f);
-        for (int s = 0; s < kNSeg; s++) {
-            for (int k = 0; k < kAcqN; k++) P[(size_t)k] = A[(size_t)((k + sh + kAcqN) % kAcqN)] * R[(size_t)s][(size_t)k];
-            F.inverse(P.data());
-            for (int d = 0; d < kPnLen; d++) acc[(size_t)d] += std::norm(P[(size_t)d]);
-        }
+        for (int s = 0; s < kNSeg; s++)
+            for (int q = 0; q < kBlocks; q++) {
+                const dsp::SplitSignal &a = A[(size_t)(s + kStep * q)], &r = R[(size_t)s];
+                shiftMul(a.re.data(), a.im.data(), sh, r.re.data(), r.im.data(), pr.data(), pi.data());
+                fftSplit(pr.data(), pi.data(), kFftLog, true);
+                addPower(pr.data(), pi.data(), std::min(kValid, kPnLen - q * kValid), &acc[(size_t)(q * kValid)]);
+            }
         for (int d = 0; d < kPnLen; d++) if (acc[(size_t)d] > best[(size_t)d]) { best[(size_t)d] = acc[(size_t)d]; bestCfo[(size_t)d] = (float)(sh * kBinHz); }
     }
     std::vector<float> srt(best);
@@ -139,9 +166,12 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
     if (getenv("ONAIR_CDMA_DEBUG")) for (auto& c : cands) fprintf(stderr, "[cdma] cand d %d m/med %.1f cfo %.0f\n", c.d, c.m / med, c.cfo);
 
     const int periods = (int)((n - 4096) / (2 * kPnLen));
+    Halves half;
+    std::vector<cf32> tmp;
     for (const Cand& c : cands) {
         Found fd;
         double w = 2 * M_PI * c.cfo / kFs;
+        half.set(y, w, tmp);
         // ---- timing over the block: one correlation per PN period
         std::vector<double> px, py, pw;
         double pos = 2.0 * c.d, per = 2.0 * kPnLen;
@@ -150,7 +180,7 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
             const double pred = pos + per * p;
             if (pred + per + 8 > (double)n) break;
             double e[9];
-            for (int k = -4; k <= 4; k++) e[k + 4] = periodEnergy(y, pred + k, w);
+            periodEnergies(half, pred, e);
             int bk = 0;
             for (int k = 1; k < 9; k++) if (e[k] > e[bk]) bk = k;
             double frac = 0;
@@ -169,19 +199,18 @@ std::vector<Found> search(const cf32* x, size_t n, const SearchOpts& o, double* 
         // ---- despread the pilot and the Sync Channel per Walsh period (64 chips)
         const int nW = (int)px.size() * (kPnLen / 64);
         std::vector<cd> zp((size_t)nW), zs((size_t)nW);
-        const auto& r = pnC();
+        const auto& pn = pnSplit();
         double pyr = 0;
-        for (int k = 0; k < nW; k++) {
-            cd a = 0, b = 0;
-            for (int ww = 0; ww < 64; ww++) {
-                const int ch = k * 64 + ww;
-                const double t = pos + 2.0 * scale * ch;
-                const cd v = cd(at(y, t) * r[(size_t)(ch % kPnLen)]) * std::polar(1.0, -w * t);
-                a += v;
-                b += (ww & 32) ? -v : v;   // W32 of 64: + for the first 32 chips, - for the last 32
-                if ((k & 15) == 0) pyr += std::norm(at(y, t));
+        for (int k = 0; k < nW; k++) {   // the sample clock's error moves the chips by 0.01 samples at most within a Walsh period
+            const size_t ch = (size_t)(k * 64);
+            const double t = pos + 2.0 * scale * (double)ch;
+            const cd a = half.corrAt(pn, t + 31 * (scale - 1), ch % kPnLen, 32), b = half.corrAt(pn, t + 64 * scale + 31 * (scale - 1), (ch + 32) % kPnLen, 32);
+            zp[(size_t)k] = a + b; zs[(size_t)k] = a - b;   // W32 of 64: + for the first 32 chips, - for the last 32
+            if ((k & 15) == 0 && t >= 0) for (int ww = 0; ww < 64; ww++) {
+                const double u = t + 2.0 * scale * ww;
+                const size_t q = (size_t)u;
+                if (q + 1 < n) pyr += std::norm(y[q] * (float)(1 - (u - (double)q)) + y[q + 1] * (float)(u - (double)q));
             }
-            zp[(size_t)k] = a; zs[(size_t)k] = b;
         }
         // carrier: the pilot's phase advance over 8, then 64 Walsh periods
         for (int lag : {8, 64}) {
