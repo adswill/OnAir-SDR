@@ -230,6 +230,11 @@ struct NetTuner::Impl {
         sockRecvTimeout(fd, 1000);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRequestTimeoutMs);
         while (have < sizeof buf - 1) {
+            // waits in short turns: on Windows stop()'s shutdown does not wake a thread that is already inside recv, it slept its whole time out
+            if (sockWait(fd, false, 100) == 0) {
+                if (running && std::chrono::steady_clock::now() < deadline) continue;
+                closeConn(fd); return;
+            }
             long long r = sockRecv(fd, buf + have, sizeof buf - 1 - have);
             if (r < 0 && running && std::chrono::steady_clock::now() < deadline) {
 #ifdef _WIN32
