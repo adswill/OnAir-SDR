@@ -67,7 +67,8 @@ struct StrobeBank {
 struct BlockMixer {
     static constexpr int kMix = 64;
     double ph = 0, step = 0;
-    float tr[kMix] = {}, ti[kMix] = {};
+    float tr[kMix], ti[kMix];
+    BlockMixer() { set(0); }   // no turn until told otherwise: a table of zeros would mute a signal that is on the centre already
     void set(double s) {
         step = s;
         for (int k = 0; k < kMix; k++) { tr[k] = (float)std::cos(s * k); ti[k] = (float)std::sin(s * k); }
