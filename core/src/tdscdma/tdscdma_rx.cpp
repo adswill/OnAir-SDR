@@ -39,6 +39,11 @@ struct TdscdmaReceiver::Impl {
     std::thread th; mutable std::mutex jm; std::condition_variable jc, idleCv; std::vector<cf32> job; bool have = false, stop = false;
     std::atomic<bool> working{false};
     uint64_t scanNo = 0;
+    // Once ten searches in a row heard only cells that are fully known, one block in three is enough: still four pictures a second. Anything
+    // new, not yet identified or gone, and every block is searched again.
+    static constexpr int kSettled = 10, kRest = 2;
+    std::atomic<int> settled{0};
+    int skip = 0;
     Impl() { th = std::thread([this] { run(); }); }
     ~Impl() { { std::lock_guard<std::mutex> k(jm); stop = true; } jc.notify_all(); th.join(); }
     void run() {
@@ -50,10 +55,12 @@ struct TdscdmaReceiver::Impl {
             std::lock_guard<std::mutex> k(mu);
             tel.scans = ++scanNo; tel.lastScanMs = ms; tel.state = 1;
             const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            bool known = !found.empty();
             for (auto& c : found) {
                 TdscdmaCellRow* r = nullptr;
                 for (auto& e : tel.cells) if (e.syncDl == c.syncDl) r = &e;
                 if (!r) {
+                    known = false;
                     tel.cells.push_back({}); r = &tel.cells.back(); r->syncDl = c.syncDl;
                     if (log) { char m[128]; snprintf(m, sizeof m, "TD-SCDMA: SYNC-DL %d (%.1f dBFS)", c.syncDl, c.levelDbfs); log(m); }
                 }
@@ -63,8 +70,10 @@ struct TdscdmaReceiver::Impl {
                     r->cellParam = c.cellParam; r->paramSure = sure;
                 }
                 r->levelDbfs = c.levelDbfs; r->snrDb = c.snrDb; r->cfoHz = c.cfoHz; r->midScore = c.midScore;
+                if (!r->paramSure) known = false;
                 r->blocks++; r->quadS1 += (uint64_t)c.quadS1; r->quadS2 += (uint64_t)c.quadS2; r->lastSeen = now;
             }
+            settled = known ? settled + 1 : 0;
             std::sort(tel.cells.begin(), tel.cells.end(), [](const TdscdmaCellRow& a, const TdscdmaCellRow& b2) { return a.levelDbfs > b2.levelDbfs; });
             tel.dataValid = !tel.cells.empty(); tel.blocksOk = tel.cells.size(); tel.blocksBad = 0;
             tel.cfoHz = tel.cells.empty() ? 0 : tel.cells[0].cfoHz; tel.snrDb = tel.cells.empty() ? 0.f : (float)tel.cells[0].snrDb;
@@ -77,6 +86,8 @@ struct TdscdmaReceiver::Impl {
         for (size_t i = 0; i < n; i++) {
             buf.push_back(x[i]);
             if (buf.size() == kBlock) {
+                if (skip > 0 && settled >= kSettled) { skip--; buf.clear(); continue; }
+                skip = kRest;
                 std::unique_lock<std::mutex> k(jm);
                 if (!have) { job.swap(buf); have = true; jc.notify_one(); }
                 if (benchRun()) idleCv.wait(k, [&] { return !have && !working; });   // as fast as it goes (bench_run.h): every block is searched
@@ -90,8 +101,8 @@ TdscdmaReceiver::TdscdmaReceiver() : p_(new Impl) {}
 TdscdmaReceiver::~TdscdmaReceiver() = default;
 void TdscdmaReceiver::configure(double fs) { p_->fs = fs; p_->rsOk = p_->rs.configure(fs, tdscdma::kFs, nullptr, 1.6e6); p_->buf.clear(); }
 bool TdscdmaReceiver::ready() const { return p_->fs >= tdscdmaTuning().minSampleRate - 1 && p_->rsOk; }
-void TdscdmaReceiver::setSignalOffset(double hz) { p_->offset = hz; }
-void TdscdmaReceiver::reset() { p_->buf.clear(); p_->mixPh = 0; if (p_->rsOk) p_->rs.reset(); }
+void TdscdmaReceiver::setSignalOffset(double hz) { if (hz != p_->offset) p_->settled = 0; p_->offset = hz; }
+void TdscdmaReceiver::reset() { p_->settled = 0; p_->buf.clear(); p_->mixPh = 0; if (p_->rsOk) p_->rs.reset(); }
 void TdscdmaReceiver::clearResults() { std::lock_guard<std::mutex> k(p_->mu); p_->tel.cells.clear(); p_->tel.seq = ++p_->seq; }
 void TdscdmaReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> k(p_->mu); p_->log = std::move(cb); }
 bool TdscdmaReceiver::busy() const { std::lock_guard<std::mutex> k(p_->jm); return p_->have || p_->working; }
