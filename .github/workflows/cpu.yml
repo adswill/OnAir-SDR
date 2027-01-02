@@ -67,6 +67,10 @@ jobs:
             id=${id%%:*}; case "$id" in "#"*) continue;; esac
             grep -rqF "\"$id\"" core/src tests/qa/test_qa_sweep.cpp || { echo "::error::no mode '$id'"; exit 1; }
           done
+          if [ -n "$COMPARE" ]; then   # the same: a ref that is not there or has no measuring program yet (v3.3.0)
+            git fetch -q --depth=1 origin "$COMPARE" || { echo "::error::no ref '$COMPARE'"; exit 1; }
+            git cat-file -e FETCH_HEAD:tests/qa/test_qa_sweep.cpp || { echo "::error::'$COMPARE' is older than tests/qa/test_qa_sweep.cpp"; exit 1; }
+          fi
           OSL='"linux","macos"'; [ "$OSSEL" = linux ] && OSL='"linux"'; [ "$OSSEL" = macos ] && OSL='"macos"'
           S=$(seq -s, 1 "$N")
           echo "matrix={\"os\":[$OSL],\"shard\":[$S],\"n\":[$N]}" >> "$GITHUB_OUTPUT"
