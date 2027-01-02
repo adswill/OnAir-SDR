@@ -33,45 +33,14 @@
 #include "dect2/tv/ts.h"
 #include "tv_file_demux.h"
 #include "jni_radio.h"
+#include "tv_ring.h"
 
 using namespace dect2;
 
 namespace {
 
-constexpr size_t kPkt = 188;
-constexpr size_t kRingPackets = 40000;   // ~7.5 MB: about 6 s of a 10 Mbit/s service, so a slow decoder start loses nothing
-
-struct TvRing {
-    std::mutex mu;
-    std::condition_variable cv;
-    std::vector<uint8_t> buf = std::vector<uint8_t>(kRingPackets * kPkt);
-    size_t head = 0, count = 0;           // packets: oldest at head
-    std::vector<uint8_t> want = std::vector<uint8_t>(8192, 0);
-    bool all = false;                     // every PID (no service picked yet: nothing is kept)
-    bool open = false;
-    uint64_t seen = 0, kept = 0, dropped = 0;
-    double streamSecs = 0;
-
-    void push(const uint8_t* pk, size_t n, double secs) {
-        std::lock_guard<std::mutex> lk(mu);
-        seen += n;
-        streamSecs += secs;
-        size_t added = 0;
-        for (size_t i = 0; i < n; i++) {
-            const uint8_t* p = pk + i * kPkt;
-            if (p[0] != 0x47) continue;
-            const int pid = ((p[1] & 0x1F) << 8) | p[2];
-            if (!all && !want[(size_t)pid]) continue;
-            if (count == kRingPackets) { head = (head + 1) % kRingPackets; count--; dropped++; }   // the reader is too slow: lose the oldest
-            memcpy(&buf[((head + count) % kRingPackets) * kPkt], p, kPkt);
-            count++; kept++; added++;
-        }
-        if (added) cv.notify_one();
-    }
-    void clear() { head = 0; count = 0; }
-};
-
-TvRing gRing;
+using onair::tv::kPkt;
+onair::tv::TvRing gRing;
 
 std::string esc(const std::string& s) {
     std::string o;
@@ -569,7 +538,7 @@ TFN(jboolean, nativeTvSelect)(JNIEnv* e, jobject, jstring pids) {
             i = j + 1;
         }
         gRing.clear();
-        gRing.open = any;
+        gRing.active = any;
         gRing.cv.notify_all();
     }
     installTap(any);
@@ -583,21 +552,12 @@ TFN(jint, nativeTvRead)(JNIEnv* e, jobject, jbyteArray out, jint timeoutMs) {
     const jsize cap = e->GetArrayLength(out);
     const size_t want = (size_t)std::max<jsize>(0, cap) / kPkt;
     if (want == 0) return 0;
-    std::vector<uint8_t> tmp;
-    {
-        std::unique_lock<std::mutex> lk(gRing.mu);
-        if (!gRing.open) return -1;
-        if (gRing.count == 0 && timeoutMs > 0)
-            gRing.cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [] { return gRing.count > 0 || !gRing.open; });
-        if (!gRing.open) return -1;
-        const size_t n = std::min(want, gRing.count);
-        tmp.resize(n * kPkt);
-        for (size_t k = 0; k < n; k++) memcpy(&tmp[k * kPkt], &gRing.buf[((gRing.head + k) % kRingPackets) * kPkt], kPkt);
-        gRing.head = (gRing.head + n) % kRingPackets;
-        gRing.count -= n;
-    }
-    if (!tmp.empty()) e->SetByteArrayRegion(out, 0, (jsize)tmp.size(), reinterpret_cast<const jbyte*>(tmp.data()));
-    return (jint)tmp.size();
+    // The player reuses its Java buffer. Keep the native copy too, and call JNI outside the ring lock.
+    thread_local std::vector<uint8_t> tmp;
+    tmp.reserve(std::min(want, onair::tv::kRingPackets) * kPkt);
+    const int bytes = gRing.readPackets(tmp, want, timeoutMs);
+    if (bytes > 0) e->SetByteArrayRegion(out, 0, bytes, reinterpret_cast<const jbyte*>(tmp.data()));
+    return bytes;
 }
 
 // "seen\tkept\tdropped\tqueued\tstreamSeconds": packets of the whole stream, packets kept for the service, packets lost because the app
