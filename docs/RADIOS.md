@@ -18,6 +18,7 @@ OnAir SDR supports the **HackRF One and HackRF Pro** natively, and drives these 
 | **SDRplay RSPduo** | Streaming tested at 10 MS/s; TV decoding untested | FM and RDS tested on Windows | Select Tuner 1 SMA, Tuner 2 SMA, or Tuner 1 Hi-Z. Two receivers can use both tuners at once, up to 2 MS/s each (new in 5.9, not tried on a real radio yet). [Setup and validation](../DEVICES.md#sdrplay-rspduo) |
 | **RTL-SDR** | ❌ | ✅ | An RTL-SDR Blog V4 or V4 Lite works for HF on macOS too |
 | **Airspy HF+** | ❌ | Narrow channels only | Specified for HF and 60 – 260 MHz |
+| **FUNcube Dongle Pro+ / Pro** | ❌ | Untested | Native driver, receive only. Pro+: 192 kHz wide, 0.15 – 240 MHz and 420 – 1900 MHz; Pro: 96 kHz wide. The I/Q arrives as the dongle's own sound card, no driver to install (Linux: the udev rules) |
 | **Fobos SDR** (agile firmware) | ✅ | ✅ | Contributed, untested here. Specified for 50 MHz – 6 GHz on the RF input, HF on the HF1 / HF2 inputs. Library not included: put RigExpert's `fobos_sdr` library next to OnAir, see [DEVICES.md](../DEVICES.md) |
 | **RX888 MkII** | ✅ | ✅ | Native SDDC/USB driver (FX3 firmware, 16-bit ADC), still being hardened on real hardware. Rates 0.25 to 130 Msps (custom up to the 140 MHz clock); HF span is half the ADC clock, at most 0 to 65 MHz; VHF about 8 MHz (R828D); see [RX888-RATES-4.1.md](RX888-RATES-4.1.md). USB 3 needed for the full rate (USB 2 works with a warning, most samples lost). Packages include `SDDC_FX3.img` (RAM load only); see [DEVICES.md](../DEVICES.md) |
 | **Icom IC-R8600 (I/Q OUT)** | ✅ | ✅ | Native USB driver, receive only, 10 kHz to 3 GHz, 0.24 to 5.12 Msps. Needs Icom's own firmware file (imported once, never shipped); **needs a user test**. See [DEVICES.md](../DEVICES.md#icom-ic-r8600-iq-out-receive-only) |
@@ -34,6 +35,7 @@ OnAir SDR supports the **HackRF One and HackRF Pro** natively, and drives these 
 <summary><b>Sound card and Hamlib rig sources</b></summary>
 
 - **Sound card** (the radio list: **Sound card: …**, including Default input): WebSDR, a virtual audio cable, or a handheld radio's speaker/line into the computer, for HF decoders (FT8, RTTY, CW, SSB) at the capture rate (usually 48 kHz). Four mappings: I/Q stereo, USB audio, LSB audio, mono real. The frequency field is the *dial* the decoder should assume; nothing is tuned. Unverified against a real WebSDR.
+- **IF output of another receiver** (Radio settings > Converter): a bigger receiver such as a Rohde & Schwarz PR100 feeds its IF into the SDR, and OnAir tunes both. See [NETWORK_RADIOS.md](NETWORK_RADIOS.md#a-faster-radio-on-its-if-output).
 - **Hamlib rig** (source list: **Add Hamlib rig…**): a CAT-controlled radio such as an Icom IC-R8600 or IC-7300. Search the model by name or type its Hamlib number, pick the serial port OnAir finds (or `host:port` for a `rigctld` on the network), and choose a sound card for the audio or IQ. The frequency and mode follow in both directions. If the rig is unplugged or `rigctld` stops, OnAir says so and reconnects by itself. Receiving never keys the transmitter. **Rotators** are driven the same way.
 </details>
 
