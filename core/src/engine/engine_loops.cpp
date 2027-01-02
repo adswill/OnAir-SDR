@@ -140,7 +140,7 @@ void Engine::rxPipeRun(RxBlock&& b) {
     }
     const uint64_t c0 = cpu::threadNs();
     if (b.raw) hwtime::board().consumed(&ring_, b.raw);
-    if (!b.x.empty()) feedRx(b.mode, b.x.data(), b.x.size());
+    if (b.n) feedRx(b.mode, b.x.data(), b.n);
     rxPipeCpuNs_.fetch_add(cpu::threadNs() - c0, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lk(rxFreeMu_);
     if (rxFree_.size() < 8) rxFree_.push_back(std::move(b.x));
@@ -182,11 +182,11 @@ void Engine::analysisLoop() {
         {   // the fast scan's pre-roll goes into the receiver first
             std::vector<cf32> pre;
             { std::lock_guard<std::mutex> lk(primeMu_); pre.swap(prime_); }
-            for (size_t o = 0; o < pre.size() && !stopReq_; o += buf.size()) { const size_t m = std::min(buf.size(), pre.size() - o); std::copy(pre.begin() + o, pre.begin() + o + m, buf.begin()); ingest(buf.data(), m); }
+            for (size_t o = 0; o < pre.size() && !stopReq_; o += buf.size()) { const size_t m = std::min(buf.size(), pre.size() - o); std::copy(pre.begin() + o, pre.begin() + o + m, buf.begin()); ingest(buf, m); }
         }
         flushAfterSweepRetune();
         // stop() ends this between two pieces: a source faster than the receiver would hold it here for the whole 250 ms
-        while (!stopReq_ && (n = ring_.read(buf.data(), buf.size())) > 0) { ingest(buf.data(), n); flushAfterSweepRetune(); if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(250)) break; } // keep publishing spectrum/telemetry even when the receiver is behind
+        while (!stopReq_ && (n = ring_.read(buf.data(), buf.size())) > 0) { ingest(buf, n); flushAfterSweepRetune(); if (std::chrono::steady_clock::now() > next + std::chrono::milliseconds(250)) break; } // keep publishing spectrum/telemetry even when the receiver is behind
         finishRecording();
         // 30 spectrum / telemetry updates a second; half of that in Low power mode, a few a second while the window is hidden and the user chose to save power
         next += std::chrono::milliseconds(power::pauseWhenHidden() ? 200 : power::lowPower() ? 66 : 33);
@@ -367,7 +367,7 @@ void Engine::analysisLoop() {
             if (now >= next) break;
             catchUp();
             size_t m = ring_.read(buf.data(), buf.size());
-            if (m) { ingest(buf.data(), m); flushAfterSweepRetune(); }
+            if (m) { ingest(buf, m); flushAfterSweepRetune(); }
             else ring_.waitData(minN, std::chrono::duration_cast<std::chrono::microseconds>(next - now), &stopReq_);
         }
     }

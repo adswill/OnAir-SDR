@@ -74,7 +74,10 @@ bool Engine::offsetAllowed(double centerHz) const {
     return m >= 0 && m <= 15;
 }
 
-void Engine::ingest(cf32* x, size_t n) {
+// The first n samples of buf. With the receiver on its own thread it gets the block itself, and buf another one of the same size: no copy.
+void Engine::ingest(std::vector<cf32>& buf, size_t n) {
+    cf32* x = buf.data();
+    const size_t whole = buf.size();
     // the whole receive path is timed (4.0: from here, not from the receiver on; the front end before it is on the same thread and counts
     // in the load and in the overflow classification as much as the receiver does)
     const auto a0 = std::chrono::steady_clock::now();
@@ -154,7 +157,10 @@ void Engine::ingest(cf32* x, size_t n) {
         if (rxPipe_) {   // 4.0: the receiver on its own thread gets this block, in order (rxPipeRun)
             RxBlock b;
             { std::lock_guard<std::mutex> lk(rxFreeMu_); if (!rxFree_.empty()) { b.x = std::move(rxFree_.back()); rxFree_.pop_back(); } }
-            b.x.assign(x, x + n);
+            if (x == buf.data()) { b.x.swap(buf); buf.resize(whole); }
+            else if (x == offBuf_.data()) b.x.swap(offBuf_);   // cleared before the next use
+            else b.x.assign(x, x + n);
+            b.n = n;
             b.mode = activeStd_.load();
             b.raw = pendingRaw_; pendingRaw_ = 0;
             rxPipe_->push(std::move(b));
