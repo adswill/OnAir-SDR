@@ -43,6 +43,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-ffile-prefix-map=${ONAIR_ROOT}=onair)   # no build-machine paths inside the programs
   set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")     # NDEBUG as CMake's own Release flags have it: without it the release builds kept
   set(CMAKE_OBJCXX_FLAGS_RELEASE "-O3 -DNDEBUG")  # the debug assertions, and an ImGui sanity check stopped the app for users (#53)
+  # What clang takes for granted on macOS: sqrt() and its like leave errno alone, and a comparison of floats does not trap. Without it GCC leaves
+  # every loop with a root or a condition in it scalar. The results are the same.
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno;-fno-trapping-math>")
 endif()
 
 # Debug symbols for the debug dumps (app/panels/debug_report.cpp): the build server sets ONAIR_DEBUG_SYMBOLS=ON (environment or -D) and then

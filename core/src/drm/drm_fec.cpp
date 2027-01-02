@@ -160,7 +160,7 @@ DECT2_SIMD_BODY void forwardPassBody(const Trellis& T, const float* soft, int st
         }
     }
 }
-DECT2_AVX2_DISPATCH(static void, forwardPass, (const Trellis& T, const float* soft, int steps, int8_t* dec), (T, soft, steps, dec))
+DECT2_AVX2_DISPATCH(void, forwardPass, (const Trellis& T, const float* soft, int steps, int8_t* dec), (T, soft, steps, dec))
 }
 
 void convEncode(const uint8_t* in, int n, uint8_t* out) {
