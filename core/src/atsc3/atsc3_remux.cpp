@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/diag.h"
+#include "dect2/common/crc.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/common/endian.h"
 #include "dect2/atsc3/atsc3_remux.h"
@@ -75,14 +76,7 @@ bool hasFfmpegRemux() {
     return kOk;
 }
 
-uint32_t mpeg2Crc32(const uint8_t* d, size_t n) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) {
-        crc ^= (uint32_t)d[i] << 24;
-        for (int b = 0; b < 8; b++) crc = (crc & 0x80000000u) ? ((crc << 1) ^ 0x04C11DB7u) : (crc << 1);
-    }
-    return crc;
-}
+uint32_t mpeg2Crc32(const uint8_t* d, size_t n) { return crc::crc32Mpeg2(d, n); }
 
 // Self-contained ISOBMFF (fMP4) to MPEG-2 TS remuxer for platforms without FFmpeg (Android).
 struct SimpleFmp4TsMux {

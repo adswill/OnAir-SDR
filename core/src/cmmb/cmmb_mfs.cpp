@@ -1,5 +1,6 @@
 // CMMB GY/T 220.2 / 220.3 multiplex frame → MPEG-TS (with CLCH NIT/CMCT and ESG SDT/NIT). See cmmb_mfs.h.
 #include "dect2/cmmb/cmmb_mfs.h"
+#include "dect2/common/crc.h"
 #include "dect2/common/inflate.h"
 #include "dect2/common/text_charset.h"
 #include "dect2/common/xmlmini.h"
@@ -14,27 +15,10 @@ namespace dect2::cmmb {
 int cmmbAacCoreSrIdx(int code);
 namespace {
 
-uint32_t crc32Mpeg2(const uint8_t* data, size_t n) {
-    uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < n; i++) {
-        crc ^= (uint32_t)data[i] << 24;
-        for (int b = 0; b < 8; b++) {
-            if (crc & 0x80000000u) crc = (crc << 1) ^ 0x04C11DB7u;
-            else crc <<= 1;
-        }
-    }
-    return crc;
-}
+uint32_t crc32Mpeg2(const uint8_t* data, size_t n) { return crc::crc32Mpeg2(data, n); }
 
 // GY/Z 234 multiplex-block header CRC: x^8+x^5+x^4+1, init 0, MSB first.
-uint8_t crc8Mux(const uint8_t* d, size_t n) {
-    uint8_t crc = 0;
-    for (size_t i = 0; i < n; i++) {
-        crc ^= d[i];
-        for (int b = 0; b < 8; b++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x31) : (uint8_t)(crc << 1);
-    }
-    return crc;
-}
+uint8_t crc8Mux(const uint8_t* d, size_t n) { return (uint8_t)crc::msbBytes<8, 0x31>(d, n, 0); }
 
 // Reads past `limit` (in bits) fail: bitPos is pushed past the limit and 0 is returned, so callers
 // check `bp > limit` once at the end.

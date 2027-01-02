@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/hdzero/hdzero_proto.h"
+#include "dect2/common/crc.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -83,11 +84,7 @@ static const uint8_t kOrder[120] = {
     116, 14, 109, 61, 11, 2, 42, 24, 18, 72, 102, 56, 112, 46, 110, 22, 84, 37, 71, 12, 106, 60, 94, 40, 25, 26, 9, 21, 66, 49, 36, 118, 77, 98, 68, 75, 55, 95, 6, 103,
     79, 119, 7, 73, 104, 111, 96, 108, 81, 45, 34, 93, 35, 87, 115, 13, 16, 92, 70, 41, 62, 107, 39, 114, 0, 113, 80, 32, 88, 53, 15, 31, 58, 57, 19, 90, 44, 91, 101, 50};
 
-static uint8_t crc8(const uint8_t* p, size_t n) {
-    unsigned c = 0;
-    for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int b = 0; b < 8; b++) c = (c << 1 ^ (c & 0x80 ? 0xD5u : 0u)) & 0xFF; }
-    return (uint8_t)c;
-}
+static uint8_t crc8(const uint8_t* p, size_t n) { return (uint8_t)crc::msbBytes<8, 0xD5>(p, n, 0); }
 std::vector<uint8_t> packetBytes(const Packet& p) {
     std::vector<uint8_t> v = {0x56, 0x80, p.type, (uint8_t)p.data.size()};
     v.insert(v.end(), p.data.begin(), p.data.end());

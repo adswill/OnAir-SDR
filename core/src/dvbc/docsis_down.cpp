@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/dvbc/docsis_down.h"
+#include "dect2/common/crc.h"
 #include <cstdio>
 #include <cstring>
 
@@ -9,11 +10,7 @@ namespace dect2 {
 
 namespace {
 constexpr int kPid = 0x1FFE;
-uint16_t crcX25(const uint8_t* d, size_t n) {
-    uint16_t c = 0xFFFF;
-    for (size_t i = 0; i < n; i++) { c ^= d[i]; for (int k = 0; k < 8; k++) c = (c & 1) ? (uint16_t)((c >> 1) ^ 0x8408) : (uint16_t)(c >> 1); }
-    return (uint16_t)~c;
-}
+uint16_t crcX25(const uint8_t* d, size_t n) { return crc::crc16X25(d, n); }
 }
 
 void DocsisDownstream::feed(const uint8_t* p, size_t count) {

@@ -5,6 +5,7 @@
 // code with the puncturing and tail tables 5.2 / 5.3, the turbo interleaver (5.3.3), the bit-wise interleaver with the 126-of-128 rate
 // adaptation (5.4.2) and the time interleaver's branch delays (5.4.3 with TS 102 584 clause 7.2.3.3).
 #include "dect2/dvbsh/dvbsh.h"
+#include "dect2/common/crc.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -80,14 +81,7 @@ uint16_t crc16Bits(const uint8_t* bits, size_t n) {
     }
     return (uint16_t)reg;
 }
-uint16_t crc16Bytes(const uint8_t* b, size_t n) {
-    unsigned reg = 0xFFFF;
-    for (size_t i = 0; i < n; i++) {
-        reg ^= (unsigned)b[i] << 8;
-        for (int k = 0; k < 8; k++) reg = (reg & 0x8000) ? ((reg << 1) ^ 0x1021) & 0xFFFF : (reg << 1) & 0xFFFF;
-    }
-    return (uint16_t)reg;
-}
+uint16_t crc16Bytes(const uint8_t* b, size_t n) { return crc::crc16CcittFalse(b, n); }
 void prbsBits(size_t n, uint8_t* out) {
     unsigned reg = 0xA9;   // 100101010000000 in stages 1..15 (stage i = bit i-1), as the DVB-T energy dispersal
     for (size_t i = 0; i < n; i++) {
