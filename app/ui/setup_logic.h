@@ -117,6 +117,16 @@ inline const Country* countryByCode(const std::string& code) {
     return nullptr;
 }
 
+// Where a map starts while no location is set: the country of the computer's region setting or time zone, else the longitude of its clock
+// (utcHours: the standard time). Nothing is asked from the network.
+struct MapStart { double lat, lon; };
+inline MapStart mapStart(const std::string& region, const std::string& zone, double utcHours) {
+    if (const Country* c = countryByCode(region)) return {c->lat, c->lon};
+    int n = 0;
+    const Country* c = countries(&n);
+    for (int i = 0; i < n; i++) if (zone == c[i].tz) return {c[i].lat, c[i].lon};
+    return {40, std::clamp(utcHours, -11.0, 11.5) * 15};
+}
 
 // ---- regional presets: one click sets the whole bundle of a region (band plan, TV channel raster, FM band and step, default frequencies, units) ----
 // A preset is a country (or the generic EU entry) with no position: the capital only stands in for the time zone. A city or coordinates
