@@ -310,6 +310,13 @@ struct Assembler::Impl {
         if (list.size() > maxProducts) list.resize(maxProducts);
     }
 
+    // a picture whose segments come minutes apart can be pushed off the list by the small files in between: its next segment puts it back,
+    // else the finished picture would never be shown
+    void listAgain(const std::shared_ptr<Product>& p) {
+        { std::lock_guard<std::mutex> lk(listMu); if (std::find(list.begin(), list.end(), p) != list.end()) return; }
+        addProduct(p);
+    }
+
     std::shared_ptr<Product> productFor(FileState& f, int vcid, int apid) {
         const Headers& h = f.h;
         if (h.hasImage && h.hasSeg && h.maxSeg > 1) {
@@ -323,8 +330,9 @@ struct Assembler::Impl {
             auto it = images.find(key);
             if (it != images.end()) {
                 if (auto p = it->second.lock()) {
-                    std::lock_guard<std::mutex> lk(p->mu);
-                    if (!p->complete && p->segsTotal == h.maxSeg) return p;
+                    bool same;
+                    { std::lock_guard<std::mutex> lk(p->mu); same = !p->complete && p->segsTotal == h.maxSeg; }
+                    if (same) { listAgain(p); return p; }
                 }
             }
             auto p = newProduct(f, vcid, apid);

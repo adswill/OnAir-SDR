@@ -9,6 +9,7 @@
 #include "dect2/goes/goes_proto.h"
 #include "dect2/hfdig/hfdig_hamdrm.h"
 #include "dect2/meteor/meteor_proto.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <random>
@@ -128,6 +129,7 @@ static void testSegmentedMemory() {
         if (!whole) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     CHECK(whole, "the two segments did not make one picture");
+    { const auto now = a.products(); CHECK(std::find(now.begin(), now.end(), pic.lock()) != now.end() && !pic.expired(), "the finished picture is not on the list"); }
     fillers(300);
     feed();
     CHECK(pic.expired(), "the segmented picture is still in memory after it left the list");

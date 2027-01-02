@@ -159,7 +159,7 @@ void packetsView(App& a) {
 
 void tick(App& a) {
     load();
-    if (!a.engine.running()) { S.wasRunning = false; S.pushedBaud = -1; S.pushedDir.clear(); return; }
+    if (!a.engine.running()) { S.wasRunning = false; S.pushedBaud = -1; S.pushedDir = std::string(); return; }
     dect2::SsdvReceiver& r = a.engine.ssdv();
     if (kBauds[S.baudChoice] != S.pushedBaud) { r.setBaud(kBauds[S.baudChoice]); S.pushedBaud = kBauds[S.baudChoice]; }
     const std::string dir = picui::folder() + "/SSDV";
