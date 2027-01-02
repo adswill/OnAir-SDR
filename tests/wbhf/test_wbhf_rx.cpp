@@ -102,7 +102,7 @@ WbhfTelemetry one(const char* what, const Shot& s, Place place = Place::Centred,
 
 // Every bandwidth and waveform with changing interleavers, 2 dB over the target, up to 75 Hz off
 void every(int kHz) {
-    for (int wid = 1; wid <= 13; wid++) {
+    for (int wid = 0; wid <= 13; wid++) {
         Shot s;
         s.mode = {kHz, wid, (Intl)((wid + kHz / 3) % 3), wid % 2 ? 7 : 9};
         if (!waveform(kHz, wid) || !interleaver(kHz, wid, s.mode.len)) continue;
@@ -118,9 +118,9 @@ void every(int kHz) {
 
 // The shortest messages: one block, or a few of the shortest
 void brief() {
-    for (int kHz : {3, 9, 24, 48}) for (int wid : {1, 3, 6, 10, 12}) for (size_t n : {1, 5}) {
+    for (int kHz : {3, 9, 24, 48}) for (int wid : {0, 1, 3, 6, 10, 12}) for (size_t n : {1, 5}) {
         Shot s;
-        s.mode = {kHz, wid, Intl::UltraShort, 7};
+        s.mode = {kHz, wid, wid ? Intl::UltraShort : Intl::Short, 7};   // WID 0 has no ultra short one
         s.margin = 3; s.bytes = n; s.superFrames = 1; s.seed = (uint32_t)(kHz + wid) + more;
         one("very short", s);
     }
@@ -131,7 +131,7 @@ void brief() {
 }
 
 void clockAndEcho() {
-    for (int kHz : {3, 12, 48}) for (int wid : {2, 7, 10}) {
+    for (int kHz : {3, 12, 48}) for (int wid : {0, 2, 7, 10}) {
         Shot s;
         s.mode = {kHz, wid, Intl::Short, 7};
         s.margin = 3; s.ppm = wid == 7 ? -20 : 20; s.hz = 30; s.bytes = bytesFor(s.mode, 5);
@@ -174,7 +174,7 @@ void joined() {
 // Transmissions with different settings after a pause and with none
 void several() {
     for (double pause : {0.3, 0.0}) {
-        const Mode modes[] = {{24, 7, Intl::Short, 7}, {3, 6, Intl::UltraShort, 9}, {48, 10, Intl::Medium, 7}, {48, 1, Intl::UltraShort, 7}, {6, 11, Intl::Short, 9}, {6, 2, Intl::UltraShort, 7}};
+        const Mode modes[] = {{24, 7, Intl::Short, 7}, {3, 6, Intl::UltraShort, 9}, {48, 10, Intl::Medium, 7}, {48, 1, Intl::UltraShort, 7}, {12, 0, Intl::Short, 9}, {6, 11, Intl::Short, 9}, {6, 2, Intl::UltraShort, 7}};
         std::vector<cf32> x;
         std::vector<Bytes> sent;
         Shot s;
@@ -199,7 +199,7 @@ void several() {
 
 // The signal stops in the middle: what was whole is there, marked as cut; the same when the next transmission cuts it off
 void cut() {
-    for (bool next : {false, true}) for (int wid : {2, 6, 12}) {
+    for (bool next : {false, true}) for (int wid : {0, 2, 6, 12}) {
         Shot s;
         s.mode = {12, wid, Intl::Short, 7};
         s.lead = 0; s.tail = 0; s.margin = 3;
@@ -208,6 +208,7 @@ void cut() {
         x.resize((size_t)(2.5 * s.rate));
         Shot n = s;
         n.mode = {24, 1, Intl::Short, 9};   // can do with the noise of the first
+        if (wid == 0 && next) s.margin = 15;   // but not with that of WID 0
         if (next) { const auto y = signal(n, second); x.insert(x.end(), y.begin(), y.end()); }
         x.resize(x.size() + (size_t)(1.6 * s.rate));
         noise(x, s);
@@ -246,7 +247,7 @@ void interfered() {
     expect("interfered", t, 0, s.mode, msg);
 }
 
-// Any block size gives the same; the lists survive saving; a WID 0 preamble is listed without data; any level
+// Any block size gives the same; the lists survive saving; any level
 void blocks() {
     std::vector<cf32> x;
     Shot s;
@@ -271,7 +272,7 @@ void blocks() {
         const auto t = state(rx);
         CHECK(t.messages.size() == 3 && lines == 6, "blocks of %zu, level %g: %zu messages, %d lines", n, (double)level, t.messages.size(), lines);
         if (t.messages.size() != 3) continue;
-        CHECK(t.messages[1]->mode.wid == 0 && t.messages[1]->bytes.empty() && !t.messages[1]->complete, "WID 0");
+        CHECK(t.messages[1]->mode.wid == 0 && t.messages[1]->bytes == text(200, 3) && t.messages[1]->complete, "WID 0");
         if (first.messages.empty()) {
             first = t;
             WbhfReceiver other;
@@ -335,9 +336,9 @@ void nothing(int kind) {
 
 // A preamble and then only noise
 void onlyPreamble() {
-    for (int wid : {1, 6, 11}) {
+    for (int wid : {0, 1, 6, 11}) {
         Shot s;
-        s.mode = {9, wid, Intl::UltraShort, 7};
+        s.mode = {9, wid, wid ? Intl::UltraShort : Intl::Short, 7};
         s.margin = 3;
         auto x = signal(s, text(50, 1));
         x.resize((size_t)((s.lead + 2 * 0.24) * s.rate));

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2027 Kristijonas Adomaitis and OnAir contributors
 
-// Receiver for wideband HF data (MIL-STD-188-110D Appendix D, 3 to 48 kHz): finds every preamble by itself, receives WID 1 - 13 and gives the bytes of
-// each message. Receive only. A transmission joined after its preamble is not received; of WID 0 only the preamble is.
+// Receiver for wideband HF data (MIL-STD-188-110D Appendix D, 3 to 48 kHz): finds every preamble by itself, receives every waveform (WID 0 - 13) and gives the bytes of
+// each message. Receive only. A transmission joined after its preamble is not received.
 #pragma once
 #include "dect2/wbhf/wbhf_sync.h"
 #include <cstdint>

@@ -7,6 +7,7 @@
 #include "dect2/dsp/strobe_bank.h"
 #include "dect2/results/results_io.h"
 #include "dect2/wbhf/wbhf_eq.h"
+#include "dect2/wbhf/wbhf_walsh.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,7 +21,7 @@ namespace {
 
 constexpr double kStepSec = 0.01;     // the stream is worked on in steps of this length, so the input blocks do not matter
 constexpr double kSettleSec = 0.065;  // a better report of the same preamble comes at most this long after its end
-constexpr double kHistorySec = 0.2;
+constexpr double kHistorySec = 0.4;     // WID 0 is measured on the last 0.24 s of the preamble
 constexpr double kPatienceSec = 1;    // without a probe that fits: the transmission is over
 constexpr int kPulse = 12;            // symbols on each side of the matched filter
 
@@ -146,7 +147,7 @@ struct WbhfReceiver::Impl {
     double rate = 0, start = 0, lastPublish = 0, lastGood = -1e9;   // rate: of the stream; start: the time at which it began
     uint64_t ids = 0;
     std::vector<cf32> fresh;                 // from the front, not yet worked on
-    std::vector<cf32> hist;                  // the newest 0.2 s of the stream
+    std::vector<cf32> hist;                  // the newest 0.4 s of the stream
     int64_t histBase = 0;
     std::vector<Found> found;
 
@@ -168,7 +169,8 @@ struct WbhfReceiver::Impl {
         std::vector<uint8_t> bytes;
     };
     std::unique_ptr<Run> run;
-    Equalizer eq;
+    Equalizer eq;                            // WID 1 - 13
+    WalshReceiver walsh;                     // WID 0
     BlockCodec codec;
     EomFinder eom;
     ProbeCheck check;
@@ -183,6 +185,10 @@ struct WbhfReceiver::Impl {
     int period = 0;
 
     double now() const { return start + (rate > 0 ? (double)(histBase + (int64_t)hist.size()) / rate : 0); }
+    bool walshRun() const { return run && run->f.mode.wid == 0; }
+    const Tracking& tracking() const { return walshRun() ? walsh.tracking() : eq.tracking(); }
+    DelayProfile delayProfile() const { return walshRun() ? walsh.delayProfile() : eq.delayProfile(); }
+    int stretch() const { return walshRun() ? walsh.groupChips() : eq.frameSymbols(); }   // what is sampled at a time, symbols
     double symbolRate() const { return codec.bandwidthRow().symbolRate; }
     double sign() const { return cfg.place == Front::Place::Lower ? -1 : 1; }
 
@@ -244,29 +250,28 @@ struct WbhfReceiver::Impl {
         r.msg.timeSec = start + r.f.dataStart / rate;
         r.msg.wallTime = (int64_t)std::time(nullptr);
         news = true;
-        if (r.f.mode.wid == 0) {
-            // HOOK: WID 0 (Walsh symbols, no mini-probes) goes to wbhf_walsh.h from here; until then only its preamble is listed.
-            end();
-            return;
-        }
+        const bool isWalsh = r.f.mode.wid == 0;
         const SearchBand* b = nullptr;
         for (const SearchBand& s : front.bands()) if (s.bw->kHz == r.f.mode.kHz) b = &s;
-        if (!b || !codec.configure(r.f.mode) || !eq.configure(r.f.mode)) { run.reset(); return; }
+        if (!b || !codec.configure(r.f.mode) || !(isWalsh ? walsh.configure(r.f.mode) : eq.configure(r.f.mode))) { run.reset(); return; }
         const double over = rate / symbolRate();
         if (bankKHz != b->bw->kHz) {
             bankKHz = b->bw->kHz;
             bank.design(((int)std::ceil(kPulse * over) + 1) & ~1, [&](double t) { return std::fabs(t) < kPulse * over ? dsp::rrc(t / over, kRollOff) : 0.0; });
         }
-        check.configure(eq.probeSymbols());
-        period = interleaver(r.f.mode.kHz, r.f.mode.wid, Intl::Long)->frames;   // the boundary of the long one, whatever is used
-        soft.assign(codec.codedBits(), 0.f);
+        if (isWalsh) { soft.clear(); gain = 1; }
+        else {
+            check.configure(eq.probeSymbols());
+            period = interleaver(r.f.mode.kHz, r.f.mode.wid, Intl::Long)->frames;   // the boundary of the long one, whatever is used
+            soft.assign(codec.codedBits(), 0.f);
+        }
         r.msg.blockBytes = (uint32_t)codec.inputBytes();
         eom.reset();
         plain.clear(); plot.clear();
         DataScrambler scr;                   // PSK without its scrambling, for the plot
-        const bool psk = bitsPerSymbol(codec.waveformRow().mod) <= 3;
+        const bool psk = !isWalsh && bitsPerSymbol(codec.waveformRow().mod) <= 3;
         for (int i = 0; psk && i < (int)std::min<size_t>(kWbhfPoints, (size_t)eq.dataSymbols()); i++) plain.push_back(std::conj(constellation(Mod::Psk8)[(size_t)scr.next(3)]));
-        r.at = r.f.dataStart;
+        r.at = r.f.dataStart - (isWalsh ? walsh.startChips(r.f.shortFixed) * over : 0);
         mixedBase = std::max<int64_t>(histBase, (int64_t)std::floor(r.at) - bank.half - 2);
         mixed.clear();
         mixer.set(-2 * math::kPi * (b->centreHz + r.f.hz) / rate);
@@ -299,16 +304,60 @@ struct WbhfReceiver::Impl {
         return true;
     }
 
+    void level() {
+        double e = 0;
+        for (const cf32& v : y) e += std::norm(v);
+        gain = e > 0 ? (float)std::sqrt((double)y.size() / e) : 1.f;
+        for (cf32& v : y) v *= gain;
+    }
+
+    void receiveWalsh() {
+        Run& r = *run;
+        if (!r.frames) {
+            if (!sample(r, walsh.startChips(r.f.shortFixed), 1)) return;
+            level();
+            walsh.start(y.data(), r.f.shortFixed);
+            r.frames = 1;
+        }
+        const int n = walsh.groupChips();
+        while (sample(r, n, 1 + walsh.tracking().advance / n)) {
+            r.frames++;
+            walsh.push(y.data());
+            takeWalsh(r);
+            if (r.complete || walsh.gone()) { end(); return; }
+        }
+    }
+    void takeWalsh(Run& r) {
+        WalshReceiver::Unit u;
+        while (!r.complete && walsh.next(u)) {
+            soft.insert(soft.end(), u.soft.begin(), u.soft.end());
+            r.units++;
+            const size_t n = std::min<size_t>(u.chips.size(), kWbhfPoints);
+            if (plot.size() + n > kWbhfPoints) plot.erase(plot.begin(), plot.begin() + (std::ptrdiff_t)(plot.size() + n - kWbhfPoints));
+            plot.insert(plot.end(), u.chips.begin(), u.chips.begin() + (std::ptrdiff_t)n);
+            if (!u.last) continue;
+            if (u.len != codec.mode().len) {   // the preamble was misread
+                Mode m = codec.mode();
+                m.len = u.len;
+                if (!codec.configure(m)) { soft.clear(); continue; }
+                r.f.mode = m;
+                r.msg.mode = describe(m);
+                r.msg.blockBytes = (uint32_t)codec.inputBytes();
+            }
+            soft.resize(codec.codedBits(), 0.f);
+            blockDone(r);
+            soft.clear();
+        }
+    }
+
     void receive() {
+        if (walshRun()) { receiveWalsh(); return; }
         Run& r = *run;
         const int k = eq.probeSymbols(), n = eq.frameSymbols();
         if (!r.frames) {
             gain = 1;
             if (!sample(r, k, 1)) return;
-            double e = 0;
-            for (const cf32& v : y) e += std::norm(v);
-            gain = e > 0 ? (float)std::sqrt((double)y.size() / e) : 1.f;
-            for (cf32& v : y) v *= gain;
+            level();
             check.fits(y.data(), false);
             eq.start(y.data());
             r.frames = 1;
@@ -361,7 +410,7 @@ struct WbhfReceiver::Impl {
         const double gone = (double)r.missing / codec.units(), left = 1 - (double)c.num / c.den;
         const bool good = q.counted > 0 && q.errors < 0.6 * noiseShare(c) * q.counted && gone < 0.6 * left;
         r.missing = 0;
-        r.tailMissing = gone > 0.5 && !good ? r.tailMissing + 1 : 0;
+        r.tailMissing = !good && (gone > 0.5 || !r.f.mode.wid) ? r.tailMissing + 1 : 0;
         WbhfMessage& m = r.msg;
         if (!good) { m.blocksBad++; if (m.badBlocks.size() < kWbhfBadListed) m.badBlocks.push_back(m.blocks); }
         m.blocks++;
@@ -369,7 +418,7 @@ struct WbhfReceiver::Impl {
         (good ? tel.blocksOk : tel.blocksBad)++;
         tel.channelErrors += (uint64_t)q.errors; tel.channelBits += (uint64_t)q.counted;
         if (good) lastGood = now();
-        r.snr += eq.tracking().snrDb; r.snrs++;
+        r.snr += tracking().snrDb; r.snrs++;
         m.size += block.size();
         if (r.bytes.size() < kWbhfMessageBytes) r.bytes.insert(r.bytes.end(), block.begin(), block.begin() + (std::ptrdiff_t)std::min(block.size(), kWbhfMessageBytes - r.bytes.size()));
         if (const int64_t bitsBefore = eom.push(block.data(), block.size()); bitsBefore >= 0) {
@@ -388,8 +437,8 @@ struct WbhfReceiver::Impl {
         m.id = id;
         m.complete = r.complete;
         m.snrDb = r.snrs ? (float)(r.snr / r.snrs) : r.f.snrDb;
-        m.cfoHz = sign() * (r.f.hz + (r.snrs ? eq.tracking().frequency : 0));
-        if (r.f.mode.wid) m.durationSec = (double)r.units * eq.frameSymbols() / symbolRate();
+        m.cfoHz = sign() * (r.f.hz + (r.snrs ? tracking().frequency : 0));
+        m.durationSec = (double)r.units * (r.f.mode.wid ? eq.frameSymbols() : codec.unitSymbols()) / symbolRate();
         m.bytes = r.bytes;
         return p;
     }
@@ -397,7 +446,10 @@ struct WbhfReceiver::Impl {
     void end() {
         if (!run) return;
         Run& r = *run;
-        if (r.begun && r.f.mode.wid) {
+        if (r.begun && !r.f.mode.wid) {
+            if (!r.complete) { walsh.finish(); takeWalsh(r); }
+            if (!r.complete && !walsh.gone() && 2 * soft.size() >= codec.codedBits()) { soft.resize(codec.codedBits(), 0.f); blockDone(r); }
+        } else if (r.begun) {
             r.held.clear();
             if (!r.complete) { eq.finish(); take(r); }
             const int over = (int)(r.units % codec.units());
@@ -406,21 +458,20 @@ struct WbhfReceiver::Impl {
                 r.missing += codec.units() - over;
                 blockDone(r);
             }
-            if (!r.complete && r.tailMissing) {
-                WbhfMessage& m = r.msg;
-                m.blocks -= r.tailMissing; m.blocksBad -= r.tailMissing;
-                while (!m.badBlocks.empty() && m.badBlocks.back() >= m.blocks) m.badBlocks.pop_back();
-                m.size = (uint64_t)m.blocks * m.blockBytes;
-                r.bytes.resize((size_t)std::min<uint64_t>(r.bytes.size(), m.size));
-            }
         }
-        if (r.begun && (r.f.mode.wid == 0 || r.msg.blocks > r.msg.blocksBad)) {
+        if (!r.complete && r.tailMissing) {
+            WbhfMessage& m = r.msg;
+            m.blocks -= r.tailMissing; m.blocksBad -= r.tailMissing;
+            while (!m.badBlocks.empty() && m.badBlocks.back() >= m.blocks) m.badBlocks.pop_back();
+            m.size = (uint64_t)m.blocks * m.blockBytes;
+            r.bytes.resize((size_t)std::min<uint64_t>(r.bytes.size(), m.size));
+        }
+        if (r.begun && r.msg.blocks > r.msg.blocksBad) {
             tel.messages.insert(tel.messages.begin(), message(r, ++ids));
             trim();
             if (log) {
                 const WbhfMessage& m = *tel.messages.front();
-                log(r.f.mode.wid ? "Wideband HF data: message of " + std::to_string(m.size) + " bytes" + (m.complete ? "" : ", cut off") + (m.blocksBad ? ", " + std::to_string(m.blocksBad) + " of " + std::to_string(m.blocks) + " blocks doubtful" : "")
-                                 : std::string("Wideband HF data: a WID 0 transmission, whose data are not decoded yet"));
+                log("Wideband HF data: message of " + std::to_string(m.size) + " bytes" + (m.complete ? "" : ", cut off") + (m.blocksBad ? ", " + std::to_string(m.blocksBad) + " of " + std::to_string(m.blocks) + " blocks doubtful" : ""));
             }
         }
         news = true;
@@ -444,12 +495,12 @@ struct WbhfReceiver::Impl {
             tel.snrDb = r.f.snrDb; tel.cfoHz = sign() * r.f.hz;
             if (!r.begun) { tel.dataInSec = std::max(0.0, start + r.f.dataStart / rate - tel.timeSec); tel.clockPpm = tel.timingMs = 0; tel.constellation.clear(); tel.delayProfile.clear(); }
             else {
-                const Tracking& t = eq.tracking();
+                const Tracking& t = tracking();
                 if (r.units) tel.snrDb = t.snrDb;
                 tel.cfoHz += sign() * t.frequency;
-                tel.clockPpm = -t.advance / eq.frameSymbols() * 1e6;
+                tel.clockPpm = -t.advance / stretch() * 1e6;
                 tel.timingMs = 1e3 * t.timing / symbolRate();
-                const DelayProfile d = eq.delayProfile();
+                const DelayProfile d = delayProfile();
                 tel.delayProfile.assign(d.power.begin(), d.power.end());
                 tel.delayFirstMs = 1e3 * d.firstSymbols / symbolRate();
                 tel.delayStepMs = 500 / symbolRate();
