@@ -195,7 +195,7 @@ struct WmbusLiveReceiver::Impl {
             }
             c.norm = 1.0 / (2 * kPi * phySpec(d.phys[0]).devHz / d.fsOut);
             Group* g = nullptr;
-            for (auto& o : groups) if (o.binW == c.binW) g = &o;
+            for (auto& o : groups) if (o.binW == c.binW && o.ch.size() < 8) g = &o;   // 8: the pairs of mixGroup
             if (!g) { groups.push_back(Group()); g = &groups.back(); g->binW = g->binEnd = c.binW; }
             g->ch.push_back((int)chans.size());
             chans.push_back(std::move(c));
