@@ -93,6 +93,7 @@ private:
     std::vector<float> hDes_; double sDes_ = 0;
     std::vector<float> re_, im_, re2_, im2_, Hr_, Hi_;
     std::vector<float> Ar_[kBlocks], Ai_[kBlocks];   // spectra of the decided symbols, per block
+    std::vector<float> HbR_[kBlocks], HbI_[kBlocks];   // spectra of hb_, per block, after a full refit
 
     static int blkLen(int b) { return std::min(kBlk, kFieldSyms - b * kBlk); }
     static int measLen(int b) { return b == kBlocks - 1 ? blkLen(b) + 728 - kPre : blkLen(b); }   // the last block also uses the next field sync
@@ -438,6 +439,42 @@ private:
         return ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
 #endif
     }
+    // One symbol y into an encoder's survivors: the new path metrics, odd (bit q: state q is entered from an odd state) and up (bit j: the second of
+    // the two states 4 apart was the better one). The four ways into state q come from the states 2 j + (q / 2) % 2, with the symbols kLevA[q]
+    // (j even) or kLevB[q] (j odd): the better even and the better odd one are found first.
+    static void trellisStep(const float* pm, float y, float* nm, unsigned& odd, unsigned& up) {
+#if defined(__GNUC__)
+        typedef float v4 __attribute__((vector_size(16)));
+        typedef int32_t i4 __attribute__((vector_size(16)));
+        v4 lo, hi;
+        std::memcpy(&lo, pm, 16); std::memcpy(&hi, pm + 4, 16);
+        const i4 u = (hi < lo) & i4{1, 2, 4, 8};
+        const v4 m = hi < lo ? hi : lo;
+        const v4 E = {m[0], m[0], m[1], m[1]}, O = {m[2], m[2], m[3], m[3]}, top = {60.f, 60.f, 60.f, 60.f};
+        i4 w = {0, 0, 0, 0};
+        for (int h = 0; h < 2; h++) {
+            v4 la, lb;
+            std::memcpy(&la, kLevA + 4 * h, 16); std::memcpy(&lb, kLevB + 4 * h, 16);
+            v4 za = y - la, zb = y - lb;
+            za *= za; zb *= zb;
+            const v4 ma = E + (top < za ? top : za), mb = O + (top < zb ? top : zb);
+            const v4 n = mb < ma ? mb : ma;
+            w |= (mb < ma) & (h ? i4{16, 32, 64, 128} : i4{1, 2, 4, 8});
+            std::memcpy(nm + 4 * h, &n, 16);
+        }
+        odd = (unsigned)(w[0] + w[1] + w[2] + w[3]);
+        up = (unsigned)(u[0] + u[1] + u[2] + u[3]);
+#else
+        const int e0 = pm[4] < pm[0], e1 = pm[5] < pm[1], o0 = pm[6] < pm[2], o1 = pm[7] < pm[3];
+        const float ev[2] = {e0 ? pm[4] : pm[0], e1 ? pm[5] : pm[1]}, od[2] = {o0 ? pm[6] : pm[2], o1 ? pm[7] : pm[3]};
+        odd = 0;
+        up = (unsigned)(e0 | e1 << 1 | o0 << 2 | o1 << 3);
+        for (int q = 0; q < 8; q++) {
+            const float za = y - kLevA[q], zb = y - kLevB[q], ma = ev[q >> 1 & 1] + std::min(za * za, 60.f), mb = od[q >> 1 & 1] + std::min(zb * zb, 60.f);
+            odd |= (unsigned)(mb < ma) << q; nm[q] = std::min(ma, mb);
+        }
+#endif
+    }
     static float slice(float y) { return std::max(-7.f, std::min(7.f, 2.f * std::floor(y * 0.5f) + 1.f)); }
 
     void feedbackPass(bool refitted = false) {
@@ -450,12 +487,14 @@ private:
         {
             const int f1 = kHead + kFieldSyms;
             const std::vector<float>& h = refitted ? hb_.back() : h_;
-            for (int i = f1 - kPre; i < kTot; i++) {
-                if (i >= f1 + kPost) { xs[i] = 0; continue; }
-                float s = 0;
-                for (int l = 0; l < kSpan; l++) { const int q = i - (l - kPre); if (q >= f1 && q < f1 + 728) s += h[l] * a_[q]; }
-                xs[i] -= s;
-            }
+            // what they put into the samples from kPre before the end of the field to kPost after it, as one correlation
+            constexpr int kEdge = kPre + kPost, kKnown = 728;
+            const std::vector<float> th(h.rbegin(), h.rend());
+            std::vector<float> aw((size_t)kEdge + kSpan - 1, 0.f), s(kEdge);
+            std::copy(&a_[(size_t)f1], &a_[(size_t)f1] + kKnown, aw.begin() + kEdge);   // aw[0] is the symbol f1 - kEdge
+            convCorr(aw.data(), th.data(), s.data(), 1, kEdge, kSpan);
+            for (int i = 0; i < kEdge; i++) xs[(size_t)(f1 - kPre + i)] -= s[(size_t)i];
+            for (int i = f1 + kPost; i < kTot; i++) xs[(size_t)i] = 0;
         }
         std::vector<float> h = refitted ? hb_[0] : h_;
         std::vector<float> d, v(kSpan, 0.f), wr(kNF), wi(kNF), rev;
@@ -497,25 +536,16 @@ private:
                 if (fi < kSegSyms) { a_[p] = slice(y); continue; }
                 const int e = enc[(size_t)((fi - kSegSyms) % (12 * kSegSyms))];
                 Survivor& v = sv[e];
-                // The four ways into state q come from the states 2 j + (q / 2) % 2, with the symbols kSymA[q] (j even) or kSymB[q] (j odd): the better
-                // even and the better odd one are found first
-                const float* pm = v.pm;
-                const int e0 = pm[4] < pm[0], e1 = pm[5] < pm[1], o0 = pm[6] < pm[2], o1 = pm[7] < pm[3];
-                const float ev[2] = {e0 ? pm[4] : pm[0], e1 ? pm[5] : pm[1]}, od[2] = {o0 ? pm[6] : pm[2], o1 ? pm[7] : pm[3]};
-                const float E[8] = {ev[0], ev[0], ev[1], ev[1], ev[0], ev[0], ev[1], ev[1]}, O[8] = {od[0], od[0], od[1], od[1], od[0], od[0], od[1], od[1]};
                 const int t = v.t;
-                float nm[8]; int32_t odd[8];
-                for (int q = 0; q < 8; q++) {
-                    const float za = y - kLevA[q], zb = y - kLevB[q], ma = E[q] + std::min(za * za, 60.f), mb = O[q] + std::min(zb * zb, 60.f);
-                    odd[q] = mb < ma; nm[q] = std::min(ma, mb);
-                }
+                float nm[8];
+                unsigned w, up;
+                trellisStep(v.pm, y, nm, w, up);
                 const int b0 = nm[1] < nm[0], b1 = 2 + (nm[3] < nm[2]), b2 = 4 + (nm[5] < nm[4]), b3 = 6 + (nm[7] < nm[6]);
                 const int c0 = nm[b1] < nm[b0] ? b1 : b0, c1 = nm[b3] < nm[b2] ? b3 : b2, best = nm[c1] < nm[c0] ? c1 : c0;
                 const float mn = nm[best];
-                uint8_t w = 0;
-                for (int q = 0; q < 8; q++) { v.pm[q] = nm[q] - mn; w = (uint8_t)(w | odd[q] << q); }
-                v.odd[t] = w;
-                v.up[t] = (uint8_t)(e0 | e1 << 1 | o0 << 2 | o1 << 3);
+                for (int q = 0; q < 8; q++) v.pm[q] = nm[q] - mn;
+                v.odd[t] = (uint8_t)w;
+                v.up[t] = (uint8_t)up;
                 v.at[t] = p;
                 v.top[t] = 255;
                 v.t = (t + 1) % kDepth;
@@ -575,7 +605,8 @@ private:
                 for (int b = 0; b < kBlocks; b++) hb_[b][l] += c * C[(size_t)k * kBlocks + b];
             }
         double me = 0; long nm = 0;
-        for (int b = 0; b < kBlocks; b++) { spectrumH(hb_[b]); pe_[b] = residual(b); const int m = measLen(b); for (int i = 0; i < m; i++) me += e_[(size_t)(kHead + b * kBlk + i)]; nm += m; }
+        // (a rough fit has one cosine term, the constant: the response, and so its spectrum, is the same in every block)
+        for (int b = 0; b < kBlocks; b++) { if (!rough || b == 0) spectrumH(hb_[b]); if (!rough) { HbR_[b] = Hr_; HbI_[b] = Hi_; } pe_[b] = residual(b); const int m = measLen(b); for (int i = 0; i < m; i++) me += e_[(size_t)(kHead + b * kBlk + i)]; nm += m; }
         bias_ += me / nm;
         std::vector<double> s(pe_, pe_ + kBlocks);
         std::nth_element(s.begin(), s.begin() + kBlocks / 5, s.end());
@@ -589,7 +620,7 @@ private:
             const std::vector<float>& h = hb_[b];
             double eh = 0; for (float w : h) eh += (double)w * w;
             const double v = std::max(0.0, pe_[b] - sigma2_) / std::max(eh, 1e-9) + 0.02 * sigma2_ / std::max(eh, 1e-9);
-            spectrumH(h);
+            const float *hr = HbR_[b].data(), *hi = HbI_[b].data();   // its spectrum, from the full refit just before
             const int s0 = kHead + b * kBlk, n = blkLen(b);
             // residual samples s0 - kPre .. s0 + n + kPost
             for (int i = 0; i < kN; i++) { const int q = s0 - kPre + i; re_[i] = (i < n + kSpan && q >= kHead && q < kHead + kFieldSyms + 728 - kPre) ? e_[q] : 0.f; }
@@ -597,9 +628,9 @@ private:
             fftSplit(re_.data(), im_.data(), kLg, false);
             double mu = 0;
             for (int k = 0; k < kN; k++) {
-                const float p = Hr_[k] * Hr_[k] + Hi_[k] * Hi_[k], w = (float)(1.0 / (v * p + sigma2_));
+                const float p = hr[k] * hr[k] + hi[k] * hi[k], w = (float)(1.0 / (v * p + sigma2_));
                 mu += p * w;
-                const float r = (re_[k] * Hr_[k] + im_[k] * Hi_[k]) * w, m = (im_[k] * Hr_[k] - re_[k] * Hi_[k]) * w;
+                const float r = (re_[k] * hr[k] + im_[k] * hi[k]) * w, m = (im_[k] * hr[k] - re_[k] * hi[k]) * w;
                 re_[k] = r; im_[k] = m;
             }
             mu /= kN;
