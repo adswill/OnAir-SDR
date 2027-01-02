@@ -2,6 +2,7 @@
 //   eid,main,sub,lat,lon,site,power_kw,channel_mhz[,anything else]      eid in hex, a line starting with # is a comment, a TSV works too
 // The format is described in docs/dab-transmitters.md. Pure functions, no UI (tests/app/test_dab_txlist.cpp).
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -213,6 +214,108 @@ inline bool readQtDab(const std::string& bytes, std::vector<Row>& out, QtDabStat
     auto b = rows(bytes);
     if (b.second.first > 0) { out = b.first; st.rows = b.second.first; st.skipped = b.second.second; return true; }
     return false;
+}
+
+// ---- grouping co-located transmitters on the DAB Map tab (#1072) ----
+// A broadcast tower commonly carries several DAB ensembles on different frequencies at the same (or nearly identical) coordinates.
+// Grouping co-located pins prevents labels from printing on top of each other and lets hover/click list every channel at that site.
+struct MapPin {
+    size_t rowIndex = 0;
+    double lat = 0, lon = 0, mhz = 0;
+    float levelDb = 0;
+    bool live = false, approx = false;
+    bool namedSite = false;
+    std::string labelName;
+};
+
+struct MapCluster {
+    double lat = 0, lon = 0;
+    float maxLevelDb = -1e9f;
+    float primaryLevelDb = -1e9f;
+    bool anyLive = false, approx = true;   // precision belongs to the displayed position
+    bool namedSite = false;
+    size_t primaryRow = 0, positionRow = 0;
+    std::string labelName;
+    std::vector<size_t> channels;   // one representative per frequency for the picker
+    std::vector<size_t> rows;   // indices into the caller's row list, sorted by frequency, live first, then by signal level
+};
+
+inline long long freqKeyKhz(double mhz) { return std::llround(mhz * 1000.0); }
+
+inline std::vector<MapCluster> clusterMapPins(const std::vector<MapPin>& pins, double epsDeg = 0.001) {
+    std::vector<MapCluster> out;
+    struct Member { const MapPin* pin; long long khz; };
+    std::vector<std::vector<Member>> members;
+    for (const MapPin& p : pins) {
+        size_t hit = out.size();
+        for (size_t i = 0; i < out.size(); i++) {
+            if (std::fabs(out[i].lat - p.lat) <= epsDeg && std::fabs(out[i].lon - p.lon) <= epsDeg) {
+                hit = i;
+                break;
+            }
+        }
+        const long long khz = freqKeyKhz(p.mhz);
+        if (hit == out.size()) {
+            MapCluster c;
+            c.lat = p.lat; c.lon = p.lon; c.maxLevelDb = p.levelDb; c.primaryLevelDb = p.levelDb;
+            c.anyLive = p.live;
+            c.primaryRow = p.rowIndex;
+            out.push_back(std::move(c));
+            members.push_back({{&p, khz}});
+        } else {
+            MapCluster& c = out[hit];
+            const bool better = (p.live != c.anyLive) ? p.live : (p.levelDb > c.primaryLevelDb);
+            if (p.live) c.anyLive = true;
+            if (p.levelDb > c.maxLevelDb) c.maxLevelDb = p.levelDb;
+            if (better) { c.primaryRow = p.rowIndex; c.primaryLevelDb = p.levelDb; }
+            members[hit].push_back({&p, khz});
+        }
+    }
+    for (size_t i = 0; i < out.size(); i++) {
+        auto& ms = members[i];
+        // Prefer a live position, then an exact one. A historical tower must
+        // not turn a live MainId reference into a confirmed reception line.
+        const MapPin* pos = ms.front().pin;
+        for (const auto& m : ms) {
+            if (m.pin->live != out[i].anyLive) continue;
+            if (pos->live != m.pin->live || (pos->approx && !m.pin->approx) ||
+                (pos->approx == m.pin->approx && m.pin->levelDb > pos->levelDb)) pos = m.pin;
+        }
+        out[i].approx = pos->approx;
+        // A site name belongs to its coordinates, not the grouping anchor.
+        const MapPin* label = pos;
+        if (!pos->approx && !pos->namedSite) {
+            const auto named = std::find_if(ms.begin(), ms.end(), [pos](const Member& m) {
+                return m.pin->namedSite && m.pin->lat == pos->lat && m.pin->lon == pos->lon;
+            });
+            if (named != ms.end()) label = named->pin;
+        }
+        out[i].namedSite = label->namedSite;
+        out[i].labelName = label->labelName;
+        if (out[i].labelName.empty()) {
+            const auto other = std::find_if(ms.begin(), ms.end(), [pos](const Member& m) {
+                return m.pin->live == pos->live && !m.pin->namedSite && !m.pin->labelName.empty();
+            });
+            if (other != ms.end()) out[i].labelName = other->pin->labelName;
+        }
+        out[i].lat = pos->lat;
+        out[i].lon = pos->lon;
+        out[i].positionRow = pos->rowIndex;
+        std::sort(ms.begin(), ms.end(), [](const Member& a, const Member& b) {
+            if (a.khz != b.khz) return a.khz < b.khz;
+            if (a.pin->live != b.pin->live) return a.pin->live;
+            if (a.pin->levelDb != b.pin->levelDb) return a.pin->levelDb > b.pin->levelDb;
+            return a.pin->rowIndex < b.pin->rowIndex;
+        });
+        out[i].rows.reserve(ms.size());
+        long long lastKhz = 0;
+        for (const Member& m : ms) {
+            out[i].rows.push_back(m.pin->rowIndex);
+            if (out[i].channels.empty() || m.khz != lastKhz) out[i].channels.push_back(m.pin->rowIndex);
+            lastKhz = m.khz;
+        }
+    }
+    return out;
 }
 
 } // namespace dabtx

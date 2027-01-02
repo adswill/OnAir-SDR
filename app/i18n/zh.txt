@@ -8459,6 +8459,9 @@ TETRA synchronisation	TETRA 同步
 TETRAPOL uplinks are sent with the opposite polarity to downlinks. Automatic tries both.	TETRAPOL 上行以与下行相反的极性发送。“自动”两者都试。
 THRESHOLD	阈值
 TII	TII
+click to choose a channel	点击选择频道
+Choose a channel	选择频道
+click to tune this ensemble	单击以调谐此节目集合
 TLS (encrypted)	TLS（加密）
 TPS decoded	TPS 已解码
 TPS frames	TPS 帧

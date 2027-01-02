@@ -26,6 +26,7 @@
 #include "dect2/fm/fm_dx.h"
 #include "dab_txlist.h"
 #include "dect2/dab/dab_sfn.h"
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <ctime>
@@ -81,6 +82,10 @@ struct State {
     int extRows = 0;
     // the transmitter being shared: asked here (position and site), because the issue form of the site does not keep what is typed into it
     struct Pending { bool want = false; int eid = 0, mainId = 0, subId = 0; double mhz = 0; char lat[32] = "", lon[32] = "", site[96] = ""; } pend;
+    // multi-channel tower click selector (#1072)
+    struct PickChan { std::string ens; double mhz = 0; int mainId = 0, subId = 0; float levelDb = 0; };
+    std::string pickTitle;
+    std::vector<PickChan> pickChans;
 };
 State S;
 
@@ -545,30 +550,106 @@ void dabTransmittersTab(App& a) {
         const ImVec2 me = adsbmap::project(S.refLat, S.refLon);
         const ImVec2 mouse = ImGui::GetIO().MousePos;
         const bool inMap = ImGui::IsMouseHoveringRect(p0, ImVec2(p0.x + size.x, p0.y + size.y)) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);   // not through a window on top of it (#click-through)
-        const Row* hit = nullptr;
-        float hitD = 12.f * gUi;
-        for (const auto& r : rows) {
+        ImVec2 clickPos;
+        const bool mapClicked = adsbmap::clickedAt(clickPos);
+        std::vector<dabtx::MapPin> pins;
+        pins.reserve((size_t)located);
+        for (size_t i = 0; i < rows.size(); i++) {
+            const Row& r = rows[i];
             if (!r.site) continue;
-            const ImVec2 q = adsbmap::project(r.site->lat, r.site->lon);
-            const float rel = std::max(0.f, std::min(1.f, r.h->levelDb / 40.f));   // brighter and larger for a stronger transmitter
             const bool approx = r.site->src == Src::AirMain;
-            if (S.haveRef && r.live && !approx) dl->AddLine(me, q, IM_COL32(120, 200, 255, (int)(60 + 120 * rel)), 1.5f);
-            const ImU32 col = r.live ? IM_COL32(255, 170, 60, (int)(140 + 115 * rel)) : IM_COL32(150, 170, 200, (int)(120 + 100 * rel));
-            if (approx) dl->AddCircle(q, (6.f + 4.f * rel) * gUi, col, 0, 1.5f * gUi);   // a ring: somewhere around here
+            const bool named = r.site->src != Src::Air && !approx && !r.site->name.empty();
+            dabtx::MapPin pin;
+            pin.rowIndex = i;
+            pin.lat = r.site->lat;
+            pin.lon = r.site->lon;
+            pin.mhz = r.h->mhz;
+            pin.levelDb = r.h->levelDb;
+            pin.live = r.live;
+            pin.approx = approx;
+            pin.namedSite = named;
+            pin.labelName = named ? r.site->name : r.h->ens;
+            pins.push_back(std::move(pin));
+        }
+        const std::vector<dabtx::MapCluster> clusters = dabtx::clusterMapPins(pins);
+        const dabtx::MapCluster* hitC = nullptr;
+        const dabtx::MapCluster* clickC = nullptr;
+        float hitD = 12.f * gUi, clickD = 12.f * gUi;
+        for (const auto& c : clusters) {
+            const ImVec2 q = adsbmap::project(c.lat, c.lon);
+            const float rel = std::max(0.f, std::min(1.f, c.maxLevelDb / 40.f));   // brighter and larger for a stronger transmitter
+            if (S.haveRef && c.anyLive && !c.approx) dl->AddLine(me, q, IM_COL32(120, 200, 255, (int)(60 + 120 * rel)), 1.5f);
+            const ImU32 col = c.anyLive ? IM_COL32(255, 170, 60, (int)(140 + 115 * rel)) : IM_COL32(150, 170, 200, (int)(120 + 100 * rel));
+            if (c.approx) dl->AddCircle(q, (6.f + 4.f * rel) * gUi, col, 0, 1.5f * gUi);   // a ring: somewhere around here
             else dl->AddCircleFilled(q, (4.f + 4.f * rel) * gUi, col);
             char lab[160];
-            snprintf(lab, sizeof lab, "%s  %d/%d  %.3f", r.site->src == Src::Air || approx || r.site->name.empty() ? r.h->ens.c_str() : r.site->name.c_str(), r.h->mainId, r.h->subId, r.h->mhz);
+            if (c.rows.size() == 1) {
+                const Row& r = rows[c.rows[0]];
+                snprintf(lab, sizeof lab, "%s  %d/%d  %.3f", c.labelName.c_str(), r.h->mainId, r.h->subId, r.h->mhz);
+            } else if (c.channels.size() > 1) {
+                snprintf(lab, sizeof lab, "%s  (%zu ch)", c.labelName.c_str(), c.channels.size());
+            } else {
+                const Row& r = rows[c.primaryRow];
+                snprintf(lab, sizeof lab, "%s  %.3f (%zu)", c.labelName.c_str(), r.h->mhz, c.rows.size());
+            }
             if (adsbmap::labelsAt(S.map.zoom, false)) dl->AddText(ImVec2(q.x + 8 * gUi, q.y - 7 * gUi), IM_COL32(255, 255, 255, 230), lab);
             const float dd = std::hypot(mouse.x - q.x, mouse.y - q.y);
-            if (inMap && dd < hitD) { hitD = dd; hit = &r; }
+            if (inMap && dd < hitD) { hitD = dd; hitC = &c; }
+            if (mapClicked) {
+                const float cd = std::hypot(clickPos.x - q.x, clickPos.y - q.y);
+                if (cd < clickD) { clickD = cd; clickC = &c; }
+            }
         }
         dl->PopClipRect();
-        if (hit) {
+        if (hitC && !ImGui::IsPopupOpen("##dabmappick")) {
+            const Row& prim = rows[hitC->positionRow];
             char dist[32] = "";
-            if (hit->km >= 0) snprintf(dist, sizeof dist, ", %s%.0f km", hit->site->src == Src::AirMain ? "~" : "", hit->km);
-            ImGui::SetTooltip(tr("%s  %.3f MHz\nTII %d / %d, %.0f dB above the noise%s\n%s\nclick to tune this ensemble"), hit->h->ens.c_str(), hit->h->mhz, hit->h->mainId, hit->h->subId,
-                              hit->h->levelDb, dist, siteName(*hit).c_str());
-            if (ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f) tuneTo(*hit->h);
+            if (prim.km >= 0) snprintf(dist, sizeof dist, ", %s%.0f km", hitC->approx ? "~" : "", prim.km);
+            if (hitC->rows.size() == 1) {
+                ImGui::SetTooltip(tr("%s  %.3f MHz\nTII %d / %d, %.0f dB above the noise%s\n%s\nclick to tune this ensemble"), prim.h->ens.c_str(), prim.h->mhz, prim.h->mainId, prim.h->subId,
+                                  prim.h->levelDb, dist, siteName(prim).c_str());
+            } else {
+                ImGui::BeginTooltip();
+                ImGui::Text("%s%s", hitC->namedSite ? hitC->labelName.c_str() : siteName(prim).c_str(), dist);
+                ImGui::Separator();
+                for (size_t idx : hitC->rows) {
+                    const Row& r = rows[idx];
+                    ImGui::Text("%.3f MHz  %s  (TII %d/%d, %.0f dB)", r.h->mhz, r.h->ens.c_str(), r.h->mainId, r.h->subId, r.h->levelDb);
+                }
+                ImGui::TextDisabled("%s", hitC->channels.size() > 1 ? tr("click to choose a channel") : tr("click to tune this ensemble"));
+                ImGui::EndTooltip();
+            }
+        }
+        if (clickC) {
+            const Row& prim = rows[clickC->primaryRow];
+            if (clickC->channels.size() == 1) {
+                tuneTo(*prim.h);
+            } else {
+                S.pickTitle = clickC->namedSite ? clickC->labelName : siteName(rows[clickC->positionRow]);
+                S.pickChans.clear();
+                for (size_t idx : clickC->channels) {
+                    const Row& r = rows[idx];
+                    S.pickChans.push_back({r.h->ens, r.h->mhz, r.h->mainId, r.h->subId, r.h->levelDb});
+                }
+                ImGui::OpenPopup("##dabmappick");
+            }
+        }
+        if (ImGui::BeginPopup("##dabmappick")) {
+            ImGui::TextUnformatted(S.pickTitle.empty() ? tr("Choose a channel") : S.pickTitle.c_str());
+            ImGui::Separator();
+            for (size_t i = 0; i < S.pickChans.size(); i++) {
+                const auto& ch = S.pickChans[i];
+                std::array<char, 180> item{};
+                snprintf(item.data(), item.size(), "%.3f MHz  %s  (TII %d/%d, %.0f dB)", ch.mhz, ch.ens.c_str(), ch.mainId, ch.subId, ch.levelDb);
+                ImGui::PushID((int)i);
+                // Show the broadcast text literally, including any ImGui "##" separators.
+                const ImVec2 pos = ImGui::GetCursorScreenPos();
+                const float width = std::max(ImGui::GetContentRegionAvail().x, ImGui::CalcTextSize(item.data()).x);
+                if (ImGui::Selectable("##channel", false, 0, ImVec2(width, 0))) { dabTuneMhz(a, ch.mhz); ImGui::CloseCurrentPopup(); }
+                ImGui::GetWindowDrawList()->AddText(pos, ImGui::GetColorU32(ImGuiCol_Text), item.data());
+                ImGui::PopID();
+            }
+            ImGui::EndPopup();
         }
         ImGui::SetCursorScreenPos(ImVec2(p0.x + 6 * gUi, p0.y + 6 * gUi));
         if (ImGui::Button("+", ImVec2(26 * gUi, 0))) { S.map.zoom = std::min(adsbmap::kMaxZoom, S.map.zoom + 1); S.fitted = true; } if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Zoom in"));
