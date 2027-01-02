@@ -23,9 +23,12 @@ constexpr int kPhases = 2048;
 constexpr size_t kPool = 1u << 19;
 constexpr size_t kHist = 1u << 16;
 
-// one output sample: the pulse over the symbols around it (AVX2 where the processor has it)
-DECT2_SIMD_BODY void pulseSumBody(const float* re, const float* im, const float* w, int n, float& ar, float& ai) { dotRI(re, im, w, n, ar, ai); }
-DECT2_AVX2_DISPATCH(void, pulseSum, (const float* re, const float* im, const float* w, int n, float& ar, float& ai), (re, im, w, n, ar, ai))
+// n output samples: the pulse over the symbols around each (AVX2 where the processor has it). at: where its first symbol lies; row: its taps
+DECT2_SIMD_BODY void pulseSumsBody(const float* re, const float* im, const float* table, const int* at, const int* row, int taps, size_t n, float* out) {
+    for (size_t i = 0; i < n; i++) dotRI(re + at[i], im + at[i], table + row[i], taps, out[2 * i], out[2 * i + 1]);
+}
+DECT2_AVX2_DISPATCH(void, pulseSums, (const float* re, const float* im, const float* table, const int* at, const int* row, int taps, size_t n, float* out),
+                    (re, im, table, at, row, taps, n, out))
 
 uint32_t xorshift(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
 }
@@ -99,38 +102,42 @@ void Signal::ensure(int64_t upTo) {
 }
 
 void Signal::generate(cf32* out, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        const int64_t i0 = ifloor(tau_);
-        ensure(i0 + kHalf + 1);
-        const int64_t first = i0 - kHalf + 1;
-        // before the first symbol the pulse sums over zeros: pad the front
-        float ar = 0.f, ai = 0.f;
-        const int p = (int)iround((tau_ - (double)i0) * phases_);
-        const float* w = &table_[(size_t)(p >= phases_ ? phases_ - 1 : p) * (size_t)taps_];
-        const int64_t off = first - base_;
-        if (off >= 0) {
-            pulseSum(&re_[(size_t)off], &im_[(size_t)off], w, taps_, ar, ai);
-        } else {
-            for (int k = 0; k < taps_; k++) {
-                const int64_t j = off + k;
-                if (j < 0) continue;
-                ar += w[k] * re_[(size_t)j]; ai += w[k] * im_[(size_t)j];
+    constexpr size_t kRun = 256;
+    int at[kRun], row[kRun];
+    for (size_t done = 0; done < n;) {
+        const size_t len = std::min(kRun, n - done);
+        cf32* const o = out + done;
+        ensure(ifloor(tau_ + step_ * (double)len) + kHalf + 2);
+        size_t front = 0;   // the samples at the very start whose pulse reaches before the first symbol: it sums over zeros there
+        for (size_t i = 0; i < len; i++) {
+            const int64_t i0 = ifloor(tau_), off = i0 - kHalf + 1 - base_;
+            const int p = std::min((int)iround((tau_ - (double)i0) * phases_), phases_ - 1);
+            row[i] = p * taps_; at[i] = (int)off;
+            if (off < 0) front = i + 1;
+            tau_ += step_;
+        }
+        for (size_t i = 0; i < front; i++) {
+            float ar = 0.f, ai = 0.f;
+            const float* w = &table_[(size_t)row[i]];
+            for (int k = std::max(0, -at[i]); k < taps_; k++) { ar += w[k] * re_[(size_t)(at[i] + k)]; ai += w[k] * im_[(size_t)(at[i] + k)]; }
+            o[i] = cf32(ar, ai);
+        }
+        pulseSums(re_.data(), im_.data(), table_.data(), at + front, row + front, taps_, len - front, reinterpret_cast<float*>(o + front));
+        if (!hist_.empty())
+            for (size_t i = 0; i < len; i++) {
+                hist_[histPos_ & (kHist - 1)] = o[i];
+                cf32 acc(0, 0);
+                for (const Path& pa : paths_) acc += (float)pa.gain * hist_[(histPos_ - (size_t)pa.delay) & (kHist - 1)];
+                histPos_++;
+                o[i] = acc;
             }
-        }
-        cf32 v(ar, ai);
-        if (!hist_.empty()) {
-            hist_[histPos_ & (kHist - 1)] = v;
-            cf32 acc(0, 0);
-            for (const Path& pa : paths_) acc += (float)pa.gain * hist_[(histPos_ - (size_t)pa.delay) & (kHist - 1)];
-            histPos_++;
-            v = acc;
-        }
-        // carrier offset
-        v *= cur_;
-        cur_ *= rot_;
-        if ((++produced_ & 4095) == 0) cur_ /= std::abs(cur_);
-        out[i] = v;
-        tau_ += step_;
+        if (dph_ != 0)   // carrier offset
+            for (size_t i = 0; i < len; i++) {
+                o[i] *= cur_;
+                cur_ *= rot_;
+                if ((++produced_ & 4095) == 0) cur_ /= std::abs(cur_);
+            }
+        done += len;
     }
     // noise and level, in chunks so that the pool is not walked in step with the signal
     if (noiseSigma_ > 0) {
@@ -140,7 +147,10 @@ void Signal::generate(cf32* out, size_t n) {
             const uint32_t r = xorshift(rnd_);
             const size_t start = r & (kPool - 1);
             const float sgn = (r >> 31) ? -1.f : 1.f;
-            for (size_t k = 0; k < len; k++) out[i + k] += noiseSigma_ * sgn * pool_[(start + k) & (kPool - 1)];
+            const float g = noiseSigma_ * sgn;
+            const size_t m = std::min(len, kPool - start);   // up to the end of the pool, then from its start
+            for (size_t k = 0; k < m; k++) out[i + k] += g * pool_[start + k];
+            for (size_t k = m; k < len; k++) out[i + k] += g * pool_[k - m];
             i += len;
         }
     }
