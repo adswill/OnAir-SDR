@@ -3,6 +3,9 @@
 
 // OpenGL 3.2 core back end (falls back to 3.1 and 3.0 where the driver offers no more, see gl_level.h) (Linux, Windows, and macOS when built with DECT2_UI_BACKEND=OpenGL3).
 #include "gfx.h"
+#ifdef _WIN32
+#include "gfx_d3d11.h"
+#endif
 #include "render_caps.h"
 #include "gl_level.h"
 #include "tex_shrink.h"
@@ -539,6 +542,9 @@ void setLevel(int l) {
 #endif
 }
 const char* levelName() {
+#ifdef _WIN32
+    if (d3d11Wanted()) return "Direct3D 11";
+#endif
     static const char* n[] = {"OpenGL 3.2 core", "OpenGL 3.1", "OpenGL 3.0", "OpenGL ES 3.0 (EGL)"};
     static_assert(sizeof n / sizeof n[0] == kGlLevelAll, "a name per level");
     return n[gLevel];
@@ -546,6 +552,9 @@ const char* levelName() {
 int glesLevel() { return kGlesLevel; }
 
 void windowHints() {
+#ifdef _WIN32
+    if (d3d11Wanted()) { glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); return; }   // Intel graphics (#783)
+#endif
     const GlLevel& l = glLevel(gLevel);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, l.major);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, l.minor);
@@ -569,6 +578,9 @@ namespace gfx {
 #endif
 
 Backend* create(GLFWwindow* window) {
+#ifdef _WIN32
+    if (d3d11Wanted()) return createD3d11(window);
+#endif
     makeCurrent(window);
 #if defined(__linux__)
     // Native Wayland: eglSwapBuffers with an interval of 1 waits for the compositor's frame callback, which a hidden, minimised or
