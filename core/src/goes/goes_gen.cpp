@@ -199,6 +199,7 @@ struct GoesGenerator::Impl {
     uint64_t frames = 0;
     std::vector<float> table;     // the pulse, kOver points a symbol over +-kSpan symbols
     static constexpr int kOver = 64, kSpan = 6;
+    std::vector<float> taps;      // the same by position: row p holds the 2 kSpan points a symbol apart, newest symbol last, p / kOver into the symbol
     int64_t n = 0;
     double phase0 = 0;
     std::mt19937 rng;
@@ -209,6 +210,8 @@ struct GoesGenerator::Impl {
         files = c.files.empty() ? goesTestFiles() : c.files;
         table.resize((size_t)(2 * kSpan * kOver + 2));
         for (size_t i = 0; i < table.size(); i++) table[i] = (float)rrc((double)i / kOver - kSpan, c.rolloff);
+        taps.resize((size_t)(kOver + 2) * 2 * kSpan);
+        for (size_t p = 0; p < (size_t)kOver + 2; p++) for (size_t t = 0; t < 2 * kSpan; t++) { const size_t j = (2 * kSpan - 1 - t) * kOver + p; taps[p * 2 * kSpan + t] = j < table.size() ? table[j] : 0.f; }
         sigma = c.snrDb >= 99 ? 0.f : (float)std::sqrt(c.amplitude * c.amplitude * (c.rate / c.symbolRate) / std::pow(10.0, c.snrDb / 10) / 2);
         phase0 = dect2::uniform_real_distribution<double>(0, 2 * kPi)(rng);
         sym.assign(kSpan, 0.f); symBase = -kSpan; if (c.qpsk) symQ.assign(kSpan, 0.f);    // silence before the first symbol
@@ -238,6 +241,12 @@ struct GoesGenerator::Impl {
         symNext += (c.qpsk ? 1 : 2) * 8 * meteor::kCaduBytes;
         frames++;
     }
+    // the pulse at every symbol's distance, from the table position j0 of the oldest one and the fraction f to the next point
+    void pulse(int j0, float f, float* pv) const {
+        const int p = std::clamp(j0 - (2 * kSpan - 1) * kOver, 0, kOver);
+        const float *a = &taps[(size_t)p * 2 * kSpan], *b = a + 2 * kSpan;
+        for (int t = 0; t < 2 * kSpan; t++) pv[t] = a[t] + f * (b[t] - a[t]);
+    }
     void generate(cf32* out, size_t cnt) {
         const double rs = c.symbolRate * (1 + c.sroPpm * 1e-6);
         const double w = 2 * kPi * c.cfoHz / c.rate;
@@ -252,12 +261,10 @@ struct GoesGenerator::Impl {
             const float* sp = &sym[(size_t)(k0 - kSpan + 1 - symBase)];
             const float* sq = c.qpsk && !c.oqpsk ? &symQ[(size_t)(k0 - kSpan + 1 - symBase)] : nullptr;
             float acc = 0, accQ = 0;
-            for (int t = 0, j = j0; t < 2 * kSpan; t++, j -= kOver)
-                if (j >= 0 && j + 1 < (int)table.size()) {
-                    const float pv = table[(size_t)j] + f * (table[(size_t)j + 1] - table[(size_t)j]);
-                    acc += sp[t] * pv;
-                    if (sq) accQ += sq[t] * pv;
-                }
+            float pv[2 * kSpan];
+            pulse(j0, f, pv);
+            for (int t = 0; t < 2 * kSpan; t++) acc += sp[t] * pv[t];
+            if (sq) for (int t = 0; t < 2 * kSpan; t++) accQ += sq[t] * pv[t];
             if (c.qpsk && c.oqpsk) {   // offset QPSK: the Q rail half a symbol later
                 const double uq = u - 0.5;
                 const int64_t kq = (int64_t)std::floor(uq);
@@ -265,8 +272,8 @@ struct GoesGenerator::Impl {
                 const int jq0 = (int)dq;
                 const float fq = (float)(dq - jq0);
                 const float* qq = &symQ[(size_t)(kq - kSpan + 1 - symBase)];
-                for (int t = 0, j = jq0; t < 2 * kSpan; t++, j -= kOver)
-                    if (j >= 0 && j + 1 < (int)table.size()) accQ += qq[t] * (table[(size_t)j] + fq * (table[(size_t)j + 1] - table[(size_t)j]));
+                pulse(jq0, fq, pv);
+                for (int t = 0; t < 2 * kSpan; t++) accQ += qq[t] * pv[t];
             }
             const double ph = phase0 + w * (double)n;
             const double cs = std::cos(ph), sn = std::sin(ph);

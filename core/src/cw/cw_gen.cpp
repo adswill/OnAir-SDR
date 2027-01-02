@@ -92,8 +92,18 @@ void CwGenerator::generate(cf32* out, size_t n) {
     Impl& m = *p_;
     const double dt = 1.0 / m.cfg.rate;
     std::fill(out, out + n, cf32(0.f, 0.f));
+    constexpr size_t kHold = 64;   // samples over which the frequency's drift and the fading stand still
     for (auto& g : m.sigs) {
+        std::complex<double> turn = std::polar(1.0, g.ph), step(1, 0);
+        double fade = 1, adv = 0;
         for (size_t i = 0; i < n; i++) {
+            if (i % kHold == 0) {
+                const double t = (double)(m.n + (int64_t)i) * dt;
+                if (g.s.qsbDepthDb > 0 && g.s.qsbPeriodSec > 0) fade = std::pow(10.0, -g.s.qsbDepthDb / 20 * (0.5 - 0.5 * std::cos(2 * kPi * t / g.s.qsbPeriodSec)));
+                adv = 2 * kPi * (m.cfg.dialOffsetHz + m.cfg.cfoHz + g.s.offsetHz + g.s.driftHzPerMin * t / 60) * dt;
+                step = std::polar(1.0, adv);
+                turn = std::polar(1.0, g.ph);
+            }
             if (!g.done) {
                 g.left -= dt;
                 while (g.left <= 0 && !g.done) {
@@ -111,12 +121,10 @@ void CwGenerator::generate(cf32* out, size_t n) {
             g.edge += (key ? 1 : -1) * dt / kEdgeSec;
             g.edge = std::max(0.0, std::min(1.0, g.edge));
             if (g.edge <= 0) continue;
-            const double t = (double)(m.n + (int64_t)i) * dt;
-            double a = g.amp * (0.5 - 0.5 * std::cos(kPi * g.edge));
-            if (g.s.qsbDepthDb > 0 && g.s.qsbPeriodSec > 0) a *= std::pow(10.0, -g.s.qsbDepthDb / 20 * (0.5 - 0.5 * std::cos(2 * kPi * t / g.s.qsbPeriodSec)));
-            const double f = m.cfg.dialOffsetHz + m.cfg.cfoHz + g.s.offsetHz + g.s.driftHzPerMin * t / 60;
-            g.ph = std::remainder(g.ph + 2 * kPi * f * dt, 2 * kPi);
-            out[i] += cf32((float)(a * std::cos(g.ph)), (float)(a * std::sin(g.ph)));
+            const double a = g.amp * fade * (g.edge >= 1 ? 1.0 : 0.5 - 0.5 * std::cos(kPi * g.edge));
+            g.ph = math::wrapPhase(g.ph + adv);
+            turn = std::complex<double>(turn.real() * step.real() - turn.imag() * step.imag(), turn.real() * step.imag() + turn.imag() * step.real());
+            out[i] += cf32((float)(a * turn.real()), (float)(a * turn.imag()));
         }
     }
     m.n += (int64_t)n;

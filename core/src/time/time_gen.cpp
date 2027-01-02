@@ -112,6 +112,7 @@ struct TimeGenerator::Impl {
         if (s != SNone) p += als162Element(f) + (s & 1 ? als162Element(f - 0.1) : 0);
         if (i != 59)
             for (int k = 2; k <= 8; k++) {
+                if (std::fabs(f - 0.1 * k) > 0.06) continue;   // an element lasts 100 ms around its centre
                 const uint64_t h = ((uint64_t)sec * 8 + (uint64_t)k) * 0x9E3779B97F4A7C15ull;
                 if (h >> 63) p += als162Element(f - 0.1 * k);
             }
@@ -198,6 +199,8 @@ void TimeGenerator::generate(cf32* out, size_t cnt) {
     Impl& m = *p_;
     const double dph = 2 * kPi * (m.c.dialOffsetHz + m.c.cfoHz) / m.c.rate;
     const bool hf = !stationKeysCarrier(m.c.station);
+    const std::complex<double> step = std::polar(1.0, dph);
+    std::complex<double> turn(1, 0);
     for (size_t k = 0; k < cnt; k++) {
         // the radio's sample n is taken at true time n / (rate (1 + ppm)); what arrives then left the station delayMs earlier
         const double t = m.c.startUtc + (double)m.n / (m.c.rate * (1 + m.c.clockPpm * 1e-6)) - m.c.delayMs * 1e-3;
@@ -215,8 +218,12 @@ void TimeGenerator::generate(cf32* out, size_t cnt) {
             const int64_t M = sec - (((sec % 60) + 60) % 60);
             a = m.lfAmp(m.minute(M)[(size_t)(sec - M)], t - sf);
         }
-        m.ph = std::remainder(m.ph + dph, 2 * kPi);
-        out[k] = cf32((float)(m.c.amp * a * std::cos(m.ph + pm)), (float)(m.c.amp * a * std::sin(m.ph + pm)));
+        m.ph = math::wrapPhase(m.ph + dph);
+        turn = (k & 255) == 0 ? std::polar(1.0, m.ph)
+                              : std::complex<double>(turn.real() * step.real() - turn.imag() * step.imag(), turn.real() * step.imag() + turn.imag() * step.real());
+        std::complex<double> v = turn;
+        if (pm != 0) { const double c = std::cos(pm), s = std::sin(pm); v = {turn.real() * c - turn.imag() * s, turn.real() * s + turn.imag() * c}; }
+        out[k] = cf32((float)(m.c.amp * a * v.real()), (float)(m.c.amp * a * v.imag()));
         m.n++;
     }
     if (m.sigma > 0) m.noise.add(out, cnt, m.sigma);
