@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/thread_name.h"
-#include "dect2/common/mathconst.h"
 #include "dect2/tv/conceal.h"
 #include "conceal_internal.h"
 #include "dect2/dsp/fftutil.h"
@@ -329,7 +328,7 @@ static bool gpuSynthesisUsable() {
         synthesizeCpu(A, B, 3, gm, cpu);
         if (!d3d11Synthesize(A, B, 3, gm, gpu) || gpu.size() != cpu.size()) { fprintf(stderr, "Conceal: self-test failed on \"%s\", using the CPU repair\n", d3d11ConcealDevice()); DIAG(740063, "The Direct3D 11 picture repair on %s gave no usable result in its self-test, so picture repair runs on the CPU.", d3d11ConcealDevice()); return false; }
         double err = 0; size_t n = 0;
-        for (size_t k = 0; k < cpu.size(); k++) for (size_t i = 0; i < cpu[k]->y.size(); i++) { err += math::mag((int)cpu[k]->y[i] - (int)gpu[k]->y[i]); n++; }
+        for (size_t k = 0; k < cpu.size(); k++) for (size_t i = 0; i < cpu[k]->y.size(); i++) { err += std::abs((int)cpu[k]->y[i] - (int)gpu[k]->y[i]); n++; }
         const double mean = err / (double)std::max<size_t>(1, n);
         if (mean > 1.0) { fprintf(stderr, "Conceal: self-test failed on \"%s\" (mean luma difference %.2f), using the CPU repair\n", d3d11ConcealDevice(), mean); DIAG(958199, "The Direct3D 11 picture repair on %s differs from the CPU result by %.2f luma levels in its self-test, so picture repair runs on the CPU.", d3d11ConcealDevice(), mean); return false; }
         return true;
