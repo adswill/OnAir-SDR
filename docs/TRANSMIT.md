@@ -27,6 +27,17 @@ Switch the RX / TX slider at the top left to **TX**. The transmit view looks lik
 
 The signal-specific content (callsign, text, IDs, files, services, test pictures, baud and shift tables) stays under Basic.
 
+**Your own content.** These signals send what you put in; an empty field sends the built-in example:
+
+| Content | Signals |
+|---|---|
+| Text | MT63, FSQ, IFKP, ARDOP, PACTOR, TETRA (a short message) |
+| Pictures (JPEG, PNG or PPM) | SSTV, SSDV, Meteor-M LRPT, HRPT, GOES HRIT |
+| Measured values | ISM sensors, wM-Bus, ANT+, GOES DCS |
+| A short message in a data packet | ESP-NOW, nRF24, Bluetooth LE, Wi-Fi, Sigfox, Zigbee, Z-Wave |
+
+Packets, sensors and platforms always carry the same made-up addresses, so no real device is imitated or switched. Signals that people rely on for safety or navigation (aircraft, ships, satellite navigation, distress, railway) keep their example content.
+
 **Preview.** A live spectrum and waterfall of what will be sent (made in the background a moment after each change) or, while running, of the IQ really handed to the radio. Under it: **Peak** and **RMS** meters in dBFS, a **Clipping** lamp (red when the limiter has to work: lower the level), the **Sample rate** the radio will use and the estimated **Occupied bandwidth** (99% of the power), and an IQ scatter. **Carrier tune (hold)** sends an unmodulated carrier while the button is held, for adjusting drive, filter and SWR. **STOP ALL** stops the transmission, the test, the carrier and any pending start and gives the radio back. The log below lists what was sent and what happened.
 
 **Pop out.** The small button in the top right corner moves the whole panel into a window of its own.
