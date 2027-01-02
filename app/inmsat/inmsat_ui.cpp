@@ -189,6 +189,22 @@ void carriersView(App& a) {
         for (const auto& c : t.carriers) { n600 += c.bitRate == 600 && c.state >= 2; n1200 += c.type == dect2::inmsat::CarrierType::AeroP && c.bitRate == 1200 && c.state >= 2; n10500 += c.bitRate == 10500 && c.state >= 2; g10500 += !c.bitRate && c.rateGuess == 10500; }
         { ImGui::PushTextWrapPos(0); ImGui::TextDisabled(tr("P channels decoded:  600 bit/s x %d   1200 bit/s x %d   10500 bit/s x %d%s"), n600, n1200, n10500, g10500 ? "   (wide carriers that may be 10500 bit/s are marked ~10500, still searching)" : ""); ImGui::PopTextWrapPos(); }
     }
+    {
+        static std::string note;
+        const auto xTable = [&] { resexp::Table x; x.cols = {"freq_mhz", "offset_khz", "satellite", "type", "bit_rate", "level_db", "ebn0_db", "state", "frames", "idle_s", "width_khz", "region", "station", "aircraft", "ges"};
+        char aes[16], ges[16];
+        for (const auto& c : t.carriers) {
+            const bool call = c.type == dect2::inmsat::CarrierType::AeroC && c.callAes;
+            snprintf(aes, sizeof aes, "%06X", (unsigned)c.callAes); snprintf(ges, sizeof ges, "%02X", (unsigned)c.callGes);
+            x.add({c.freqHz > 0 ? resexp::num(c.freqHz / 1e6, 4) : "", resexp::num(c.offsetHz / 1e3, 1), c.satellite, dect2::inmsat::carrierTypeName(c.type), c.bitRate ? std::to_string(c.bitRate) : "",
+                   resexp::num(c.snrDb, 1), c.state >= 2 ? resexp::num(c.ebn0Db, 1) : "", c.parked ? "parked" : stateName(c.state), std::to_string(c.frames), c.idleSec >= 0 ? resexp::num(c.idleSec, 0) : "",
+                   resexp::num(c.widthHz / 1e3, 1), c.region, c.station, call ? aes : "", call ? ges : ""});
+        }
+        return x;
+        };
+        resexp::saveButton(xTable, "inmarsat_carriers", note, "svinmc");
+        if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+    }
     if (!ImGui::BeginTable("##inmc", 11, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV,
                            ImVec2(0, ImGui::GetContentRegionAvail().y))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -608,6 +624,21 @@ void voiceView(App& a) {
     if (!t.callHistory.empty()) {
         ImGui::Spacing();
         ImGui::TextDisabled("%s", "Finished calls");
+        {
+            static std::string note;
+            const auto xTable = [&] { resexp::Table x; x.cols = {"start", "freq_mhz", "aircraft", "ges", "length_s", "bit_errors_percent", "file"};
+            char aes[16], ges[16];
+            for (const auto& c : t.callHistory) {
+                snprintf(aes, sizeof aes, "%06X", (unsigned)c.aesId); snprintf(ges, sizeof ges, "%02X", (unsigned)c.gesId);
+                x.add({c.startWall > 0 ? dect2::xport::isoUtc((double)c.startWall) : "", resexp::num(c.freqHz / 1e6, 4), c.aesId ? aes : "", c.aesId ? ges : "", resexp::num((double)c.frames * 0.02, 1),
+                       resexp::num(100.0 * c.avgBer, 2), c.recording.empty() ? c.rawFile : c.recording}, (double)c.startWall);
+            }
+            return x;
+            };
+            ImGui::SameLine();
+            resexp::saveButton(xTable, "inmarsat_calls", note, "svinmv");
+            if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
+        }
         if (ImGui::BeginTable("##inmvh", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY, ImVec2(0, 140 * gUi))) {
             ImGui::TableSetupColumn(tr("Start")); ImGui::TableSetupColumn(tr("Carrier")); ImGui::TableSetupColumn(tr("Aircraft")); ImGui::TableSetupColumn("GES");
             ImGui::TableSetupColumn(tr("Length")); ImGui::TableSetupColumn(tr("Bit errors")); ImGui::TableSetupColumn(tr("File"), ImGuiTableColumnFlags_WidthStretch);
