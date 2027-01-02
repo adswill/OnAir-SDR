@@ -172,12 +172,16 @@ std::vector<ChecksumHit> findChecksums(const std::vector<Bits>& frames0, const B
                     for (size_t ai = 0; ai < algos.size(); ai++) {
                         const CheckAlgo& a = algos[ai];
                         const int w = a.width;
+                        // plain sums and 8-bit checks are easy to hit by chance (sparse data, many positions tried): ask for more frames
+                        int needW = w == 8 ? std::max(need, 4) : need;
+                        if (a.kind != CheckKind::CRC) needW = std::max({needW, 6, (int)std::ceil(0.9 * nf)});
                         // fixed length: counts per (end byte, byte order); variable: per tail trim
                         const size_t nb = (L + off - s) / 8;
                         std::vector<int> cnt(2 * (nb + 1), 0), cntV(2 * 9, 0);
                         std::vector<std::set<uint32_t>> varied(2 * (nb + 1));
                         std::vector<std::set<uint8_t>> content(nb + 1);   // distinct bytes covered (periodic or empty data fits anything)
-                        for (int fi = 0; fi < nf; fi++) {
+                        int best = 0;   // the most frames any place has matched: no place can reach needW any more, and the rest need not be tried
+                        for (int fi = 0; fi < nf && best + nf - fi >= needW; fi++) {
                             Run r; r.a = &a; r.tab = tabs[ai].data(); r.start();
                             const Bits& f = data[(size_t)fi];
                             const auto& by = bytes[(size_t)fi];
@@ -189,7 +193,7 @@ std::vector<ChecksumHit> findChecksums(const std::vector<Bits>& frames0, const B
                                 if (at + (size_t)w > L + off) break;
                                 for (int little = 0; little < (w > 8 ? 2 : 1); little++) {
                                     if (readValue(f, at, w, lsb, little) == vals[j]) {
-                                        cnt[2 * j + (size_t)little]++;
+                                        best = std::max(best, ++cnt[2 * j + (size_t)little]);
                                         auto& vs = varied[2 * j + (size_t)little];
                                         if (vs.size() < 3) vs.insert(vals[j]);   // different values: the covered data differ
                                         auto& cs = content[j];
@@ -205,13 +209,10 @@ std::vector<ChecksumHit> findChecksums(const std::vector<Bits>& frames0, const B
                                     const size_t j = (at - s) / 8;
                                     if (j >= vals.size()) continue;
                                     for (int little = 0; little < (w > 8 ? 2 : 1); little++)
-                                        if (readValue(f, at, w, lsb, little) == vals[j]) cntV[2 * (size_t)t + (size_t)little]++;
+                                        if (readValue(f, at, w, lsb, little) == vals[j]) best = std::max(best, ++cntV[2 * (size_t)t + (size_t)little]);
                                 }
                             }
                         }
-                        // plain sums and 8-bit checks are easy to hit by chance (sparse data, many positions tried): ask for more frames
-                        int needW = w == 8 ? std::max(need, 4) : need;
-                        if (a.kind != CheckKind::CRC) needW = std::max({needW, 6, (int)std::ceil(0.9 * nf)});
                         std::vector<ChecksumHit> here;
                         for (size_t j = 2; j <= nb; j++) for (int little = 0; little < 2; little++) {
                             const int c = cnt[2 * j + (size_t)little];

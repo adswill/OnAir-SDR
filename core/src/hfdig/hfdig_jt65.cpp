@@ -82,72 +82,95 @@ void rsEncode63(const uint8_t* dgen, uint8_t* sent) {
     for (int i = 0; i < 12; i++) sent[i + kNroots] = dgen[i];
 }
 
-int rsDecode63(uint8_t* cw, const int* era, int ne) {
+// 64 x 64 products: the trial decodes below multiply some thousand times each
+struct GfMul {
+    uint8_t t[64][64];
+    GfMul() { const Gf& f = gf(); for (int a = 0; a < 64; a++) for (int b = 0; b < 64; b++) t[a][b] = f.mul((uint8_t)a, (uint8_t)b); }
+};
+static const GfMul& gfMul() { static const GfMul m; return m; }
+
+void rsSyndromes63(const uint8_t* cw, uint8_t* S) {
     const Gf& f = gf();
-    if (ne > kNroots) return -1;
-    int S[kNroots];
-    bool zero = true;
+    const GfMul& M = gfMul();
     for (int j = 0; j < kNroots; j++) {
-        const uint8_t a = f.pw(kFcr + j);
+        const uint8_t* a = M.t[f.pw(kFcr + j)];
         uint8_t s = 0;
-        for (int i = 0; i < 63; i++) s = (uint8_t)(f.mul(s, a) ^ cw[i]);
+        for (int i = 0; i < 63; i++) s = (uint8_t)(a[s] ^ cw[i]);
         S[j] = s;
-        if (s) zero = false;
     }
-    if (zero) return 0;
+}
+
+int rsDecode63(uint8_t* cw, const int* era, int ne) {
+    uint8_t S[kNroots];
+    rsSyndromes63(cw, S);
+    return rsDecode63(cw, S, era, ne);
+}
+
+int rsDecode63(uint8_t* cw, const uint8_t* S, const int* era, int ne) {
+    const Gf& f = gf();
+    const GfMul& M = gfMul();
+    if (ne > kNroots) return -1;
+    if (std::all_of(S, S + kNroots, [](uint8_t v) { return v == 0; })) return 0;
     // erasure locator
-    std::vector<uint8_t> gam(1, 1);
+    uint8_t gam[kNroots + 1] = {1};
+    uint64_t erased = 0;
     for (int e = 0; e < ne; e++) {
-        const uint8_t X = f.pw(62 - era[e]);
-        std::vector<uint8_t> q(gam.size() + 1, 0);
-        for (size_t i = 0; i < gam.size(); i++) { q[i] ^= gam[i]; q[i + 1] ^= f.mul(gam[i], X); }
-        gam = q;
+        const uint8_t* X = M.t[f.pw(62 - era[e])];
+        for (int i = e + 1; i > 0; i--) gam[i] ^= X[gam[i - 1]];
+        erased |= 1ull << era[e];
     }
-    // modified syndromes T = gam * S mod x^51
-    std::vector<uint8_t> T(kNroots, 0);
-    for (int j = 0; j < kNroots; j++) {
-        uint8_t t = 0;
-        for (int i = 0; i <= ne && i <= j; i++) t ^= f.mul(gam[(size_t)i], (uint8_t)S[j - i]);
-        T[(size_t)j] = t;
-    }
-    // Berlekamp-Massey on T[ne .. 50]
+    // modified syndromes T = gam * S mod x^51, from x^ne on: what Berlekamp-Massey reads
     const int nn = kNroots - ne;
-    std::vector<uint8_t> C(1, 1), B(1, 1);
-    int L = 0, m = 1;
+    uint8_t T[kNroots] = {};
+    for (int i = 0; i <= ne; i++) {
+        const uint8_t* g = M.t[gam[i]];
+        for (int j = ne; j < kNroots; j++) T[j - ne] ^= g[S[j - i]];
+    }
+    uint8_t C[2 * kNroots + 2] = {1}, B[2 * kNroots + 2] = {1};
+    int nC = 1, nB = 1, L = 0, m = 1;   // the polynomials' lengths
     uint8_t b = 1;
     for (int n = 0; n < nn; n++) {
-        uint8_t d = T[(size_t)(ne + n)];
-        for (int i = 1; i <= L && i < (int)C.size(); i++) d ^= f.mul(C[(size_t)i], T[(size_t)(ne + n - i)]);
+        uint8_t d = T[n];
+        for (int i = 1; i <= L && i < nC; i++) d ^= M.t[C[i]][T[n - i]];
         if (!d) { m++; continue; }
-        const uint8_t coef = f.mul(d, f.inv(b));
-        std::vector<uint8_t> Cn = C;
-        if (Cn.size() < B.size() + (size_t)m) Cn.resize(B.size() + (size_t)m, 0);
-        for (size_t i = 0; i < B.size(); i++) Cn[i + (size_t)m] ^= f.mul(coef, B[i]);
-        if (2 * L <= n) { B = C; L = n + 1 - L; b = d; m = 1; }
-        else m++;
-        C = Cn;
+        const uint8_t* coef = M.t[f.mul(d, f.inv(b))];
+        if (2 * L <= n) {
+            L = n + 1 - L;
+            if (2 * L > nn) return -1;   // more errors than the check symbols can place, and L never falls
+            uint8_t Co[sizeof C];
+            std::memcpy(Co, C, sizeof C);
+            const int nCo = nC;
+            nC = std::max(nC, nB + m);
+            for (int i = 0; i < nB; i++) C[i + m] ^= coef[B[i]];
+            std::memcpy(B, Co, sizeof B);
+            nB = nCo; b = d; m = 1;
+        } else {
+            nC = std::max(nC, nB + m);
+            for (int i = 0; i < nB; i++) C[i + m] ^= coef[B[i]];
+            m++;
+        }
     }
-    if (ne + 2 * L > kNroots) return -1;
-    // total locator
-    std::vector<uint8_t> lam(gam.size() + C.size() - 1, 0);
-    for (size_t i = 0; i < gam.size(); i++) for (size_t j = 0; j < C.size(); j++) lam[i + j] ^= f.mul(gam[i], C[j]);
-    int deg = (int)lam.size() - 1;
-    while (deg > 0 && lam[(size_t)deg] == 0) deg--;
-    if (deg != ne + L) return -1;
-    // Chien search
-    int pos[64], np = 0;
+    while (nC > 1 && C[nC - 1] == 0) nC--;
+    if (nC - 1 != L) return -1;
+    // Chien search: the erased places are roots of the total locator as they are; the rest must be L further ones
+    int pos[64], np = 0, found = 0, left = 63 - ne;
     for (int p = 0; p < 63; p++) {
-        const int xinvExp = -(62 - p);   // X^-1 = alpha^-(62-p)
-        uint8_t v = 0;
-        for (int i = 0; i <= deg; i++) v ^= f.mul(lam[(size_t)i], f.pw(xinvExp * i));
-        if (v == 0) { if (np >= 63) return -1; pos[np++] = p; }
+        if (erased >> p & 1) { pos[np++] = p; continue; }
+        if (found + left-- < L) return -1;
+        const uint8_t* x = M.t[f.pw(p - 62)];   // X^-1 = alpha^-(62-p)
+        uint8_t v = C[L];
+        for (int i = L - 1; i >= 0; i--) v = x[v] ^ C[i];
+        if (v == 0) { found++; pos[np++] = p; }
     }
+    const int deg = ne + L;
     if (np != deg) return -1;
+    uint8_t lam[kNroots + 1] = {};   // total locator
+    for (int i = 0; i <= ne; i++) for (int j = 0; j <= L; j++) lam[i + j] ^= M.t[gam[i]][C[j]];
     // evaluator omega = S * lam mod x^51
     std::vector<uint8_t> om(kNroots, 0);
     for (int i = 0; i < kNroots; i++) {
         uint8_t t = 0;
-        for (int j = 0; j <= deg && j <= i; j++) t ^= f.mul(lam[(size_t)j], (uint8_t)S[i - j]);
+        for (int j = 0; j <= deg && j <= i; j++) t ^= f.mul(lam[(size_t)j], S[i - j]);
         om[(size_t)i] = t;
     }
     uint8_t out[63];
@@ -317,10 +340,12 @@ private:
         double bestCost = 1e300;
         uint8_t bestCw[63];
         int bestNe = -1;
+        uint8_t syn[51];   // of the hard decisions: the same for every set of erasures
+        rsSyndromes63(hard, syn);
         auto attempt = [&](int ne, const int* era) {
             uint8_t cw[63];
             std::memcpy(cw, hard, 63);
-            if (rsDecode63(cw, era, ne) < 0) return false;
+            if (rsDecode63(cw, syn, era, ne) < 0) return false;
             double cost = 0;
             for (int i = 0; i < 63; i++) cost += std::log(q[i][hard[i]]) - std::log(q[i][cw[i]]);
             if (cost < bestCost) { bestCost = cost; std::memcpy(bestCw, cw, 63); bestNe = ne; }

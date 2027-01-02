@@ -99,6 +99,8 @@ bool ldpcOsd(const LdpcTab& t, const float* llr, int order, uint8_t* cw, bool (*
 void rsEncode63(const uint8_t* data12, uint8_t* sent63);                       // data12 = dgen, sent63 = the 63 symbols before interleaving
 // Errors and erasures (indices into the codeword, cw[0] first = the highest power). Returns the number of symbols changed, -1 when it fails
 int rsDecode63(uint8_t* cw63, const int* erasures, int nEra);
+void rsSyndromes63(const uint8_t* cw63, uint8_t* syn51);
+int rsDecode63(uint8_t* cw63, const uint8_t* syn51, const int* erasures, int nEra);   // with the word's syndromes, for many tries on one word
 std::vector<int> jt65Tones(const std::string& msg);                            // 126 tones: 0 sync, 2 + gray(symbol) data; empty when unsendable
 std::vector<FtxDecode> decodeJt65(const Slot& s);
 void addJt65(const std::vector<int>& tones, int sub, double f0, double amp, double rate, double start, std::vector<float>& out);
