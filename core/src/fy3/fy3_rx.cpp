@@ -85,9 +85,8 @@ struct Fir {   // decimating FIR on a doubled ring, real and imaginary parts apa
         ph = 0;
         const float* br = &bre[(size_t)pos];
         const float* bi = &bim[(size_t)pos];
-        float ar[8] = {}, ai[8] = {};
-        for (int i = 0; i < np; i += 8)
-            for (int k = 0; k < 8; k++) { ar[k] += br[i + k] * h[(size_t)(i + k)]; ai[k] += bi[i + k] * h[(size_t)(i + k)]; }
+        Vec8f ar = {}, ai = {};
+        for (int i = 0; i < np; i += 8) { Vec8f p, q, w; DECT2_VEC_LOAD(p, br + i); DECT2_VEC_LOAD(q, bi + i); DECT2_VEC_LOAD(w, &h[(size_t)i]); ar += p * w; ai += q * w; }
         float re = 0, im = 0;
         for (int k = 0; k < 8; k++) { re += ar[k]; im += ai[k]; }
         y = cf32(re, im);
@@ -118,9 +117,8 @@ struct Interp2 {
         pos = pos + 1 == 2 * L ? 0 : pos + 1;
         const float* br = &bre[(size_t)pos];
         const float* bi = &bim[(size_t)pos];
-        float ar[8] = {}, ai[8] = {};
-        for (int i = 0; i < 2 * L; i += 8)
-            for (int k = 0; k < 8; k++) { ar[k] += br[i + k] * g[i + k]; ai[k] += bi[i + k] * g[i + k]; }
+        Vec8f ar = {}, ai = {};
+        for (int i = 0; i < 2 * L; i += 8) { Vec8f p, q, w; DECT2_VEC_LOAD(p, br + i); DECT2_VEC_LOAD(q, bi + i); DECT2_VEC_LOAD(w, g + i); ar += p * w; ai += q * w; }
         float re = 0, im = 0;
         for (int k = 0; k < 8; k++) { re += ar[k]; im += ai[k]; }
         y0 = cf32(br[L - 1], bi[L - 1]);

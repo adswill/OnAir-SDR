@@ -31,17 +31,23 @@ DECT2_SIMD_BODY void convCorrShortBody(const float* a, const float* f, float* c,
     int i = 0;
     for (; i + 32 <= n; i += 32) {
         float acc[32];
-        for (int l = 0; l < 32; l++) acc[l] = 0;
+        Vec8f s0 = {}, s1 = {}, s2 = {}, s3 = {};
         const float* x = a + i;
-        for (int k = 0; k < p; k++) { const float fk = f[k]; for (int l = 0; l < 32; l++) acc[l] += fk * x[k + l]; }
+        for (int k = 0; k < p; k++) {
+            const float fk = f[k];
+            Vec8f x0, x1, x2, x3;
+            DECT2_VEC_LOAD(x0, x + k); DECT2_VEC_LOAD(x1, x + k + 8); DECT2_VEC_LOAD(x2, x + k + 16); DECT2_VEC_LOAD(x3, x + k + 24);
+            s0 += fk * x0; s1 += fk * x1; s2 += fk * x2; s3 += fk * x3;
+        }
+        DECT2_VEC_STORE(acc, s0); DECT2_VEC_STORE(acc + 8, s1); DECT2_VEC_STORE(acc + 16, s2); DECT2_VEC_STORE(acc + 24, s3);
         float* o = c + (size_t)i * strideC;   // (a pointer stepped by the stride: no address multiply per store)
         if (strideC == 1) std::memcpy(o, acc, sizeof acc);
         else for (int l = 0; l < 32; l++) { *o = acc[l]; o += strideC; }
     }
     for (; i + 8 <= n; i += 8) {
-        float acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        Vec8f acc = {};
         const float* x = a + i;
-        for (int k = 0; k < p; k++) { const float fk = f[k]; for (int l = 0; l < 8; l++) acc[l] += fk * x[k + l]; }
+        for (int k = 0; k < p; k++) { Vec8f v; DECT2_VEC_LOAD(v, x + k); acc += f[k] * v; }
         for (int l = 0; l < 8; l++) c[(size_t)(i + l) * strideC] = acc[l];
     }
     for (; i < n; i++) {

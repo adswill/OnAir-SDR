@@ -12,6 +12,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <vector>
 
@@ -21,10 +22,9 @@ using cfp = std::complex<float>;
 
 // sum of h[k] x[k], k < n, in eight running sums (they vectorise and pipeline; one running sum waited on each add: 4.1, docs/CPU-4.1.md)
 inline float dot8(const float* h, const float* x, int n) {
-    float a[8] = {};
+    Vec8f a = {};
     int k = 0;
-    for (; k + 8 <= n; k += 8)
-        for (int j = 0; j < 8; j++) a[j] += h[k + j] * x[k + j];
+    for (; k + 8 <= n; k += 8) { Vec8f p, q; DECT2_VEC_LOAD(p, h + k); DECT2_VEC_LOAD(q, x + k); a += p * q; }
     for (; k < n; k++) a[0] += h[k] * x[k];
     return ((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]));
 }

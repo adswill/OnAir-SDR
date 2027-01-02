@@ -26,6 +26,7 @@ jobs:
   build:
     name: Build the app
     if: ${{ !inputs.bin_run }}
+    permissions: { contents: read, actions: read }   # actions: the cache files of the branch's last quick run
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -47,11 +48,19 @@ jobs:
             ccache-gl31-
             ccache-linux-warm-${{ github.ref_name }}-
             ccache-linux-warm-main-
+      # without it the app was compiled again in every run of a branch far from main: 38 minutes (the flags are quick.yml's)
+      - name: What this branch's last quick run compiled, laid over the warm cache
+        continue-on-error: true   # without it the run is slower, not wrong
+        env: { GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.ref_name }}" }
+        run: |
+          tools/ci_ccache_delta.sh fetch linux "$BRANCH" .ccache-delta.tar
+          tools/ci_ccache_delta.sh restore .ccache-delta.tar
       - name: Build the app only
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDECT2_BUILD_APP=ON -DDECT2_BUILD_TESTS=OFF -DCMAKE_C_FLAGS=-g0 "-DCMAKE_CXX_FLAGS=-g0 -D_GLIBCXX_ASSERTIONS" -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           python3 tools/ci_pch_sum.py --build-dir build --targets all
           cmake --build build -j 4 --target dect2 -- -k 0   # every compile error in one round
+          ccache -s
           mkdir -p dist && cp build/dect2 dist/ && find build -maxdepth 2 -name '*.so*' -exec cp {} dist/ \; ; ls -la dist
       - uses: actions/upload-artifact@v7
         with: { name: dect2-bin, path: dist, retention-days: 3 }

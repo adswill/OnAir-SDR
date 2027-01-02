@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // The output stage of the TV test transmitters (DTMB, CMMB): a planar stream of symbols or samples read at any rate through a table of pulses,
-// and noise from a pool. NEON where it exists, else plain loops with independent accumulators that the compiler can vectorise (float sums are
-// not reassociated by default, so one accumulator would be serial).
+// and noise from a pool. NEON where it exists, else vectors of eight.
 #pragma once
 #include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #if defined(__ARM_NEON) && !defined(DECT2_NO_SIMD)
 #include <arm_neon.h>
@@ -31,9 +31,12 @@ DECT2_SIMD_BODY void dotRI(const float* re, const float* im, const float* h, int
     sr = vaddvq_f32(vaddq_f32(a0, a1));
     si = vaddvq_f32(vaddq_f32(b0, b1));
 #else
-    float ar[8] = {0, 0, 0, 0, 0, 0, 0, 0}, ai[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    for (int t = 0; t < n; t += 8)
-        for (int j = 0; j < 8; j++) { ar[j] += re[t + j] * h[t + j]; ai[j] += im[t + j] * h[t + j]; }
+    Vec8f ar = {}, ai = {};   // (as arrays of eight GCC wrote both back to memory in every round: half of the DTMB matrix test's time)
+    for (int t = 0; t < n; t += 8) {
+        Vec8f x, y, w;
+        DECT2_VEC_LOAD(x, re + t); DECT2_VEC_LOAD(y, im + t); DECT2_VEC_LOAD(w, h + t);
+        ar += x * w; ai += y * w;
+    }
     sr = ((ar[0] + ar[4]) + (ar[1] + ar[5])) + ((ar[2] + ar[6]) + (ar[3] + ar[7]));
     si = ((ai[0] + ai[4]) + (ai[1] + ai[5])) + ((ai[2] + ai[6]) + (ai[3] + ai[7]));
 #endif
