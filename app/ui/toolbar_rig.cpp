@@ -21,6 +21,7 @@
 #include <memory>
 #include <thread>
 #include "toolbar_internal.h"
+#include "../state/tune_worker.h"
 #include "../platform/platform.h"
 #include <cstdio>
 #include <fstream>
@@ -605,6 +606,18 @@ void hamlibFollowRig(App& a) {
         a.peak.clear();
         savePrefs(a);
     }
+}
+
+// "IF output of another receiver" (if_receiver.h): a turn of that receiver's own knob becomes the dial, and its link is logged when it changes.
+// A frequency set here that is still on its way goes first: the link then drops what the knob said before it.
+void ifReceiverFollow(App& a) {
+    const IfRxState st = a.engine.ifReceiver();
+    if (st.phase == IfRxState::Off) { a.ifRxNote.clear(); return; }
+    const std::string note = st.phase == IfRxState::Connecting ? std::string() : st.phase == IfRxState::Up ? (st.status.empty() ? "connected" : st.status) : "no link, trying again: " + st.status;
+    if (!note.empty() && note != a.ifRxNote) { a.ifRxNote = note; a.engine.log("receiver at the IF input: " + note); }
+    double hz = 0;
+    if (tunework::busy(a.engine) || !a.engine.ifReceiverKnob(hz)) return;
+    tuneFreq(a, hz / 1e6);
 }
 
 // ---- Find KiwiSDR -----------------------------------------------------------------------------------------------------------------------------

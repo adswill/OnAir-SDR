@@ -312,7 +312,7 @@ float freqDigits(App& a, float fontSize) {
     // the small line: the other frequency, and the radio's own when a converter is in the way
     double hwHz = centreMhz * 1e6;
     if (a.devIdx >= 0 && a.devIdx < (int)a.devices.size() && a.devices[a.devIdx].isRadio()) {
-        const dect2::Converter c = dect2::converterFromRadio(a.tune.radio);
+        const dect2::Converter c = dect2::converterFromRadio(a.tune.radio, settingsRetuneCentreHz(a));
         if (c.active && c.reachable(hwHz)) hwHz = c.rfToIf(hwHz);
     }
     const fmodel::Freqs f = fmodel::compute(listenMhz(a) * 1e6, 0, centreMhz * 1e6, hwHz);

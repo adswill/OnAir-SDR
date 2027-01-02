@@ -4789,3 +4789,26 @@ No broadcast in the schedules on this frequency now.
 Target area
 your file
 No station list ships with the program. Get the published schedules with the button above, or give your own schedule file (EiBi, HFCC or AOKI). The language comes from your installed speech model.
+How to connect it
+Run a cable from the IF output of the receiver (a socket marked IF OUT or 21.4 MHz) to the antenna input of this radio. The receiver gets the antenna. Tune in OnAir SDR as usual: the receiver goes to that frequency, this radio stays on the IF, and the frequency shown is the true one. Start with a low gain, an IF output can be strong.
+IF (MHz)
+The centre of the receiver's IF output, from its manual. 21.4 MHz is usual for monitoring receivers.
+R&S receiver over the network (SCPI)
+Receiver through Hamlib
+Tuned by
+How the other receiver is tuned. The first two do it for you and follow its tuning knob. By hand: you turn the receiver and type what it shows.
+Receiver's address
+The receiver's network address, with :port when it is not 5555. Remote control must be allowed in the receiver.
+This is not an address. Example: 192.168.1.50:5555
+choose a receiver
+The receivers in your Hamlib list. OnAir SDR only sets and reads the frequency, it never transmits.
+The receiver shows (MHz)
+Type the frequency on the receiver's display each time you turn it. OnAir SDR then shows the true frequency.
+receiver %.10g MHz -> radio %.10g MHz%s
+Far from the receiver's frequency. Turn the receiver to %.6f MHz and type it above.
+The receiver is tuned as soon as you press Play.
+Connecting to the receiver...
+Connected, the receiver is on %.6f MHz
+No link to the receiver, trying again:
+(receiver!)
+Switch this on when a signal above the tuned frequency shows up below it. Some receivers put out a mirrored IF.

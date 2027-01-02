@@ -56,7 +56,21 @@ address. Same 12 kHz IQ, same HF modes. Not tested on a real Web-888 yet: tell u
 **Not tried on a real device yet**: built from the manuals and checked against a stand-in on the same computer. Also meant for EB500,
 EM100 and DDF255. OnAir sends SCPI commands to port 5555 and takes the IF (IQ) stream over UDP, or over TCP (command port + 10) when a
 firewall or Wi-Fi loses UDP. A PR100 goes up to 500 kHz of IF bandwidth (640 kS/s). If it works for you, or does not, send us the log.
-There is no box for the address in the app yet.
+Add it under Add network radio > R&S PR100 / EB200 with its address.
+
+### A faster radio on its IF output
+The network stream of a PR100 is at most 500 kHz wide. To see more, run a cable from the receiver's IF output to the antenna input of an
+Airspy, an RTL-SDR or any other radio, pick that radio, and set its Converter to **IF output of another receiver**:
+
+- **IF (MHz)**: the centre of the IF output, 21.4 MHz unless the manual says otherwise. Switch on *Mirror the spectrum* if signals above
+  the tuned frequency show up below it.
+- **Tuned by**: *R&S receiver over the network (SCPI)* with the receiver's address (port 5555), *Receiver through Hamlib* for any other
+  receiver Hamlib can tune, or *By hand*: you turn the receiver and type the frequency it shows.
+
+Tune in OnAir as usual: the receiver goes to that frequency, the radio stays on the IF and the true frequency is shown. Turning the
+receiver's own knob moves OnAir. Band scans step the receiver. OnAir only sets and reads the frequency, it never keys a transmitter.
+Start with a low gain. On an OnAir server the receiver's address is set on the server itself, not by a client. **Not tried with a real
+PR100 yet**: it is checked against a stand-in on the same computer.
 
 ## Troubleshooting
 

@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 #include "dect2/source/converter.h"
+#include "dect2/source/if_receiver.h"
 #include "dect2/selfcal/selfcal.h"
 #include "dect2/selfcal/ppmcal.h"
 #include "dect2/source/icom_r8600.h"
@@ -73,6 +74,102 @@ bool settingRow(const RadioSetting& r, std::string& v, bool vertical) {
     return settingui::clearIfDefault(r, v, changed);
 }
 
+// "IF output of another receiver" (if_receiver.h): the IF, how the receiver is tuned, and how the link to it is doing. True when a setting changed.
+bool ifReceiverUi(App& a) {
+    using namespace dect2;
+    bool changed = false;
+    auto& R = a.tune.radio;
+    auto get = [&](const char* k, const char* def) { auto it = R.find(k); return it != R.end() ? it->second : std::string(def); };
+    auto put = [&](const char* k, const std::string& v, const char* def) { if (v.empty() || v == def) R.erase(k); else R[k] = v; changed = true; };
+    // typed numbers are taken when the field is left: every one of them retunes
+    auto mhzField = [&](const char* label, const char* key, double cur, const char* fmt) {
+        static std::map<std::string, double> editing;
+        double v = editing.count(key) ? editing[key] : cur;
+        ImGui::SetNextItemWidth(140 * gUi);
+        if (ImGui::InputDouble(label, &v, 0, 0, fmt)) editing[key] = v;
+        if (!ImGui::IsItemDeactivated()) return 0.0;
+        const bool edited = editing.erase(key) > 0;
+        return edited && v > 0 && std::fabs(v - cur) > 1e-7 ? v : 0.0;
+    };
+    const double dial = settingsRetuneCentreHz(a);
+    const double ifMhz = atof(get(convKeyIf(), settingui::numberText(kDefaultIfMhz).c_str()).c_str());
+    if (const double v = mhzField(tr("IF (MHz)"), convKeyIf(), ifMhz, "%.6f"); v > 0) put(convKeyIf(), settingui::numberText(v), settingui::numberText(kDefaultIfMhz).c_str());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("The centre of the receiver's IF output, from its manual. 21.4 MHz is usual for monitoring receivers."));
+
+    const std::string ctl = get(convKeyControl(), "net");
+    const bool onServer = serverRadio(a);   // the receiver is beside the server: where it is, is set there
+    int ci = ctl == "rig" ? 1 : ctl == "hand" ? 2 : 0;
+    const char* ways[3] = {tr("R&S receiver over the network (SCPI)"), tr("Receiver through Hamlib"), tr("By hand")};
+    ImGui::SetNextItemWidth(260 * gUi);
+    if (ImGui::Combo(tr("Tuned by"), &ci, ways, 3)) {
+        put(convKeyControl(), ci == 1 ? "rig" : ci == 2 ? "hand" : "net", "net");
+        if (ci == 2) R[convKeyShown()] = settingui::numberText(dial / 1e6);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("How the other receiver is tuned. The first two do it for you and follow its tuning knob. By hand: you turn the receiver and type what it shows."));
+    if (ci == 0) {
+        static std::map<std::string, std::string> editing;
+        const std::string cur = get(convKeyAddress(), "");
+        const auto it = editing.find(convKeyAddress());
+        char buf[256];
+        snprintf(buf, sizeof buf, "%s", (it != editing.end() ? it->second : cur).c_str());
+        ImGui::BeginDisabled(onServer);
+        ImGui::SetNextItemWidth(260 * gUi);
+        if (ImGui::InputTextWithHint(tr("Receiver's address"), "192.168.1.50:5555", buf, sizeof buf)) editing[convKeyAddress()] = buf;
+        if (ImGui::IsItemDeactivated() && editing.erase(convKeyAddress()) > 0 && cur != buf) put(convKeyAddress(), buf, "");
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("The receiver's network address, with :port when it is not 5555. Remote control must be allowed in the receiver."));
+        if (!ifReceiverAddressOk(convKeyAddress(), get(convKeyAddress(), ""))) ImGui::TextColored(pal::warnAmber(), "%s", tr("This is not an address. Example: 192.168.1.50:5555"));
+    } else if (ci == 1) {
+        const std::string cur = get(convKeyRig(), "");
+        std::string shown = cur.empty() ? tr("choose a receiver") : cur;
+        for (const auto& r : a.hamlibRigs) if (hamlibRigSerial(r.model, r.path, r.baud) == cur) shown = hamlibRigDeviceName(r);
+        ImGui::BeginDisabled(onServer);
+        ImGui::SetNextItemWidth(260 * gUi);
+        if (ImGui::BeginCombo("##ifrxrig", shown.c_str())) {
+            for (const auto& r : a.hamlibRigs) {
+                const std::string s = hamlibRigSerial(r.model, r.path, r.baud);
+                ImGui::PushID(s.c_str());
+                if (ImGui::Selectable(hamlibRigDeviceName(r).c_str(), s == cur)) put(convKeyRig(), s, "");
+                ImGui::PopID();
+            }
+            if (ImGui::Selectable(tr("Add Hamlib rig…"))) a.hamlibAddOpen = true;
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("The receivers in your Hamlib list. OnAir SDR only sets and reads the frequency, it never transmits."));
+    } else {
+        const double shown = atof(get(convKeyShown(), settingui::numberText(dial / 1e6).c_str()).c_str());
+        if (const double v = mhzField(tr("The receiver shows (MHz)"), convKeyShown(), shown, "%.6f"); v > 0) {
+            put(convKeyShown(), settingui::numberText(v), "");
+            a.freqMhz = v;   // the receiver was turned, so what is heard is there now
+            a.tune.centerHz = v * 1e6;
+            a.engine.setDecodeShiftHz(0);
+            savePrefsSoon(a);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Type the frequency on the receiver's display each time you turn it. OnAir SDR then shows the true frequency."));
+    }
+
+    const double dialNow = settingsRetuneCentreHz(a);   // a number typed above moved it
+    const Converter c = converterFromRadio(R, dialNow);
+    const double rx = ci == 2 ? atof(get(convKeyShown(), "0").c_str()) * 1e6 : dialNow;
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(pal::accent(), tr("receiver %.10g MHz -> radio %.10g MHz%s"), rx / 1e6, c.rfToIf(dialNow) / 1e6, c.inverts() ? tr("  (mirrored: I/Q swapped)") : "");
+    if (ci == 2) {
+        const double rate = a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate;
+        if (!c.reachable(dialNow) || std::fabs(dialNow - rx) > rate / 2)
+            ImGui::TextColored(pal::warnAmber(), tr("Far from the receiver's frequency. Turn the receiver to %.6f MHz and type it above."), dialNow / 1e6);
+    } else if (!onServer) {
+        const IfRxState st = a.engine.ifReceiver();
+        if (st.phase == IfRxState::Off) ImGui::TextDisabled("%s", tr("The receiver is tuned as soon as you press Play."));
+        else if (st.phase == IfRxState::Connecting) ImGui::TextDisabled("%s", tr("Connecting to the receiver..."));
+        else if (st.phase == IfRxState::Up) ImGui::TextColored(pal::okGreen(), tr("Connected, the receiver is on %.6f MHz"), st.hz / 1e6);
+        else ImGui::TextColored(pal::badRed(), "%s", tr("No link to the receiver, trying again:"));
+        if (!st.status.empty()) ImGui::TextColored(pal::warnAmber(), "%s", tr(st.status.c_str()));
+    }
+    ImGui::PopTextWrapPos();
+    return changed;
+}
+
 // The converter in front of the radio (converter.h): up-converter or LNB. The app then works with the frequency at the antenna; the radio
 // is tuned to the IF. Stored in a.tune.radio under the conv.* keys, so it is saved per radio with the other settings. True when it changed.
 bool converterUi(App& a, bool vertical) {
@@ -104,6 +201,12 @@ bool converterUi(App& a, bool vertical) {
         ImGui::TextDisabled("%s", tr("Ham It Down: 1500 MHz down-converter for about 1.5 to 3 GHz (2.4 GHz, 2.3/3.4 GHz). Connect it between the antenna and the radio; the radio sees RF - 1500 MHz. Below 1500 MHz is not supported."));
         ImGui::PopTextWrapPos();
     }
+    const bool ifrx = std::string(cur->id) == ifReceiverPreset();
+    if (ifrx) {
+        ImGui::SameLine();
+        helpHint(tr("How to connect it"), tr("Run a cable from the IF output of the receiver (a socket marked IF OUT or 21.4 MHz) to the antenna input of this radio. The receiver gets the antenna. Tune in OnAir SDR as usual: the receiver goes to that frequency, this radio stays on the IF, and the frequency shown is the true one. Start with a low gain, an IF output can be strong."));
+        changed |= ifReceiverUi(a);
+    }
     if (cur->custom) {
         double lo = atof(get(convKeyLo(), "125").c_str());
         ImGui::SetNextItemWidth(120 * gUi);
@@ -123,6 +226,10 @@ bool converterUi(App& a, bool vertical) {
     if (std::string(cur->id) != "none") {
         bool inv = get(convKeyInvert(), "0") == "1";
         if (ImGui::Checkbox(tr("Mirror the spectrum (swap I and Q)"), &inv)) put(convKeyInvert(), inv ? "1" : "", "");
+        if (ifrx) {
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Switch this on when a signal above the tuned frequency shows up below it. Some receivers put out a mirrored IF."));
+            return changed;
+        }
         const Converter c = converterFromRadio(R);
         const double rf = a.freqMhz * 1e6;
         char b[256];

@@ -271,6 +271,7 @@ struct App {
     bool hamlibWasOpen = false;
     uint64_t iqStreamChange = 0;   // the sender's last frequency change taken into the frequency box
     uint64_t hamlibRigSeq = 0;     // last rig-side change applied to the frequency and mode boxes
+    std::string ifRxNote;          // "IF output of another receiver": the link state last logged
     bool hamlibLinkWas = true;     // CAT link state last logged
     char hamlibAddPath[256] = "", hamlibAddLabel[128] = "", hamlibAddAudio[128] = "";   // add dialog; audio = AudioIn id (empty: CAT only, silence IQ)
     struct NetProbe { std::atomic<bool> done{false}; bool ok = false; std::string err; NetRadio radio; };   // a connection test on a worker thread

@@ -391,7 +391,7 @@ void systemInfoText(std::string& os, std::string& cpu, std::string& gpu) {
 std::string radioRangeWarning(const DeviceInfo& d, double freqMhz, const std::map<std::string, std::string>* radio) {
     if (!d.isRadio() || d.minFreqHz <= 0 || d.maxFreqHz <= 0) return "";
     double hz = freqMhz * 1e6;
-    const dect2::Converter c = radio ? dect2::converterFromRadio(*radio) : dect2::Converter();
+    const dect2::Converter c = radio ? dect2::converterFromRadio(*radio, hz) : dect2::Converter();
     if (c.active) {   // the radio is tuned to the converter's output
         hz = c.rfToIf(hz);
         if (hz >= d.minFreqHz && hz <= d.maxFreqHz) return "";

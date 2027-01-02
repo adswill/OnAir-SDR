@@ -135,7 +135,8 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         else { offsetDc_ = !amCarrier; offNote = "offset tuning not possible (" + p.why + (amCarrier ? "): the carrier sits on the DC spike" : "): removing the DC spike instead"); }
     }
     // the spectrum analyser on a HackRF: the radio's own sweep (DECT2_SPECAN_STEPPED=1 steps it like any other radio)
-    specanSweep_ = stdMode_.load() == 44 && dev.kind == DeviceInfo::HackRF && !getenv("DECT2_SPECAN_STEPPED");
+    specanSweep_ = stdMode_.load() == 44 && dev.kind == DeviceInfo::HackRF && !getenv("DECT2_SPECAN_STEPPED") &&
+                   !(converterFromRadio(tune.radio).active && tune.radio.at(convKeyPreset()) == ifReceiverPreset());   // behind another receiver only the IF is there to see
     { std::lock_guard<std::mutex> lk(noteMu_); startErr_.clear(); }
     ring_.setCapacity(ringCapacityFor(hwTune(tune).sampleRate));   // by the radio's own rate (offset tuning runs it faster than the mode)
     ring_.clear();
@@ -147,6 +148,7 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         DIAG_ERROR(283584, "The radio %s did not start (%s), so the receiver stays stopped.", dev.name.c_str(), err.c_str());
         { std::lock_guard<std::mutex> lk(noteMu_); startErr_ = err.empty() ? "the radio did not start" : err; }
         src_.reset();
+        releaseIfReceiver();
         releaseDevice(receiverId_);
         return false;
     }
@@ -642,11 +644,13 @@ void Engine::configureDecoderReceivers(const DeviceInfo& dev, const TuneSettings
     if (wants(rxSpecan_)) rxSpecan_.setLogCallback([this](const std::string& s) { rxLog(s); });
     if (wants(rxSpecan_)) rxSpecan_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : 0.0);
     // stepped sweeps retune the radio straight from the receiver (no hold, no reset: the receiver skips the settling samples itself);
-    // a file, the test signal and the HackRF's own sweep do not step
-    if (wants(rxSpecan_) && stdMode_.load() == 44 && dev.isRadio() && !specanSweep_)
+    // a file, the test signal and the HackRF's own sweep do not step; nor does a radio on another receiver's IF output: these steps do not
+    // wait for that receiver, so they would measure it while it is still moving (it shows the band the IF carries)
+    if (wants(rxSpecan_) && stdMode_.load() == 44 && dev.isRadio() && !specanSweep_ && !ifReceiverSteered(tune.radio))
         rxSpecan_.setRetuneCallback([this](double hz) {
             if (!src_) return false;
             TuneSettings t; { std::lock_guard<std::mutex> lk(tuneMu_); t = lastTune_; }
+            if (ifReceiverSteered(t.radio)) return false;   // chosen while running
             t.centerHz = hz;
             std::string err;
             const int64_t t0 = steadyNs();
@@ -665,10 +669,11 @@ void Engine::configureDecoderReceivers(const DeviceInfo& dev, const TuneSettings
     if (wants(rxAstro_)) rxAstro_.configure(rate_);
     if (wants(rxAstro_)) rxAstro_.setLogCallback([this](const std::string& s) { rxLog(s); });
     // frequency switching retunes the radio straight from the receiver (it skips the settling samples itself); a file or the test signal cannot
-    if (wants(rxAstro_) && stdMode_.load() == 50 && dev.isRadio())
+    if (wants(rxAstro_) && stdMode_.load() == 50 && dev.isRadio() && !ifReceiverSteered(tune.radio))
         rxAstro_.setRetuneCallback([this](double offsetHz) {
             if (!src_) return false;
             TuneSettings t; { std::lock_guard<std::mutex> lk(tuneMu_); t = lastTune_; }
+            if (ifReceiverSteered(t.radio)) return false;   // chosen while running
             t.centerHz += offsetHz;
             std::string err;
             const int64_t t0 = steadyNs();

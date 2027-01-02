@@ -231,7 +231,7 @@ void Engine::stop() {
         remoteCentreHz_ = 0;
         return;
     }
-    if (!running_ && !src_) return;
+    if (!running_ && !src_) { releaseIfReceiver(); return; }
     stopReq_ = true;
     ring_.wake();   // the analysis thread may be waiting for samples: it looks at stopReq_ at once
     if (th_.joinable()) th_.join();
@@ -271,6 +271,7 @@ void Engine::stop() {
         }
         automation::receiverState("stopped", "receiver stopped");
     }
+    releaseIfReceiver();
     rxA3_.stop();
     running_ = false;
     nap_.reset();

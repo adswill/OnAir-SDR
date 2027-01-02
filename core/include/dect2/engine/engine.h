@@ -235,6 +235,7 @@
 #include "dect2/xband/xband_rx.h"
 #include "dect2/tv/bbunpack.h"
 #include "multitv.h"
+#include "dect2/source/if_receiver.h"
 #include "dect2/tv/ts.h"
 #include "dect2/tv/tsout.h"
 #include "dect2/tv/player.h"
@@ -463,6 +464,10 @@ public:
     // Display only: the spectrum is mixed by hz (the samples the decoders get are not touched). A sound card showing the audio range 0..Nyquist uses it.
     void setSpectrumShiftHz(double hz) { specShiftHz_ = hz; }
     double captureCentreHz() const;   // the frequency at the centre of the samples the receivers get
+    // "IF output of another receiver" (if_receiver.h): the link to that receiver while the radio runs, and the frequency it was turned to at
+    // its own knob (handed out once; the caller makes it the dial and retunes)
+    IfRxState ifReceiver() const;
+    bool ifReceiverKnob(double& hz);
     // The modes that can run second: narrow channels that neither retune the radio, nor make a transport stream, picture or player sound
     static bool secondaryAllowed(int stdMode);
     // The same beside a given first mode: DVB-S/S2 (8) may run second only beside QO-100 (55), whose wideband view lists the DATV carriers; QO-100
@@ -1434,6 +1439,11 @@ private:
     void watchRadio();
     std::atomic<bool> radioLost_{false};
     TuneSettings hwTune(const TuneSettings& t) const;      // radioTune() through the converter (converter.h): what the radio itself is tuned to
+    void steerIfReceiver(const TuneSettings& t) const;     // the outside receiver goes to the dial (hwTune); never waits for it
+    void releaseIfReceiver();
+    mutable std::mutex ifRxMu_;
+    mutable std::shared_ptr<IfRxLink> ifRx_;
+    mutable std::string ifRxKey_;
     mutable std::atomic<bool> convSwap_{false};            // the converter mirrors the spectrum: ingest() swaps I and Q
     std::atomic<double> specShiftHz_{0};
     double specPhase_ = 0;                                // the spectrum thread's mixer

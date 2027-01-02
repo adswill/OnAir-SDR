@@ -29,6 +29,18 @@
 #include "toolbar_internal.h"
 #include "../gfx/tune_drag.h"
 
+// The receiver whose IF output feeds the radio does not answer: the frequency shown may not be the one that is heard
+static void ifReceiverWarning(App& a, bool vertical) {
+    const IfRxState st = a.engine.ifReceiver();
+    if (st.phase != IfRxState::Down && st.status.empty()) return;
+    const std::string msg = (st.phase == IfRxState::Down ? std::string(tr("No link to the receiver, trying again:")) + " " : std::string()) + tr(st.status.c_str());
+    const ImVec4 col = pal::badRed();
+    if (vertical) { ImGui::PushTextWrapPos(0.0f); ImGui::TextColored(col, "%s", msg.c_str()); ImGui::PopTextWrapPos(); return; }
+    ImGui::SameLine(0, 6 * gUi);
+    ImGui::TextColored(col, "%s", tr("(receiver!)"));
+    if (ImGui::IsItemHovered()) wrapTooltip(420 * gUi, msg.c_str());
+}
+
 // the radio picker, the antenna port, rescan, the add-radio windows and the radio warnings
 static void toolbarSource(App& a, bool vertical, bool running) {
     if (!vertical) { ImGui::TextDisabled("%s", tr("SRC")); ImGui::SameLine(0, 5 * gUi); }
@@ -166,6 +178,7 @@ static void toolbarSource(App& a, bool vertical, bool running) {
             }
         }
     }
+    if (running) ifReceiverWarning(a, vertical);
 }
 
 // the mode's own tuner controls, or the channel bandwidth / DAB channel / FM station box
@@ -506,6 +519,7 @@ void toolbarParts(App& a, int mask, bool vertical) {
     if (running && a.devices[a.devIdx].kind == DeviceInfo::Native && a.devices[a.devIdx].board == "iqstream") iqStreamFollow(a);   // the sender's frequency moves the frequency box
     if (running && a.devices[a.devIdx].kind == DeviceInfo::Hamlib) hamlibFollowRig(a);   // the rig's knob moves the frequency box
     else if (!running) a.hamlibRigSeq = 0;
+    if (running && !retune && !a.second.drawing) ifReceiverFollow(a);   // so does the knob of the receiver whose IF output feeds the radio
     if (retune && running && !a.second.drawing && fileVfoActive(a)) {   // a recording: the typed / stepped frequency is the tune box
         fileSetVfo(a, a.freqMhz);
         a.peak.clear();

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/source/converter.h"
+#include "dect2/source/if_receiver.h"
 #include "dect2/sweep/sweep.h"
 #include "dect2/sweep/settle_gate.h"
 #include "dect2/automation/engine.h"
@@ -317,33 +318,43 @@ bool IqSweepSource::open(std::string& err) {
     if (!src_) { err = "no driver for this radio"; return false; }
     if (!src_->start(hw(base_.centerHz), ring_, err)) { src_.reset(); return false; }
     open_ = true;
+    if (!moveReceiver(base_.centerHz, 5000, err)) { close(); return false; }   // the first time includes connecting
     return true;
+}
+// "IF output of another receiver": the scan steps that receiver and the radio stays on the IF. Nothing to do for every other converter.
+bool IqSweepSource::moveReceiver(double hz, int ms, std::string& err) {
+    if (!src_ || !src_->realtimeHardware() || !ifReceiverSteered(base_.radio)) return true;
+    if (!ifRx_) ifRx_ = ifReceiverLink(base_.radio);
+    return ifRx_->tuneAndWait(hz, ms, err);
 }
 void IqSweepSource::close() {
     if (src_ && open_) src_->stop();
     open_ = false;
     src_.reset();
+    ifRx_.reset();
 }
 TuneSettings IqSweepSource::hw(double hz) const {
     TuneSettings s = base_;
     s.centerHz = hz;
-    const Converter c = converterFromRadio(base_.radio);
+    const Converter c = converterFromRadio(base_.radio, hz);
     if (src_ && src_->realtimeHardware() && c.active && c.reachable(hz)) s.centerHz = c.rfToIf(hz);
     return s;
 }
 bool IqSweepSource::retune(double hz, std::string& err) {
     if (!src_) { err = "not open"; return false; }
+    if (!moveReceiver(hz, 1500, err)) return false;
     const TuneSettings s = hw(hz);
     retuneAt_ = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
     return src_->retune(s, err);
 }
 bool IqSweepSource::scanBegin(const ScanHints& h) {
-    if (!src_) return false;
+    if (!src_ || ifReceiverSteered(base_.radio)) return false;   // the radio itself does not move
     const double a = hw(h.lowHz).centerHz, b = hw(h.highHz).centerHz;   // an LO above the signal turns the range round
     return src_->scanBegin(hw(base_.centerHz), std::min(a, b), std::max(a, b), h.stepHz);
 }
 bool IqSweepSource::retuneFast(double hz, std::string& err) {
     if (!src_) { err = "not open"; return false; }
+    if (!moveReceiver(hz, 1500, err)) return false;
     const TuneSettings s = hw(hz);
     retuneAt_ = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
     return src_->retuneFast(s, err);

@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace dect2 {
+class IfRxLink;   // if_receiver.h
 namespace sweep {
 
 struct SweepConfig {
@@ -158,6 +159,8 @@ public:
     void useSourceForTest(std::unique_ptr<IqSource> s) { src_ = std::move(s); open_ = true; }   // tests: a fake driver instead of a radio
 private:
     TuneSettings hw(double centerHz) const;   // base_ at this frequency at the antenna, through the radio's converter (converter.h), as Engine::hwTune
+    bool moveReceiver(double hz, int ms, std::string& err);   // if_receiver.h
+    std::shared_ptr<IfRxLink> ifRx_;
     bool fast_ = false;
     double retuneAt_ = 0;   // steady-clock seconds when the last retune started
     DeviceInfo dev_;

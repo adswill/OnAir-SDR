@@ -470,6 +470,14 @@ void ServerHost::supervise(const std::string& path) {
             stopLocked();
             fprintf(stderr, "onair-server: %s stopped sending samples, starting it again\n", lostName_.c_str());
         }
+        double knobHz = 0;   // the receiver whose IF output feeds the radio was turned at its own knob
+        if (e_.running() && e_.ifReceiverKnob(knobHz)) {
+            std::string err;
+            freqHz_ = knobHz;
+            applyMonitor();
+            saveState();
+            if (!retuneLocked(err)) fprintf(stderr, "onair-server: %s\n", err.c_str());
+        }
         if (wantRun_ && !e_.running() && nowSec() - lastTry_ > 10) {   // a radio that was unplugged, or one that is not up yet at boot
             lastTry_ = nowSec();
             devicesAt_ = -1e9;

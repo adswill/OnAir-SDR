@@ -17316,3 +17316,26 @@ No broadcast in the schedules on this frequency now.	节目表中此频率当前
 Target area	目标地区
 your file	您的文件
 No station list ships with the program. Get the published schedules with the button above, or give your own schedule file (EiBi, HFCC or AOKI). The language comes from your installed speech model.	本程序不附带电台列表。请用上方按钮获取已发布的节目表，或提供您自己的节目表文件（EiBi、HFCC 或 AOKI）。语言由您安装的语音模型识别。
+How to connect it	如何连接
+Run a cable from the IF output of the receiver (a socket marked IF OUT or 21.4 MHz) to the antenna input of this radio. The receiver gets the antenna. Tune in OnAir SDR as usual: the receiver goes to that frequency, this radio stays on the IF, and the frequency shown is the true one. Start with a low gain, an IF output can be strong.	用电缆将接收机的中频输出（标有 IF OUT 或 21.4 MHz 的插座）接到本电台的天线输入。天线接在接收机上。在 OnAir SDR 中照常调谐：接收机转到该频率，本电台停留在中频，显示的是真实频率。请先用低增益，中频输出可能很强。
+IF (MHz)	中频 (MHz)
+The centre of the receiver's IF output, from its manual. 21.4 MHz is usual for monitoring receivers.	接收机中频输出的中心频率，见其说明书。监测接收机通常为 21.4 MHz。
+R&S receiver over the network (SCPI)	网络上的 R&S 接收机 (SCPI)
+Receiver through Hamlib	通过 Hamlib 的接收机
+Tuned by	调谐方式
+How the other receiver is tuned. The first two do it for you and follow its tuning knob. By hand: you turn the receiver and type what it shows.	另一台接收机的调谐方式。前两种自动调谐并跟随其旋钮。手动：您转动接收机并输入其显示的频率。
+Receiver's address	接收机地址
+The receiver's network address, with :port when it is not 5555. Remote control must be allowed in the receiver.	接收机的网络地址，端口不是 5555 时加 :端口。接收机须允许远程控制。
+This is not an address. Example: 192.168.1.50:5555	这不是有效地址。例如：192.168.1.50:5555
+choose a receiver	选择接收机
+The receivers in your Hamlib list. OnAir SDR only sets and reads the frequency, it never transmits.	您的 Hamlib 列表中的接收机。OnAir SDR 只设置和读取频率，从不发射。
+The receiver shows (MHz)	接收机显示 (MHz)
+Type the frequency on the receiver's display each time you turn it. OnAir SDR then shows the true frequency.	每次转动接收机后，输入其显示的频率。OnAir SDR 随即显示真实频率。
+receiver %.10g MHz -> radio %.10g MHz%s	接收机 %.10g MHz -> 电台 %.10g MHz%s
+Far from the receiver's frequency. Turn the receiver to %.6f MHz and type it above.	离接收机频率太远。请将接收机转到 %.6f MHz 并在上面输入。
+The receiver is tuned as soon as you press Play.	按下播放后即调谐接收机。
+Connecting to the receiver...	正在连接接收机...
+Connected, the receiver is on %.6f MHz	已连接，接收机位于 %.6f MHz
+No link to the receiver, trying again:	与接收机无连接，正在重试：
+(receiver!)	（接收机！）
+Switch this on when a signal above the tuned frequency shows up below it. Some receivers put out a mirrored IF.	当高于调谐频率的信号显示在其下方时，请打开此项。有些接收机输出镜像中频。

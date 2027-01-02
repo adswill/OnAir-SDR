@@ -61,12 +61,33 @@ TuneSettings Engine::radioTune(const TuneSettings& t) const {
 // Not for a file or the synthetic signal (they have no radio), nor the HackRF sweep (its range is the radio's own).
 TuneSettings Engine::hwTune(const TuneSettings& t) const {
     TuneSettings r = radioTune(t);
-    const Converter c = converterFromRadio(t.radio);
+    const Converter c = converterFromRadio(t.radio, t.centerHz);
     const bool live = c.active && !specanSweep_ && src_ && src_->realtimeHardware();
     convSwap_.store(live && c.inverts());
     if (live && c.reachable(r.centerHz)) r.centerHz = c.rfToIf(r.centerHz);
+    if (live) steerIfReceiver(t);
     return r;
 }
+
+// The outside receiver is tuned to the dial itself and not to the radio's centre: it shows the same number as OnAir, and the mode's tune
+// offset is taken on the IF, where the radio stays.
+void Engine::steerIfReceiver(const TuneSettings& t) const {
+    const std::string key = ifReceiverKey(t.radio);
+    std::shared_ptr<IfRxLink> old;   // closed outside the lock
+    std::lock_guard<std::mutex> lk(ifRxMu_);
+    if (key != ifRxKey_ || (!key.empty() && !ifRx_)) { old = std::move(ifRx_); ifRx_ = ifReceiverLink(t.radio); ifRxKey_ = key; }
+    if (ifRx_) ifRx_->tune(t.centerHz);
+}
+
+void Engine::releaseIfReceiver() {
+    std::shared_ptr<IfRxLink> old;
+    std::lock_guard<std::mutex> lk(ifRxMu_);
+    old.swap(ifRx_);
+    ifRxKey_.clear();
+}
+
+IfRxState Engine::ifReceiver() const { std::lock_guard<std::mutex> lk(ifRxMu_); return ifRx_ ? ifRx_->state() : IfRxState(); }
+bool Engine::ifReceiverKnob(double& hz) { std::lock_guard<std::mutex> lk(ifRxMu_); return ifRx_ && ifRx_->takeKnob(hz); }
 
 // The one place a running receiver learns a new frequency: it goes through placeReceiver(), as start() and a second mode do. A receiver
 // that names or picks channels by frequency needs its setter there (tests/engine/check_retune_placement.py fails otherwise).
@@ -84,6 +105,7 @@ void Engine::followRetune(const TuneSettings& tune, bool moved) {
 bool Engine::wantsTvChip(const DeviceInfo& dev, const TuneSettings& tune) const {
     if (dev.kind != DeviceInfo::Native || dev.board != "rtlsdr" || stdMode_.load() != 2 || mtvOn_.load() || dev.name == tvChipRefused_) return false;
     const double w = tune.channelBwMhz > 0 ? tune.channelBwMhz : tune.bandwidthMhz;
+    if (const auto c = tune.radio.find(convKeyPreset()); c != tune.radio.end() && c->second == ifReceiverPreset()) return false;   // the chip would be tuned to the dial, not to the IF
     return radioFlag(tune, "tvchip", true) && w >= 5 && w <= 8 && tune.centerHz >= 40e6;
 }
 
