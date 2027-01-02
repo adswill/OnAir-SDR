@@ -32,7 +32,7 @@ struct UmtsReceiver::Impl {
     RationalResampler rs; bool rsOk = false;
     std::vector<cf32> buf, temp; double mixPh = 0;
     const size_t kBlock = 38400 * 2 * 8;              // 80 ms at 7.68 Msps
-    int skip = 0;
+    size_t skip = 0;                                  // input samples still to pass over before the next block (9 of 10 are never looked at)
     std::mutex mu; UmtsTelemetry tel; uint64_t seq = 0;
     std::function<void(const std::string&)> log;
     std::thread th; std::mutex jm; std::condition_variable jc; std::vector<cf32> job; bool have = false, stop = false;
@@ -71,7 +71,8 @@ struct UmtsReceiver::Impl {
                 std::lock_guard<std::mutex> k(jm);
                 if (!have) { job.swap(buf); have = true; jc.notify_one(); }
                 buf.clear();
-                skip = (int)(0.9 * 7.68e6);
+                skip = (size_t)(0.9 * fs);
+                return;   // the rest of this call belongs to the pause
             }
         }
     }
@@ -82,17 +83,23 @@ UmtsReceiver::~UmtsReceiver() = default;
 void UmtsReceiver::configure(double fs) { p_->fs = fs; p_->rsOk = p_->rs.configure(fs, 7.68e6); p_->buf.clear(); p_->skip = 0; }
 bool UmtsReceiver::ready() const { return p_->fs >= umtsTuning().minSampleRate - 1 && p_->rsOk; }
 void UmtsReceiver::setSignalOffset(double hz) { p_->offset = hz; }
-void UmtsReceiver::reset() { p_->buf.clear(); p_->mixPh = 0; if (p_->rsOk) p_->rs.reset(); }
+void UmtsReceiver::reset() { p_->buf.clear(); p_->mixPh = 0; p_->skip = 0; if (p_->rsOk) p_->rs.reset(); }
 void UmtsReceiver::clearResults() { std::lock_guard<std::mutex> k(p_->mu); p_->tel.cells.clear(); p_->tel.seq = ++p_->seq; }
 void UmtsReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> k(p_->mu); p_->log = std::move(cb); }
 void UmtsReceiver::feed(const cf32* x, size_t n) {
     Impl& I = *p_;
     if (!I.rsOk) return;
+    for (constexpr size_t kPiece = 1 << 16; n > kPiece; x += kPiece, n -= kPiece) feed(x, kPiece);   // (a long call holds more than one block)
+    if (I.skip > 0) {   // passed over before the mixer and the resampler, which were run on all of it
+        const size_t d = std::min(I.skip, n);
+        I.skip -= d; x += d; n -= d;
+        if (I.skip > 0 || n == 0) return;
+        I.mixPh = 0;
+    }
     I.temp.assign(x, x + n);
     if (I.offset != 0) I.mixPh = cell::mixDown(I.temp.data(), I.temp.size(), I.offset, I.fs, I.mixPh);
     std::vector<cf32> o; o.reserve(n + 64);
     I.rs.process(I.temp.data(), I.temp.size(), o);
-    if (I.skip > 0) { const size_t d = std::min<size_t>((size_t)I.skip, o.size()); I.skip -= (int)d; o.erase(o.begin(), o.begin() + (ptrdiff_t)d); }
     I.push(o.data(), o.size());
 }
 bool UmtsReceiver::telemetry(UmtsTelemetry& out, uint64_t lastSeq) { std::lock_guard<std::mutex> k(p_->mu); if (p_->tel.seq == lastSeq) return false; out = p_->tel; return true; }
