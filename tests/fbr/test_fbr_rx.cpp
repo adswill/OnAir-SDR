@@ -12,10 +12,12 @@
 #include "dect2/fbr/fbr_gen.h"
 #include "dect2/fbr/fbr_rx.h"
 #include "dect2/fbr/fbr_tel.h"
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <vector>
 using namespace dect2;
 #include "../common/test_util.h"
@@ -85,6 +87,21 @@ int main() {
         }
         CHECK(wordsOk, "channels 1 to 3 of the frame words are wrong");
         CHECK(!t.log.empty() && fbrSummary(t).find("framed") != std::string::npos, "log / summary");
+    }
+    {   // a window that reads the results all the time: no block of the signal may get lost
+        FbrReceiver r;
+        r.configure(c.rate);
+        std::atomic<bool> stop{false};
+        std::thread window([&] { FbrTelemetry t; while (!stop) { r.setCenterHz(0); r.telemetry(t, 0); } });
+        const std::vector<cf32> buf(4096);
+        for (int i = 0; i < 300; i++) { r.feed(buf.data(), buf.size()); std::this_thread::yield(); }
+        stop = true;
+        window.join();
+        r.feed(std::vector<cf32>((size_t)c.rate).data(), (size_t)c.rate);   // a second more: the results are published
+        FbrTelemetry t;
+        r.telemetry(t, 0);
+        const double fed = 300 * 4096 / c.rate + 1;
+        CHECK(std::fabs(t.timeSec - fed) < 1e-6, "%.3f s of %.3f s of the signal reached the receiver while a window read its results", t.timeSec, fed);
     }
     {   // a carrier offset (satellite Doppler is a few kHz), both signs, and the radio's own tuning offset
         std::vector<double> offs = {-4000, -2500, 0, 3000, 4000};

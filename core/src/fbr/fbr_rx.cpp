@@ -463,8 +463,8 @@ void FbrReceiver::setLogCallback(std::function<void(const std::string&)> cb) { s
 
 void FbrReceiver::feed(const cf32* x, size_t n) {
     Impl& s = *p_;
-    std::unique_lock<std::mutex> lk(s.mu, std::try_to_lock);
-    if (!lk.owns_lock() || s.rate <= 0) return;
+    std::lock_guard<std::mutex> lk(s.mu);   // not a try-lock: a window that reads the results at this moment must not cost a block of the signal
+    if (s.rate <= 0) return;
     for (size_t i = 0; i < n; i++) {
         const cd z(x[i].real(), x[i].imag());
         s.level = s.level * 0.9999 + 0.0001 * std::norm(z);
