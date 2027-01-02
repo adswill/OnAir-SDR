@@ -24,6 +24,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 namespace dect2 {
@@ -45,6 +46,29 @@ const std::vector<int8_t>& refSymbols() {   // +1 for a 0 bit, -1 for a 1 bit
         return v;
     }();
     return r;
+}
+
+typedef float V4f __attribute__((vector_size(16)));
+typedef double V2d __attribute__((vector_size(16)));
+typedef uint64_t V2u __attribute__((vector_size(16)));   // one CIC integrator, I and Q
+
+// Cic4::q (clamp, times 2^24, round to even) in float arithmetic: lrintf is a library call for each sample in the release build
+inline float quantized(float v, float lim) {
+    const float y = std::max(-lim, std::min(lim, v)) * 16777216.f;
+    const float big = std::copysign(8388608.f, y);
+    return std::fabs(y) < 8388608.f ? (y + big) - big : y;   // from 2^23 on a float is a whole number already
+}
+
+// The front at a decimation of one: the CIC gives back each sample, quantised, so only that is done; non-finite samples become zero
+inline void quantizeBlock(const cf32* x, size_t n, cf32* out, float lim) {
+    const float* a = reinterpret_cast<const float*>(x);
+    float* o = reinterpret_cast<float*>(out);
+    int bad = 0;
+    for (size_t i = 0; i < 2 * n; i++) bad |= !(std::fabs(a[i]) <= 3.402823466e38f);
+    for (size_t i = 0; i < 2 * n; i++) o[i] = quantized(a[i], lim) * (1.f / 16777216.f);
+    if (bad)
+        for (size_t i = 0; i < n; i++)
+            if (!std::isfinite(a[2 * i]) || !std::isfinite(a[2 * i + 1])) out[i] = cf32(0, 0);
 }
 
 struct Slot {
@@ -279,6 +303,47 @@ struct HrdcpReceiver::Impl {
         }
     }
 
+    // Mixer and CIC of K carriers side by side over one block: each carrier's phase and integrators depend on their last value only, so two of them
+    // take little longer than one. The state is kept in locals while the loop runs.
+    template<int K> void mixSlots(Slot* const* sl, const cf32* x, size_t n) {
+        cf32 ph[K], rot[K];
+        V2u in[K][4];
+        int cnt[K], renorm[K];
+        const int cicD = sl[0]->cic.D;
+        const float lim = sl[0]->cic.lim;
+        for (int k = 0; k < K; k++) {
+            ph[k] = sl[k]->ph; rot[k] = sl[k]->rot; cnt[k] = sl[k]->cic.cnt; renorm[k] = sl[k]->renorm;
+            std::memcpy(in[k], sl[k]->cic.in, sizeof in[k]);
+        }
+        for (size_t i = 0; i < n; i++) {
+            for (int k = 0; k < K; k++) {
+                const cf32 v = x[i] * ph[k];
+                ph[k] *= rot[k];
+                if (++renorm[k] >= 2048) { renorm[k] = 0; ph[k] /= std::abs(ph[k]); sl[k]->dph /= std::abs(sl[k]->dph); }
+                const V2u q = {(uint64_t)(int64_t)quantized(v.real(), lim), (uint64_t)(int64_t)quantized(v.imag(), lim)};
+                in[k][0] += q; in[k][1] += in[k][0]; in[k][2] += in[k][1]; in[k][3] += in[k][2];
+                if (++cnt[k] < cicD) continue;
+                cnt[k] = 0;
+                Slot& s = *sl[k];
+                V2u c = in[k][3];
+                for (int st = 0; st < 4; st++) {
+                    V2u last;
+                    std::memcpy(&last, s.cic.cb[st], sizeof last);
+                    std::memcpy(s.cic.cb[st], &c, sizeof c);
+                    c -= last;
+                }
+                cf32 zz((float)((double)(int64_t)c[0] * s.cic.norm), (float)((double)(int64_t)c[1] * s.cic.norm));
+                if (s.haveF) { zz *= s.dph; s.dph *= s.drot; }
+                s.z.push_back(zz);
+                s.zTotal++;
+            }
+        }
+        for (int k = 0; k < K; k++) {
+            sl[k]->ph = ph[k]; sl[k]->cic.cnt = cnt[k]; sl[k]->renorm = renorm[k];
+            std::memcpy(sl[k]->cic.in, in[k], sizeof in[k]);
+        }
+    }
+
     // preamble + marker: correlation in six pieces, summed without their phases (frequency errors of a few hertz cost nothing)
     bool findMarker(Slot& s) {
         const auto& r = refSymbols();
@@ -287,16 +352,36 @@ struct HrdcpReceiver::Impl {
         const int64_t last = (int64_t)s.y.size() - off[kRef - 1] - 2;
         double best = 0; int64_t bi = -1;
         cf32 bc[kChunks];
-        for (int64_t i = (int64_t)(0.05 * s.rs); i < last; i++) {
-            double m = 0, mag = 0;
-            cf32 cc[kChunks];
-            for (int c = 0; c < kChunks; c++) {
-                cf32 a(0, 0);
-                for (int k = c * kChunk; k < (c + 1) * kChunk; k++) { const cf32 v = s.y[(size_t)(i + off[k])]; a += v * (float)r[(size_t)k]; mag += std::abs(v); }
-                cc[c] = a; m += std::abs(a);
+        const int64_t first = (int64_t)(0.05 * s.rs);
+        if (last > first) {
+            // real, imaginary and magnitude of y from the first position on: each magnitude once, not once for every position that looks at it
+            const size_t len = (size_t)(last - first) + (size_t)off[kRef - 1] + 3;   // 3: the last group of four may run past the end
+            std::vector<float> yr(len, 0.f), yi(len, 0.f), ym(len, 0.f);
+            const size_t have = std::min(len, s.y.size() - (size_t)first);
+            for (size_t j = 0; j < have; j++) { const cf32 v = s.y[(size_t)first + j]; yr[j] = v.real(); yi[j] = v.imag(); ym[j] = std::abs(v); }
+            // four positions at a time
+            for (int64_t i = first; i < last; i += 4) {
+                const size_t o = (size_t)(i - first);
+                V2d magLo = {}, magHi = {};
+                V4f ar[kChunks], ai[kChunks];
+                for (int c = 0; c < kChunks; c++) {
+                    V4f sr = {}, si = {};
+                    for (int k = c * kChunk; k < (c + 1) * kChunk; k++) {
+                        V4f vr, vi, vm;
+                        std::memcpy(&vr, &yr[o + (size_t)off[k]], 16); std::memcpy(&vi, &yi[o + (size_t)off[k]], 16); std::memcpy(&vm, &ym[o + (size_t)off[k]], 16);
+                        const float sign = (float)r[(size_t)k];
+                        sr += vr * sign; si += vi * sign;
+                        magLo += V2d{vm[0], vm[1]}; magHi += V2d{vm[2], vm[3]};
+                    }
+                    ar[c] = sr; ai[c] = si;
+                }
+                for (int j = 0; j < 4 && i + j < last; j++) {
+                    double m = 0;
+                    for (int c = 0; c < kChunks; c++) m += std::abs(cf32(ar[c][j], ai[c][j]));
+                    const double rho = m / ((j < 2 ? magLo[j] : magHi[j - 2]) + 1e-20);
+                    if (rho > best) { best = rho; bi = i + j; for (int c = 0; c < kChunks; c++) bc[c] = cf32(ar[c][j], ai[c][j]); }
+                }
             }
-            const double rho = m / (mag + 1e-20);
-            if (rho > best) { best = rho; bi = i; std::copy(cc, cc + kChunks, bc); }
         }
         if (bi < 0 || best < 0.5) {
             if (log && s.tries >= 2) { char b[120]; snprintf(b, sizeof b, "HRDCP: no preamble on the carrier at %+.0f Hz (best match %.2f)", s.freq + s.f0, best); log(b); }
@@ -463,21 +548,13 @@ struct HrdcpReceiver::Impl {
     }
 
     void processSlots(const cf32* x, size_t n) {
-        for (auto& s : slots) {
-            if (s.state == 2) continue;
-            for (size_t i = 0; i < n; i++) {
-                cf32 v = x[i] * s.ph;
-                s.ph *= s.rot;
-                if (++s.renorm >= 2048) { s.renorm = 0; s.ph /= std::abs(s.ph); s.dph /= std::abs(s.dph); }
-                cf32 zz;
-                if (s.cic.push(v, zz)) {
-                    if (s.haveF) { zz *= s.dph; s.dph *= s.drot; }
-                    s.z.push_back(zz);
-                    s.zTotal++;
-                }
-            }
-            stepSlot(s);
-        }
+        Slot* on[kMaxSlots];
+        int na = 0;
+        for (auto& s : slots) if (s.state != 2 && na < kMaxSlots) on[na++] = &s;
+        int j = 0;
+        for (; j + 1 < na; j += 2) mixSlots<2>(on + j, x, n);
+        if (j < na) mixSlots<1>(on + j, x, n);
+        for (int i = 0; i < na; i++) stepSlot(*on[i]);
         const size_t before = slots.size();
         slots.erase(std::remove_if(slots.begin(), slots.end(), [](const Slot& s) { return s.state == 2; }), slots.end());
         if (slots.size() != before) dirty = true;
@@ -562,28 +639,37 @@ void HrdcpReceiver::feed(const cf32* x, size_t n) {
     const size_t chunk = 65536;
     for (size_t off = 0; off < n; off += chunk) {
         const size_t k = std::min(chunk, n - off);
-        m.fbuf.clear();
-        for (size_t i = 0; i < k; i++) {
-            cf32 v = x[off + i];
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-            cf32 o;
-            if (m.front.push(v, o)) m.fbuf.push_back(o);
+        if (m.D == 1) {
+            m.fbuf.resize(k);
+            quantizeBlock(x + off, k, m.fbuf.data(), m.front.lim);
+        } else {
+            m.fbuf.clear();
+            for (size_t i = 0; i < k; i++) {
+                cf32 v = x[off + i];
+                if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
+                cf32 o;
+                if (m.front.push(v, o)) m.fbuf.push_back(o);
+            }
         }
         m.nIn += k;
         std::lock_guard<std::mutex> lk(m.mu);
-        for (size_t i = 0; i < m.fbuf.size(); i++) {
-            m.fr[(size_t)m.fill] = m.fbuf[i] * m.win[(size_t)m.fill];
-            if (++m.fill == m.N) {
-                m.fill = 0;
-                std::vector<cf32> t = m.fr;
-                m.fft->forward(t.data());
-                for (int j = 0; j < m.N; j++) m.acc[(size_t)j] += (double)std::norm(t[(size_t)j]);
-                if (++m.frames >= m.M) {
-                    m.frames = 0;
-                    m.timeSec = ((double)(m.nIn - k) + (double)(i + 1) * m.D) / m.rateSet;
-                    m.spectrumDone();
-                    m.dirty = true;
-                }
+        for (size_t i = 0; i < m.fbuf.size();) {
+            const size_t run = std::min(m.fbuf.size() - i, (size_t)(m.N - m.fill));
+            const cf32* in = m.fbuf.data() + i;
+            const float* w = m.win.data() + m.fill;
+            cf32* to = m.fr.data() + m.fill;
+            for (size_t q = 0; q < run; q++) to[q] = in[q] * w[q];
+            i += run; m.fill += (int)run;
+            if (m.fill < m.N) break;
+            m.fill = 0;
+            std::vector<cf32> t = m.fr;
+            m.fft->forward(t.data());
+            for (int j = 0; j < m.N; j++) m.acc[(size_t)j] += (double)std::norm(t[(size_t)j]);
+            if (++m.frames >= m.M) {
+                m.frames = 0;
+                m.timeSec = ((double)(m.nIn - k) + (double)i * m.D) / m.rateSet;
+                m.spectrumDone();
+                m.dirty = true;
             }
         }
         m.timeSec = (double)m.nIn / m.rateSet;
