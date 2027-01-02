@@ -4,6 +4,7 @@
 // TETRA Direct Mode receiver. Mix and resample to 72 kHz (4 samples per symbol), root raised cosine filter, differential symbol at every sample. The DSB is found by the coherent
 // differential correlation against its 38 bit training sequence, which needs no carrier recovery; the rotation of that correlator gives the frequency error. A found DSB is demodulated
 // and its SCH/S and SCH/H decoded. With the slot clock of a good DSB, the slots are read as they come for normal bursts (22 bit training sequence).
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/dsp/tap_line.h"
 #include "dect2/tetradmo/tetradmo_rx.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -67,9 +68,10 @@ struct TetraDmoReceiver::Impl {
     bool rateSet = false;
     ExactResampler rs;
     std::vector<cf32> mix, rsb;
-    double phRe = 1, phIm = 0, stepW = 0, stRe = 1, stIm = 0;
+    dsp::BlockMixer lo;
     std::vector<float> rrc;
     dsp::TapLineC hist;
+    std::vector<float> dAbs;                    // |d|
     std::vector<cf32> y, d;                     // 72 kHz filtered, differential; ring buffers
     uint64_t n = 0;
     Corr cy, cn, cp;
@@ -97,8 +99,8 @@ struct TetraDmoReceiver::Impl {
 
     void clearState() {
         n = 0; hist.clear();
-        std::fill(y.begin(), y.end(), cf32(0, 0)); std::fill(d.begin(), d.end(), cf32(0, 0));
-        rs.reset(); phRe = 1; phIm = 0; timed = false; misses = 0; dccValid = false; setupKnown = false; clearKnown = false; e2e = false; callIdx = -1; lastDsbSec = -1e9; lastPub = 0; power = 0;
+        std::fill(y.begin(), y.end(), cf32(0, 0)); std::fill(d.begin(), d.end(), cf32(0, 0)); std::fill(dAbs.begin(), dAbs.end(), 0.f);
+        rs.reset(); lo.ph = 0; timed = false; misses = 0; dccValid = false; setupKnown = false; clearKnown = false; e2e = false; callIdx = -1; lastDsbSec = -1e9; lastPub = 0; power = 0;
         const uint64_t s = tel.seq;
         tel = TetraDmoTelemetry();
         tel.seq = s + 1; tel.inputRate = fs; tel.state = rateSet ? 1 : 0;
@@ -179,15 +181,18 @@ struct TetraDmoReceiver::Impl {
     }
 
     double corrAt(const Corr& c, uint64_t last, double* phase) const {
-        cf32 sum(0, 0); double e = 0;
-        const int m = (int)c.c.size();
-        for (int k = 0; k < m; k++) {
-            const cf32 v = dAt(last - (uint64_t)((m - 1 - k) * kSps));
-            sum += v * c.c[(size_t)k];
-            e += (double)std::abs(v);
+        float re = 0, im = 0; double e = 0;
+        const size_t m = c.c.size(), L = d.size();
+        size_t at = (size_t)((last - (uint64_t)((m - 1) * (size_t)kSps)) % L);
+        for (size_t k = 0; k < m; k++) {
+            const cf32 v = d[at], w = c.c[k];
+            re += v.real() * w.real() - v.imag() * w.imag();
+            im += v.real() * w.imag() + v.imag() * w.real();
+            e += (double)dAbs[at];
+            if ((at += (size_t)kSps) >= L) at -= L;
         }
-        if (phase) *phase = std::arg(sum);
-        return e > 0 ? (double)std::abs(sum) / e : 0;
+        if (phase) *phase = std::atan2(im, re);
+        return e > 0 ? std::sqrt((double)re * re + (double)im * im) / e : 0;
     }
 
     double bodyPower(uint64_t trainLast) const {
@@ -278,18 +283,22 @@ struct TetraDmoReceiver::Impl {
         // RRC
         hist.push(v);
         const cf32 s = hist.sum(rrc.data());
-        y[n % y.size()] = s;
-        const cf32 dv = s * std::conj(y[(n + y.size() - kSps) % y.size()]);
-        d[n % d.size()] = dv;
+        const size_t at = (size_t)(n % y.size());   // y, d and dAbs are equally long
+        y[at] = s;
+        const cf32 o = y[at >= (size_t)kSps ? at - (size_t)kSps : at + y.size() - (size_t)kSps];
+        const cf32 dv(s.real() * o.real() + s.imag() * o.imag(), s.imag() * o.real() - s.real() * o.imag());
+        d[at] = dv;
+        dAbs[at] = std::sqrt(std::norm(dv));
         power += (std::norm(s) - power) * 0.002;
         // the slot clock first
         if (timed && n + 1 >= nextTrain + kAfterTrain + 4) { n++; slotTick(); return; }
         // the DSB hunt: at every sample, on the 19 symbols of y, and take the maximum of the next few samples
         if (n >= 8192 && power > kBurstMinLevel) {
             const uint64_t t = n;
-            double ph = 0;
-            const double m = corrAt(cy, t, &ph);
+            const double m = corrAt(cy, t, nullptr);
             if (m > kDsbThresh) {
+                double ph = 0;
+                corrAt(cy, t, &ph);
                 if (!huntActive || m > huntBest) { huntBest = m; huntAt = t; huntPh = ph; }
                 if (!huntActive) { huntActive = true; huntEnd = t + 8; }
             }
@@ -318,7 +327,7 @@ TetraDmoReceiver::TetraDmoReceiver() : p_(std::make_unique<Impl>()) {
     p_->cy.init(kTrainY, 38); p_->cn.init(kTrainN, 22); p_->cp.init(kTrainP, 22);
     p_->rrc = rrcTaps(kSps, 6);
     p_->hist.assign(p_->rrc.size());
-    p_->y.assign((size_t)kBufSamples, cf32(0, 0)); p_->d.assign((size_t)kBufSamples, cf32(0, 0));
+    p_->y.assign((size_t)kBufSamples, cf32(0, 0)); p_->d.assign((size_t)kBufSamples, cf32(0, 0)); p_->dAbs.assign((size_t)kBufSamples, 0.f);
 }
 TetraDmoReceiver::~TetraDmoReceiver() = default;
 
@@ -338,17 +347,9 @@ void TetraDmoReceiver::feed(const cf32* x, size_t n) {
     if (!p_->rateSet) { p_->tel.state = 0; return; }
     Impl& m = *p_;
     const double step = -2 * M_PI * m.offHz / m.fs;
-    if (step != m.stepW) { m.stepW = step; m.stRe = std::cos(step); m.stIm = std::sin(step); }
+    if (step != m.lo.step) m.lo.set(step);
     m.mix.resize(n);
-    double pr = m.phRe, pi = m.phIm;
-    for (size_t i = 0; i < n; i++) {
-        const float lr = (float)pr, li = (float)pi, xr = x[i].real(), xi = x[i].imag();
-        m.mix[i] = cf32(xr * lr - xi * li, xr * li + xi * lr);
-        const double nr = pr * m.stRe - pi * m.stIm;
-        pi = pr * m.stIm + pi * m.stRe; pr = nr;
-        if ((i & 1023) == 1023) { const double g = 1.0 / std::sqrt(pr * pr + pi * pi); pr *= g; pi *= g; }
-    }
-    const double g = 1.0 / std::sqrt(pr * pr + pi * pi); m.phRe = pr * g; m.phIm = pi * g;
+    m.lo.mix(x, n, m.mix.data());
     m.rsb.clear();
     m.rs.process(m.mix.data(), n, m.rsb);
     for (const cf32& v : m.rsb) m.sampleOut(v);
