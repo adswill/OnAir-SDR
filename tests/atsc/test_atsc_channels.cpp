@@ -28,10 +28,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "../common/impair.h"
 using namespace dect2;
@@ -42,11 +44,18 @@ static constexpr double kPktPerSec = 312.0 / (atsc::kFieldSyms / atsc::kSymbolRa
 // ---- the channel
 struct Path { double delayUs, attDb, phaseDeg, dopplerHz; };
 
+// At 10 Msps generated once for each length and seed: most cases send the same signal through different channels. The other rates occur
+// once or twice and are not kept (memory).
 static std::vector<cf32> cleanSignal(double rate, double seconds, unsigned seed = 1) {
+    static std::map<std::pair<double, unsigned>, std::vector<cf32>> kept;
+    const bool keep = rate == 10e6;
+    if (keep)
+        if (auto it = kept.find({seconds, seed}); it != kept.end()) return it->second;
     atsc::ChannelConfig cc;
     atsc::Generator gen(dvbt::testTsSource(), cc, rate, seed);
     std::vector<cf32> x;
     gen.generate((size_t)(seconds * rate), x);
+    if (keep) kept[{seconds, seed}] = x;
     return x;
 }
 
@@ -73,6 +82,8 @@ static std::vector<cf32> multipath(const std::vector<cf32>& x, double rate, cons
         for (int k = 0; k < 2 * H; k++) h[k] = (float)(h[k] / hs);
         const double g = std::pow(10.0, -p.attDb / 20.0);
         const double w = 2 * M_PI * p.dopplerHz / rate, ph0 = p.phaseDeg * M_PI / 180.0;
+        auto gain = [&](size_t n) { const double a = ph0 + w * (double)n; return cf32((float)(g * std::cos(a)), (float)(g * std::sin(a))); };
+        const cf32 still = gain(0);   // the gain of a path that does not turn
         for (size_t n = 0; n < x.size(); n++) {
             std::complex<float> acc(0, 0);
             const long base = (long)n - di + H - 1;
@@ -85,8 +96,7 @@ static std::vector<cf32> multipath(const std::vector<cf32>& x, double rate, cons
                 const long i = base - k;
                 if (i >= 0 && i < (long)x.size()) acc += h[k] * x[(size_t)i];
             }
-            const double a = ph0 + w * (double)n;
-            y[n] += acc * cf32((float)(g * std::cos(a)), (float)(g * std::sin(a)));
+            y[n] += acc * (w == 0 ? still : gain(n));
         }
     }
     return y;
@@ -130,23 +140,36 @@ static const std::set<std::string>& refPackets() {
     return ref;
 }
 
-// good: packets that are right, over the packets the signal carries after its first 0.4 s (lock-up)
-static Res receive(const std::vector<cf32>& x, double rate) {
+// good: packets that are right, over the packets the signal carries after its first 0.4 s (lock-up).
+// stopWhenFailed: for a run of which only pass / fail is used. Feeding stops once it cannot pass any more: either too many wrong packets, or
+// so many bad ones that even if every other packet the signal can hold were good there would be fewer than 90 %.
+static Res receive(const std::vector<cf32>& x, double rate, bool stopWhenFailed) {
     AtscReceiver rx;
     rx.configure(rate);
     rx.setBlocking(true);
     std::vector<uint8_t> got;
-    rx.setPacketCallback([&](const uint8_t* p, size_t n, double) { got.insert(got.end(), p, p + n * 188); });
-    for (size_t i = 0; i < x.size(); i += 65536) rx.feed(x.data() + i, std::min<size_t>(65536, x.size() - i));
-    rx.flush();
     const auto& ref = refPackets();
+    const double possible = ((double)x.size() / rate - 0.4) * kPktPerSec;
+    const double most = (double)x.size() / rate * kPktPerSec + 2 * 312;   // no run can deliver more (two fields to spare)
+    std::atomic<bool> failed{false};
+    size_t bad = 0, wrong = 0;   // the callback's own
+    rx.setPacketCallback([&](const uint8_t* p, size_t n, double) {
+        got.insert(got.end(), p, p + n * 188);
+        if (!stopWhenFailed) return;
+        for (size_t k = 0; k < n; k++) {
+            if (p[k * 188 + 1] & 0x80) bad++;
+            else if (!ref.count(std::string((const char*)p + k * 188, 188))) { bad++; wrong++; }
+        }
+        if (wrong > 3 || most - (double)bad < 0.9 * possible) failed = true;
+    });
+    for (size_t i = 0; i < x.size() && !failed; i += 65536) rx.feed(x.data() + i, std::min<size_t>(65536, x.size() - i));
+    rx.flush();
     Res r;
     r.packets = got.size() / 188;
     for (size_t k = 0; k < r.packets; k++) {
         if (got[k * 188 + 1] & 0x80) { r.flagged++; continue; }
         if (ref.count(std::string((char*)&got[k * 188], 188))) r.goodN++; else r.wrong++;
     }
-    const double possible = ((double)x.size() / rate - 0.4) * kPktPerSec;
     r.good = std::min(1.0, (double)r.goodN / std::max(1.0, possible));
     AtscTelemetry t;
     if (rx.telemetry(t, 0)) { r.dropped = t.fieldsDropped; r.load = t.decodeLoad; }
@@ -171,7 +194,7 @@ static double threshold(const Case& c, double lo, double hi, Res* atHi) {
         auto x = base;
         addNoise(x, c.rate, snr, sp, 7 + (uint32_t)snr);
         if (c.bits8) quant8(x, 0.25);
-        const Res r = receive(x, c.rate);
+        const Res r = receive(x, c.rate, out == nullptr);   // the figures of the run at hi are printed: it runs to the end
         if (out) *out = r;
         return r.good >= 0.9 && r.wrong <= 3;
     };
