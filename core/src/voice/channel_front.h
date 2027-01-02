@@ -17,22 +17,8 @@
 
 namespace dect2::voice {
 
-// The feed loop of these receivers: n samples in pieces that end on a fixed grid of the sample count (so the cutting of the input does not
-// matter), with the power summed and bad values silenced; take(x, k) gets each piece, and the report comes every quarter of a second. A piece
-// lasts an eighth of a millisecond at most (a move of the oscillator takes effect with the next one, less than a symbol later).
-constexpr size_t kPiece = 256;
-template <class Rx, class Take> void feedPieces(Rx& m, const cf32* x, size_t n, Take&& take) {
-    cf32 clean[kPiece];
-    const size_t grid = std::clamp((size_t)(m.rate / 8000), (size_t)8, kPiece);
-    for (size_t k = 0; n > 0; x += k, n -= k) {
-        k = std::min(n, grid - (size_t)(m.nIn % (int64_t)grid));
-        k = std::min(k, (size_t)std::max(1.0, std::ceil(m.nextReport) - (double)m.nIn));
-        m.power += dsp::cleanPower(x, k, clean, 16.f);
-        take(static_cast<const cf32*>(clean), k);
-        m.nIn += (int64_t)k;
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
-    }
-}
+constexpr size_t kPiece = dsp::kPiece;
+using dsp::feedPieces;
 // the same piece with the spectrum mirrored (I and Q swapped, or an inverted tuner)
 inline void mirrorPiece(const cf32* x, size_t n, cf32* y) { for (size_t i = 0; i < n; i++) y[i] = std::conj(x[i]); }
 

@@ -41,6 +41,23 @@ inline double cleanPower(const cf32* x, size_t n, cf32* y, float limit) {
     return total;
 }
 
+// The feed loop of a receiver: n samples in pieces that end on a fixed grid of the sample count (so the cutting of the input does not matter),
+// with the power summed and bad values silenced; take(x, k) gets each piece, and the report comes every quarter of a second. A piece lasts
+// 1 / perSec seconds at most: a move of the oscillator takes effect with the next one (less than a symbol later for the voice modes).
+constexpr size_t kPiece = 256;
+template <class Rx, class Take> void feedPieces(Rx& m, const cf32* x, size_t n, Take&& take, double perSec = 8000) {
+    cf32 clean[kPiece];
+    const size_t grid = std::clamp((size_t)(m.rate / perSec), (size_t)8, kPiece);
+    for (size_t k = 0; n > 0; x += k, n -= k) {
+        k = std::min(n, grid - (size_t)(m.nIn % (int64_t)grid));
+        k = std::min(k, (size_t)std::max(1.0, std::ceil(m.nextReport) - (double)m.nIn));
+        m.power += cleanPower(x, k, clean, 16.f);
+        take(static_cast<const cf32*>(clean), k);
+        m.nIn += (int64_t)k;
+        if ((double)m.nIn >= m.nextReport) { m.nextReport += 0.25 * m.rate; m.report(); }
+    }
+}
+
 // The taps of `stages` boxcars over D samples in a row: stages (D - 1) + 1 of them, unit gain at zero. This is the cascade of integrators and
 // combs (CIC) as the filter that it is. The cascade touches every sample 2 x stages times, one after the other; the filter is worked out only for
 // the samples that stay, in vector registers.

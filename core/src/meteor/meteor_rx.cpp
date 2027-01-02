@@ -9,6 +9,10 @@
 #include "dect2/results/results_io.h"
 #include "dect2/meteor/meteor_tel.h"
 #include "dect2/meteor/meteor_proto.h"
+#include "dect2/dsp/strobe_bank.h"
+#include "dect2/dsp/tap_line.h"
+#include "dect2/dsp/window_table.h"
+#include "../dsp/decim_fir.h"
 #include "dect2/dsp/dsp_compat.h"
 #include <algorithm>
 #include <array>
@@ -50,24 +54,6 @@ double rrcTap(double t, double a) {     // t in symbols, unit energy-ish
         return a / std::sqrt(2.0) * ((1 + 2 / kPi) * std::sin(kPi / (4 * a)) + (1 - 2 / kPi) * std::cos(kPi / (4 * a)));
     return (std::sin(kPi * t * (1 - a)) + 4 * a * t * std::cos(kPi * t * (1 + a))) / (kPi * t * (1 - 16 * a * a * t * t));
 }
-
-struct Fir {   // decimating FIR on a doubled ring
-    std::vector<float> h;
-    std::vector<cf32> buf;
-    int n = 1, pos = 0, d = 1, ph = 0;
-    void init(const std::vector<float>& taps, int dec) { h = taps; n = (int)h.size(); buf.assign(2 * (size_t)n, cf32(0, 0)); d = dec; pos = 0; ph = 0; }
-    bool push(cf32 x, cf32& y) {
-        buf[(size_t)pos] = x; buf[(size_t)(pos + n)] = x;
-        pos = pos + 1 == n ? 0 : pos + 1;
-        if (++ph < d) return false;
-        ph = 0;
-        const cf32* b = &buf[(size_t)pos];
-        float re = 0, im = 0;
-        for (int i = 0; i < n; i++) { re += b[i].real() * h[(size_t)i]; im += b[i].imag() * h[(size_t)i]; }
-        y = cf32(re, im);
-        return true;
-    }
-};
 
 inline int sgn(float v) { return v >= 0 ? 1 : -1; }
 
@@ -123,11 +109,13 @@ struct MeteorReceiver::Impl {
     bool oqpsk = true, diff = true, inter = false;
 
     // front end
-    cd rot{1, 0}, step{1, 0};
+    dsp::BlockMixer lo;
     double coarseHz = 0;
     int dec = 1;
     double fd = 0, sps = 4;
-    Fir lpf, rrc;
+    dsp::DecimFir lpf;
+    dsp::TapLineC rrcLine;
+    std::vector<float> rrc;
     std::vector<cf32> hist;
     int64_t hN = 0;
     double tau = 0, spsEst = 4;
@@ -221,14 +209,15 @@ struct MeteorReceiver::Impl {
         }
         for (auto& v : h) v = (float)(v / sum);
         if (dec == 1) h.assign(1, 1.f);
-        lpf.init(h, dec);
+        lpf.configure(std::move(h), dec);
         const int span = 6;
         const int m = 2 * (int)std::ceil(span * sps) + 1;
         std::vector<float> g((size_t)m);
         double e = 0;
         for (int i = 0; i < m; i++) { const double t = (i - (m - 1) / 2.0) / sps; g[(size_t)i] = (float)rrcTap(t, kAlpha); e += g[(size_t)i]; }
         for (auto& v : g) v = (float)(v / e);
-        rrc.init(g, 1);
+        rrc = std::move(g);
+        rrcLine.assign(rrc.size());
         hist.assign(kHist, cf32(0, 0));
         hN = 0;
         tau = 8; spsEst = sps;
@@ -239,7 +228,7 @@ struct MeteorReceiver::Impl {
         tones.clear(); nFill = nBlocks = nSince = 0; nReady = false; std::fill(nPsd.begin(), nPsd.end(), 0.0);
         coarseDone = false; acqFill = 0; acqBlocks = 0; lnFill = 0; lnTries = 0; holdSym = 0; lineHold = false; narrowed = false;
         acqRe.assign(kAcqN, 0); acqIm.assign(kAcqN, 0); psd.assign(kAcqN, 0);
-        step = std::polar(1.0, -2 * kPi * (offset + coarseHz) / rate);
+        lo.set(-2 * kPi * (offset + coarseHz) / rate);
         resetChain();
     }
 
@@ -263,7 +252,7 @@ struct MeteorReceiver::Impl {
         modRunSetting = modSet.load();
         setMod(modRunSetting ? modRunSetting : 1);
         coarseHz = 0;
-        rot = cd(1, 0);
+        lo = dsp::BlockMixer();
         initDemod();
         modStartSec = nowSec(); lastGoodSec = -1e9; lastAsmSec = -1e9;
         tel.modSetting = modRunSetting;
@@ -312,7 +301,7 @@ struct MeteorReceiver::Impl {
         const double est = (bi - maxShift + frac) * bin;
         std::fill(psd.begin(), psd.end(), 0.f);
         coarseHz += est;
-        step = std::polar(1.0, -2 * kPi * (offset + coarseHz) / rate);
+        lo.set(-2 * kPi * (offset + coarseHz) / rate);
         coarseDone = true;
         theta = 0; omega = 0; nSym = 0; loopGains(kCoarseBn);
     }
@@ -403,7 +392,7 @@ struct MeteorReceiver::Impl {
         const double T = std::clamp(fd / rsEst, sps * 0.995, sps * 1.005);
         double t0 = -std::arg(ap * std::conj(am)) / (4 * kPi) * T;   // modulo T/2, from lnStart
         coarseHz += df;
-        step = std::polar(1.0, -2 * kPi * (offset + coarseHz) / rate);
+        lo.set(-2 * kPi * (offset + coarseHz) / rate);
         spsEst = T;
         // the next timing instant of that grid (the samples in the filters when the mixer moved make a transient of a few symbols)
         const double now = (double)hN + 4;
@@ -436,19 +425,20 @@ struct MeteorReceiver::Impl {
     void notchAnalyse() {
         const double bin = 2 * kPi / kNotchN;
         const int N = kNotchN, W = 32;
-        std::vector<double> flo((size_t)N), win((size_t)(2 * W + 1));
-        for (int k = 0; k < N; k++) {
-            for (int j = -W; j <= W; j++) win[(size_t)(j + W)] = nPsd[(size_t)((k + j + N) % N)];
-            std::nth_element(win.begin(), win.begin() + W, win.end());
-            flo[(size_t)k] = win[(size_t)W];
-        }
+        std::vector<double> win((size_t)(2 * W + 1));
         std::vector<bool> seen(tones.size(), false);
         for (int k = 0; k < N; k++) {
             const int f = k < N / 2 ? k : k - N;
             if (std::abs(f) > (int)(0.45 * N)) continue;
             const double pk = nPsd[(size_t)k];
             const double pl = nPsd[(size_t)((k + N - 1) % N)], pr = nPsd[(size_t)((k + 1) % N)];
-            if (flo[(size_t)k] <= 0 || pk < kNotchRatio * flo[(size_t)k] || pk < pl || pk < pr) continue;
+            if (pk < pl || pk < pr) continue;
+            int below = 0;   // the median of the 2 W + 1 bins around is under pk / kNotchRatio when more than W of them are
+            for (int j = -W; j <= W; j++) below += nPsd[(size_t)((k + j + N) % N)] * kNotchRatio <= pk;
+            if (below <= W) continue;
+            for (int j = -W; j <= W; j++) win[(size_t)(j + W)] = nPsd[(size_t)((k + j + N) % N)];
+            std::nth_element(win.begin(), win.begin() + W, win.end());
+            if (win[(size_t)W] <= 0) continue;
             const double a = std::log(pl + 1e-30), b = std::log(pk), d = std::log(pr + 1e-30), den = a - 2 * b + d;
             const double w = (f + (den < 0 ? std::clamp(0.5 * (a - d) / den, -0.5, 0.5) : 0.0)) * bin;
             int hit = -1;
@@ -461,7 +451,7 @@ struct MeteorReceiver::Impl {
 
     cf32 notch(cf32 y) {
         if (nRe.empty()) { nRe.resize(kNotchN); nIm.resize(kNotchN); nPsd.assign(kNotchN, 0.0); }
-        const float wn = (float)(0.5 - 0.5 * std::cos(2 * kPi * nFill / kNotchN));
+        const float wn = dsp::hannTable(kNotchN)[nFill];
         nRe[(size_t)nFill] = y.real() * wn;
         nIm[(size_t)nFill] = y.imag() * wn;
         if (++nFill == kNotchN) {
@@ -491,8 +481,8 @@ struct MeteorReceiver::Impl {
         y = notch(y);
         if (!nReady) return;   // the first look at the spectrum (0.1 s) comes before any acquisition
         if (!coarseDone && (!oqpsk || lnTries >= kLineTries)) { coarseSample(y); return; }
-        cf32 z;
-        rrc.push(y, z);
+        rrcLine.push(y);
+        const cf32 z = rrcLine.sum(rrc.data());
         hist[(size_t)(hN & (kHist - 1))] = z;
         hN++;
         if (!coarseDone) { lineSample(z); return; }
@@ -535,7 +525,7 @@ struct MeteorReceiver::Impl {
             coarseHz += omega * rs / (2 * kPi);
             if (lineHold && nSym > (int64_t)(rs * kLineHoldSec)) lineHold = false;   // Doppler moves the carrier by more than that later
             if (lineHold) coarseHz = std::clamp(coarseHz, lineHz - kLineHold, lineHz + kLineHold);
-            step = std::polar(1.0, -2 * kPi * (offset + coarseHz) / rate);
+            lo.set(-2 * kPi * (offset + coarseHz) / rate);
             omega = 0;
         }
         if (theta > kPi) theta -= 2 * kPi; else if (theta < -kPi) theta += 2 * kPi;
@@ -902,13 +892,10 @@ struct MeteorReceiver::Impl {
         pub = tel;
     }
 
-    void input(cf32 x) {
-        const cd v = cd(x.real(), x.imag()) * rot;
-        rot *= step;
-        if ((nIn & 1023) == 0) rot /= std::abs(rot);
-        nIn++;
-        cf32 y;
-        if (lpf.push(cf32((float)v.real(), (float)v.imag()), y)) decimated(y);
+    void input(const cf32* x, size_t n) {
+        cf32 v[dsp::kPiece];
+        lo.mix(x, n, v);
+        for (const cf32 y : lpf.process(v, n)) decimated(y);
     }
 };
 
@@ -951,13 +938,7 @@ void MeteorReceiver::feed(const cf32* x, size_t n) {
         if (m.rate > 0) { m.nIn += (int64_t)n; if ((double)m.nIn >= m.nextReport) { m.nextReport += kPubSec * m.rate; m.report(); } }
         return;
     }
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.power += (double)re * re + (double)im * im;
-        m.input(cf32(re, im));
-        if ((double)m.nIn >= m.nextReport) { m.nextReport += kPubSec * m.rate; m.report(); }
-    }
+    dsp::feedPieces(m, x, n, [&](const cf32* p, size_t k) { m.input(p, k); }, 32000);
     m.nPower += (int64_t)n;
 }
 
