@@ -36,6 +36,22 @@ constexpr int kChunk = 2048;   // input samples mixed per channel before their w
 // two doubles worked on together (SSE2 / NEON): I and Q of a filter, or the oscillators of two channels
 typedef double V2d __attribute__((vector_size(16)));
 
+// atan2 for finite arguments, written out so that it sits inside the sample loop (rational approximation of Cephes atan, within about 1e-16)
+inline double fastAtan2(double y, double x) {
+    const double ax = std::fabs(x), ay = std::fabs(y);
+    const double mx = ax > ay ? ax : ay, mn = ax > ay ? ay : ax;
+    const bool far = mn > 0.41421356237309503 * mx;   // above tan(pi / 8): turned back by pi / 4
+    const double num = far ? mn - mx : mn, den = far ? mn + mx : mx;
+    const double t = den > 0 ? num / den : 0.0, z = t * t;
+    const double pz = (((-8.750608600031904122785e-1 * z - 1.615753718733365076637e1) * z - 7.500855792314704667340e1) * z - 1.228866684490136173410e2) * z - 6.485021904942025371773e1;
+    const double qz = ((((z + 2.485846490142306297962e1) * z + 1.650270098316988542046e2) * z + 4.328810604912902668951e2) * z + 4.853903996359136964868e2) * z + 1.945506571482613964425e2;
+    double a = t + t * (z * pz / qz);
+    if (far) a += kPi / 4;
+    if (ay > ax) a = kPi / 2 - a;
+    if (std::signbit(x)) a = kPi - a;
+    return std::copysign(a, y);
+}
+
 // The mixers of P pairs of channels over n samples of one bin, side by side: each oscillator is a chain of its own, so the chains overlap in the processor.
 struct MixPair { V2d lr, li, sr, si, ar, ai; };
 template <int P> inline void mixRun(const float* x, int n, MixPair* pairs) {
@@ -414,7 +430,7 @@ struct WmbusLiveReceiver::Impl {
         c.pSlow += (p - c.pSlow) * (1.0 / 2000);
         c.pFast += (p - c.pFast) * c.fastAlpha;
         double d = 0;
-        if (c.havePrev) d = std::atan2(ai * c.prevRe - ar * c.prevIm, ar * c.prevRe + ai * c.prevIm);
+        if (c.havePrev) d = fastAtan2(ai * c.prevRe - ar * c.prevIm, ar * c.prevRe + ai * c.prevIm);
         c.prevRe = ar; c.prevIm = ai; c.havePrev = true;
         if (c.nColl == 0) c.dc += (d - c.dc) * c.dcAlpha;
         if ((c.k & 255) == 0) {   // noise floor: the lowest slow power, creeping up
