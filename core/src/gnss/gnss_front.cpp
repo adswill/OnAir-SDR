@@ -130,8 +130,14 @@ DECT2_SIMD_BODY size_t resampleBody(const Resample& r) {
         if (i0 + r.taps > r.inEnd) break;
         const float* h = r.h + (size_t)q * (size_t)n;
         const float* s = r.hist + 2 * (i0 - r.inBase);
-        Vec8f sum = {}, a, b;
-        for (int k = 0; k < n; k += 8) { DECT2_VEC_LOAD(a, h + k); DECT2_VEC_LOAD(b, s + k); sum += a * b; }
+        Vec8f sum = {}, odd = {}, a, b;      // two sums: one alone waits for its own last addition
+        int k = 0;
+        for (; k + 16 <= n; k += 16) {
+            DECT2_VEC_LOAD(a, h + k); DECT2_VEC_LOAD(b, s + k); sum += a * b;
+            DECT2_VEC_LOAD(a, h + k + 8); DECT2_VEC_LOAD(b, s + k + 8); odd += a * b;
+        }
+        for (; k < n; k += 8) { DECT2_VEC_LOAD(a, h + k); DECT2_VEC_LOAD(b, s + k); sum += a * b; }
+        sum += odd;
         float acc[8];
         DECT2_VEC_STORE(acc, sum);
         r.out[2 * done] = acc[0] + acc[2] + acc[4] + acc[6];

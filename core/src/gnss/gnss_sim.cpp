@@ -10,6 +10,11 @@
 #include "dect2/gnss/gnss_codes.h"
 #include "dect2/gnss/gnss_glo.h"
 #include "dect2/gnss/gnss_msg.h"
+#if defined(__x86_64__) && defined(__GNUC__)
+#include <immintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -184,6 +189,7 @@ struct GnssSim::Impl {
         double pEnd = 0, cEnd = 0;                // values at the end of the segment
         int64_t perFrom = 0, perTo = 0;           // the code period (elements) that perData, the data's sign, belongs to
         float perData = 1;
+        std::vector<float> signs;                 // codeSign() of every element of a period, made once
     };
     std::vector<Chan> ch;
     int64_t segLeft = 0;
@@ -469,6 +475,21 @@ struct GnssSim::Impl {
             c.perData = elementAt(c, c.perFrom) * codeSign(c, 0);
         }
         return c.perData * codeSign(c, idx - c.perFrom);
+    }
+    // n elements from idx on
+    void elements(Chan& c, int64_t idx, size_t n, float* out) {
+        if (c.signs.empty()) {
+            c.signs.resize((size_t)periodOf(c));
+            for (size_t i = 0; i < c.signs.size(); i++) c.signs[i] = codeSign(c, (int64_t)i);
+        }
+        while (n) {
+            out[0] = element(c, idx);        // finds the period
+            const size_t m = (size_t)std::min<int64_t>((int64_t)n, c.perTo - idx);
+            const float* g = c.signs.data() + (idx - c.perFrom);
+            const float d = c.perData;
+            for (size_t i = 1; i < m; i++) out[i] = d * g[i];
+            out += m; idx += (int64_t)m; n -= m;
+        }
     }
     float elementAt(Chan& c, int64_t idx) {
         if (c.sys == GnssGlonass) {
@@ -1290,15 +1311,60 @@ DECT2_SIMD_BODY void addCarrierBody(const float* code, size_t n, float cr, float
     for (size_t j = 0; j < n; j++) { out[2 * j] += code[j] * zr[j]; out[2 * j + 1] += code[j] * zi[j]; }
 }
 // Single precision: a block runs over at most 256 samples from r0 < 1, so a position is off by some 2e-5 of a sample, and eight fit a register
-DECT2_SIMD_BODY void codeSamplesBody(const float* el, float r0, float dp, float perSample, float amp, int n, float* code) {
-    for (int j = 0; j < n; j++) {
-        const float r = r0 + (float)j * dp;
-        const int i = (int)r;
-        const float f = (r - (float)i) * perSample;
-        code[j] = amp * (el[i] + (el[i + 1] - el[i]) * (f < 1.f ? f : 1.f));
-    }
+inline float codeSampleAt(const float* el, float r0, float dp, float perSample, float amp, int j) {
+    const float r = r0 + (float)j * dp;
+    const int i = (int)r;
+    const float f = (r - (float)i) * perSample;
+    return amp * (el[i] + (el[i + 1] - el[i]) * (f < 1.f ? f : 1.f));
 }
-DECT2_AVX2_DISPATCH(void, codeSamples, (const float* el, float r0, float dp, float perSample, float amp, int n, float* code), (el, r0, dp, perSample, amp, n, code))
+// The elements of a few neighbouring samples lie within eight of each other (up to 0.7 of an element per sample), so they come out of one
+// register instead of being fetched one by one: that fetching was 30 % of the GNSS tests. el is readable seven elements past the last one used.
+constexpr float kMaxStep = 0.7f;
+#if defined(DECT2_X86_DISPATCH)
+DECT2_AVX2_TARGET int codeSamplesVec(const float* el, float r0, float dp, float perSample, float amp, int n, float* code) {
+    const __m256 lane = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7), one = _mm256_set1_ps(1.f);
+    const __m256 vr0 = _mm256_set1_ps(r0), vdp = _mm256_set1_ps(dp), per = _mm256_set1_ps(perSample), va = _mm256_set1_ps(amp);
+    int j = 0;
+    for (; j + 8 <= n; j += 8) {
+        const __m256 r = _mm256_fmadd_ps(_mm256_add_ps(_mm256_set1_ps((float)j), lane), vdp, vr0);
+        const __m256i i = _mm256_cvttps_epi32(r);
+        const int b = _mm_cvtsi128_si32(_mm256_castsi256_si128(i));
+        const __m256 t = _mm256_loadu_ps(el + b);
+        const __m256i k = _mm256_sub_epi32(i, _mm256_set1_epi32(b));
+        const __m256 x = _mm256_permutevar8x32_ps(t, k), y = _mm256_permutevar8x32_ps(t, _mm256_add_epi32(k, _mm256_set1_epi32(1)));
+        const __m256 f = _mm256_min_ps(_mm256_mul_ps(_mm256_sub_ps(r, _mm256_cvtepi32_ps(i)), per), one);
+        _mm256_storeu_ps(code + j, _mm256_mul_ps(va, _mm256_fmadd_ps(_mm256_sub_ps(y, x), f, x)));
+    }
+    return j;
+}
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+int codeSamplesVec(const float* el, float r0, float dp, float perSample, float amp, int n, float* code) {
+    static const float kLane[4] = {0, 1, 2, 3};
+    const float32x4_t lane = vld1q_f32(kLane), one = vdupq_n_f32(1.f);
+    int j = 0;
+    for (; j + 4 <= n; j += 4) {
+        const float32x4_t r = vfmaq_n_f32(vdupq_n_f32(r0), vaddq_f32(vdupq_n_f32((float)j), lane), dp);
+        const int32x4_t i = vcvtq_s32_f32(r);
+        const int b = vgetq_lane_s32(i, 0);
+        const uint8x16x2_t t = {{vreinterpretq_u8_f32(vld1q_f32(el + b)), vreinterpretq_u8_f32(vld1q_f32(el + b + 4))}};
+        const uint32x4_t k = vmlaq_n_u32(vdupq_n_u32(0x03020100u), vreinterpretq_u32_s32(vsubq_s32(i, vdupq_n_s32(b))), 0x04040404u);   // byte numbers
+        const float32x4_t x = vreinterpretq_f32_u8(vqtbl2q_u8(t, vreinterpretq_u8_u32(k)));
+        const float32x4_t y = vreinterpretq_f32_u8(vqtbl2q_u8(t, vreinterpretq_u8_u32(vaddq_u32(k, vdupq_n_u32(0x04040404u)))));
+        const float32x4_t f = vminq_f32(vmulq_n_f32(vsubq_f32(r, vcvtq_f32_s32(i)), perSample), one);
+        vst1q_f32(code + j, vmulq_n_f32(vfmaq_f32(x, vsubq_f32(y, x), f), amp));
+    }
+    return j;
+}
+#endif
+void codeSamples(const float* el, float r0, float dp, float perSample, float amp, int n, float* code) {
+    int j = 0;
+#if defined(DECT2_X86_DISPATCH)
+    if (dp < kMaxStep && cpuHasAvx2()) j = codeSamplesVec(el, r0, dp, perSample, amp, n, code);
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+    if (dp < kMaxStep) j = codeSamplesVec(el, r0, dp, perSample, amp, n, code);
+#endif
+    for (; j < n; j++) code[j] = codeSampleAt(el, r0, dp, perSample, amp, j);
+}
 DECT2_AVX2_DISPATCH(void, addCarrier, (const float* code, size_t n, float cr, float ci, const float* lr, const float* li, float r8, float i8, float* out),
                     (code, n, cr, ci, lr, li, r8, i8, out))
 } // namespace
@@ -1348,8 +1414,8 @@ void GnssSim::generate(cf32* out, size_t count) {
                 const int64_t ife = ifloor(pe), idx = c.base + ife;
                 const double r0 = pe - (double)ife;
                 const size_t ne = (size_t)std::max(0.0, r0 + (double)(len - 1) * dpf) + 3;   // 3: the one before, the first, and one for the rounding
-                if (el.size() < ne) el.resize(ne);
-                for (size_t q = 0; q < ne; q++) el[q] = p.element(c, idx - 1 + (int64_t)q);
+                if (el.size() < ne + 8) el.resize(ne + 8);           // codeSamples reads up to seven further
+                p.elements(c, idx - 1, ne, el.data());
                 codeSamples(el.data(), (float)r0, (float)dpf, (float)perSample, c.amp, (int)len, code);
                 const double cy = c.cyc + (double)k0 * c.dcyc, ph0 = 2 * kPiS * (cy - std::floor(cy));
                 const float cr = (float)std::cos(ph0), ci = (float)std::sin(ph0);
