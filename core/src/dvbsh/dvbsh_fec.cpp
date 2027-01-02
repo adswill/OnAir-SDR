@@ -233,6 +233,25 @@ inline float maxs(float a, float b) {   // max* with a linear correction of ln(1
     return std::max(a, b) + std::max(0.f, 0.6931f - 0.3f * d);
 }
 
+// Four states at a time. The same operations as maxs, lane by lane, so the results are the same bit for bit.
+#if defined(__GNUC__) || defined(__clang__)
+#define DVBSH_V4 1
+typedef float V4 __attribute__((vector_size(16)));
+inline V4 maxs4(V4 a, V4 b) {
+    const V4 z = {0.f, 0.f, 0.f, 0.f}, x = a - b, d = x < z ? -x : x;
+    const V4 c = 0.6931f - 0.3f * d, m = a < b ? b : a;
+    return m + (z < c ? c : z);
+}
+// the trellis of the RSC above, as constants: where a state goes and which of the eight branch metrics (u p0 p1) it takes
+constexpr int nextOf(int s, int u) { return (u ^ ((s >> 1) & 1) ^ (s >> 2)) | ((s & 1) << 1) | (((s >> 1) & 1) << 2); }
+constexpr int gOf(int s, int u) {
+    const int a1 = s & 1, a2 = (s >> 1) & 1, a3 = s >> 2, a = u ^ a2 ^ a3;
+    return u * 4 + (a ^ a1 ^ a3) * 2 + (a ^ a1 ^ a2 ^ a3);
+}
+// the branch into state ns from its predecessor ns / 2 (hi 0) or ns / 2 + 4 (hi 1)
+constexpr int gInto(int ns, int hi) { return gOf(ns / 2 + 4 * hi, (ns & 1) ^ ((ns >> 2) & 1) ^ hi); }
+#endif
+
 // One constituent decoder. ls: systematic channel LLR (K + 3, the tail included), la: a-priori (K), lp0/lp1: parities (K + 3).
 // le: extrinsic out (K), app: a-posteriori out (K).
 void sisoGeneral(const float* ls, const float* la, const float* lp0, const float* lp1, int K, std::vector<float>& alpha, float* le, float* app) {
@@ -320,6 +339,20 @@ void siso(const float* ls, const float* la, const float* lp0, const float* lp1, 
         const float* ac = &alpha[(size_t)k * 8];
         gam(k, G);
         if (k >= 3 && k < K) {
+#ifdef DVBSH_V4
+#define FWD(n0, n1, n2, n3) { \
+            const V4 v0 = V4{ac[n0 / 2], ac[n1 / 2], ac[n2 / 2], ac[n3 / 2]} + V4{G[gInto(n0, 0)], G[gInto(n1, 0)], G[gInto(n2, 0)], G[gInto(n3, 0)]}; \
+            const V4 v1 = V4{ac[n0 / 2 + 4], ac[n1 / 2 + 4], ac[n2 / 2 + 4], ac[n3 / 2 + 4]} + V4{G[gInto(n0, 1)], G[gInto(n1, 1)], G[gInto(n2, 1)], G[gInto(n3, 1)]}; \
+            const V4 r = maxs4(v0, v1); \
+            if (n0 == 0) ref = r[0]; \
+            const V4 out = r - ref; \
+            std::memcpy(an + n0, &out, sizeof out); }
+            float ref;
+            FWD(0, 1, 2, 3)
+            FWD(4, 5, 6, 7)
+#undef FWD
+            continue;
+#else
             for (int ns = 0; ns < 8; ns++) {
                 const Pred& q = pred[(size_t)ns];
                 const int s0 = q.s[0], u0 = q.u[0], s1 = q.s[1], u1 = q.u[1];
@@ -330,6 +363,7 @@ void siso(const float* ls, const float* la, const float* lp0, const float* lp1, 
             const float ref = an[0];
             for (int st = 0; st < 8; st++) an[st] -= ref;
             continue;
+#endif
         }
         for (int st = 0; st < 8; st++) {
             if (ac[st] <= NEG * 0.5f) continue;
@@ -352,6 +386,19 @@ void siso(const float* ls, const float* la, const float* lp0, const float* lp1, 
         bool full = k >= 3 && k < K;
         for (int st = 0; st < 8 && full; st++) full = beta[st] > NEG * 0.5f;
         if (full) {
+#ifdef DVBSH_V4
+            float a0[8], a1[8];
+#define BWD(s0, s1, s2, s3) { \
+            const V4 x = V4{beta[nextOf(s0, 0)], beta[nextOf(s1, 0)], beta[nextOf(s2, 0)], beta[nextOf(s3, 0)]} + V4{G[gOf(s0, 0)], G[gOf(s1, 0)], G[gOf(s2, 0)], G[gOf(s3, 0)]}; \
+            const V4 y = V4{beta[nextOf(s0, 1)], beta[nextOf(s1, 1)], beta[nextOf(s2, 1)], beta[nextOf(s3, 1)]} + V4{G[gOf(s0, 1)], G[gOf(s1, 1)], G[gOf(s2, 1)], G[gOf(s3, 1)]}; \
+            const V4 r = maxs4(x, y), av = {ac[s0], ac[s1], ac[s2], ac[s3]}, p = av + x, q = av + y; \
+            std::memcpy(bn + s0, &r, sizeof r); std::memcpy(a0 + s0, &p, sizeof p); std::memcpy(a1 + s0, &q, sizeof q); }
+            BWD(0, 1, 2, 3)
+            BWD(4, 5, 6, 7)
+#undef BWD
+            m0 = a0[0]; m1 = a1[0];
+            for (int st = 1; st < 8; st++) { m0 = maxs(m0, a0[st]); m1 = maxs(m1, a1[st]); }
+#else
             float b0[8], b1[8];
             for (int st = 0; st < 8; st++) {
                 b0[st] = beta[T.next[st][0]] + G[0 * 4 + T.p0[st][0] * 2 + T.p1[st][0]];
@@ -360,6 +407,7 @@ void siso(const float* ls, const float* la, const float* lp0, const float* lp1, 
             }
             m0 = ac[0] + b0[0]; m1 = ac[0] + b1[0];
             for (int st = 1; st < 8; st++) { m0 = maxs(m0, ac[st] + b0[st]); m1 = maxs(m1, ac[st] + b1[st]); }
+#endif
         } else {
             for (int st = 0; st < 8; st++) bn[st] = NEG;
             for (int st = 0; st < 8; st++) {
