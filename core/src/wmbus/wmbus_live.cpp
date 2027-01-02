@@ -29,15 +29,30 @@ struct Biquad {
         b0 = (1 - c) / 2 / a0; b1 = (1 - c) / a0; b2 = b0; a1 = -2 * c / a0; a2 = (1 - al) / a0;
     }
 };
-struct BiState { double z1 = 0, z2 = 0; };
-inline double biRun(const Biquad& b, BiState& s, double x) {
-    const double y = b.b0 * x + s.z1;
-    s.z1 = b.b1 * x - b.a1 * y + s.z2;
-    s.z2 = b.b2 * x - b.a2 * y;
-    return y;
-}
 
 constexpr size_t kMaxChips = 1000;
+constexpr int kChunk = 2048;   // input samples mixed per channel before their working-rate samples are handed on
+
+// two doubles worked on together (SSE2 / NEON): I and Q of a filter, or the oscillators of two channels
+typedef double V2d __attribute__((vector_size(16)));
+
+// The mixers of P pairs of channels over n samples of one bin, side by side: each oscillator is a chain of its own, so the chains overlap in the processor.
+struct MixPair { V2d lr, li, sr, si, ar, ai; };
+template <int P> inline void mixRun(const float* x, int n, MixPair* pairs) {
+    MixPair q[P];
+    for (int p = 0; p < P; p++) q[p] = pairs[p];
+    for (int i = 0; i < n; i++) {
+        const double re = x[2 * i], im = x[2 * i + 1];
+        for (int p = 0; p < P; p++) {
+            MixPair& m = q[p];
+            m.ar += re * m.lr - im * m.li;
+            m.ai += re * m.li + im * m.lr;
+            const V2d nr = m.lr * m.sr - m.li * m.si, ni = m.lr * m.si + m.li * m.sr;
+            m.lr = nr; m.li = ni;
+        }
+    }
+    for (int p = 0; p < P; p++) pairs[p] = q[p];
+}
 }
 
 struct WmbusLiveReceiver::Impl {
@@ -47,7 +62,7 @@ struct WmbusLiveReceiver::Impl {
     struct Chip {
         Phy phy = Phy::S1;
         bool tc = false;                 // T1 and C1 share the sync word: the format marker tells them apart
-        double chipRate = 0, sps = 1, phase = 0, accSum = 0;
+        double chipRate = 0, sps = 1, invSps = 1, phase = 0, accSum = 0;
         int accN = 0;
         bool prevSlice = false;
         uint64_t sh = 0;
@@ -76,13 +91,11 @@ struct WmbusLiveReceiver::Impl {
         ChannelDef def;
         double offHz = 0;
         double loRe = 1, loIm = 0, stRe = 1, stIm = 0;
-        int loCount = 0;
         double accRe = 0, accIm = 0;
-        int accN = 0;
-        int64_t nIn = 0, k = 0;
-        double binEnd = 0, binW = 1;
+        int64_t k = 0;
+        double binW = 1, norm = 1;   // norm: discriminator radians to units of the nominal deviation
         Biquad bq[2];
-        BiState sI[2], sQ[2];
+        V2d z1[2] = {}, z2[2] = {};  // the filter states, I and Q side by side
         double prevRe = 0, prevIm = 0;
         bool havePrev = false;
         double dc = 0, dcAlpha = 0.03;
@@ -98,6 +111,18 @@ struct WmbusLiveReceiver::Impl {
     double rateSet = 0;
     std::atomic<double> centreReq{0};
     std::atomic<bool> resetReq{true}, clearReq{false};
+
+    // channels with the same bin width share their bin edges, so their mixers run together
+    struct Group {
+        std::vector<int> ch;         // indices into chans
+        double binW = 1, binEnd = 1; // the bin ends at the first input sample count >= binEnd
+        int64_t nOut = 0;
+        int accN = 0, loCount = 0;
+    };
+    struct Out { double re, im; int at, chan; };
+    std::vector<Group> groups;
+    std::vector<Out> outs;
+    std::vector<float> xin;
 
     double rate = 0, centre = 0;
     std::vector<Chan> chans;
@@ -120,6 +145,7 @@ struct WmbusLiveReceiver::Impl {
         rate = rateSet;
         centre = centreReq.load();
         chans.clear();
+        groups.clear();
         nIn = 0; nextReport = 0; nextSecond = 1;
         if (rate <= 0) return;
         const auto plan = channelPlan(centre, rate);
@@ -133,7 +159,6 @@ struct WmbusLiveReceiver::Impl {
             const double w = -2 * kPi * c.offHz / rate;
             c.stRe = std::cos(w); c.stIm = std::sin(w);
             c.binW = rate / d.fsOut;
-            c.binEnd = c.binW;
             const double q[2] = {0.5412, 1.3066};
             for (int i = 0; i < 2; i++) c.bq[i].lowpass(d.lpfHz, d.fsOut, q[i]);
             double slowest = 1e9;
@@ -149,10 +174,18 @@ struct WmbusLiveReceiver::Impl {
                 tcDone |= ch.tc;
                 ch.chipRate = phySpec(p).chipRate;
                 ch.sps = d.fsOut / ch.chipRate;
+                ch.invSps = 1.0 / ch.sps;
                 c.chips.push_back(ch);
             }
+            c.norm = 1.0 / (2 * kPi * phySpec(d.phys[0]).devHz / d.fsOut);
+            Group* g = nullptr;
+            for (auto& o : groups) if (o.binW == c.binW) g = &o;
+            if (!g) { groups.push_back(Group()); g = &groups.back(); g->binW = g->binEnd = c.binW; }
+            g->ch.push_back((int)chans.size());
             chans.push_back(std::move(c));
         }
+        xin.resize(2 * kChunk);
+        outs.reserve(chans.size() * (size_t)kChunk);
         // the table of channels for the interface
         pub.channels.clear();
         for (const auto& c : chans) {
@@ -368,8 +401,15 @@ struct WmbusLiveReceiver::Impl {
     // one working-rate sample of a channel
     void sampleOut(Chan& c, double re, double im) {
         c.k++;
-        double ar = re, ai = im;
-        for (int i = 0; i < 2; i++) { ar = biRun(c.bq[i], c.sI[i], ar); ai = biRun(c.bq[i], c.sQ[i], ai); }
+        V2d v = {re, im};
+        for (int i = 0; i < 2; i++) {
+            const Biquad& b = c.bq[i];
+            const V2d y = b.b0 * v + c.z1[i];
+            c.z1[i] = b.b1 * v - b.a1 * y + c.z2[i];
+            c.z2[i] = b.b2 * v - b.a2 * y;
+            v = y;
+        }
+        const double ar = v[0], ai = v[1];
         const double p = ar * ar + ai * ai;
         c.pSlow += (p - c.pSlow) * (1.0 / 2000);
         c.pFast += (p - c.pFast) * c.fastAlpha;
@@ -382,7 +422,7 @@ struct WmbusLiveReceiver::Impl {
             if (c.noise < 1e-12) c.noise = 1e-12;
         }
         const double dn = d - c.dc;
-        const double norm = 1.0 / (2 * kPi * phySpec(c.def.phys[0]).devHz / c.def.fsOut);
+        const double norm = c.norm;
         const bool s = dn > 0;
         for (auto& ch : c.chips) {
             if (s != ch.prevSlice) {
@@ -390,7 +430,7 @@ struct WmbusLiveReceiver::Impl {
                 ch.phase -= 0.12 * err;
                 ch.prevSlice = s;
             }
-            ch.phase += 1.0 / ch.sps;
+            ch.phase += ch.invSps;
             // the chip value: the discriminator averaged over 80 % of the chip (3.9: was the middle half; about 1 dB for T1 and C1)
             if (ch.phase >= 0.1 && ch.phase < 0.9) { ch.accSum += dn; ch.accN++; }
             if (ch.phase >= 1.0) {
@@ -400,6 +440,117 @@ struct WmbusLiveReceiver::Impl {
                 onChip(c, ch, avg > 0 ? 1 : 0, avg * norm);
             }
         }
+    }
+
+    // Mixes and decimates n <= kChunk input samples of one group; the working-rate samples go into outs with the input sample at which each is complete.
+    void mixGroup(Group& g, int n) {
+        const int nc = (int)g.ch.size(), np = (nc + 1) / 2;
+        MixPair q[4] = {};
+        for (int j = 0; j < nc; j++) {
+            const Chan& c = chans[g.ch[j]];
+            MixPair& m = q[j / 2];
+            const int l = j & 1;
+            m.lr[l] = c.loRe; m.li[l] = c.loIm; m.sr[l] = c.stRe; m.si[l] = c.stIm; m.ar[l] = c.accRe; m.ai[l] = c.accIm;
+        }
+        for (int i = 0; i < n;) {
+            const int64_t at = nIn + i;   // samples before this one
+            int64_t left = (int64_t)std::ceil(g.binEnd) - at;
+            if (left < 1) left = 1;
+            int run = (int)std::min<int64_t>(left, n - i);
+            run = std::min(run, 4096 - g.loCount);
+            const float* x = xin.data() + 2 * i;
+            for (int p = 0; p < np; p += 3) {
+                switch (std::min(3, np - p)) {
+                case 1: mixRun<1>(x, run, q + p); break;
+                case 2: mixRun<2>(x, run, q + p); break;
+                default: mixRun<3>(x, run, q + p); break;
+                }
+            }
+            i += run; g.accN += run; g.loCount += run;
+            if (g.loCount >= 4096) {
+                g.loCount = 0;
+                for (int j = 0; j < nc; j++) {
+                    MixPair& m = q[j / 2];
+                    const int l = j & 1;
+                    const double r = m.lr[l], s = m.li[l], a = 1.0 / std::sqrt(r * r + s * s);
+                    m.lr[l] = r * a; m.li[l] = s * a;
+                }
+            }
+            if ((double)(nIn + i) >= g.binEnd) {
+                const double inv = 1.0 / (double)g.accN;
+                for (int j = 0; j < nc; j++) {
+                    MixPair& m = q[j / 2];
+                    const int l = j & 1;
+                    outs.push_back({m.ar[l] * inv, m.ai[l] * inv, i - 1, g.ch[j]});
+                    m.ar[l] = 0; m.ai[l] = 0;
+                }
+                g.accN = 0;
+                g.nOut++;
+                g.binEnd = (double)(g.nOut + 1) * g.binW;
+            }
+        }
+        for (int j = 0; j < nc; j++) {
+            Chan& c = chans[g.ch[j]];
+            const MixPair& m = q[j / 2];
+            const int l = j & 1;
+            c.loRe = m.lr[l]; c.loIm = m.li[l]; c.accRe = m.ar[l]; c.accIm = m.ai[l];
+        }
+    }
+
+    // the meters every quarter second of input
+    void report() {
+        nextReport += 0.25;
+        std::lock_guard<std::mutex> lk(mu);
+        float best = -200, snr = 0;
+        for (auto& c : chans) {
+            const float lv = toDb(c.pSlow);
+            const float sn = toDb(c.pSlow / std::max(c.noise, 1e-12));
+            if (lv > best) { best = lv; snr = sn; }
+        }
+        bestLevel = best; bestSnr = snr;
+        if (tNow() >= nextSecond) {
+            nextSecond += 1;
+            levelHist.push_back(best);
+            while (levelHist.size() > kWmbusHist) levelHist.pop_front();
+        }
+        publish();
+        dirty = false;
+    }
+
+    // one chunk: no meter report falls inside it except at its last sample
+    void chunk(const cf32* x, int n) {
+        for (int i = 0; i < n; i++) {
+            float re = x[i].real(), im = x[i].imag();
+            if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
+            xin[2 * (size_t)i] = re; xin[2 * (size_t)i + 1] = im;
+        }
+        // each group's samples come out in time order: merged into the order of the input sample, then of the channel, as a receiver
+        // that works sample by sample would see them
+        outs.clear();
+        for (auto& g : groups) {
+            const auto mid = (std::ptrdiff_t)outs.size();
+            mixGroup(g, n);
+            if (mid) std::inplace_merge(outs.begin(), outs.begin() + mid, outs.end(), [](const Out& a, const Out& b) { return a.at != b.at ? a.at < b.at : a.chan < b.chan; });
+        }
+        const int64_t base = nIn;
+        const size_t no = outs.size();
+        size_t o = 0;
+        // a change still to be published (set before this chunk) goes out with the first sample
+        int at = dirty ? 0 : (no ? outs[0].at : n - 1);
+        for (;;) {
+            for (; o < no && outs[o].at == at; o++) sampleOut(chans[outs[o].chan], outs[o].re, outs[o].im);
+            nIn = base + at + 1;
+            if (tNow() >= nextReport) report();
+            else if (dirty) {
+                std::lock_guard<std::mutex> lk(mu);
+                publish();
+                dirty = false;
+            }
+            if (o >= no) break;
+            at = outs[o].at;
+        }
+        nIn = base + n;
+        if (at < n - 1 && tNow() >= nextReport) report();
     }
 };
 
@@ -453,48 +604,17 @@ void WmbusLiveReceiver::feed(const cf32* x, size_t n) {
         m.dirty = true;
     }
     if (n == 0 || m.rate < wmbusTuning().minSampleRate - 1 || m.chans.empty()) return;
-    for (size_t i = 0; i < n; i++) {
-        float re = x[i].real(), im = x[i].imag();
-        if (!std::isfinite(re) || !std::isfinite(im)) re = im = 0;
-        m.nIn++;
-        for (auto& c : m.chans) {
-            c.accRe += re * c.loRe - im * c.loIm;
-            c.accIm += re * c.loIm + im * c.loRe;
-            c.accN++;
-            const double nr = c.loRe * c.stRe - c.loIm * c.stIm, ni = c.loRe * c.stIm + c.loIm * c.stRe;
-            c.loRe = nr; c.loIm = ni;
-            if (++c.loCount >= 4096) { c.loCount = 0; const double a = 1.0 / std::sqrt(c.loRe * c.loRe + c.loIm * c.loIm); c.loRe *= a; c.loIm *= a; }
-            c.nIn++;
-            if ((double)c.nIn >= c.binEnd) {
-                const double inv = 1.0 / (double)c.accN;
-                const double ar = c.accRe * inv, ai = c.accIm * inv;
-                c.accRe = c.accIm = 0; c.accN = 0;
-                c.binEnd = (double)(c.k + 1 + 1) * c.binW;
-                m.sampleOut(c, ar, ai);
-            }
+    for (size_t i = 0; i < n;) {
+        // up to the sample at which the next meter report is due
+        const double due = std::ceil(m.nextReport * m.rate) - (double)m.nIn;
+        int len = (int)std::min<size_t>(kChunk, n - i);
+        if (due < len) {
+            len = std::max(1, (int)due);
+            while (len > 1 && (double)(m.nIn + len - 1) / m.rate >= m.nextReport) len--;
+            while ((size_t)len < n - i && len < kChunk && (double)(m.nIn + len) / m.rate < m.nextReport) len++;
         }
-        if (m.tNow() >= m.nextReport) {
-            m.nextReport += 0.25;
-            std::lock_guard<std::mutex> lk(m.mu);
-            float best = -200, snr = 0;
-            for (auto& c : m.chans) {
-                const float lv = m.toDb(c.pSlow);
-                const float sn = m.toDb(c.pSlow / std::max(c.noise, 1e-12));
-                if (lv > best) { best = lv; snr = sn; }
-            }
-            m.bestLevel = best; m.bestSnr = snr;
-            if (m.tNow() >= m.nextSecond) {
-                m.nextSecond += 1;
-                m.levelHist.push_back(best);
-                while (m.levelHist.size() > kWmbusHist) m.levelHist.pop_front();
-            }
-            m.publish();
-            m.dirty = false;
-        } else if (m.dirty) {
-            std::lock_guard<std::mutex> lk(m.mu);
-            m.publish();
-            m.dirty = false;
-        }
+        m.chunk(x + i, len);
+        i += (size_t)len;
     }
 }
 
