@@ -4887,3 +4887,43 @@ The channels of the base stations
 The channels of the field units
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.
+Receive only. The bytes are shown as they were sent. They may be encrypted or belong to a higher protocol; nothing is decrypted.\n\nA transmission can only be read from its beginning.\n\nThe standard has no check sum, so nothing proves that a block is right. A block is called doubtful when the decoder had to correct too much.\n\nChecked with our own test signals only, no real recording yet. The preamble lengths above 24 kHz are a guess, because the standard leaves them open.
+ultra short
+medium
+Bit/s
+Interleaver
+Beginning
+Doubtful blocks
+%llu of %llu bits (%.2f %%)
+%llu (bytes %llu to %llu)
+%llu bytes
+only the first %llu bytes
+doubtful blocks
+channel errors
+Save bytes...
+Copies the bytes as they are shown, as text or as hex
+This colour: bytes of a doubtful block
+no bytes
+Forgets every message received so far
+Searches the columns and the first 4096 bytes of every message
+No messages yet. A message appears here when its transmission ends.
+receiving data
+preamble heard, the data begin in %.1f s
+the sample rate is too low for this bandwidth
+waiting for the beginning of a transmission
+Nothing is being received. What was received before is under Messages.
+so far
+Newest bytes
+%llu good, %llu doubtful
+delay (ms)
+Echoes: the level by delay, against the strongest path
+Of the signal. Found by itself: every width that fits the sample rate is tried. Choosing the right one saves work and false starts.
+Find it by itself
+Signal position
+Where the signal lies. Centred: its middle is on the tuned frequency. Upper or lower sideband dial: the tuned frequency is the dial of a sideband radio, and the signal lies above or below it.
+Centred on the frequency
+Upper sideband dial
+Lower sideband dial
+Wideband HF data (110D)
+MESSAGES
+HF data

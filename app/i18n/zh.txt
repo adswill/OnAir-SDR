@@ -17414,3 +17414,43 @@ The channels of the base stations	基站的信道
 The channels of the field units	现场单元的信道
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nA packet that fails its check is not listed; it is only counted for its channel (see Channels). The meaning of the bits is each location's own.\n\nAssumed, because no public text settles it: the deviation is measured on the air; the source address follows the destination without a gap; the bit count of the code-line layout with a time stamp. The check on vital messages is not public, so it is not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验的数据包不会列出，只计入其信道（见“信道”）。各比特的含义由各地点自行规定。\n\n以下为假定，因为没有公开资料可以确认：频偏按空中信号测得；源地址紧接在目标地址之后，中间没有间隔；带时间戳的码线布局的比特数。安全关键消息的校验方法未公开，因此未作验证。
 Receive only. Checked with our own test signals only, not yet with a real station.\n\nBursts that fail their check or are cut off are listed too: only their type and length are known. A burst does not tell its direction.\n\nAssumed, because no public text settles it: the pulse shape, the layout of short blocks, the bit order, the positions of the fields, and the split of the wayside number into 3 + 3 + 6 digits. The last bytes are an authentication code: it is shown but not verified.	仅接收。只用我们自己的测试信号检验过，尚未用真实电台检验。\n\n未通过校验或被截断的突发也会列出：只知道它们的类型和长度。突发不包含方向信息。\n\n以下为假定，因为没有公开资料可以确认：脉冲形状、短块的布局、比特顺序、各字段的位置，以及轨旁单元编号按 3 + 3 + 6 位的划分。最后几个字节是认证码：只显示，不验证。
+Receive only. The bytes are shown as they were sent. They may be encrypted or belong to a higher protocol; nothing is decrypted.\n\nA transmission can only be read from its beginning.\n\nThe standard has no check sum, so nothing proves that a block is right. A block is called doubtful when the decoder had to correct too much.\n\nChecked with our own test signals only, no real recording yet. The preamble lengths above 24 kHz are a guess, because the standard leaves them open.	仅接收。字节按发送时的原样显示，可能已加密，或属于更高层的协议；本程序不做任何解密。\n\n只有从开头收到的传输才能读取。\n\n该标准没有校验和，因此无法证明某个块是正确的。解码器需要纠正的错误过多时，该块称为可疑。\n\n只用我们自己的测试信号检验过，尚未用真实录音检验。24 kHz 以上的前导码长度是推测值，因为标准没有规定。
+ultra short	超短
+medium	中
+Bit/s	比特/秒
+Interleaver	交织器
+Beginning	开头
+Doubtful blocks	可疑块
+%llu of %llu bits (%.2f %%)	%llu / %llu 比特 (%.2f %%)
+%llu (bytes %llu to %llu)	%llu（字节 %llu 至 %llu）
+%llu bytes	%llu 字节
+only the first %llu bytes	仅前 %llu 字节
+doubtful blocks	可疑块
+channel errors	信道错误
+Save bytes...	保存字节...
+Copies the bytes as they are shown, as text or as hex	按显示的形式（文本或十六进制）复制字节
+This colour: bytes of a doubtful block	此颜色：可疑块的字节
+no bytes	无字节
+Forgets every message received so far	清除至今收到的所有消息
+Searches the columns and the first 4096 bytes of every message	搜索各列以及每条消息的前 4096 字节
+No messages yet. A message appears here when its transmission ends.	尚无消息。传输结束后，消息会显示在这里。
+receiving data	正在接收数据
+preamble heard, the data begin in %.1f s	已收到前导码，数据将在 %.1f 秒后开始
+the sample rate is too low for this bandwidth	采样率对此带宽来说太低
+waiting for the beginning of a transmission	等待传输开始
+Nothing is being received. What was received before is under Messages.	当前没有接收。之前收到的内容在“消息”中。
+so far	至今
+Newest bytes	最新字节
+%llu good, %llu doubtful	%llu 个正常，%llu 个可疑
+delay (ms)	时延 (ms)
+Echoes: the level by delay, against the strongest path	回波：各时延的电平，相对于最强路径
+Of the signal. Found by itself: every width that fits the sample rate is tried. Choosing the right one saves work and false starts.	信号的带宽。自动查找时，会尝试采样率所容纳的每种宽度。选对带宽可减少计算量和误触发。
+Find it by itself	自动查找
+Signal position	信号位置
+Where the signal lies. Centred: its middle is on the tuned frequency. Upper or lower sideband dial: the tuned frequency is the dial of a sideband radio, and the signal lies above or below it.	信号所在的位置。居中：信号中心在调谐频率上。上边带或下边带刻度：调谐频率是边带电台的刻度频率，信号位于其上方或下方。
+Centred on the frequency	以频率为中心
+Upper sideband dial	上边带刻度频率
+Lower sideband dial	下边带刻度频率
+Wideband HF data (110D)	宽带短波数据 (110D)
+MESSAGES	消息
+HF data	短波数据
