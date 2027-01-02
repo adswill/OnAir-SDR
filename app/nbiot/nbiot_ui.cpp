@@ -9,6 +9,7 @@
 #include "dect2/cell/cell_rx.h"
 #include "dect2/nbiot/nbiot_rx.h"
 #include "dect2/nbiot/nbiot_tel.h"
+#include "state/kept.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -177,6 +178,8 @@ void logView(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"nbiotNtn", &S.ntn, 0, 2}});
     if (!S.scanning) return;
     if (!a.engine.running() || !live(a)) { if (!a.engine.running()) S.scanning = false; return; }
     const double now = ImGui::GetTime();

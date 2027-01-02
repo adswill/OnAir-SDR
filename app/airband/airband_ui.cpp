@@ -67,7 +67,7 @@ struct State {
     bool onlyActive = false;             // channels list: only those open or heard in the last 30 s
     bool defaultList = false;            // the list is the built-in one (test signal) or empty, never saved by the user
     int lastKind = -1;
-    bool dirty = true;                   // push the list and the settings to the receiver
+    PerRx<bool> dirty{true};            // push the list and the settings to the receiver
     int view = 0;                        // 0 channels, 1 on the air, 2 activity, 3 spectrum
     char addName[24] = "", addLabel[32] = "";
     std::string addErr;
@@ -105,7 +105,7 @@ void save() {
     d.setB("airAuto", S.autoOn); d.setB("airHop", S.hopOn);
     d.setS("airBlack", dect2::airbandBlacklistEncode(S.black));
     d.flush();
-    S.dirty = true;
+    S.dirty.reset();
 }
 
 bool synthetic(const App& a) { return a.devIdx >= 0 && (size_t)a.devIdx < a.devices.size() && a.devices[(size_t)a.devIdx].kind == DeviceInfo::Synthetic; }
@@ -732,7 +732,7 @@ void tick(App& a) {
     const int kind = synthetic(a) ? 0 : 1;
     if (S.defaultList && kind != S.lastKind) {   // an untouched default follows the source: the test channels for the test signal, none for a radio
         S.chans = kind == 0 ? dect2::airbandChannelsFor(dect2::airbandTestLayout(), dect2::airbandTuning().defMhz * 1e6) : std::vector<dect2::AirbandChannel>();
-        S.dirty = true;
+        S.dirty.reset();
     }
     S.lastKind = kind;
     const bool run = a.engine.running() && a.rx.standard == 27;
