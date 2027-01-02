@@ -17,6 +17,9 @@ struct SwSchedEntry {
     int startMin = 0, endMin = 1440;   // UTC minutes of the day
     uint8_t days = 0x7F;               // bit 0 Monday .. bit 6 Sunday
     std::string station, lang, itu, target;
+    // the rest of what the published lists say (downloaded lists)
+    std::string langName, site, power, azimuth, notes, source;
+    int fromDate = 0, toDate = 0;      // yyyymmdd the entry is valid between (0: no limit)
 };
 
 // EiBi's semicolon CSV ("kHz:75;Time(UTC):93;Days:59;ITU:49;Station:201;Lng:49;Target:62;...") -> entries; unknown lines are skipped
@@ -55,6 +58,7 @@ struct SwIdentInput {
     double khz = 0;
     int utcMinute = 0;                 // minutes of the day
     int weekdayMon0 = 0;               // 0 Monday
+    int date = 0;                      // UTC yyyymmdd (0: dates are not checked)
     std::string language;              // ISO 639-1 from the speech model; "" when none
     float languageProb = 0;
     bool intervalSignal = false;
@@ -64,7 +68,10 @@ struct SwIdentInput {
 class SwIdent {
 public:
     void addSchedule(std::vector<SwSchedEntry> e);
+    void clearSchedule() { sched_.clear(); }
     size_t scheduleSize() const { return sched_.size(); }
+    // the entries on this frequency that are on the air at this UTC minute, weekday and date, each broadcast once
+    std::vector<const SwSchedEntry*> onAirNow(double khz, int utcMinute, int weekdayMon0, int date = 0) const;
     void teachInterval(const std::string& name, const std::vector<float>& print) { taught_.push_back({name, print}); }
     std::vector<SwGuess> guess(const SwIdentInput& in) const;     // best first; empty when nothing fits
 private:

@@ -58,9 +58,23 @@ std::vector<SwSchedEntry> parseEibi(const std::string& text) {
     return out;
 }
 
-static bool onAir(const SwSchedEntry& e, int minute, int day) {
-    if (!((e.days >> (day & 7)) & 1)) return false;
-    return e.endMin > e.startMin ? minute >= e.startMin && minute < e.endMin : minute >= e.startMin || minute < e.endMin;
+static bool onAir(const SwSchedEntry& e, int minute, int day, int date) {
+    if (date && ((e.fromDate && date < e.fromDate) || (e.toDate && date > e.toDate))) return false;
+    const bool wraps = e.endMin <= e.startMin;
+    if (wraps && minute < e.endMin) day += 6;   // after midnight: the weekday is the one it started on
+    if (!((e.days >> (day % 7)) & 1)) return false;
+    return wraps ? minute >= e.startMin || minute < e.endMin : minute >= e.startMin && minute < e.endMin;
+}
+
+std::vector<const SwSchedEntry*> SwIdent::onAirNow(double khz, int utcMinute, int weekdayMon0, int date) const {
+    std::vector<const SwSchedEntry*> out;
+    for (const auto& e : sched_) {
+        if (std::fabs(e.khz - khz) > 2.5 || !onAir(e, utcMinute, weekdayMon0, date)) continue;
+        bool dup = false;   // the same broadcast from two lists
+        for (const auto* o : out) dup = dup || (o->station == e.station && o->lang == e.lang && o->startMin == e.startMin && o->source != e.source);
+        if (!dup) out.push_back(&e);
+    }
+    return out;
 }
 
 void SwIdent::addSchedule(std::vector<SwSchedEntry> e) { sched_.insert(sched_.end(), std::make_move_iterator(e.begin()), std::make_move_iterator(e.end())); }
@@ -69,7 +83,7 @@ std::vector<SwGuess> SwIdent::guess(const SwIdentInput& in) const {
     std::vector<SwGuess> out;
     // from the schedule: on this frequency, on the air now; the language raises or lowers it
     for (const auto& e : sched_) {
-        if (std::fabs(e.khz - in.khz) > 2.5 || !onAir(e, in.utcMinute, in.weekdayMon0)) continue;
+        if (std::fabs(e.khz - in.khz) > 2.5 || !onAir(e, in.utcMinute, in.weekdayMon0, in.date)) continue;
         SwGuess g; g.station = e.station;
         g.score = 0.6f;
         g.why = "schedule";
