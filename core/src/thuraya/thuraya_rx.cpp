@@ -46,9 +46,20 @@ double agreement(const Soft& soft, const Bits& bits) {
 }
 
 // ---- the loops that run on every sample ----
-// |X|^2 of one FFT added to the running sum
+// |X|^2 of one FFT added to the running sum, as if its samples had gone through a Hann window (on the bins that is half of each less a quarter of
+// its two neighbours; the power the window takes away is given back). Without it a strong carrier leaked over the whole band, 30 dB over the noise
+// was enough for dozens of carriers that are not there, each with a receiver of its own. acc has n bins, the first and the last are neighbours.
 DECT2_SIMD_BODY void addPowerBody(const float* __restrict re, const float* __restrict im, float* __restrict acc, int n) {
-    for (int i = 0; i < n; i++) acc[i] += re[i] * re[i] + im[i] * im[i];
+    constexpr float kPow = 8.f / 3.f;
+    for (int i = 1; i < n - 1; i++) {
+        const float a = 0.5f * re[i] - 0.25f * (re[i - 1] + re[i + 1]), b = 0.5f * im[i] - 0.25f * (im[i - 1] + im[i + 1]);
+        acc[i] += kPow * (a * a + b * b);
+    }
+    for (const int i : {0, n - 1}) {
+        const int l = i ? i - 1 : n - 1, r = i ? 0 : 1;
+        const float a = 0.5f * re[i] - 0.25f * (re[l] + re[r]), b = 0.5f * im[i] - 0.25f * (im[l] + im[r]);
+        acc[i] += kPow * (a * a + b * b);
+    }
 }
 DECT2_AVX2_DISPATCH(void, addPower, (const float* re, const float* im, float* acc, int n), (re, im, acc, n))
 
@@ -84,42 +95,71 @@ DECT2_AVX2_DISPATCH(void, matchedFilter, (const float* x, const float* h, int ha
 constexpr int kFcchPeriod = 8 * kFrameSamples;   // the FCCH repeats every 8 frames
 constexpr int kAcqPeriods = 3;                   // acquisition folds this many repeats (about 1 s of signal)
 
+// A buffer correlated with a chirp and with its mirror image (the up and the down chirp). The chirp's spectrum is worked out once per transform
+// size and kept; the mirror image is the complex conjugate, whose spectrum is the same one read backwards.
+class ChirpCorrelator {
+public:
+    explicit ChirpCorrelator(std::vector<cf> up) : up_(std::move(up)) {}
+    size_t length() const { return up_.size(); }
+    // up[s] = N * sum x[s + i] conj(chirp[i]), down[s] the same with the chirp itself; returns N
+    int run(const std::vector<cf>& x, std::vector<cf>& up, std::vector<cf>& down) {
+        int N = 1;
+        while ((size_t)N < x.size() + up_.size()) N <<= 1;
+        Fft fft(N);
+        const std::shared_ptr<const std::vector<cf>> ref = spectrum(fft);
+        const std::vector<cf>& S = *ref;
+        down.assign(x.begin(), x.end()); down.resize((size_t)N);
+        fft.forward(down.data());
+        up.resize((size_t)N);
+        for (size_t i = 0; i < (size_t)N; i++) {
+            const cf v = down[i];
+            up[i] = v * std::conj(S[i]);
+            down[i] = v * S[i ? (size_t)N - i : 0];
+        }
+        fft.inverse(up.data());
+        fft.inverse(down.data());
+        return N;
+    }
+
+private:
+    std::shared_ptr<const std::vector<cf>> spectrum(Fft& fft) {   // (every receiver's thread shares it)
+        std::lock_guard<std::mutex> lk(mu_);
+        if (!spec_ || spec_->size() != (size_t)fft.size()) {
+            auto r = std::make_shared<std::vector<cf>>(up_);
+            r->resize((size_t)fft.size());
+            fft.forward(r->data());
+            spec_ = r;
+        }
+        return spec_;
+    }
+    const std::vector<cf> up_;
+    std::mutex mu_;
+    std::shared_ptr<const std::vector<cf>> spec_;
+};
+// the real chirp of `syms` symbols around its middle, without the ramps at its ends
+std::vector<cf> fcchChirp(double syms) {
+    std::vector<cf> up;
+    for (int i = (int)std::ceil(2.5 * kSps); i <= (int)std::floor((syms - 2.5) * kSps); i++) {
+        const double t = (double)i / kSps - syms / 2;
+        const double p = 2 * kPi * 0.32 * t * t / syms;
+        up.push_back(cf((float)std::cos(p), (float)std::sin(p)));
+    }
+    return up;
+}
+
 // FCCH acquisition over a whole buffer: FFT correlations with the up and the down chirp, folded over kAcqPeriods repeats (the chirp
 // comes back every 8 frames), the two peaks paired (their spacing is the frequency error), and a detection threshold taken from the
 // noise of the folded correlation itself (median + 10 x MAD) rather than a fixed level: weak beams are found as long as the chirp
 // stands above its own background.
 FcchHit fcchSearchFast(const std::vector<cf>& x, int periods) {
-    static std::vector<cf> up, dn;
-    static int n0 = 0;
-    static std::once_flag once;
-    std::call_once(once, [] {
-        n0 = (int)std::ceil(2.5 * kSps);
-        const int n1 = (int)std::floor(114.5 * kSps);
-        for (int i = n0; i <= n1; i++) {
-            const double t = (double)i / kSps - 58.5;
-            const double p = 2 * kPi * 0.32 * t * t / 117.0;
-            up.push_back(cf((float)std::cos(p), (float)std::sin(p)));
-            dn.push_back(cf((float)std::cos(p), (float)-std::sin(p)));
-        }
-    });
+    static ChirpCorrelator chirp(fcchChirp(117));
+    const int n0 = (int)std::ceil(2.5 * kSps);
     FcchHit h;
-    const size_t L = up.size();
+    const size_t L = chirp.length();
     const size_t T = (size_t)kFcchPeriod;
     if (x.size() < (size_t)periods * T + L + 512) return h;
-    int N = 1;
-    while ((size_t)N < x.size() + L) N <<= 1;
-    Fft fft(N);
-    std::vector<cf> X(x.begin(), x.end()); X.resize((size_t)N);
-    fft.forward(X.data());
-    auto corr = [&](const std::vector<cf>& ref) {
-        std::vector<cf> R((size_t)N);
-        for (size_t i = 0; i < L; i++) R[i] = ref[i];
-        fft.forward(R.data());
-        for (int i = 0; i < N; i++) R[(size_t)i] = X[(size_t)i] * std::conj(R[(size_t)i]);
-        fft.inverse(R.data());
-        return R;   // R[s] = N * sum x[s + i] conj(ref[i])
-    };
-    const auto cu = corr(up), cd = corr(dn);
+    std::vector<cf> cu, cd;
+    const int N = chirp.run(x, cu, cd);
     const size_t n = x.size() - L;
     // normalise by the mean power of the whole buffer (at low SNR that is the noise: the folded statistic is then a plain SNR)
     double pw = 0;
@@ -181,32 +221,11 @@ FcchHit fcchSearchFast(const std::vector<cf>& x, int periods) {
 // paired within +-1.5 kHz of frequency error, against the median + MAD of the pairing score over the whole buffer. Returns the peak in
 // units of the noise spread (0 when the buffer is too short).
 float fcch3Search(const std::vector<cf>& x) {
-    static std::vector<cf> up, dn;
-    static std::once_flag once;
-    std::call_once(once, [] {
-        for (int i = (int)std::ceil(2.5 * kSps); i <= (int)std::floor(465.5 * kSps); i++) {
-            const double t = (double)i / kSps - 234.0;
-            const double p = 2 * kPi * 0.32 * t * t / 468.0;
-            up.push_back(cf((float)std::cos(p), (float)std::sin(p)));
-            dn.push_back(cf((float)std::cos(p), (float)-std::sin(p)));
-        }
-    });
-    const size_t L = up.size();
+    static ChirpCorrelator chirp(fcchChirp(468));
+    const size_t L = chirp.length();
     if (x.size() < 4 * L) return 0;
-    int N = 1;
-    while ((size_t)N < x.size() + L) N <<= 1;
-    Fft fft(N);
-    std::vector<cf> X(x.begin(), x.end()); X.resize((size_t)N);
-    fft.forward(X.data());
-    auto corr = [&](const std::vector<cf>& ref) {
-        std::vector<cf> R((size_t)N);
-        for (size_t i = 0; i < L; i++) R[i] = ref[i];
-        fft.forward(R.data());
-        for (int i = 0; i < N; i++) R[(size_t)i] = X[(size_t)i] * std::conj(R[(size_t)i]);
-        fft.inverse(R.data());
-        return R;
-    };
-    const auto cu = corr(up), cd = corr(dn);
+    std::vector<cf> cu, cd;
+    chirp.run(x, cu, cd);
     const size_t n = x.size() - L;
     // 1.5 kHz of frequency error moves each peak by 1.5e3 / chirp rate (0.749 MHz/s) = 2 ms = 187 samples
     const size_t kPair = (size_t)std::ceil(1500.0 / (0.64 / 468.0 * kSymRate * kSymRate) * kChanRate);

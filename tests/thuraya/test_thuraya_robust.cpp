@@ -125,6 +125,23 @@ static void repeatedPulses() {
     CHECK(blocks[0] > 50 && blocks[1] * 10 >= blocks[0] * 8, "pulses every 0.4 s: %d blocks of %d", (int)blocks[1], (int)blocks[0]);
 }
 
+// A strong signal is the easy case: as many blocks as at 12 dB, and only its own carriers followed. (A carrier's leakage over the spectrum was taken
+// for carriers all over the band: at 40 dB they used up the places and nothing was decoded, at 30 dB the receiver cost three times as much.)
+static void strongSignal() {
+    const double rate = 4e6;
+    Feed plain(rate, beam(0));
+    const ThurayaTelemetry want = plain.until(6);
+    for (const double snr : {30.0, 45.0}) {
+        SynthConfig c = beam(0);
+        c.snrDb = snr;
+        Feed f(rate, c);
+        const ThurayaTelemetry t = f.until(6);
+        printf("%.0f dB: %d blocks of %d, %zu carriers followed of %zu\n", snr, (int)t.blocksOk, (int)want.blocksOk, t.carriers.size(), want.carriers.size());
+        CHECK(want.blocksOk > 50 && t.blocksOk * 100 >= want.blocksOk * 95, "%.0f dB: %d blocks, %d at 12 dB", snr, (int)t.blocksOk, (int)want.blocksOk);
+        CHECK(t.carriers.size() <= want.carriers.size() + 1, "%.0f dB: %zu carriers followed, %zu at 12 dB", snr, t.carriers.size(), want.carriers.size());
+    }
+}
+
 static bool nbRead(const ThurayaTelemetry& t) {
     for (const auto& o : t.otherSignals) if (o.confirmed.find("physical cell ID " + std::to_string(kThurayaGenNbCellId)) != std::string::npos) return true;
     return false;
@@ -240,7 +257,7 @@ static void blockSizes(double rate, int millions, bool nr) {
 int main(int argc, char** argv) {
     const std::string only = argc > 1 ? argv[1] : "";   // one part by its name (all without)
     const std::pair<const char*, std::function<void()>> parts[] = {
-        {"samples", badSamples}, {"burst", strongBurst}, {"pulses", repeatedPulses}, {"probe", badSamplesInProbe}, {"offset", signalOffset}, {"restart", restart},
+        {"samples", badSamples}, {"burst", strongBurst}, {"pulses", repeatedPulses}, {"strong", strongSignal}, {"probe", badSamplesInProbe}, {"offset", signalOffset}, {"restart", restart},
         {"blocks", [] { blockSizes(2e6, 28, false); }}, {"blocks5g", [] { blockSizes(10e6, 45, true); }}};
     for (const auto& [name, run] : parts) if (only.empty() || only == name) run();
     return testSummary("thuraya_robust");
