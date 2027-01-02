@@ -290,15 +290,17 @@ struct XbandGenerator::Impl {
         return true;
     }
 
-    // Oceansat-2: one bit a symbol through the mod 4 difference; the other bit is filled
-    int osState = 0, osFill = 0;
+    // Oceansat-2: one bit a symbol through the mod 4 difference; the other bit is filled at random, as data on the link is. (A filling that alternated
+    // made every second step a quarter turn: a strong signal could hold the clock half a symbol off for seconds.)
+    int osState = 0;
+    uint32_t osFill = 0x1d872b41;
     void oceansatBits() {
         std::vector<uint8_t> f;
         xband::ocmBuildFrame(f, src.nextLine++);
         for (int i = 0; i < 737760; i++) {
             const int b = f[(size_t)i >> 3] >> (7 - (i & 7)) & 1;
-            osFill = (osFill * 5 + 7) & 3;
-            const int d = b << 1 | (osFill & 1);
+            osFill ^= osFill << 13; osFill ^= osFill >> 17; osFill ^= osFill << 5;
+            const int d = b << 1 | (int)(osFill >> 16 & 1);
             osState = (osState + d) & 3;
             // quadrant: 0 (I+, Q+), 1 (I-, Q+), 2 (I-, Q-), 3 (I+, Q-)
             bits.push_back((uint8_t)(osState == 0 || osState == 3)); bits.push_back((uint8_t)(osState == 0 || osState == 1));
