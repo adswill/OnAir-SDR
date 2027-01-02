@@ -217,7 +217,7 @@ void toolbarButton(App& a) {
     auto isDefault = [&](const Preset& p) { auto d = s.defaultFor.find(p.mode); return d != s.defaultFor.end() && d->second == p.id; };
     if (ImGui::BeginMenu(tr("Presets for this mode"), !here.empty())) {
         for (const Preset* p : here) {
-            std::string lbl = (s.isFavourite(p->id) ? "* " : "") + p->name + (isDefault(*p) ? "  (default)" : "");
+            std::string lbl = (s.isFavourite(p->id) ? "* " : "") + p->name + (isDefault(*p) ? std::string("  ") + tr("(default)") : std::string());
             if (ImGui::MenuItem(lbl.c_str())) run(*p);
         }
         ImGui::EndMenu();

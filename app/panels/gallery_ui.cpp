@@ -819,7 +819,7 @@ void windowPanel(App& a) {
     if (ImGui::SmallButton(tr("Open folder"))) dect2::openUrl(S.dir);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90 * gUi);
-    char cap[32]; snprintf(cap, sizeof cap, "keep %ld MB", S.capMb);
+    char cap[64]; snprintf(cap, sizeof cap, tr("keep %ld MB"), S.capMb);
     if (ImGui::BeginCombo("##cap", cap)) {
         for (long c : kCaps) { snprintf(cap, sizeof cap, "%ld MB", c); if (ImGui::Selectable(cap, c == S.capMb)) { S.capMb = c; plat::prefs().setI("galleryCapMb", c); enforceCap(); saveIndex(); } }
         ImGui::EndCombo();

@@ -17285,3 +17285,5 @@ Pass of %s: a recording is the source. Choose a radio to receive it.	%s 过境�
 local time of the daily digest	每日摘要的本地时间
 Full-disk loops	全圆盘动图
 Makes a moving picture of the last 24 full disks of a geostationary satellite, in the folder loops	把静止卫星最近 24 幅全圆盘图像制成动图，保存在 loops 文件夹中
+(default)	（默认）
+keep %ld MB	保留 %ld MB

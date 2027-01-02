@@ -4756,3 +4756,5 @@ Pass of %s: a recording is the source. Choose a radio to receive it.
 local time of the daily digest
 Full-disk loops
 Makes a moving picture of the last 24 full disks of a geostationary satellite, in the folder loops
+(default)
+keep %ld MB
