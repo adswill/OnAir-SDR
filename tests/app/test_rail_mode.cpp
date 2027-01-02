@@ -64,11 +64,15 @@ static void engineRun(dect2::rail::System sys) {
     CHECK(has(modeSummary(r), atcs ? "ATCS " : "PTC "), "%s: summary", mt.id);
 
     // a retune: the channel plan follows, the lists stay
+    const auto newest = [&]() -> uint64_t { return atcs ? (r.rail.atcs.empty() ? 0 : r.rail.atcs[0].id) : (r.rail.ptc.empty() ? 0 : r.rail.ptc[0].id); };
     const size_t had = r.rail.atcs.size() + r.rail.ptc.size();
     t.centerHz = atcs ? railCentresMhz(sys)[1] * 1e6 : t.centerHz + 25e3;
     const double moved = t.centerHz + tuneOffsetAt(mt, mt.sampleRate);
     e.retune(t);
-    CHECK(wait([&] { return std::fabs(r.rail.centerHz - moved) < 1 && r.rail.atcs.size() + r.rail.ptc.size() > had; }), "%s: centre %.0f after the retune to %.0f, %zu packets, had %zu", mt.id, r.rail.centerHz, moved, r.rail.atcs.size() + r.rail.ptc.size(), had);
+    CHECK(wait([&] { return std::fabs(r.rail.centerHz - moved) < 1; }), "%s: centre %.0f after the retune to %.0f", mt.id, r.rail.centerHz, moved);
+    const uint64_t last = newest();   // packets of the old place may still have come in just before the move: only later ones count
+    CHECK(wait([&] { return newest() > last; }), "%s: no packet after the retune", mt.id);
+    CHECK(r.rail.atcs.size() + r.rail.ptc.size() > had, "%s: %zu packets after the retune, had %zu", mt.id, r.rail.atcs.size() + r.rail.ptc.size(), had);
     if (atcs) CHECK(!r.rail.atcs.empty() && r.rail.atcs[0].direction == 2 && r.rail.atcs[0].freqHz < 900e6, "field channels after the retune");
     e.stop();
     std::printf("%s engine: %zu channels, %zu kinds, %llu good, %llu bad\n", mt.id, channels.size(), kinds.size(), (unsigned long long)r.blocksOk, (unsigned long long)r.blocksBad);
