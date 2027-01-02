@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
+#include "dect2/common/bench_run.h"
 #include "dect2/umts/umts_rx.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/engine/engine.h"
@@ -35,14 +36,14 @@ struct UmtsReceiver::Impl {
     size_t skip = 0;                                  // input samples still to pass over before the next block (9 of 10 are never looked at)
     std::mutex mu; UmtsTelemetry tel; uint64_t seq = 0;
     std::function<void(const std::string&)> log;
-    std::thread th; std::mutex jm; std::condition_variable jc; std::vector<cf32> job; bool have = false, stop = false;
+    std::thread th; std::mutex jm; std::condition_variable jc, idleCv; std::vector<cf32> job; bool have = false, working = false, stop = false;
     uint64_t scanNo = 0;
     Impl() { th = std::thread([this] { run(); }); }
     ~Impl() { { std::lock_guard<std::mutex> k(jm); stop = true; } jc.notify_all(); th.join(); }
     void run() {
         for (;;) {
             std::vector<cf32> b;
-            { std::unique_lock<std::mutex> k(jm); jc.wait(k, [&] { return have || stop; }); if (stop) return; b.swap(job); have = false; }
+            { std::unique_lock<std::mutex> k(jm); jc.wait(k, [&] { return have || stop; }); if (stop) return; b.swap(job); have = false; working = true; }
             double ms = 0;
             auto found = umtsCellSearch(b.data(), b.size(), 7500, 8, &ms);
             std::lock_guard<std::mutex> k(mu);
@@ -62,14 +63,17 @@ struct UmtsReceiver::Impl {
             std::sort(tel.cells.begin(), tel.cells.end(), [](const UmtsCellRow& a, const UmtsCellRow& b2) { return a.ecIoDb > b2.ecIoDb; });
             tel.dataValid = !tel.cells.empty(); tel.blocksOk = tel.cells.size(); tel.blocksBad = 0; tel.cfoHz = tel.cells.empty() ? 0 : tel.cells[0].cfoHz; tel.snrDb = tel.cells.empty() ? 0.f : (float)tel.cells[0].ecIoDb;
             tel.seq = ++seq;
+            { std::lock_guard<std::mutex> j(jm); working = false; }
+            idleCv.notify_all();
         }
     }
     void push(const cf32* x, size_t n) {
         for (size_t i = 0; i < n; i++) {
             buf.push_back(x[i]);
             if (buf.size() == kBlock) {
-                std::lock_guard<std::mutex> k(jm);
+                std::unique_lock<std::mutex> k(jm);
                 if (!have) { job.swap(buf); have = true; jc.notify_one(); }
+                if (benchRun()) idleCv.wait(k, [&] { return !have && !working; });   // as fast as it goes (bench_run.h): every block is searched
                 buf.clear();
                 skip = (size_t)(0.9 * fs);
                 return;   // the rest of this call belongs to the pause

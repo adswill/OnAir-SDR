@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // 5G NR cells receiver (nr_rx.h): blocks of input, the sync raster points inside them searched and the PBCH of every SSB decoded.
+#include "dect2/common/bench_run.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/nr/nr_rx.h"
 #include "dect2/results/results_io.h"
@@ -88,7 +89,7 @@ struct NrReceiver::Impl {
     double lastPubSec = -1;
     // worker
     std::thread th;
-    std::condition_variable cv;
+    std::condition_variable cv, idleCv;
     bool stop = false, jobReady = false;
     std::vector<cf32> job;
     double jobCenter = 0, jobOff = 0, jobRate = 0, jobSec = 0;
@@ -124,7 +125,8 @@ struct NrReceiver::Impl {
                 center = jobCenter; off = jobOff; rate = jobRate; sec = jobSec; g = jobGen;
             }
             process(x, center, off, rate, sec, g);
-            idle = true;
+            { std::lock_guard<std::mutex> lk(mu); idle = true; }
+            idleCv.notify_all();
         }
     }
 
@@ -337,11 +339,12 @@ void NrReceiver::feed(const cf32* x, size_t n) {
     }
     if (take) {
         if (m.acc.size() >= m.want) {
-            std::lock_guard<std::mutex> lk(m.mu);
+            std::unique_lock<std::mutex> lk(m.mu);
             m.job.swap(m.acc); m.acc.clear();
             m.jobCenter = m.accCenter; m.jobOff = m.accOff; m.jobRate = rate; m.jobSec = (double)m.total / rate; m.jobGen = g;
             m.jobReady = true; m.idle = false;
             m.cv.notify_one();
+            if (benchRun()) m.idleCv.wait(lk, [&] { return m.idle.load(); });   // as fast as it goes (bench_run.h): every block is searched
         }
     }
     const double now = (double)m.total / rate;

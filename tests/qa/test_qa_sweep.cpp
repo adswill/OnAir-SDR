@@ -98,10 +98,9 @@ const Known kKnown[] = {
 // whole per-file limit on every condition (70 M samples, 280 MB written and read 8 times: 60-230 s a mode, 27 % of the long run); the
 // ladder below still goes to the full length when the short signal holds too few blocks, and attempt 1 when a condition fails.
 constexpr double kFirstSamples = 16e6;
-// The modes that pass only on the real-time try (their decoders run on their own threads and skip what they cannot keep up with, or follow
-// the slots by the clock): in CI run 50271176249 every one of them failed the three faster tries
-const std::set<std::string> kRealTime = {"cdma2000", "cell", "dji", "ft2", "ft4", "ft8", "gsmr", "hfbeacon", "nbiot", "nr", "oneweb", "pactor2", "pactor3",
-                                         "sonde", "starlink", "tdscdma", "umts"};
+// The modes played at the radio's speed only. FT8 follows its slots by the computer's clock there, as with a radio. Sixteen more were here
+// until 6.0: their decoders skipped what came faster than they search; now a file played as fast as it goes waits for them (bench_run.h)
+const std::set<std::string> kRealTime = {"ft8"};
 
 const char* knownWhy(const std::string& id, const char* cond) {
     const std::string k1 = id + "/" + cond, k2 = id + "/*";
@@ -661,6 +660,7 @@ int runChild(const Entry& en, double rate, double secs, const std::string& path,
     // JS8 takes its 15 s slots from UTC: a file's start time, as a recording's metadata gives it (the generator and the transmitter put their
     // frames on the wall clock's slots when they made the file); without it the slots of the file and of the receiver fall anywhere
     if (en.stdMode == 39 && !direct && getenv("QA_T0")) e.js8().setStartTime(atof(getenv("QA_T0")));
+    if (en.stdMode == 27 && !direct && getenv("QA_T0") && !getenv("QA_PACE")) e.hfdig().ftx().setStartTime(atof(getenv("QA_T0")));   // FT4 / FT2: the same
     DeviceInfo dev; dev.kind = direct ? DeviceInfo::Synthetic : DeviceInfo::File; dev.name = direct ? "synthetic" : path;
     FileOptions fo; fo.path = path; fo.format = FileFormat::CI16; fo.sampleRate = rate; fo.loop = false;
     struct TapStat { std::atomic<uint64_t> n{0}, nz{0}; std::atomic<double> p{0}; std::vector<double> psd; int segs = 0; std::vector<cf32> pend; } tap;   // QA_SWEEP_VERBOSE: what the engine took in, before any processing

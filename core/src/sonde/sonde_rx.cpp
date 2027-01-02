@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Radiosonde receiver (see sonde_rx.h).
+#include "dect2/common/bench_run.h"
 #include "dect2/session/mode_adapters.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/sonde/sonde_rx.h"
@@ -822,7 +823,12 @@ void SondeReceiver::feed(const cf32* x, size_t n) {
             s.th = dect2::namedThread("onair-sonde", [&s] { s.workerLoop(); });
         }
     }
-    const size_t w = s.ring->write(x, n);
+    size_t w = s.ring->write(x, n);
+    while (w < n && benchRun()) {   // as fast as it goes (bench_run.h): wait for room, nothing is dropped
+        s.cv.notify_one();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        w += s.ring->write(x + w, n - w);
+    }
     if (w < n) s.dropped += n - w;
     s.fed += w;
     s.cv.notify_one();

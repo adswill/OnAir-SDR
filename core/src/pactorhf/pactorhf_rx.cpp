@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // PACTOR-II / -III / -IV receiver (see pactorhf_rx.h).
+#include "dect2/common/bench_run.h"
 #include "dect2/pactorhf/pactorhf_rx.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/pactorhf/pactorhf_dsp.h"
@@ -177,7 +178,7 @@ struct PactorHfReceiver::Impl {
     }
 
     void submit() {
-        std::lock_guard<std::mutex> lk(wm);
+        std::unique_lock<std::mutex> lk(wm);
         if (job || busy) return;
         const size_t have = (size_t)std::min<int64_t>(na, (int64_t)buf.size());
         if (have < (size_t)(3 * kFs)) return;
@@ -186,6 +187,7 @@ struct PactorHfReceiver::Impl {
         jobTime = (double)na / kFs;
         job = true;
         wcv.notify_all();
+        if (benchRun()) wcv.wait(lk, [&] { return !job && !busy; });   // as fast as it goes (bench_run.h): every block is searched
     }
 
     // ---------------------------------------------------------------- audio

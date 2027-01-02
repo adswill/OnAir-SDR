@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // cdma2000 / IS-95 base stations receiver (cdma_rx.h).
+#include "dect2/common/bench_run.h"
 #include "dect2/cdma/cdma_rx.h"
 #include "dect2/engine/mode_synth.h"
 #include "dect2/source/source.h"
@@ -35,7 +36,7 @@ struct CdmaReceiver::Impl {
     const size_t kBlock = (size_t)(cdma::kFs * 0.98);   // 36 PN periods and a little
     std::mutex mu; CdmaTelemetry tel; uint64_t seq = 0;
     std::function<void(const std::string&)> log;
-    std::thread th; std::mutex jm; std::condition_variable jc; std::vector<cf32> job; bool have = false, stop = false;
+    std::thread th; std::mutex jm; std::condition_variable jc, idleCv; std::vector<cf32> job; bool have = false, stop = false;
     std::atomic<bool> working{false};
     uint64_t scanNo = 0;
     Impl() { th = std::thread([this] { run(); }); }
@@ -80,15 +81,17 @@ struct CdmaReceiver::Impl {
             tel.cfoHz = tel.cells.empty() ? 0 : tel.cells[0].cfoHz; tel.snrDb = tel.cells.empty() ? 0.f : (float)tel.cells[0].ecIoDb;
             tel.centerHz = center; tel.bandClass = center > 0 ? cdma::cdmaBandClassAt(center) : -1;
             tel.seq = ++seq;
-            working = false;
+            { std::lock_guard<std::mutex> j(jm); working = false; }
+            idleCv.notify_all();
         }
     }
     void push(const cf32* x, size_t n) {
         for (size_t i = 0; i < n; i++) {
             buf.push_back(x[i]);
             if (buf.size() == kBlock) {
-                std::lock_guard<std::mutex> k(jm);
+                std::unique_lock<std::mutex> k(jm);
                 if (!have) { job.swap(buf); have = true; jc.notify_one(); }
+                if (benchRun()) idleCv.wait(k, [&] { return !have && !working; });   // as fast as it goes (bench_run.h): every block is searched
                 buf.clear();
             }
         }
