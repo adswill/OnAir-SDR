@@ -115,6 +115,7 @@ std::unique_ptr<ModeSynth> goesMake(const TxRequest& r, const SynthConfig& s, do
     GoesDcsGenTx t;   // 300 bit/s on channel 100, as the built-in scene's middle platform
     t.address21 = 0x1A2B3;   // made up: never a real platform's
     t.startSec = 0.1;
+    t.edge = 0.8;            // phase jumps put -40 dB far outside the 3 kHz channel, this -62 dB
     t.data.assign(body.begin(), body.end());
     t.repeatSec = 2 + t.carrierSec + (double)body.size() * 8 / 300 + 2;
     t.extraHz = s.cfoHz;

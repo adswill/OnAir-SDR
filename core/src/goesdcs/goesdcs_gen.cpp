@@ -54,6 +54,25 @@ struct GoesDcsGenerator::Impl {
         }
         for (int ch : c.carrierChannels) { carrierOff.push_back(offsetHz(ch)); carrierPh.push_back(0); }
     }
+    // The phase at `pos` chips into the burst's data (negative: in its carrier). With an edge the step from one chip to the next is a smooth curve over
+    // that part of a chip, so the signal stays in its channel; without one it is a jump.
+    static double phaseAt(const Burst& u, double pos) {
+        const double kMod = math::kPi / 3;   // +-60 degrees
+        const auto at = [&](int64_t i) { return i >= 0 && i < (int64_t)u.chips.size() ? kMod * u.chips[(size_t)i] : 0.0; };
+        const double e = u.tx.edge;
+        if (e <= 0) return pos < 0 ? 0.0 : at((int64_t)pos);
+        const double joint = std::floor(pos + 0.5), d = pos - joint;     // the nearest chip edge and how far past it
+        const int64_t i = (int64_t)joint;
+        if (std::fabs(d) >= e / 2) return at(d < 0 ? i - 1 : i);
+        const double q = d / e + 0.5, w = q * q * q * (10 + q * (6 * q - 15));      // its slope and curve start and end at zero too
+        return at(i - 1) * (1 - w) + at(i) * w;
+    }
+    // The level: with an edge the carrier comes and goes over 10 ms
+    static double levelAt(const Burst& u, double rel) {
+        if (u.tx.edge <= 0) return u.tx.amp;
+        const double w = std::min(1.0, std::min(rel, u.lengthSec - rel) / 0.01);
+        return u.tx.amp * (0.5 - 0.5 * std::cos(math::kPi * w));
+    }
     double offsetHz(int ch) const { return dcs::channelHz(ch) - c.centreHz; }
 };
 
@@ -64,7 +83,6 @@ double GoesDcsGenerator::offsetHz(int channel) const { return p_->offsetHz(chann
 void GoesDcsGenerator::generate(cf32* out, size_t cnt) {
     Impl& m = *p_;
     const double rate = m.c.rate;
-    const double kMod = math::kPi / 3;   // +-60 degrees
     for (size_t k = 0; k < cnt; k++) {
         const double t = (double)(m.n + (int64_t)k) / rate;
         double re = 0, im = 0;
@@ -75,13 +93,9 @@ void GoesDcsGenerator::generate(cf32* out, size_t cnt) {
             if (rel < 0) continue;
             if (u.tx.repeatSec > 0) rel = std::fmod(rel, u.tx.repeatSec);
             if (rel >= u.lengthSec) continue;
-            double phi = 0;
-            if (rel >= u.carrierSec) {
-                const size_t idx = (size_t)((rel - u.carrierSec) * u.chipRate);
-                phi = idx < u.chips.size() ? kMod * u.chips[idx] : 0.0;
-            }
-            re += u.tx.amp * std::cos(u.ph + phi);
-            im += u.tx.amp * std::sin(u.ph + phi);
+            const double phi = Impl::phaseAt(u, (rel - u.carrierSec) * u.chipRate), amp = Impl::levelAt(u, rel);
+            re += amp * std::cos(u.ph + phi);
+            im += amp * std::sin(u.ph + phi);
         }
         for (size_t i = 0; i < m.carrierPh.size(); i++) {
             m.carrierPh[i] += 2 * math::kPi * m.carrierOff[i] / rate;

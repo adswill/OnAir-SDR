@@ -32,6 +32,7 @@ struct GoesDcsGenTx {
     double ppm = 0;                     // bit clock error
     double extraHz = 0;                 // frequency error of the transmitter
     double amp = 0.3;
+    double edge = 0;                    // share of a chip the phase takes to change (0: it jumps); above 0 the carrier is also faded in and out
     bool preamble = true;
 };
 
