@@ -3,2718 +3,2742 @@
 # slow tier: linux column only. qa_hostile_NN and scan_bench_N are estimates (both tests were changed after that run)
 test	linux	macos	windows
 a11y_detect	0.0	0.1	0.0
-a11y_options	0.0	0.0	0.0
+a11y_options	0.0	0.1	0.0
 a11y_speech	0.0	0.1	0.0
-a11y_tree	0.0	0.1	0.0
-a1_shell	0.4	1.3	0.7
-ac4	14.4	32.8	17.4
-acars_basic	0.6	0.6	0.5
+a11y_tree	0.0	0.0	0.0
+a1_shell	0.4	1.1	0.9
+ac4	14.5	32.8	17.4
+acars_basic	0.3	0.6	0.5
 acars_datis	0.0	0.1	0.0
-acars_engine	21.5		
-acars_fans	2.6	2.4	1.9
-acars_impair	70.4		
-acars_log	0.0	0.1	0.0
-acars_map	3.3	4.1	3.0
+acars_engine	21.7		
+acars_fans	1.2	2.1	2.8
+acars_impair	27.5		
+acars_log	0.0	0.4	0.0
+acars_map	3.2	1.7	3.6
 acars_metar	0.0	0.1	0.0
-acars_persist_engine	15.8	17.7	19.5
+acars_persist_engine	15.4	17.7	19.5
 acars_proto	0.1	0.1	0.1
-acars_proto_rs	2.5	1.7	3.5
-acars_rates	23.3	20.3	23.0
-acars_reasm	0.0	0.3	0.0
-acars_results	1.1	2.3	1.5
-acars_rx	10.6	10.2	18.6
-acars_slow_rate20	18.3		
-acars_snr	23.1	21.1	29.7
-acars_text	0.1	0.2	0.2
+acars_proto_rs	2.0	2.0	2.7
+acars_rates	24.5	20.3	23.0
+acars_reasm	0.0	0.2	0.0
+acars_results	1.3	1.5	2.0
+acars_rx	11.4	12.4	18.2
+acars_slow_rate20	6.5		
+acars_snr	16.1	20.6	37.5
+acars_text	0.2	0.3	0.2
 adc_bits	0.0	0.1	0.0
 adsb_airportboard	0.0	0.1	0.0
-adsb_atmos	0.1	0.2	0.1
-adsb_autogain	65.0	23.5	112.8
-adsb_cost	10.4	13.9	10.6
-adsb_deeprepair	4.7	2.7	3.9
+adsb_atmos	0.2	0.2	0.2
+adsb_autogain	55.0	23.5	112.8
+adsb_cost	12.0	11.0	10.9
+adsb_deeprepair	2.8	3.3	4.0
 adsb_display	0.0	0.1	0.0
-adsb_engine	11.9		
-adsb_ext	1.1	1.4	3.3
+adsb_engine	12.3		
+adsb_ext	1.4	1.5	3.2
 adsb_filter	0.0	0.1	0.0
 adsb_gap	0.0	0.1	0.0
-adsb_gen	2.0	2.9	1.2
-adsb_horizon	0.0	0.1	0.0
-adsb_impair	13.4	22.3	29.9
+adsb_gen	2.0	1.9	3.6
+adsb_horizon	0.0	0.2	0.0
+adsb_impair	9.2	9.7	12.1
 adsb_jam	0.0	0.1	0.0
-adsb_loud	5.9	8.8	5.6
+adsb_loud	3.8	2.6	5.1
 adsb_manoeuvre	0.0	0.1	0.0
 adsb_modes_only	0.0	0.1	0.0
-adsb_msg	0.4	0.4	0.2
-adsb_overhead	0.0	0.1	0.0
-adsb_overlap	30.0	28.8	5.3
+adsb_msg	0.3	0.3	0.4
+adsb_overhead	0.0	0.2	0.0
+adsb_overlap	3.5	1.5	4.4
 adsb_planealert	0.0	0.1	0.0
-adsb_proto_rs	3.6	2.8	2.8
+adsb_proto_rs	2.6	2.6	3.0
 adsb_records	0.0	0.1	0.0
-adsb_results	0.6	0.8	0.7
-adsb_rx	35.4	20.4	30.1
+adsb_results	0.5	0.9	0.8
+adsb_rx	46.2	25.5	36.4
 adsb_seenstore	0.0	0.1	0.0
-adsb_track	0.2	0.2	0.1
+adsb_track	0.2	0.1	0.2
 adsb_trust	0.0	0.2	0.0
-adsb_units	0.0	0.1	0.0
-adsl_proto	0.2	0.3	0.3
-adsl_rx	54.9	34.7	52.2
-adsl_tone	24.2	25.3	7.0
+adsb_units	0.0	0.2	0.0
+adsl_proto	0.2	0.4	0.3
+adsl_rx	43.9	34.7	52.2
+adsl_tone	5.3	4.7	6.8
 aero_acars_real	0.0	0.1	0.0
-aero_acq	2.2	1.8	2.9
+aero_acq	2.0	2.0	1.8
 aero_adsc	0.0	0.1	0.0
 aero_adsc_contract	0.0	0.1	0.0
-aero_basic	0.2	0.3	0.2
-aero_cchan	43.9	30.5	22.1
-aero_cchan_real	0.3	0.2	0.1
-aero_cpdlc	0.0	0.2	0.0
-aero_crowded	40.3	54.0	55.4
-aero_demod	0.2	0.1	0.2
-aero_engine	6.0	5.7	15.9
-aero_impair	13.5	13.3	21.5
-aero_map	2.5	1.9	3.6
+aero_basic	0.2	0.4	0.2
+aero_cchan	50.7	31.3	37.0
+aero_cchan_real	0.4	0.6	0.2
+aero_cpdlc	0.0	0.1	0.0
+aero_crowded	28.1	54.0	55.4
+aero_demod	0.2	0.5	0.2
+aero_engine	4.0	5.7	15.9
+aero_impair	15.5	22.0	16.6
+aero_map	2.6	2.9	2.8
 aero_phy	0.1	0.1	0.0
-aero_rates	17.8	11.7	20.0
-aero_rx	1.9	2.8	2.6
+aero_rates	14.5	9.3	18.3
+aero_rx	2.7	1.2	3.4
 aero_su_layers	0.0	0.1	0.0
-aero_sweep	3.1	2.9	2.7
-afsk_advice	0.0	0.1	0.0
-agc	6.8	6.6	17.3
-agc_burst	1.6	0.6	1.2
-airband_auto	35.1	58.7	69.0
+aero_sweep	2.9	2.5	2.7
+afsk_advice	0.0	0.2	0.0
+agc	9.7	6.6	17.3
+agc_burst	0.9	1.2	1.4
+airband_auto	16.5	58.7	69.0
 airband_blacklist	0.0	0.1	0.0
-airband_clips	1.6	1.5	3.8
-airband_engine	7.3	12.0	11.8
+airband_clips	0.6	1.1	1.1
+airband_engine	2.6	4.4	5.4
 airband_gain	0.0	0.1	0.0
-airband_lists	0.0	0.1	0.0
-airband_multi	302.4	111.3	116.0
+airband_lists	0.0	0.0	0.0
+airband_multi	31.1	32.2	37.4
 airband_name_cell	0.0	0.1	0.0
-airband_rx	71.9		
+airband_rx	27.2		
 airband_store	0.0	0.1	0.0
-airband_uhf	28.5	18.4	40.3
-airports	0.2	0.3	0.3
-airspyhf_rates	0.0	0.2	0.0
-ais_alerts	0.2	0.2	0.1
-ais_anomaly	1.0	0.9	0.8
-ais_apps	0.5	1.1	0.8
+airband_uhf	7.9	18.4	40.3
+airports	0.2	0.6	0.3
+airspyhf_rates	0.0	0.1	0.0
+ais_alerts	0.1	0.5	0.1
+ais_anomaly	0.7	0.7	0.8
+ais_apps	0.4	0.9	1.1
 ais_arrivals	0.0	0.1	0.0
-ais_basic	3.3	2.2	2.7
+ais_basic	3.1	1.3	1.8
 ais_behave	0.0	0.1	0.0
-ais_caps	3.0	2.9	4.1
-ais_collision	6.9	2.1	12.5
-ais_ducting	0.2	0.2	0.2
-ais_engine	6.5	7.3	6.4
-ais_fleet	5.9	3.6	8.7
-ais_impair	36.5	25.2	31.6
-ais_longrange	0.5	0.5	0.5
+ais_caps	4.7	3.2	4.8
+ais_collision	2.2	1.6	12.5
+ais_ducting	0.2	0.4	0.2
+ais_engine	6.4	7.0	6.4
+ais_fleet	9.4	4.3	8.7
+ais_impair	39.8	10.5	33.6
+ais_longrange	0.5	0.2	0.6
 ais_mid	0.0	0.1	0.0
-ais_noise	153.4	13.0	27.1
-ais_phy	2.3	1.1	1.2
-ais_proto	0.0	0.1	0.0
-ais_proto_rs	2.4	12.6	3.4
-ais_results	0.9	0.4	0.6
-ais_satellite	2.1	1.7	1.9
-ais_sweep	24.7	14.2	27.0
-ais_types_20_25	0.0	0.1	0.0
-ais_vectors	1.1	0.5	1.1
-ais_views	31.9	16.2	26.3
+ais_noise	46.7	11.1	28.4
+ais_phy	2.1	2.2	2.3
+ais_proto	0.0	0.3	0.0
+ais_proto_rs	2.5	3.1	3.7
+ais_results	0.3	0.8	1.0
+ais_satellite	2.0	1.5	1.9
+ais_sweep	37.1	14.2	27.0
+ais_types_20_25	0.0	0.2	0.0
+ais_vectors	1.0	1.2	1.2
+ais_views	21.0	16.2	26.3
 ais_w4_ais	0.0	0.1	0.0
-ais_wire	1.1	1.5	1.3
+ais_wire	1.1	1.4	1.2
 ale_channels	0.0	0.1	0.0
-ale_engine	2.1	13.7	15.8
-ale_lqa	0.1	0.2	0.1
-ale_malformed	0.1	0.1	0.0
+ale_engine	1.0	13.7	15.8
+ale_lqa	0.1	0.1	0.1
+ale_malformed	0.0	0.2	0.0
 ale_proto	0.0	0.1	0.0
-ale_rx	4.2	4.2	9.1
-ale_wide	5.2	5.1	5.3
-am_census	36.7	43.4	36.7
-am_clear	6.8	6.0	3.3
-am_d40	0.2	0.1	0.1
-am_diversity	2.2	2.6	3.1
-am_find	228.4	238.4	232.5
-amss	1.0	0.7	0.7
-android_results_gsmr	0.1	0.2	0.1
-android_results_hdr	0.1	0.2	0.1
-anim_logic	0.0	0.0	0.0
-ant_engine	1.8	3.8	6.1
+ale_rx	2.9	3.1	9.1
+ale_wide	13.3	5.1	5.3
+am_census	41.2	43.4	36.7
+am_clear	8.6	6.0	9.6
+am_d40	0.1	0.1	0.1
+am_diversity	3.8	2.8	4.9
+am_find	202.8	102.0	290.4
+amss	1.6	1.5	1.0
+android_results_gsmr	0.0	0.3	0.1
+android_results_hdr	0.1	0.5	0.1
+android_tv_ring	0.1	0.1	0.0
+anim_logic	0.0	0.1	0.0
+ant_engine	1.6	3.9	6.1
 ant_proto	0.0	0.1	0.0
-ant_rx	5.6	2.8	4.8
-antd_mom	0.3	0.3	0.2
-antd_tools	1.5	0.9	1.0
+ant_rx	5.0	2.4	4.2
+antd_mom	0.2	0.2	0.3
+antd_tools	0.6	0.8	1.1
 antenna_ports	0.0	0.1	0.0
-anttcx	0.1	0.1	0.0
-api_policy	1.5	1.9	1.6
-aprs_gate	1.6	1.6	1.4
+anttcx	0.0	0.1	0.0
+api_policy	1.6	1.9	1.9
+aprs_gate	1.4	1.6	1.9
 aprs_telemetry	0.0	0.1	0.0
 aprstrend	0.0	0.1	0.0
-ardop_engine	3.8	38.1	37.3
+ardop_engine	1.6	2.9	3.7
 ardop_proto	0.0	0.1	0.0
-ardop_rx	3.7	8.5	19.1
+ardop_rx	4.3	3.1	4.2
 argos_proto	0.0	0.1	0.0
-argos_rx	3.8	3.6	11.2
-argos_sens40	13.2	10.4	22.4
-argos_sigfox_mode	0.1	0.2	0.1
+argos_rx	4.0	2.0	6.4
+argos_sens40	15.8	10.4	22.4
+argos_sigfox_mode	0.1	0.4	0.1
 arib_text	0.0	0.1	0.0
-aspect	0.2	0.1	0.1
-asterix_engine	1.3	1.9	1.3
+aspect	0.2	0.3	0.1
+asterix_engine	1.3	2.0	1.3
 asterix_mode	0.1	0.3	0.1
-asterix_proto	0.0	0.2	0.0
-astro_dsp	15.1	12.2	11.3
-astro_emepanel	0.0	0.1	0.0
+asterix_proto	0.0	0.1	0.0
+astro_dsp	7.9	10.9	10.2
+astro_emepanel	0.0	0.2	0.0
 astro_emetrack	0.0	0.1	0.0
-astro_engine	3.7	4.0	4.4
+astro_engine	3.8	4.4	3.8
 astro_hline	0.1	0.1	0.1
-atis_engine	2.3	15.6	15.0
-atis_mode	0.2	0.2	0.1
-atis_proto	0.0	0.1	0.0
-atis_rx	30.2	39.2	48.1
+atis_engine	2.1	15.6	15.0
+atis_mode	0.1	0.3	0.1
+atis_proto	0.0	0.2	0.0
+atis_rx	40.3	18.6	31.6
 atsc3_aeat	0.0	0.1	0.0
 atsc3_alp	0.0	0.1	0.0
 atsc3_bb	0.0	0.1	0.0
-atsc3_bicm	1.7	1.9	2.0
-atsc3_bootgate	14.5	11.1	11.3
+atsc3_bicm	2.2	1.5	3.2
+atsc3_bootgate	22.3	11.7	13.9
 atsc3_bootstrap	0.1	0.2	0.1
-atsc3_cost	3.1	2.0	2.9
-atsc3_cticsi	5.5	3.0	6.6
-atsc3_datapath	0.2	0.2	0.1
-atsc3_engine	3.5	5.9	2.6
+atsc3_cost	3.8	4.3	5.6
+atsc3_cticsi	7.0	2.7	4.9
+atsc3_datapath	0.1	0.2	0.2
+atsc3_engine	2.8	3.5	4.0
 atsc3_esg	0.1	0.1	0.0
-atsc3_frame	1.1	2.6	1.2
+atsc3_frame	1.2	1.1	1.6
 atsc3_guide	0.0	0.1	0.0
-atsc3_hti_inter	2.7	1.4	4.7
-atsc3_l1	0.7	0.3	0.7
-atsc3_l1ap	36.4	20.1	127.3
-atsc3_l1detail	0.1	0.1	0.1
-atsc3_ldm	0.7	1.1	1.4
-atsc3_ldpc	1.9	0.6	2.1
-atsc3_ldpccost	0.6	0.7	0.7
+atsc3_hti_inter	1.9	2.0	4.0
+atsc3_l1	0.7	0.5	0.9
+atsc3_l1ap	43.4	25.4	66.8
+atsc3_l1detail	0.1	0.2	0.1
+atsc3_ldm	0.9	0.8	1.1
+atsc3_ldpc	1.6	0.5	1.9
+atsc3_ldpccost	0.7	0.8	0.7
 atsc3_lls	0.0	0.1	0.0
-atsc3_mmt	0.2	0.3	0.6
+atsc3_mmt	0.2	0.5	0.9
 atsc3_mmtp_rec	0.1	0.1	0.0
 atsc3_ofdm	0.1	0.1	0.1
-atsc3_plp_backoff	3.4	1.9	3.9
-atsc3_plpselect	79.1	78.0	77.0
-atsc3_preamble	0.1	0.2	0.1
-atsc3_realworld	36.6		
-atsc3_receiver	0.8	1.5	0.7
-atsc3_remux	14.8	13.7	18.4
-atsc3_route	0.3	0.2	0.1
-atsc3_rx_lifecycle	0.4	0.5	19.0
-atsc3_rxqueue	14.3	14.6	14.3
-atsc3_service_switch	0.5	1.2	1.4
-atsc3_service_switch_threads	0.8	0.9	0.2
+atsc3_plp_backoff	3.8	3.1	2.7
+atsc3_plpselect	83.9	99.5	93.8
+atsc3_preamble	0.1	0.1	0.1
+atsc3_realworld	49.3		
+atsc3_receiver	0.8	1.5	1.2
+atsc3_remux	14.6	13.7	18.4
+atsc3_route	0.4	0.4	0.2
+atsc3_rx_lifecycle	0.4	0.3	19.0
+atsc3_rxqueue	14.5	15.7	14.6
+atsc3_service_switch	0.5	1.2	2.4
+atsc3_service_switch_threads	0.5	0.8	0.9
 atsc3_signaling	0.0	0.1	0.0
-atsc3_stream	2.0	1.2	1.7
-atsc3_subframe	0.3	0.2	0.1
-atsc3_sync	1.3	0.3	1.3
-atsc3_synth_basic	15.3	13.6	16.4
-atsc3_synth_options	48.9		
-atsc3_synth_rx	35.2	30.4	65.1
+atsc3_stream	2.0	1.5	2.2
+atsc3_subframe	0.1	0.2	0.1
+atsc3_sync	0.5	0.4	0.9
+atsc3_synth_basic	15.9	11.2	21.7
+atsc3_synth_options	34.7		
+atsc3_synth_rx	31.0	30.4	65.1
 atsc3_ti	0.1	0.2	0.1
-atsc_channels	366.3		
-atsc_channels_dyn	1053.1		
-atsc_channels_echo	603.3		
-atsc_channels_paced	21.2		
-atsc_channels_rates	293.1		
-atsc_cpu	16.0	17.1	18.2
-atsc_echo	49.2	43.9	51.9
-atsc_fec	0.3	0.4	0.3
-atsc_mh	0.7	0.2	0.3
-atsc_realworld	43.5		
-atsc_relock	5.1	2.1	7.1
-atsc_rx	74.6		
-atsc_rx_restart	6.3	12.9	8.8
-atsc_start	5.2	2.3	4.7
-atsc_trellis	0.3	0.4	2.8
-atten_map	0.0	0.0	
-atv_appsynth	9.0	6.0	9.7
-atv_aspect	42.1	36.4	53.5
-atv_auto_carrier	47.0	31.1	41.1
-atv_auto_colour	51.0	22.0	66.9
-atv_auto_sound	67.6	82.6	94.0
-atv_auto_sync	150.6	115.5	145.3
-atv_blend	0.1	0.1	0.2
-atv_btsc	9.9	31.6	29.5
-atv_card	0.3	0.2	0.6
-atv_colour	40.3	62.9	121.2
+atsc_channels	382.6		
+atsc_channels_dyn	719.5		
+atsc_channels_echo	508.4		
+atsc_channels_fades	50.5		
+atsc_channels_paced	16.5		
+atsc_channels_rates	154.3		
+atsc_cpu	10.1	12.0	21.6
+atsc_echo	64.4	42.4	49.9
+atsc_fec	0.3	0.4	0.2
+atsc_mh	0.7	0.2	0.5
+atsc_realworld	44.7		
+atsc_relock	4.8	3.6	6.1
+atsc_rx	64.8		
+atsc_rx_restart	5.1	13.2	21.7
+atsc_start	4.4	2.7	4.1
+atsc_trellis	0.3	0.6	2.8
+atten_map	0.0	0.1	
+atv_appsynth	7.9	6.4	8.2
+atv_aspect	21.5	36.4	53.5
+atv_auto_carrier	41.7	31.1	41.1
+atv_auto_colour	26.1	22.0	66.9
+atv_auto_sound	46.8	45.3	60.9
+atv_auto_sync	190.2	115.5	145.3
+atv_blend	0.1	0.2	0.1
+atv_btsc	10.1	12.5	11.8
+atv_card	0.2	0.5	0.3
+atv_colour	32.7	48.3	65.9
 atv_comb	0.0	0.1	0.0
 atv_comb3d	0.0	0.1	0.0
-atv_cost	3.7	6.2	5.7
-atv_deint	0.0	0.2	0.0
-atv_engine	47.9		
-atv_enhance	10.4	6.2	10.6
-atv_faults	18.2	10.6	13.9
+atv_cost	2.6	6.2	5.7
+atv_deint	0.0	0.1	0.0
+atv_engine	48.7		
+atv_enhance	11.9	6.2	10.6
+atv_faults	13.0	10.6	13.9
 atv_fm	0.2		
-atv_gap	10.9	11.1	20.4
-atv_gen	8.2	8.5	11.8
-atv_geometry	17.9	60.4	73.7
-atv_ghost	11.5	8.3	19.3
-atv_ghostcancel	0.3	0.1	0.3
-atv_ham	29.1	14.5	20.5
-atv_historic	19.7	13.9	27.2
-atv_holdlock	403.0	346.4	466.2
-atv_impair	117.5		
-atv_interf	128.9		
-atv_kernels	0.2	0.5	0.3
-atv_mcdenoise	0.2	0.2	0.1
-atv_nbtvsound	10.1	7.0	9.9
-atv_nicam_rest	9.9	4.8	15.2
+atv_gap	13.2	11.1	20.4
+atv_gen	4.7	8.5	11.8
+atv_geometry	14.6	60.4	73.7
+atv_ghost	13.1	8.3	19.3
+atv_ghostcancel	0.4	0.6	0.3
+atv_ham	27.8	14.5	20.5
+atv_historic	21.2	13.9	27.2
+atv_holdlock	28.8	26.1	36.9
+atv_impair	163.7		
+atv_interf	83.0		
+atv_kernels	0.3	0.4	0.4
+atv_mcdenoise	0.2	0.3	0.2
+atv_nbtvsound	8.5	4.7	12.1
+atv_nicam_rest	5.5	8.3	15.2
 atv_palcomb	0.0	0.1	0.0
-atv_palplus	14.8	25.3	35.9
-atv_radio_sweep	198.7	38.4	83.7
-atv_raster	29.2	13.6	21.7
-atv_rec	29.4	17.7	27.6
-atv_rx	64.6		
-atv_secam	55.7		
+atv_palplus	13.4	25.3	35.9
+atv_radio_sweep	42.0	38.4	83.7
+atv_raster	13.6	13.6	21.7
+atv_rec	23.8	18.8	31.2
+atv_rx	33.0		
+atv_secam	32.6		
 atv_sharpen	0.0	0.1	0.0
-atv_snow	61.9	33.4	84.5
-atv_sound	52.6		
-atv_sound2	208.6	89.2	146.6
-atv_sound_ext	0.4	0.3	0.3
-atv_sound_gate	12.3	12.3	26.1
-atv_sound_if	0.1	0.4	0.1
-atv_soundgate	0.5	0.6	0.5
+atv_snow	30.6	28.7	41.5
+atv_sound	35.4		
+atv_sound2	154.9	126.2	85.4
+atv_sound_ext	0.4	0.5	0.5
+atv_sound_gate	11.7	13.9	16.8
+atv_sound_if	0.1	0.2	0.2
+atv_soundgate	0.4	0.6	0.5
 atv_std	0.0	0.1	0.0
-atv_switch	12.3	13.4	12.3
-atv_systems	54.7		
-atv_vbi	27.4	38.0	36.6
-atv_views	134.0	45.6	181.7
-atv_weak	149.7	64.5	183.6
-audio	1.9	2.8	2.1
-audio_cleanup	4.2	1.5	1.8
-audio_control	0.1	0.1	0.1
-audio_engine	71.9	71.2	69.7
-audio_file_long	0.3	0.7	0.6
-audio_if	35.8	34.0	46.6
-audio_levels	9.9	5.3	8.1
-audio_live	4.0	4.3	4.4
+atv_switch	12.3	13.3	12.4
+atv_systems	44.9		
+atv_vbi	33.5	38.0	36.6
+atv_views	98.9	45.6	181.7
+atv_weak	68.6	64.5	183.6
+audio	1.9	4.1	2.4
+audio_cleanup	4.2	2.3	2.6
+audio_control	0.1	0.2	0.1
+audio_engine	67.2	70.5	68.6
+audio_file_long	0.3	0.4	0.5
+audio_if	43.2	36.6	45.3
+audio_levels	4.3	3.6	4.9
+audio_live	3.6	4.6	4.4
 audio_mirror	0.0	0.1	0.0
-audio_monitor	1.8	2.7	2.6
-audio_rec	2.1	14.9	4.0
-audio_source	0.5	0.8	0.6
-audio_stall	0.0	0.0	0.0
-auracast_big	0.0	0.2	0.0
-auracast_bis	24.2	28.4	14.0
-auracast_cost	6.2	4.6	3.2
-auracast_crypto	1.0	5.3	7.2
-auracast_ctrl	27.9	13.1	17.6
-auracast_engine	60.2	60.9	60.2
+audio_monitor	1.7	2.1	1.6
+audio_rec	2.3	14.9	4.7
+audio_source	0.4	0.9	0.7
+audio_stall	0.0	0.1	0.0
+auracast_big	0.0	0.1	0.0
+auracast_bis	20.6	28.4	14.0
+auracast_cost	3.1	4.5	3.0
+auracast_crypto	0.9	1.2	0.8
+auracast_ctrl	15.8	13.1	17.6
+auracast_engine	0.7	2.1	0.8
 auracast_iso	0.0	0.1	0.0
-auracast_lc3	0.7	0.8	0.9
-auracast_loop	4.9	2.2	2.2
+auracast_lc3	0.8	0.5	0.8
+auracast_loop	4.8	3.6	3.2
 auracast_mode	0.1	0.3	0.1
 auracast_proto	0.0	0.1	0.0
-auracast_restart	15.9	10.7	13.6
-auracast_robust	7.4	5.2	5.8
-autodet_tv	48.6		
-autodet_tv_quick	25.6	44.4	58.5
-autodet_voice	9.2	20.2	23.1
-autogain	48.2	19.4	57.6
-autogain_collapse	166.8	127.4	144.1
-autogain_matrix	172.1	17.9	78.1
-autogain_models	20.2	11.2	21.2
-autogain_smart	5.7	4.0	5.7
-autogain_v2	5.5	5.5	9.7
+auracast_restart	9.4	10.7	13.6
+auracast_robust	4.4	5.2	5.8
+autodet_tv	67.5		
+autodet_tv_quick	19.1	44.4	58.5
+autodet_voice	11.1	20.2	23.1
+autogain	40.5	19.4	57.6
+autogain_collapse	107.6	127.4	144.1
+autogain_matrix	57.3	17.9	78.1
+autogain_models	17.6	11.2	21.2
+autogain_smart	6.5	5.2	10.3
+autogain_v2	5.3	5.5	9.7
 autolabel_logic	0.0	0.1	0.0
-automation	0.5	0.3	0.3
-autoparam_dtmb	54.8	30.7	41.6
-autoparam_ftx	409.8	162.4	157.2
-autoparam_kbd	132.0	35.8	35.0
-autoparam_psk	67.5	119.6	70.7
-autoparam_rtty	8.8	13.8	11.4
-avroad_air	8.0	1.8	5.2
-avroad_detect	13.6	16.4	24.7
-avroad_eot	1.0	1.0	0.8
-avroad_ermes	0.7	0.8	0.7
-avroad_its_cost	2.1	2.2	1.7
-avroad_motion	0.0	0.1	0.0
-avroad_ofdm_cost	7.2	8.8	12.6
-avroad_road	3.1	17.6	25.2
+automation	0.3	0.4	0.4
+autoparam_dtmb	34.3	46.8	28.0
+autoparam_ftx	111.8	162.4	157.2
+autoparam_kbd	36.9	35.3	41.2
+autoparam_psk	27.3	108.7	41.3
+autoparam_rtty	9.7	13.8	11.4
+avroad_air	4.2	3.3	4.8
+avroad_detect	21.2	16.4	24.7
+avroad_eot	0.8	0.5	0.9
+avroad_ermes	1.3	0.8	0.9
+avroad_its_cost	2.0	2.2	1.9
+avroad_motion	0.0	0.2	0.0
+avroad_ofdm_cost	6.8	8.8	12.6
+avroad_road	4.2	1.6	5.8
 avroad_v2xmap	0.0	0.1	0.0
-avsplus	0.1	0.1	0.6
-avsplus_recording	0.1	0.1	0.0
-backup	1.3	1.1	1.0
-badges_client	0.0	0.1	0.0
-band_bars	0.0	0.3	0.0
-bandplan	1.2	1.4	1.1
-bandwidth	13.1	8.8	13.3
+avsplus	0.1	0.1	1.9
+avsplus_recording	0.1	0.1	0.1
+backup	1.3	1.5	1.2
+badges_client	0.0	0.2	0.0
+band_bars	0.0	0.1	0.0
+bandplan	1.0	1.1	1.6
+bandwidth	12.5	8.8	13.3
 bar_flow	0.0	0.1	0.0
-bench_dvb_qo100_avx2	5.3		
-bench_dvb_qo100_sse4	5.2		
-bench_modes_smoke	1.1	1.7	
-bench_specfft_10M_avx2	29.2		
-bench_specfft_10M_sse4	38.0		
-bgan_data	7.7	4.8	6.5
-bgan_demod	3.1	6.9	3.3
-bgan_manager	134.5	22.6	147.1
-bgan_mode	0.1	0.2	0.1
-bgan_phy	1.0	1.4	0.5
+bench_dvb_qo100_avx2	2.7		
+bench_dvb_qo100_sse4	2.8		
+bench_modes_smoke	1.2	1.5	
+bench_specfft_10M_avx2	27.4		
+bench_specfft_10M_sse4	37.8		
+bgan_data	6.1	4.4	6.5
+bgan_demod	3.1	6.9	4.4
+bgan_manager	179.3	22.6	147.1
+bgan_mode	0.1	0.4	0.1
+bgan_phy	0.7	0.8	0.8
 ble_engine	5.3	5.8	9.6
 ble_gap	0.0	0.1	0.0
 ble_proto	0.0	0.1	0.0
-ble_rx	10.0	16.8	12.0
-ble_sensors	0.0	0.1	0.0
+ble_rx	13.6	16.8	12.0
+ble_sensors	0.0	0.2	0.0
 bletrk_book	0.0	0.1	0.0
-bletrk_engine	0.3	1.2	1.2
-bletrk_live	0.3	0.3	0.3
+bletrk_engine	0.5	0.8	1.4
+bletrk_live	0.1	0.5	0.3
 bletrk_proto	0.0	0.1	0.0
-bluefile	0.1	0.3	0.1
+bluefile	0.1	0.2	0.2
 bookmarks_quick	0.0	0.1	0.0
-btc_proto	0.4	0.3	0.2
-btc_rx	38.8		
-bugreport_name	0.0	0.0	0.0
-bursty_input	0.1	0.2	0.0
+btc_proto	0.2	0.8	0.3
+btc_rx	68.5		
+bugreport_name	0.0	0.1	0.0
+bursty_input	0.1	0.2	0.1
 ca_state	0.0	0.1	0.0
 canvas	0.0	0.1	0.0
-cast	0.3	0.5	2.1
+cast	0.3	0.6	2.4
 cat_ts2000	0.0	0.1	0.0
-cats_engine	45.2	45.7	45.1
-cats_ldpc	0.9	0.7	1.4
+cats_engine	0.4	1.3	0.4
+cats_ldpc	1.3	1.0	1.4
 cats_loop	0.1	0.1	0.0
-cats_mode	0.1	0.2	0.1
+cats_mode	0.1	0.4	0.1
 cats_report	0.6	1.2	0.8
-cc_decode	0.0	0.1	0.0
-ccsds_rice	0.1	0.2	0.1
-ccsds_tm	0.1	0.1	0.0
-cdma_phy	6.5	5.2	5.7
+cc_decode	0.0	0.2	0.0
+ccsds_rice	0.1	0.1	0.1
+ccsds_tm	0.0	0.1	0.0
+cdma_phy	3.4	1.9	3.5
 cdr_audio	0.0	0.1	0.0
 cdr_dra_addon	0.0	0.1	0.0
-cdr_dra_enc	0.1	0.2	0.1
-cdr_engine	0.4	0.9	4.1
-cdr_loop	12.8	7.5	8.6
-cdr_loudfm	24.9	16.5	20.9
-cdr_realworld	10.1	4.2	5.5
-cdr_recover	27.7	30.5	28.4
-cdr_tables	0.5	0.6	0.4
-cdr_transmit	3.4	2.4	7.6
-cdr_unequal	18.4	3.5	8.2
-cdr_voice	0.2	0.1	0.2
+cdr_dra_enc	0.1	0.3	0.1
+cdr_engine	0.4	1.1	5.5
+cdr_loop	11.0	5.5	16.4
+cdr_loudfm	24.5	23.7	19.9
+cdr_realworld	5.3	4.1	5.5
+cdr_recover	26.8	30.0	21.4
+cdr_tables	0.4	0.5	0.6
+cdr_transmit	3.5	2.3	7.6
+cdr_unequal	5.6	4.4	8.2
+cdr_voice	0.2	0.4	0.2
 cell_bands	0.0	0.1	0.0
 cell_eab_text	0.0	0.1	0.0
-cell_engine	6.9	6.0	7.0
+cell_engine	4.5	4.8	5.6
 cell_filter	0.0	0.1	0.0
 cell_gap_lte	0.0	0.1	0.0
-cell_ltem	2.9	9.6	2.5
-cell_mbms	3.0	1.6	1.9
-cell_ocid	3.4	4.0	3.4
-cell_phy	0.1	0.1	0.1
-cell_pws	5.5	3.5	11.6
-cell_rx	13.8	21.1	26.4
-cell_scan	14.9	11.2	13.9
+cell_ltem	3.4	9.6	3.5
+cell_mbms	1.4	1.7	2.0
+cell_ocid	3.5	4.0	3.4
+cell_phy	0.1	0.1	0.0
+cell_pws	3.7	2.0	5.1
+cell_rx	8.6	21.1	26.4
+cell_scan	9.6	11.2	13.9
 cell_sib13	0.0	0.1	0.0
 cell_sib14	0.0	0.1	0.0
 cell_sib6	0.0	0.1	0.0
 cell_sib7	0.0	0.1	0.0
-cell_snr	2.3	2.5	2.5
-cell_weak	4.2	2.5	4.8
-channel	12.5		
-channel_db	0.2	0.1	0.0
-channelizer_mix	1.0	0.8	0.9
-channelizer_retune	0.1	0.1	0.1
-chanvoice_dmr	10.2	9.0	5.2
-chanvoice_fsync	0.3	0.5	0.4
-chanvoice_mdc	6.9	4.6	23.4
-chanvoice_mic_cost	5.0	2.2	1.7
-chanvoice_mode	0.1	0.2	0.1
+cell_snr	1.3	1.9	2.4
+cell_weak	1.9	1.9	2.9
+channel	12.6		
+channel_db	0.1	0.1	0.1
+channelizer_mix	8.2	9.0	14.0
+channelizer_retune	0.1	0.3	0.1
+chanvoice_dmr	8.0	9.0	5.2
+chanvoice_fsync	0.4	0.8	0.5
+chanvoice_mdc	6.3	3.5	23.4
+chanvoice_mic_cost	3.1	1.5	2.4
+chanvoice_mode	0.1	0.4	0.1
 chanvoice_plan	0.0	0.1	0.0
-chanvoice_retune	12.7	6.4	12.3
-chanvoice_retune_modes	3.9	4.8	9.8
-chanvoice_rx	105.2	48.5	65.8
-chanvoice_subtone	27.5	25.9	130.0
-chosen_rate_reaches_radio	33.1	33.8	32.5
+chanvoice_retune	12.3	6.4	12.3
+chanvoice_retune_modes	3.7	5.4	9.8
+chanvoice_rx	50.5	48.5	65.8
+chanvoice_subtone	71.3	25.9	130.0
+chosen_rate_reaches_radio	5.4	7.5	10.7
 cic3	0.0	0.1	0.0
-cishf_dsp	13.0	7.2	15.6
-cjk_order	0.0	0.1	0.0
-cleanup_neural	1.5	1.8	1.0
+cishf_dsp	9.2	7.2	15.6
+cjk_order	0.1	0.0	0.0
+cleanup_neural	1.2	1.4	1.4
 click_tune	0.0	0.1	
-clip_min	0.0	0.1	0.1
-clips	0.1	0.2	0.1
-cmmb2_params	0.0	0.1	0.0
+clip_min	0.0	0.2	0.1
+clips	0.1	0.3	0.1
+cmmb2_params	0.0	0.1	0.1
 cmmb2_tables	0.0	0.1	0.0
 cmmb_adts	0.0	0.1	0.0
-cmmb_chain	3.2	3.0	2.3
-cmmb_echo	14.4	11.2	9.5
-cmmb_fec	0.1	0.1	0.0
-cmmb_gen	0.5	0.7	0.6
-cmmb_ldpc	6.8	3.2	3.9
-cmmb_names	1.8	0.9	1.5
-cmmb_ofdm	0.5	0.6	0.3
-cmmb_payload	1.1	1.6	1.2
-cmmb_rest	6.1	6.0	3.6
-cmmb_rx	66.6	40.8	45.8
-cmmb_tx	0.4	0.5	0.3
-codar_engine	4.8	11.3	9.9
+cmmb_chain	1.8	2.5	3.0
+cmmb_echo	10.5	11.6	6.9
+cmmb_fec	0.0	0.1	0.0
+cmmb_gen	0.3	0.5	0.5
+cmmb_ldpc	5.0	3.3	4.7
+cmmb_names	2.0	0.8	1.6
+cmmb_ofdm	0.5	0.5	0.4
+cmmb_payload	1.2	1.5	0.8
+cmmb_rest	6.6	6.0	5.7
+cmmb_rx	58.3	26.9	45.2
+cmmb_tx	0.4	0.3	0.4
+codar_engine	7.5	4.7	5.8
 codar_geo	0.0	0.1	0.0
-codar_proto	0.1	0.1	0.0
-codar_rx	50.1	22.6	45.0
-codec_arch	0.0	0.0	0.0
-codec_guard	1.8	2.1	2.0
+codar_proto	0.0	0.1	0.0
+codar_rx	56.8	22.6	45.0
+codec_arch	0.0	0.1	0.0
+codec_guard	1.7	1.9	1.7
 codec_import	0.0	0.1	0.0
 codec_paths	0.0	0.1	0.0
-common_bits	0.1	0.2	0.1
-common_crc	0.2	0.2	0.2
+common_bits	0.1	0.1	0.1
+common_crc	0.2	0.3	0.2
 common_endian	0.0	0.1	0.0
-common_ring_rs	6.7	17.9	6.5
-common_ring_wait	0.1	0.8	0.1
+common_ring_rs	10.3	17.9	6.5
+common_ring_wait	0.1	2.3	0.1
 common_scalar	0.1	0.1	0.1
 common_stablehash	0.0	0.1	0.0
-common_str	1.1	1.5	1.5
-common_threads	0.5	3.9	0.8
-common_threads_single	3.7	19.0	4.5
+common_str	1.4	1.1	1.6
+common_threads	0.7	3.6	4.6
+common_threads_single	3.7	18.6	7.2
 common_window	0.1	0.1	0.0
-conceal	3.7	1.3	13.2
+conceal	3.8	1.4	13.2
 contact_graph	0.0	0.1	0.0
 converter	0.0	0.1	0.0
-cp16_all	539.2	30.0	168.6
-cquam_engine	5.4	17.2	16.5
-cquam_rx	4.7	4.7	4.3
-cquam_sweep	72.4	41.1	50.9
-cquam_tx	1.6	1.3	2.1
-crash_report	0.2	0.2	0.0
+cp16_all	71.3	30.0	168.6
+cquam_engine	3.6	4.6	4.8
+cquam_rx	6.3	5.1	3.6
+cquam_sweep	54.1	41.1	50.9
+cquam_tx	2.2	2.0	2.1
+crash_report	0.3	0.1	0.0
 credits	0.0	0.1	0.0
-crossfire_engine	2.1	14.0	14.7
-crossfire_mode	0.1	0.2	0.1
+crossfire_engine	2.0	3.3	2.9
+crossfire_mode	0.1	0.4	0.1
 crsftrend	0.0	0.1	0.0
-cubesat_ao40	0.1	0.1	0.0
-cubesat_chain	5.3	9.8	7.1
-cubesat_db	0.3	0.3	0.2
-cubesat_engine	6.3	7.8	7.7
-cubesat_grsat	9.0	3.4	4.3
-cubesat_more	0.7	0.3	0.5
-cubesat_narrow	93.1	63.6	96.7
+cubesat_ao40	0.1	0.1	0.1
+cubesat_chain	6.5	9.8	7.1
+cubesat_db	0.2	0.3	0.3
+cubesat_engine	6.2	6.6	7.0
+cubesat_grsat	6.1	4.5	6.0
+cubesat_more	0.7	0.4	0.9
+cubesat_narrow	94.0	63.6	96.7
 cubesat_proto	0.0	0.1	0.0
-cubesat_rx	18.6	15.9	21.1
-cubesat_sens	84.5	58.1	32.9
+cubesat_rx	19.0	9.0	29.3
+cubesat_sens	21.2	24.9	34.1
 cubesat_sids	0.0	0.1	0.0
-cubesat_smart	12.1	32.4	8.5
+cubesat_smart	14.8	32.4	8.5
 cubesat_telem	0.0	0.1	0.0
-cubesat_views	24.3	30.5	27.7
+cubesat_views	25.9	30.5	27.7
 custom_bandwidth_all	544.2		
-custom_bandwidth_all_1	36.1	186.7	203.5
-custom_bandwidth_all_2	24.5	197.1	133.7
-custom_bandwidth_all_3	29.6	164.2	198.7
-custom_bandwidth_all_4	30.4	25.4	26.6
-custom_capture	8.0	10.9	9.0
-cw_engine	4.2	15.4	17.8
-cw_fistrx	269.9	14.6	60.6
+custom_bandwidth_all_1	47.4	186.7	203.5
+custom_bandwidth_all_2	26.1	23.2	29.6
+custom_bandwidth_all_3	24.0	164.2	198.7
+custom_bandwidth_all_4	25.4	25.4	26.6
+custom_capture	7.5	10.9	9.0
+cw_engine	1.7	15.4	17.8
+cw_fistrx	8.8	14.6	60.6
 cw_keytrend	0.0	0.1	0.0
-cw_morse	0.2	0.4	0.3
-cw_rx	7.2	10.3	17.9
-cw_wide	114.6		
+cw_morse	0.3	0.2	0.4
+cw_rx	3.7	10.3	17.9
+cw_wide	39.6		
 cwzerobeat	0.0	0.1	0.0
-dab_audit	106.5		
-dab_census	103.4	35.9	35.6
-dab_cost	2.5	1.6	4.0
+dab_audit	82.9		
+dab_census	40.1	35.9	35.6
+dab_cost	2.1	1.5	1.5
 dab_d40	0.0	0.1	0.0
-dab_dmb	20.8	14.1	23.9
-dab_fig	10.4	13.1	17.2
+dab_dmb	8.6	14.1	23.9
+dab_fig	5.4	5.3	9.7
 dab_fm_ann	0.0	0.1	0.0
-dab_gen	37.5	31.9	105.8
+dab_gen	35.7	31.9	105.8
 dab_journaline	0.1	0.2	0.2
-dab_pad	2.2	2.2	3.5
-dab_pktfec	0.1	0.1	0.0
-dab_played	0.1	0.3	0.0
-dab_playout	3.5	2.8	4.0
-dab_proto_rs	4.8	9.2	10.4
-dab_realworld	23.7	47.5	76.0
-dab_record_error_level	0.0	0.0	0.0
-dab_rx	145.3		
-dab_search	9.9	6.3	10.7
-dab_sens	463.5		
+dab_pad	2.1	3.2	2.7
+dab_pktfec	0.0	0.1	0.0
+dab_played	0.0	0.1	0.0
+dab_playout	3.5	4.2	4.0
+dab_proto_rs	5.2	9.2	10.4
+dab_realworld	23.2	47.5	76.0
+dab_record_error_level	0.0	0.1	0.0
+dab_rx	82.3		
+dab_search	7.4	6.3	10.7
+dab_sens	313.1		
 dab_sfn	0.0	0.1	0.0
 dab_slidefit_656	0.0	0.1	0.0
-dab_spi	0.6	0.5	1.0
-dab_tii	20.0	6.9	15.5
+dab_spi	0.8	0.8	1.1
+dab_tii	11.2	6.9	15.5
 dab_txlist	0.0	0.1	0.0
-dab_uep	37.1		
+dab_uep	25.4		
 dab_watch	0.0	0.1	0.0
-datasets	0.1	0.2	0.2
-datawell_engine	2.0		
+datasets	0.1	0.3	0.1
+datawell_engine	1.7		
 datawell_frames	0.0	0.1	0.0
 datawell_hxv	0.0	0.1	0.0
-datawell_rx	22.8	16.1	14.0
-debug_dump	0.0	0.1	0.2
-debug_report_parts	0.0	0.2	0.0
+datawell_rx	13.1	16.1	14.0
+debug_dump	0.0	0.1	0.1
+debug_report_parts	0.0	0.1	0.0
 decode_help	0.0		0.0
-decode_shift	2.1	2.5	8.0
-dect_engine	12.0	18.4	22.1
+decode_shift	2.0	2.5	2.0
+dect_engine	10.3	10.7	33.0
 dect_proto	0.0	0.1	0.0
-dect_rx	7.3	4.9	6.1
+dect_rx	4.4	5.8	6.1
 delivery_check	0.0	0.1	0.0
-density	1.6	1.8	3.1
+density	1.7	1.4	2.4
 device_pick	0.0	0.1	0.0
-df	1.4	1.9	2.0
-df_beam	0.1	0.1	0.1
-df_group	0.3	0.3	0.2
-df_position	0.1	0.3	0.1
-df_rfcam	0.1	0.1	0.0
-df_rtl_group	0.1	0.1	0.1
-dgps_mode	0.1	0.2	0.1
-dgps_rx	2.1	3.3	2.7
+df	1.7	2.1	2.6
+df_beam	0.1	0.3	0.2
+df_group	0.2	0.3	0.3
+df_position	0.1	0.1	0.1
+df_rfcam	0.1	0.2	0.1
+df_rtl_group	0.2	0.1	0.1
+dgps_mode	0.1	0.4	0.1
+dgps_rx	2.9	1.3	3.1
 dgps_scan	0.0	0.1	0.0
-diag	0.2	0.3	0.2
+diag	0.2	0.4	0.2
 dial_logic	0.0	0.1	0.0
 direction	0.0	0.1	0.0
-discord_rpc	1.1	1.4	0.0
-display_adjust	0.0	0.1	0.0
-display_emission	15.6	13.6	12.4
-diversity	8.2	9.5	6.9
-diversity_source	11.4	18.0	11.8
-dji_cost	1.7	2.0	1.5
-dji_engine	8.0	10.9	10.8
-dji_proto	0.1	0.1	0.1
-dji_resampler	0.0	0.1	0.0
-dji_rx	9.3	14.6	21.8
-dme	22.6	22.0	15.9
-dme_bench	34.4	36.5	44.4
-dme_mode	0.0	0.1	0.0
-dme_tacan	6.2	7.5	9.4
-dme_tacan_impair	24.9	39.4	35.3
+discord_rpc	1.1	1.5	0.0
+display_adjust	0.0	0.0	0.0
+display_emission	10.6	13.6	12.4
+diversity	7.1	9.5	6.9
+diversity_source	11.6	19.6	11.3
+dji_cost	1.7	1.9	1.5
+dji_engine	2.9	10.9	10.8
+dji_proto	0.1	0.2	0.1
+dji_resampler	0.1	0.2	0.0
+dji_rx	6.8	13.7	6.2
+dme	15.8	22.0	15.9
+dme_bench	69.4	36.5	44.4
+dme_mode	0.1	0.1	0.0
+dme_tacan	8.1	7.2	7.3
+dme_tacan_impair	25.7	33.4	29.2
 dmr_adaptive_chan	0.0	0.1	0.0
-dmr_air	10.5	13.0	16.4
-dmr_basic	6.1	3.5	2.9
-dmr_burst	0.5	0.7	0.6
+dmr_air	8.5	13.0	16.4
+dmr_basic	5.3	5.2	5.9
+dmr_burst	0.8	0.6	0.8
 dmr_call_filter	0.0	0.1	0.0
 dmr_csbk_names	0.0	0.1	0.0
-dmr_csv_log	11.7	12.7	12.2
-dmr_engine	4.6		
-dmr_equalizer	127.8	56.9	124.1
+dmr_csv_log	6.0	12.7	12.2
+dmr_engine	5.0		
+dmr_equalizer	11.4	56.9	124.1
 dmr_fec	0.0	0.1	0.0
-dmr_field	43.4	11.6	46.8
-dmr_fleet	0.0	0.1	1.1
+dmr_field	18.1	13.1	18.2
+dmr_fleet	0.0	0.1	0.0
 dmr_gap	0.0	0.1	0.0
-dmr_handset	20.5	9.0	21.4
-dmr_impair	49.2	37.8	99.8
-dmr_key	4.5	2.8	4.5
-dmr_listen	0.6	0.8	1.0
+dmr_handset	10.2	9.0	21.4
+dmr_impair	45.1	37.8	99.8
+dmr_key	4.2	2.2	5.7
+dmr_listen	0.5	0.4	0.8
 dmr_lrrp	0.0	0.1	0.0
-dmr_lrrp_air	9.2	5.3	8.0
+dmr_lrrp_air	3.8	5.3	8.0
 dmr_mbc	0.0	0.1	0.0
-dmr_monitor	4.3	1.6	3.2
-dmr_nmea	0.1	0.1	0.0
-dmr_plugin	1.2	1.2	1.4
-dmr_proto_rs	6.0	7.5	7.7
-dmr_radio	47.7	17.9	31.9
+dmr_monitor	3.0	3.7	4.2
+dmr_nmea	0.0	0.1	0.0
+dmr_plugin	1.0	1.1	0.9
+dmr_proto_rs	6.8	9.8	9.9
+dmr_radio	22.7	17.9	31.9
 dmr_response	0.0	0.1	0.0
-dmr_resync	14.0	8.5	24.2
-dmr_rx	36.1	19.0	72.2
-dmr_short	83.0	9.5	35.1
-dmr_slot_sync	13.2	5.5	12.1
-dmr_soft_burst	0.2	0.5	0.3
-dmr_soft_slot	1.0	0.8	0.8
-dmr_tgfreq	0.0	0.1	0.0
+dmr_resync	7.8	9.4	19.8
+dmr_rx	29.2	19.0	72.2
+dmr_short	34.1	9.5	35.1
+dmr_slot_sync	6.5	5.5	12.1
+dmr_soft_burst	0.2	0.3	0.3
+dmr_soft_slot	0.8	1.0	1.6
+dmr_tgfreq	0.0	0.2	0.0
 dmr_trunk	0.0	0.1	0.0
-dmr_tx	7.8	3.3	9.2
-dmr_vendor	0.1	0.6	0.1
-dmr_voice	0.2	0.2	0.2
-dmr_wide	45.0	19.9	32.8
-dmr_wide_threads	4.5	1.6	4.2
-dmr_xpt	1.4	0.7	1.1
-dock_tree	0.0	0.0	0.0
+dmr_tx	5.0	5.8	5.5
+dmr_vendor	0.1	0.2	0.1
+dmr_voice	0.3	0.3	0.3
+dmr_wide	51.6	19.9	32.8
+dmr_wide_threads	2.9	3.4	3.4
+dmr_xpt	0.6	1.1	1.5
+dock_tree	0.0	0.1	0.0
 dolby_audio	0.1	0.1	0.1
-doppler_fit	0.0	0.3	0.0
-dpmr_engine	2.2	3.2	2.0
-dpmr_etsi	1.2	1.3	3.0
+doppler_fit	0.0	0.1	0.0
+dpmr_engine	1.2	3.8	6.3
+dpmr_etsi	1.1	1.9	1.7
 dpmr_gap	0.0	0.1	0.0
-dpmr_plugin	0.3	0.2	0.2
+dpmr_plugin	0.2	0.4	0.2
 dpmr_proto	0.0	0.1	0.0
-dpmr_rx	9.3	6.6	12.7
-dpmr_sens	5.9	6.1	8.2
+dpmr_rx	6.8	6.7	6.0
+dpmr_sens	6.6	4.6	7.2
 dpmr_slow	0.0	0.1	0.0
-drag_tune	0.0	0.1	0.0
-drag_tune_app		15.9	
+drag_tune	0.0	0.0	0.0
+drag_tune_app		16.8	
 drm_aacsect	0.1	0.1	0.0
-drm_aacstereo	0.1	0.2	0.1
-drm_afs	2.6	2.2	2.2
-drm_chain	2.8	1.4	3.6
-drm_data	7.1	6.8	10.1
-drm_echoes	19.6	14.2	29.9
+drm_aacstereo	0.1	0.2	0.2
+drm_afs	1.8	1.4	1.5
+drm_chain	0.9	0.8	1.3
+drm_data	2.5	6.8	10.1
+drm_echoes	18.0	14.2	29.9
 drm_engine	22.4		
-drm_filevfo	3.1	3.3	8.0
+drm_filevfo	5.0	5.6	5.6
 drm_filter	0.0	0.1	0.0
-drm_find	10.1	11.0	17.1
-drm_gencombo	12.1	5.5	12.7
-drm_impair	105.8		
-drm_known	0.2	0.2	0.1
-drm_mdi	7.7	7.2	14.6
-drm_modee	17.9	8.0	15.5
-drm_mot	0.1	0.1	0.0
-drm_mrr	116.0		
-drm_playout	14.6	9.7	10.6
-drm_proto_rs	25.8	19.6	24.2
-drm_realworld	19.2	27.7	25.4
-drm_robust	5.4	6.2	10.7
-drm_robust_full	23.9		
-drm_rx	46.5		
-drm_sbr960	0.1	0.1	0.0
+drm_find	18.7	11.0	17.1
+drm_gencombo	11.2	5.5	12.7
+drm_impair	57.1		
+drm_known	0.1	0.2	0.1
+drm_mdi	6.7	7.2	14.6
+drm_modee	8.0	8.0	15.5
+drm_mot	0.1	0.1	0.1
+drm_mrr	110.0		
+drm_playout	10.0	9.7	10.6
+drm_proto_rs	20.6	32.6	35.1
+drm_realworld	19.3	19.4	12.9
+drm_robust	5.2	6.2	10.7
+drm_robust_full	33.0		
+drm_rx	31.1		
+drm_sbr960	0.1	0.1	0.1
 drm_schedule	0.0	0.1	0.0
-drm_sdc_extra	0.0	0.2	0.0
-drm_sdccomb	157.9	31.1	33.4
-drm_services	14.7	11.2	12.7
-drm_smooth	85.0		
-drm_streamrec	0.1	0.1	0.1
-drm_text_history	2.0	1.3	3.6
-drm_txdata	9.2	5.6	19.4
-drm_txlive	9.0	17.8	11.5
-drm_txservices	7.7	5.2	9.2
-drm_width	0.2	0.1	0.0
-drm_xhe_data	2.5	1.7	5.1
-drm_xhe_enc	2.5	2.2	2.8
+drm_sdc_extra	0.0	0.1	0.0
+drm_sdccomb	113.0	31.1	33.4
+drm_services	8.0	8.5	9.5
+drm_smooth	81.6		
+drm_streamrec	0.1	0.2	0.1
+drm_text_history	1.0	1.1	1.3
+drm_txdata	4.6	5.9	6.1
+drm_txlive	10.6	6.1	10.7
+drm_txservices	2.8	4.6	5.1
+drm_width	0.0	0.1	0.1
+drm_xhe_data	1.5	1.3	5.1
+drm_xhe_enc	1.2	1.8	1.8
 drm_xhe_ext	0.1	0.1	0.1
 drm_xhe_latm	0.0	0.1	0.0
-drm_xhe_lib	0.1	0.2	0.1
-drm_xhe_tx	1.3	0.7	1.2
-drm_xhe_xaac	0.0	0.1	0.0
+drm_xhe_lib	0.1	0.1	0.1
+drm_xhe_tx	0.5	0.8	0.9
+drm_xhe_xaac	0.0	0.2	0.0
 dsp	0.1	0.1	0.0
-dstar_engine	2.4	14.5	12.8
-dstar_plugin	0.6	0.5	0.5
+dstar_engine	2.1	14.5	12.8
+dstar_plugin	0.6	0.9	0.8
 dstar_proto	0.0	0.1	0.0
-dstar_proto_rs	4.1	7.3	4.3
+dstar_proto_rs	3.4	7.3	3.8
 dstar_raw	0.0	0.1	0.0
-dstar_rx	12.6	11.5	14.8
-dstar_sens	5.7	7.7	12.9
-dtmb_bw6	66.5	76.0	122.2
-dtmb_c1	43.0	16.4	24.7
-dtmb_c1echo	12.7	9.7	18.5
-dtmb_chain	5.3	5.9	8.5
-dtmb_cost	15.8	6.7	35.6
-dtmb_counters	12.6	4.3	4.8
-dtmb_defs	0.0	0.1	0.0
-dtmb_demod	1.4	1.3	0.9
-dtmb_engine	14.4	14.6	13.6
-dtmb_faults	138.7		
-dtmb_fec	2.0	2.0	1.9
-dtmb_fft	0.7	0.6	0.4
-dtmb_front	3.7	1.5	1.5
-dtmb_gpu	0.1	2.4	0.1
-dtmb_impair	53.4		
-dtmb_ldpcbench	0.8	1.1	0.8
-dtmb_ldpcclean	14.4	13.1	11.5
-dtmb_ldpcfx	6.3	12.8	6.8
-dtmb_longrun	172.3	42.4	54.7
-dtmb_matrix	623.7		
-dtmb_onair	3.0	1.8	2.5
-dtmb_real	83.0		
-dtmb_rx	69.1	15.2	33.2
-dtmb_snr	66.4	25.1	45.6
-dtmb_split	12.2	11.2	8.0
-dtmb_sync	2.1	1.9	2.1
-dtmb_threads	4.3	2.4	3.2
-dtmb_timing	114.4	55.1	60.6
-dtr_gap	9.7	9.2	8.7
-dtr_mode	0.1	0.2	0.1
-dtr_rx	20.7	8.6	14.3
-dual_engine	14.9	17.0	21.8
-dvb_modes	0.1	0.2	0.1
-dvbc2	44.9	27.8	27.5
-dvbc2_cost	9.9	6.0	9.4
-dvbc2_demap	0.2	0.1	0.1
-dvbc2_search	22.1	12.9	87.5
+dstar_rx	11.8	11.5	14.8
+dstar_sens	10.1	3.8	15.0
+dtmb_bw6	48.0	76.0	122.2
+dtmb_c1	27.7	16.4	24.7
+dtmb_c1echo	10.1	9.7	18.5
+dtmb_chain	6.0	5.9	8.5
+dtmb_cost	9.7	6.7	35.6
+dtmb_counters	5.0	4.3	6.1
+dtmb_defs	0.0	0.2	0.0
+dtmb_demod	0.8	0.9	1.0
+dtmb_engine	13.6	14.2	13.8
+dtmb_faults	65.5		
+dtmb_fec	1.5	3.0	1.7
+dtmb_fft	0.5	0.6	0.6
+dtmb_front	2.5	1.8	2.2
+dtmb_gpu	0.1	2.7	0.1
+dtmb_impair	35.7		
+dtmb_ldpcbench	1.3	1.1	0.8
+dtmb_ldpcclean	10.1	13.1	11.5
+dtmb_ldpcfx	15.2	12.5	9.5
+dtmb_longrun	43.6	42.4	54.7
+dtmb_matrix	247.5		
+dtmb_onair	2.3	2.1	2.4
+dtmb_real	27.3		
+dtmb_rx	27.6	15.2	33.2
+dtmb_snr	34.2	17.8	31.0
+dtmb_split	12.8	4.7	7.8
+dtmb_sync	2.6	2.0	2.5
+dtmb_threads	2.0	3.1	3.3
+dtmb_timing	32.8	9.2	19.2
+dtr_gap	9.5	9.2	8.7
+dtr_mode	0.1	1.1	0.1
+dtr_rx	22.8	8.6	14.3
+dual_engine	15.9	13.8	23.1
+dvb_modes	0.1	0.1	0.1
+dvbc2	12.7	27.8	27.5
+dvbc2_cost	8.0	8.4	8.8
+dvbc2_demap	0.1	0.3	0.1
+dvbc2_search	18.0	12.9	87.5
 dvbc_docsis	0.0	0.1	0.0
-dvbc_echo	13.6	12.4	12.3
-dvbc_engine	15.9	16.7	15.8
-dvbc_j83b	25.0	21.4	27.0
-dvbc_j83b_rf	18.2	19.9	18.4
-dvbc_rx	47.5	44.0	76.0
-dvbc_scan	0.1	0.1	0.0
-dvbc_work	58.2	43.8	58.7
-dvbh	13.0	10.5	7.5
-dvbnip_engine	90.3	90.6	90.2
-dvbnip_flute	0.1	0.4	0.2
-dvbnip_impair	68.0	113.8	95.3
-dvbnip_loop	4.1	4.0	7.6
+dvbc_echo	16.8	15.8	20.0
+dvbc_engine	15.7	16.8	15.8
+dvbc_j83b	19.2	21.4	27.0
+dvbc_j83b_rf	20.4	19.9	18.4
+dvbc_rx	34.7	44.0	76.0
+dvbc_scan	0.1	0.1	0.1
+dvbc_work	60.5	43.8	58.7
+dvbh	16.3	10.4	10.7
+dvbnip_engine	1.8	2.3	1.8
+dvbnip_flute	0.1	0.5	0.2
+dvbnip_impair	33.2	113.8	95.3
+dvbnip_loop	3.6	4.4	4.1
 dvbnip_mode	0.1	0.3	0.1
-dvbnip_srsearch	9.4	7.9	9.1
-dvbnip_teardown	12.0	14.7	12.6
+dvbnip_srsearch	7.7	7.9	9.1
+dvbnip_teardown	12.6	14.7	12.6
 dvbs_autoservice	0.0	0.1	0.0
-dvbs_cid	13.3	26.6	13.9
-dvbs_dsmcc	0.0	0.1	0.1
-dvbs_engine	24.1	25.1	23.0
-dvbs_fastpath	43.1	16.3	31.1
-dvbs_floor	11.8	9.2	12.4
-dvbs_gpu	0.1	25.5	0.0
-dvbs_gse	4.4	2.8	5.3
-dvbs_impair	16.9	63.6	87.5
-dvbs_impulse	28.1	7.4	15.1
+dvbs_cid	9.3	9.7	14.9
+dvbs_dsmcc	0.0	0.2	0.1
+dvbs_engine	23.4	24.5	23.0
+dvbs_fastpath	42.9	16.6	44.2
+dvbs_floor	9.3	9.2	12.4
+dvbs_gpu	0.1	25.5	0.1
+dvbs_gse	2.8	3.3	5.3
+dvbs_impair	12.2	13.7	9.6
+dvbs_impulse	14.1	7.4	15.1
 dvbs_ip	0.0	0.1	0.0
-dvbs_mirror	19.2	14.3	15.8
-dvbs_narrow	21.1	14.2	24.0
-dvbs_noise	118.5	104.6	148.4
+dvbs_mirror	13.1	14.3	15.8
+dvbs_narrow	11.2	14.2	24.0
+dvbs_noise	124.9	146.8	176.0
 dvbs_orbit	0.0	0.1	0.0
-dvbs_pacing	18.4	21.4	16.1
-dvbs_rcs	0.0	0.1	0.0
-dvbs_return	65.9	39.3	66.1
-dvbs_rx	63.5	42.7	111.1
-dvbs_rx2	44.4		
-dvbs_rx3	85.5		
+dvbs_pacing	14.7	21.4	16.1
+dvbs_rcs	0.0	0.3	0.0
+dvbs_return	62.1	39.3	66.1
+dvbs_rx	49.9	42.7	111.1
+dvbs_rx2	34.4		
+dvbs_rx3	63.9		
 dvbs_s1	0.2	0.2	0.2
-dvbs_s2cost	23.9	25.9	27.7
-dvbs_s2demap	1.0	1.9	2.1
-dvbs_s2fec	1.6	1.0	1.9
-dvbs_s2hard	7.3	8.1	10.7
-dvbs_s2refine	3.7	5.3	3.9
-dvbs_s2runs	1.5	1.6	3.1
-dvbs_s2x	26.3	41.4	47.2
-dvbs_sf	10.2	6.4	7.8
-dvbs_si	0.0	0.2	0.0
-dvbs_srsearch	527.3	90.0	55.0
-dvbs_streams	7.8	3.4	8.5
-dvbs_symtimer	1.2	0.8	1.9
-dvbs_timer_bound	0.5	0.4	0.6
+dvbs_s2cost	21.7	25.9	27.7
+dvbs_s2demap	0.8	0.7	0.9
+dvbs_s2fec	1.0	0.6	1.2
+dvbs_s2hard	12.1	7.6	8.8
+dvbs_s2refine	3.9	5.3	3.7
+dvbs_s2runs	2.0	1.2	3.4
+dvbs_s2x	37.3	26.4	33.8
+dvbs_sf	8.5	6.4	7.8
+dvbs_si	0.0	0.1	0.0
+dvbs_srsearch	11.2	90.0	55.0
+dvbs_streams	2.6	4.7	8.5
+dvbs_symtimer	0.9	0.8	0.9
+dvbs_timer_bound	0.3	0.6	0.6
 dvbs_tsdata	0.0	0.1	0.0
-dvbs_vlsnr	127.3	33.1	59.1
-dvbsh_chain	454.9	23.7	40.9
-dvbsh_echo	32.7	26.2	38.4
-dvbsh_engine	18.8	17.0	24.6
-dvbsh_fec	17.8	12.3	13.8
-dvbsh_rest	91.8	43.8	66.5
-dvbsh_tdm	161.6	87.1	137.2
-dvbsi_proto_rs	31.3	55.2	36.7
+dvbs_vlsnr	98.4	65.1	93.8
+dvbsh_chain	39.0	23.7	40.9
+dvbsh_echo	20.6	26.2	38.4
+dvbsh_engine	21.1	17.0	24.6
+dvbsh_fec	1.1	12.3	13.8
+dvbsh_rest	59.3	43.8	66.5
+dvbsh_tdm	73.5	87.1	137.2
+dvbsi_proto_rs	31.5	55.2	36.7
 dvbsub	0.0	0.1	0.0
-dvbt	0.7	1.3	0.8
-dvbt_cfo	1.3	0.9	1.3
-dvbt_cost	2.8	2.9	2.4
-dvbt_echo	13.4	6.4	6.7
-dvbt_lock	4.4	6.7	5.7
-dvbt_middle	3.4	2.3	2.3
-dvbt_narrow	5.2	1.6	2.7
+dvbt	0.7	0.8	0.8
+dvbt_cfo	1.1	3.4	1.4
+dvbt_cost	2.7	2.5	3.1
+dvbt_echo	7.3	6.4	6.7
+dvbt_lock	3.6	6.7	5.7
+dvbt_middle	2.4	1.6	2.3
+dvbt_narrow	1.8	1.2	4.0
 dvbt_quantise	0.0	0.1	0.0
-dvbt_real	5.0	17.3	18.6
-dvbt_rest	58.7	49.2	46.3
-dvbt_rx	49.5		
-dvbt_simd	0.3	0.3	0.2
-dvbt_soft	0.3	0.2	0.4
-dvbt_usb_drops	49.1		
+dvbt_real	5.5	3.7	7.9
+dvbt_rest	70.1	49.2	46.3
+dvbt_rx	44.7		
+dvbt_simd	0.2	0.3	0.3
+dvbt_soft	0.4	0.5	0.4
+dvbt_usb_drops	46.1		
 dxpatrol	0.1	0.3	
 ease	0.0	0.1	0.0
 ease_helpers	0.0	0.1	0.0
-ebicab_cpu	5.0	7.8	5.0
-ebicab_engine	11.1	7.0	12.2
-ebicab_mode	0.1	0.2	0.1
+ebicab_cpu	5.0	7.8	5.1
+ebicab_engine	7.5	7.0	11.0
+ebicab_mode	0.1	0.5	0.1
 ebicab_packets	0.0	0.1	0.0
 ebicab_proto	0.2	0.4	0.1
-ebicab_rx	2.6	26.2	8.7
-echolink_conf	2.4	5.7	4.6
-echolink_core	1.5	3.9	4.2
-eczas_engine	19.7	66.4	63.3
-eczas_live	22.8	19.3	35.5
+ebicab_rx	2.1	26.2	8.7
+echolink_conf	2.5	5.7	4.5
+echolink_core	1.2	3.8	3.5
+eczas_engine	24.9	66.4	63.3
+eczas_live	37.2	19.3	35.5
 eczas_proto	0.0	0.1	0.0
-eczas_wav	0.5	0.3	0.3
-edacs_follow	8.0	3.3	5.4
+eczas_wav	0.4	0.4	0.4
+edacs_follow	8.6	4.6	5.4
 edacs_msg	0.0	0.1	0.0
-edacs_provoice	1.1	0.9	1.2
-edacs_rx	3.6	6.1	3.6
-edacs_sens40	12.6	22.5	19.5
+edacs_provoice	1.1	1.5	1.5
+edacs_rx	3.3	6.1	5.3
+edacs_sens40	10.4	22.5	19.5
 elad	6.4	30.7	0.0
-elektro_ggak	5.1	3.9	5.7
-eloran_detect	17.2	14.7	17.3
+elektro_ggak	4.5	2.2	8.6
+eloran_detect	6.4	3.8	9.8
 eloran_mode	0.1	0.2	0.1
-eloran_sweep	29.3	17.1	31.6
-engine_mode_switch_stall	23.4	121.2	235.1
-engine_stop	0.9	1.9	1.1
+eloran_sweep	12.0	17.1	31.6
+engine_mode_switch_stall	23.6	121.2	235.1
+engine_stop	0.9	2.3	2.7
 es_save	0.0	0.1	0.0
-esp32_loopback	0.0	0.1	0.0
-espnow_engine	0.9	2.2	1.7
+esp32_loopback	0.0	0.4	0.1
+espnow_engine	0.9	1.3	2.3
 espnow_proto	0.0	0.1	0.0
-espnow_rx	46.6	10.2	7.9
-esubghz_engine	3.6	11.2	10.9
-esubghz_mode	0.1	0.2	0.1
-esubghz_proto	0.0	0.1	0.0
-esubghz_rx	8.9	8.5	22.0
-exact_resampler	0.3	0.2	0.2
-exp_air_kml	0.1	0.1	0.0
-exporters	0.0	0.1	0.0
-ext	0.1	0.6	0.1
+espnow_rx	5.0	6.4	12.1
+esubghz_engine	1.7	3.6	3.8
+esubghz_mode	0.1	0.4	0.1
+esubghz_proto	0.0	0.2	0.0
+esubghz_rx	5.6	8.5	22.0
+exact_resampler	0.3	0.3	0.2
+exp_air_kml	0.0	0.1	0.0
+exporters	0.1	0.1	0.0
+ext	0.1	0.4	0.1
 ext_none	0.0	0.1	0.0
 family_mask	0.0	0.1	0.0
-fastscan	12.2	14.6	9.5
-fbr_rx	30.6	10.3	9.8
-feat40b	0.0	0.0	0.0
-feat40c	0.0	0.1	0.0
+fastscan	11.6	11.6	12.5
+fbr_rx	9.6	10.1	7.9
+feat40b	0.0	0.1	0.0
+feat40c	0.1	0.1	0.0
 feat40c_tones	0.0	0.1	0.0
-fec	0.5	0.3	0.3
-fec_proto_rs	97.1	203.4	61.9
-fec_rs_cost	4.0	3.2	3.7
-fec_workers	0.0	0.0	0.0
-feed_targets	2.4	3.6	2.4
-feeds	0.3	0.6	0.3
-felinet_frames	0.0	0.1	0.0
-fft_bits	8.1	4.8	4.2
-file_fd	0.7	0.8	0.0
-file_formats	0.1	0.5	0.5
+fec	0.2	0.2	0.2
+fec_proto_rs	58.1	150.5	88.9
+fec_rs_cost	3.2	3.9	3.5
+fec_workers	0.0	0.1	0.0
+feed_targets	2.4	3.9	2.4
+feeds	0.3	0.7	0.3
+felinet_frames	0.0	0.2	0.0
+fft_any	0.6	0.2	0.6
+fft_bits	5.8	4.8	5.3
+file_fd	0.7	0.9	0.0
+file_formats	0.1	0.5	0.4
 file_vfo	0.0	0.1	0.0
-files_proto_rs	4.5	5.4	9.0
+files_proto_rs	6.2	4.0	7.8
 fixit	0.0	0.1	0.0
-flarm_chase	161.4	92.5	92.5
-flarm_engine	2.4	10.7	9.4
-flarm_impair	13.6	30.2	21.8
+flarm_chase	1.7	92.5	92.5
+flarm_engine	1.2	10.7	9.4
+flarm_impair	15.5	30.2	21.8
 flarm_outland	0.0	0.1	0.0
 flarm_proto	0.0	0.1	0.0
-flarm_rx	3.8	3.5	2.1
-flarm_thermals	0.1	0.1	0.0
+flarm_rx	2.8	2.5	3.3
+flarm_thermals	0.0	0.1	0.0
 flarm_zone	0.0	0.1	0.0
 fm_af	0.0	0.1	0.0
-fm_audio_opts	2.1	2.2	2.1
-fm_census	22.2	34.3	63.9
-fm_click	43.6		
-fm_click_quick	7.4	11.1	15.1
-fm_cost	1.3	1.7	2.2
+fm_audio_opts	1.4	2.0	2.3
+fm_census	44.6	22.8	29.9
+fm_click	25.9		
+fm_click_quick	3.7	11.1	15.1
+fm_cost	1.6	2.4	2.2
 fm_d40	0.0	0.1	0.0
 fm_dx	0.0	0.1	0.0
-fm_dxtools	0.0	0.2	0.0
-fm_impair	38.3		
-fm_mpx_range	1.1	0.5	1.2
-fm_neighbour	27.2		
-fm_neighbour_quick	4.7	14.0	29.7
-fm_panel_rows	0.0	0.1	0.0
-fm_rbds	5.6	5.6	18.9
-fm_rds	8.0	22.1	35.1
-fm_rds2_lock	1.1	0.3	0.6
-fm_rds2_rft	0.7	0.9	0.7
+fm_dxtools	0.0	0.1	0.0
+fm_impair	42.6		
+fm_mpx_range	0.8	0.9	0.9
+fm_neighbour	59.3		
+fm_neighbour_quick	9.3	14.0	29.7
+fm_panel_rows	0.1	0.1	0.0
+fm_rbds	5.4	5.6	18.9
+fm_rds	6.6	22.1	35.1
+fm_rds2_lock	0.6	0.6	0.5
+fm_rds2_rft	1.3	1.2	1.8
 fm_rds_raw	0.0	0.1	0.0
-fm_rx	10.3	6.6	16.1
-fm_saved	0.0	0.0	0.0
-fm_subcarrier	3.5	2.3	2.3
-fm_subcarrier_cost	10.8	5.3	5.1
-fm_tmc	2.4	2.6	5.5
+fm_rx	6.1	3.4	11.5
+fm_saved	0.0	0.1	0.0
+fm_subcarrier	3.6	3.1	3.3
+fm_subcarrier_cost	10.0	5.3	5.1
+fm_tmc	2.6	3.4	5.5
 fm_tone	0.0	0.1	0.0
-fm_vote	1.0	0.8	1.2
-fpv_chan	0.0	0.2	0.0
-fpv_engine	1.4	1.7	2.1
-fpv_idle	16.8	8.1	12.5
-fpv_live	45.2	56.4	51.7
-fpv_sound	9.0	4.4	5.4
+fm_vote	1.4	0.8	1.2
+fpv_chan	0.0	0.1	0.0
+fpv_engine	1.0	1.6	2.2
+fpv_idle	6.7	6.5	12.0
+fpv_live	60.5	56.4	51.7
+fpv_sound	10.0	4.4	7.5
 frame_pace	0.0	0.1	0.0
-freq_db	0.1	0.4	0.1
+freq_db	0.1	0.2	0.1
 freq_model	0.0	0.1	0.0
-freq_remember	0.0	0.0	0.0
-fsq_codec	0.0	0.2	0.0
-fsq_engine	5.6	47.1	46.7
-fsq_rx	58.2	20.2	85.3
-fusion_codec	0.8	0.5	0.6
+freq_remember	0.0	0.1	0.0
+fsq_codec	0.0	0.1	0.0
+fsq_engine	2.7	47.1	46.7
+fsq_rx	16.5	23.5	25.6
+fusion_codec	0.7	0.7	0.7
 fusion_gps	0.0	0.1	0.0
 fusion_interop	0.0	0.1	0.0
-fusion_mode	0.1	0.2	0.1
-fusion_proto	0.2	0.1	0.1
+fusion_mode	0.1	1.1	0.1
+fusion_proto	0.1	0.2	0.1
 fusion_raw	0.0	0.1	0.0
-fusion_rx	3.3	5.8	1.8
-fusion_softvit	0.6	0.9	0.9
-fusion_sweep	35.5	18.3	16.5
-fusion_wide_codec	0.2	0.5	0.3
-fuzz_acars_proto	0.2	0.3	0.4
-fuzz_adsb_proto	0.6	1.5	0.7
-fuzz_ais_proto	4.2	4.4	9.0
-fuzz_ant_proto	1.4	1.4	1.8
-fuzz_dab_proto	1.2	1.3	1.7
-fuzz_dmr_proto	2.5	2.6	2.8
-fuzz_drm_proto	0.6	0.5	0.7
-fuzz_dstar_proto	1.6	1.3	0.7
-fuzz_dvbsi_proto	11.0	7.0	11.9
-fuzz_engine_modes_1	266.6		
-fuzz_engine_modes_2	233.7		
-fuzz_engine_modes_3	247.2		
-fuzz_engine_modes_4	278.2		
-fuzz_engine_modes_5	241.7		
-fuzz_engine_modes_6	236.7		
-fuzz_engine_modes_7	214.9		
-fuzz_engine_modes_8	226.9		
-fuzz_fec_proto	4.6	8.1	6.9
-fuzz_files_proto	1.5	1.8	1.0
-fuzz_hfdl_proto	8.2	8.7	5.9
-fuzz_mesh_proto	0.8	1.3	1.3
-fuzz_net_proto	1.4	2.0	1.4
-fuzz_nxdn_proto	1.4	1.9	1.7
-fuzz_p25_proto	9.4	2.7	9.8
-fuzz_packet_proto	3.5	6.1	2.5
-fuzz_pager_proto	52.7	25.3	23.9
-fuzz_parsers	12.1	18.6	17.9
-fuzz_rx_1	1.6	1.2	1.1
-fuzz_rx_2	1.4	1.1	2.3
-fuzz_rx_3	1.5	1.7	1.7
-fuzz_rx_4	2.9	1.4	2.1
-fuzz_same_proto	0.2	0.4	0.3
+fusion_rx	5.0	5.8	3.7
+fusion_softvit	0.7	0.4	0.9
+fusion_sweep	18.1	18.3	16.5
+fusion_wide_codec	0.2	0.4	0.3
+fuzz_acars_proto	0.3	0.3	0.4
+fuzz_adsb_proto	0.7	1.6	0.9
+fuzz_ais_proto	3.0	3.8	5.2
+fuzz_ant_proto	1.3	1.5	2.7
+fuzz_dab_proto	0.8	1.2	1.8
+fuzz_dmr_proto	2.7	1.9	3.1
+fuzz_drm_proto	0.3	0.3	0.8
+fuzz_dstar_proto	0.8	1.7	1.1
+fuzz_dvbsi_proto	15.3	7.0	11.9
+fuzz_engine_modes_1	31.5		
+fuzz_engine_modes_2	25.7		
+fuzz_engine_modes_3	22.3		
+fuzz_engine_modes_4	25.4		
+fuzz_engine_modes_5	24.7		
+fuzz_engine_modes_6	30.2		
+fuzz_engine_modes_7	25.2		
+fuzz_engine_modes_8	38.4		
+fuzz_fec_proto	4.8	4.7	4.6
+fuzz_files_proto	1.1	1.6	1.6
+fuzz_hfdl_proto	5.3	6.0	10.5
+fuzz_mesh_proto	0.8	1.1	1.8
+fuzz_net_proto	1.2	1.9	2.3
+fuzz_nxdn_proto	1.9	2.1	1.8
+fuzz_p25_proto	9.6	5.5	9.8
+fuzz_packet_proto	3.7	8.5	3.7
+fuzz_pager_proto	90.8	36.0	30.0
+fuzz_parsers	0.6	18.6	17.9
+fuzz_rx_1	1.3	1.1	2.2
+fuzz_rx_2	1.6	2.2	1.9
+fuzz_rx_3	1.4	0.9	3.0
+fuzz_rx_4	3.1	2.3	2.5
+fuzz_same_proto	0.4	0.6	0.4
 fuzz_tetra_proto	0.1	0.2	0.1
-fuzz_ts_proto	0.3	0.5	0.4
-fuzz_uat_proto	0.2	0.2	0.2
-fuzz_vdl2_proto	1.4	1.0	1.5
-fuzz_wisun_proto	4.8	5.7	10.6
+fuzz_ts_proto	0.4	0.7	0.6
+fuzz_uat_proto	0.3	0.2	0.3
+fuzz_vdl2_proto	2.3	4.0	1.9
+fuzz_wisun_proto	5.5	5.7	10.6
 fwsweep_steps	0.0	0.1	0.0
 fy3_mode	0.1	0.3	0.1
-fy3_proto	0.5	0.8	0.4
-fy3_repeat	16.4	11.9	10.9
-fy3_rest	41.6	28.9	32.4
-fy3_rx	88.5	61.4	90.9
-fy3_weak	11.6	8.5	12.1
-fygeo_impair	198.9	57.5	58.4
-fygeo_import	0.2	0.6	0.5
+fy3_proto	0.4	1.0	0.5
+fy3_repeat	16.8	11.9	10.9
+fy3_rest	40.8	28.9	32.4
+fy3_rx	55.7	61.4	90.9
+fy3_weak	6.2	8.5	12.1
+fygeo_impair	56.6	32.2	50.5
+fygeo_import	0.3	0.3	0.4
 fygeo_mode	0.1	0.3	0.1
 fygeo_proto	0.1	0.1	0.1
-fygeo_rx	23.6	15.5	26.3
-g1_robust	0.0	0.1	0.0
-g2_fix2	0.1	0.2	0.2
-g4_fix	0.1	0.1	0.1
-g5_fix	1.8	0.9	0.7
-g6_fix	0.1	0.2	0.2
-gain	39.5		
-gain_opt	0.1	0.1	0.1
-gain_opt_engine	31.8		
-gap_dvbt	0.0	0.1	0.0
-genauto	1.6	1.1	1.3
-genauto_click	0.0	0.0	0.0
-genauto_modes	7.4	5.3	6.2
-general_am	19.0	34.2	87.3
-general_am_cost	0.9	2.4	1.0
+fygeo_rx	19.4	15.5	26.3
+g1_robust	0.0	0.2	0.0
+g2_fix2	0.2	0.6	0.1
+g4_fix	0.2	0.3	0.1
+g5_fix	0.6	1.0	1.0
+g6_fix	0.1	0.4	0.2
+gain	39.8		
+gain_opt	0.1	0.2	0.1
+gain_opt_engine	31.9		
+gap_dvbt	0.0	0.2	0.0
+genauto	1.4	1.1	1.2
+genauto_click	0.1	0.1	0.0
+genauto_modes	4.5	5.3	6.2
+general_am	23.7	7.6	13.2
+general_am_cost	0.9	1.3	1.1
 general_bands	0.0	0.1	0.0
-general_dmr	2.7	6.0	15.3
-general_engine	3.7	4.1	7.3
+general_dmr	3.1	1.3	2.9
+general_engine	3.6	4.8	4.7
 general_layout	0.0	0.1	0.0
-general_names	0.0	0.0	0.0
-general_retune	2.4	2.1	2.2
-general_rx	41.4	13.5	15.8
-general_scan	0.0	0.0	0.0
-general_vfoab	0.0	0.1	0.0
-general_wfm_stereo	3.4	2.5	5.5
-gk2a_engine	13.6	26.6	30.0
-gk2a_j2k	0.4	0.3	0.3
-gk2a_mode	0.1	0.2	0.1
+general_names	0.0	0.1	0.0
+general_retune	1.6	1.4	2.4
+general_rx	15.2	13.5	15.8
+general_scan	0.0	0.1	0.0
+general_vfoab	0.0	0.0	0.0
+general_wfm_stereo	2.6	2.8	5.5
+gk2a_engine	10.7	12.5	17.0
+gk2a_j2k	0.3	0.3	0.5
+gk2a_mode	0.1	0.5	0.1
 gk2a_proto	5.2	5.4	5.2
-gk2a_rx	45.9	84.2	61.7
-gl_level	0.0	0.1	0.0
-globalstar_engine	6.4	7.1	7.4
-globalstar_rx	6.5	6.2	7.1
-gnss_b1c	37.1		
-gnss_beidou	571.9		
-gnss_bench	404.4		
-gnss_cfo	163.7		
-gnss_chunks	26.1	22.4	67.6
-gnss_corr	0.3	0.1	1.1
-gnss_dcjam	25.2	20.6	49.5
-gnss_engine	19.0		
-gnss_galileo	283.4		
+gk2a_rx	38.5	84.2	61.7
+gl_level	0.1	0.1	0.0
+globalstar_engine	6.5	7.2	7.4
+globalstar_rx	5.3	3.8	9.9
+gnss_b1c	39.9		
+gnss_beidou	369.3		
+gnss_bench	177.4		
+gnss_cfo	98.2		
+gnss_chunks	14.6	22.4	67.6
+gnss_corr	0.1	0.3	0.1
+gnss_dcjam	15.5	20.6	49.5
+gnss_engine	15.3		
+gnss_galileo	171.9		
 gnss_galrlm	0.0	0.1	0.0
-gnss_gap	33.2		
-gnss_glonass	249.5		
-gnss_glonass_b	294.2		
-gnss_interf	67.8		
-gnss_loops	50.2		
+gnss_gap	30.0		
+gnss_glonass	272.8		
+gnss_glonass_b	199.1		
+gnss_interf	31.1		
+gnss_loops	41.3		
 gnss_msg	0.1	0.1	0.1
 gnss_msm_levels	0.0	0.1	0.0
-gnss_narrow	0.0	0.1	0.0
-gnss_nav	2.5	1.3	1.6
-gnss_ntrip	4.1	5.3	10.3
-gnss_ntrip_edge	0.3	1.3	0.3
-gnss_qzss_sbas	191.6		
-gnss_rate20	47.9		
-gnss_rates	32.0		
+gnss_narrow	0.0	0.2	0.0
+gnss_nav	1.5	2.1	1.7
+gnss_ntrip	4.0	5.7	5.1
+gnss_ntrip_edge	0.2	1.3	0.3
+gnss_qzss_sbas	152.5		
+gnss_rate20	43.9		
+gnss_rates	20.6		
 gnss_rinex	0.0	0.1	0.0
 gnss_rtcm	0.0	0.1	0.0
-gnss_rx	27.8	29.5	51.7
-gnss_slow_osc	178.2		
-gnss_slow_radio8	85.4		
-gnss_slow_weak	67.3		
-gnss_smooth	377.4		
-gnss_solve	0.5	0.8	0.3
-gnss_sweep	32.1		
-gnss_views	95.7	107.9	131.8
-goes_bursts	0.6	1.2	0.7
-goes_cadu	1.6	1.0	0.9
-goes_cost	4.3	8.4	4.8
+gnss_rx	17.4	20.7	19.4
+gnss_slow_osc	91.9		
+gnss_slow_radio8	66.9		
+gnss_slow_weak	42.5		
+gnss_smooth	195.1		
+gnss_solve	0.3	0.7	0.5
+gnss_sweep	21.3		
+gnss_views	111.3	107.9	131.8
+goes_bursts	0.5	0.6	0.5
+goes_cadu	1.4	1.3	1.9
+goes_cost	4.0	8.4	4.5
 goes_emwin	0.0	0.1	0.0
-goes_engine	0.3	1.0	1.1
-goes_loop	0.1	0.1	0.1
-goes_lrit_links	17.1	13.0	16.5
-goes_picture_engine	2.9	1.9	2.8
-goes_proto	0.0	0.2	0.0
-goes_rest	256.5	147.9	184.9
-goes_rx	2.7	1.8	6.1
-goes_sweep	33.2	44.0	49.6
-goesdcs_engine	0.9	8.4	10.8
-goesdcs_hrdcp	19.7	15.7	5.4
+goes_engine	0.3	0.9	2.1
+goes_loop	0.1	0.2	0.1
+goes_lrit_links	4.3	13.0	16.5
+goes_picture_engine	1.5	1.7	2.1
+goes_proto	0.1	0.2	0.1
+goes_rest	303.7	147.9	184.9
+goes_rx	2.6	3.2	6.1
+goes_sweep	27.6	44.0	49.6
+goesdcs_engine	1.1	8.4	10.8
+goesdcs_hrdcp	4.5	15.7	5.4
 goesdcs_names	0.0	0.1	0.0
 goesdcs_proto	0.0	0.1	0.0
-goesdcs_regional	4.4	11.9	10.7
-goesdcs_rx	8.0	5.7	30.2
+goesdcs_regional	4.1	11.9	10.7
+goesdcs_rx	4.9	5.7	30.2
 gpu_atsc3	0.0	6.7	0.0
-gpu_fft	0.0	1.5	0.0
-gpu_ldpc_exact	0.0	2.1	0.0
+gpu_fft	0.0	1.1	0.0
+gpu_ldpc_exact	0.0	2.8	0.0
 gpu_policy	0.0	0.1	0.0
-group_counts_listed	0.0	0.0	0.0
-group_path	0.1	0.1	0.0
+group_counts_listed	0.0	0.1	0.0
+group_path	0.1	0.9	0.1
 groups_cover_every_mode_once	0.0	0.1	0.0
-gsmr_bands	10.9	11.9	28.4
+gsmr_bands	9.1	3.6	8.4
 gsmr_cbch	0.0	0.1	0.0
-gsmr_engine	5.0	5.8	7.8
+gsmr_engine	2.8	5.8	7.8
 gsmr_phy	0.1	0.2	0.1
-gsmr_rx	43.3		
+gsmr_rx	22.1		
 gsmr_si2ter	0.0	0.1	0.0
-gsmr_si_cbq	0.0	0.1	0.0
+gsmr_si_cbq	0.0	0.2	0.0
 gsmr_si_ext	0.0	0.1	0.0
 gsmr_si_raw	0.0	0.1	0.0
-gui_rules	5.5	15.8	9.1
+gui_rules	3.5	38.2	6.9
 h2_frames	0.0	0.1	0.0
-hackrf_unplug	0.2	0.4	
-halow_engine	11.8	12.2	11.9
+hackrf_unplug	0.3	0.5	
+halow_engine	11.8	12.8	11.8
 halow_frames	0.0	0.1	0.0
-halow_idle	4.5	2.3	4.7
-halow_modes	37.0	101.8	83.6
+halow_idle	2.3	2.5	2.1
+halow_modes	13.0	101.8	83.6
 halow_phy	0.0	0.1	0.0
 halow_proto	0.0	0.1	0.0
-halow_rx	42.1	77.0	70.3
-halow_sweep_narrow	7.1	5.3	7.7
-halow_sweep_wide	13.8	44.7	39.2
-ham_aprs	12.6	3.5	9.6
+halow_rx	26.1	21.8	17.9
+halow_sweep_narrow	8.5	5.3	7.7
+halow_sweep_wide	9.0	44.7	39.2
+ham_aprs	7.0	8.7	9.6
 ham_awards	0.0	0.2	0.0
 ham_bandopen	0.0	0.1	0.0
 ham_callbook	0.0	0.1	0.0
-ham_core	0.0	0.1	0.0
-ham_cty	0.2	0.2	0.0
+ham_core	0.0	0.2	0.0
+ham_cty	0.1	0.2	0.1
 ham_events	0.0	0.1	0.0
 ham_flag	0.0	0.1	0.0
-ham_ftxcontest	0.0	0.1	0.0
-ham_insight	0.1	0.1	0.0
-ham_js8	15.6	10.7	23.3
-ham_kbd	25.0	20.9	32.0
+ham_ftxcontest	0.0	0.2	0.0
+ham_insight	0.1	0.2	0.1
+ham_js8	12.7	10.7	23.3
+ham_kbd	28.1	20.9	32.0
 ham_keyer	0.0	0.3	0.0
 ham_logbook	0.0	0.1	0.0
 ham_logtools	0.0	0.1	0.0
-ham_mapfeed	0.0	0.1	0.0
-ham_modes	145.8	81.6	108.3
-ham_needed	0.0	0.4	0.0
+ham_mapfeed	0.0	0.2	0.0
+ham_modes	46.7	101.2	64.4
+ham_needed	0.0	0.1	0.0
 ham_net	0.0	0.1	0.0
 ham_ops	0.0	0.1	0.0
-ham_safety	7.8	12.5	6.8
-ham_sdr	6.5	16.5	6.3
+ham_safety	5.7	4.8	5.5
+ham_sdr	3.3	4.0	5.5
 ham_seq	0.0	0.1	0.0
-ham_snr	116.3	53.4	34.8
-ham_spots	0.0	0.1	0.0
-ham_sstv	20.3	12.4	11.4
-ham_sstveditor	0.1	0.1	0.1
-ham_sstvmmsstv	0.0	0.2	0.0
+ham_snr	31.6	53.4	34.8
+ham_spots	0.0	0.2	0.0
+ham_sstv	20.4	12.4	11.4
+ham_sstveditor	0.1	0.2	0.1
+ham_sstvmmsstv	0.0	0.1	0.0
 ham_station	0.0	0.1	0.0
-ham_tx	0.6	0.9	0.6
-ham_upload	0.1	0.4	0.1
+ham_tx	0.2	0.4	0.2
+ham_upload	0.1	0.3	0.1
 ham_voice	0.0	0.1	0.0
 ham_wsjtxudp	0.0	0.1	0.0
 hamlib_dial	0.0	0.1	0.1
 hamlib_rig	0.1	0.2	0.1
-hamsci_engine	6.0	68.1	83.3
-hamsci_evt	13.1	8.5	14.1
-hamsci_evt_rx	6.6	5.7	6.1
-hamsci_fsk441	2.6	5.2	2.6
-hamsci_iscat	48.4	24.4	58.5
-hamsci_jt6m	85.4	39.2	143.5
+hamsci_engine	4.0	68.1	83.3
+hamsci_evt	8.8	8.5	14.1
+hamsci_evt_rx	7.8	5.7	6.1
+hamsci_fsk441	3.6	5.2	4.0
+hamsci_iscat	10.2	8.8	11.4
+hamsci_jt6m	23.9	39.2	143.5
 hamsci_mode	0.1	0.3	0.1
-hamsci_pi4	30.7	31.4	64.5
-hamsci_pulsar	104.2	25.9	22.4
-hamsci_qrss	49.7	36.0	97.3
+hamsci_pi4	17.8	31.4	64.5
+hamsci_pulsar	136.2	25.9	22.4
+hamsci_qrss	25.6	36.0	97.3
 hamsci_qrss_png	0.0	0.1	0.0
-hamsci_riometer	1.3	1.3	1.9
-hamsci_rx	52.9	61.1	173.3
-hamsci_sid	2.5	2.9	3.1
-hamsci_throb	23.5	17.5	18.6
+hamsci_riometer	0.9	1.1	1.4
+hamsci_rx	42.3	61.1	173.3
+hamsci_sid	2.0	1.9	1.7
+hamsci_throb	14.3	17.5	18.6
 handoff	0.0	0.1	0.0
 hardware_logic	0.0	0.1	0.0
-harvest_rule	0.0	0.0	0.1
+harvest_rule	0.0	0.1	0.0
 hbbtv	0.0	0.1	0.0
-hdr_am	59.7		
-hdr_cost	17.3	29.4	15.2
-hdr_engine	24.9		
+hdr_am	59.8		
+hdr_cost	14.8	16.7	25.6
+hdr_engine	19.1		
 hdr_fec	0.1	0.1	0.1
-hdr_frame	0.0	0.1	0.0
-hdr_hdc	0.8	0.9	0.7
-hdr_hdc_enc	37.8	22.4	28.4
+hdr_frame	0.0	0.2	0.0
+hdr_hdc	0.7	0.9	1.0
+hdr_hdc_enc	22.4	23.3	34.0
 hdr_hdc_rightfirst	0.0	0.1	0.0
-hdr_hdc_rx	8.8	5.3	7.0
+hdr_hdc_rx	8.7	3.5	6.2
 hdr_lot	0.0	0.1	0.0
 hdr_maps	0.0	0.1	0.0
-hdr_realworld	189.5		
-hdr_rx	28.9	6.8	17.4
-hdr_wide	17.0	14.9	17.8
-hdzero_chain	4.8	4.5	6.2
-hdzero_mode	7.3	6.0	6.8
-hdzero_picture	4.6	4.8	3.0
-hdzero_picture_cost	6.7	2.2	2.3
-hdzero_proto	4.8	1.2	2.3
-hdzero_rx	31.6	25.5	23.1
-hdzero_rx_cost	2.3	2.5	4.1
-heard	0.0	0.1	0.0
-hf_e40	0.0	0.0	0.0
-hfbeacon_dsp	12.9	12.6	11.8
-hfbeacon_engine	2.9	17.2	16.8
+hdr_realworld	117.0		
+hdr_rx	22.1	20.1	20.4
+hdr_wide	26.5	14.9	17.8
+hdzero_chain	4.1	4.5	8.4
+hdzero_mode	3.0	6.0	6.8
+hdzero_picture	5.2	4.9	5.3
+hdzero_picture_cost	2.8	2.0	3.6
+hdzero_proto	3.6	1.2	2.4
+hdzero_rx	25.7	25.5	23.1
+hdzero_rx_cost	2.0	2.3	6.9
+heard	0.0	0.2	0.0
+hf_e40	0.0	0.1	0.0
+hfbeacon_dsp	14.8	12.6	11.8
+hfbeacon_engine	1.8	17.2	16.8
 hfbeacon_list	0.0	0.1	0.0
 hfbeacon_prop	0.0	0.1	0.0
 hfdig_balloon	0.0	0.1	0.0
-hfdig_boxcentre	0.0	0.1	0.0
-hfdig_clockcomp	65.6	81.4	64.0
-hfdig_codec2bundle	0.0	0.1	0.0
+hfdig_boxcentre	0.0	0.2	0.0
+hfdig_clockcomp	14.9	11.0	18.5
+hfdig_codec2bundle	0.0	0.3	0.0
 hfdig_codecnames	0.0	0.1	0.0
-hfdig_demod	15.4	13.8	32.1
-hfdig_freedv	8.6	5.4	12.1
-hfdig_fst4	67.4		
-hfdig_ft4	89.8	63.2	92.7
-hfdig_ft8	127.1		
+hfdig_demod	19.8	14.8	10.0
+hfdig_freedv	8.1	5.4	12.1
+hfdig_fst4	48.1		
+hfdig_ft4	20.4	63.2	92.7
+hfdig_ft8	54.2		
 hfdig_ftx_init	0.0	0.1	0.0
-hfdig_ftx_tables	0.0	0.1	0.0
-hfdig_ftxmulti	11.3	10.1	9.8
-hfdig_ftxsens	121.5	27.8	63.7
-hfdig_ftxsmart	454.7	304.3	311.8
-hfdig_hamdrm	2.8	2.8	12.5
-hfdig_hamdrm_ref	3.9	2.1	2.0
-hfdig_hop	0.0	0.1	0.0
-hfdig_jt4	146.3		
-hfdig_jt65	378.9		
-hfdig_jt65v2	0.1	0.1	0.1
-hfdig_jt9	57.4		
-hfdig_kbd	60.0	21.1	81.5
-hfdig_kbdsens39	121.0	66.1	96.0
-hfdig_mbbench	1.6	1.9	1.6
-hfdig_mfsk	11.4	8.7	6.7
-hfdig_msk144	84.3	22.1	59.9
+hfdig_ftx_tables	0.3	0.7	0.3
+hfdig_ftxmulti	4.4	10.1	9.8
+hfdig_ftxsens	29.9	27.8	63.7
+hfdig_ftxsmart	102.2	304.3	311.8
+hfdig_hamdrm	2.0	2.9	12.5
+hfdig_hamdrm_ref	2.0	2.3	2.5
+hfdig_hop	0.0	0.2	0.0
+hfdig_jt4	227.9		
+hfdig_jt65	119.2		
+hfdig_jt65v2	0.1	0.4	0.1
+hfdig_jt9	25.9		
+hfdig_kbd	77.3	21.1	81.5
+hfdig_kbdsens39	10.3	2.8	4.8
+hfdig_mbbench	1.2	0.7	1.8
+hfdig_mfsk	6.8	8.7	6.7
+hfdig_msk144	47.4	22.1	59.9
 hfdig_multiband	0.0	0.1	0.0
-hfdig_multiband_dsp	80.3		
-hfdig_olivia_meas	287.3	29.5	18.6
-hfdig_overdue	0.0	0.1	0.0
-hfdig_q65	89.5		
-hfdig_rsid	0.7	0.5	0.8
-hfdig_rtty	7.8	16.3	23.8
-hfdig_rttyauto	2.5	2.6	4.3
-hfdig_sens39d	33.4	24.1	34.9
-hfdig_sens40b	753.3	491.5	568.0
+hfdig_multiband_dsp	43.0		
+hfdig_olivia_meas	27.5	29.5	18.6
+hfdig_overdue	0.0	0.2	0.0
+hfdig_q65	54.3		
+hfdig_rsid	0.8	0.6	0.6
+hfdig_rtty	2.6	16.3	23.8
+hfdig_rttyauto	2.6	5.1	3.6
+hfdig_sens39d	1.4	1.5	1.9
+hfdig_sens40b	13.7	491.5	568.0
 hfdig_sideband	0.0	0.1	0.0
 hfdig_sitor	0.0	0.1	0.0
-hfdig_skeleton	3.2	2.9	4.3
-hfdig_sstv	9.7	14.8	29.7
-hfdig_sstv_manual	0.2	0.2	0.2
-hfdig_sstv_sens40	5.4	8.7	6.5
-hfdig_sstv_tune	1.2	2.0	1.2
-hfdig_wide	81.2		
-hfdig_wspr	72.7		
-hfdig_wspr_engine	68.6		
-hfdl_busy	0.2	0.2	0.1
-hfdl_chan	251.7	76.0	157.5
-hfdl_cost	8.2	3.3	9.7
-hfdl_engine	25.6		
+hfdig_skeleton	2.2	3.4	2.4
+hfdig_sstv	11.6	14.8	29.7
+hfdig_sstv_manual	0.2	0.3	0.2
+hfdig_sstv_sens40	5.1	5.0	5.5
+hfdig_sstv_tune	1.2	0.8	1.2
+hfdig_wide	30.9		
+hfdig_wspr	82.9		
+hfdig_wspr_engine	33.8		
+hfdl_busy	0.1	0.3	0.3
+hfdl_chan	113.5	76.0	157.5
+hfdl_cost	3.5	2.0	9.7
+hfdl_engine	13.9		
 hfdl_expire	0.0	0.1	0.0
-hfdl_fans	1.2	1.2	1.5
-hfdl_filter	0.8	0.8	1.0
+hfdl_fans	1.3	1.0	1.4
+hfdl_filter	0.7	0.8	1.3
 hfdl_hop	0.0	0.1	0.0
-hfdl_learn	0.5	0.6	0.7
+hfdl_learn	0.6	1.0	1.3
 hfdl_live	0.0	0.1	0.0
-hfdl_offset	4.0	2.5	7.3
+hfdl_offset	4.6	4.5	7.3
 hfdl_prop	0.0	0.1	0.0
-hfdl_proto	0.0	0.1	0.0
-hfdl_proto_rs	6.9	7.8	10.4
+hfdl_proto	0.1	0.1	0.0
+hfdl_proto_rs	3.5	7.8	10.4
 hfdl_real	0.0	0.1	0.0
-hfdl_rx	28.0	35.6	26.7
-hfdl_speed	3.8		
-hfdl_table	0.0	0.1	0.0
-hfdl_threads	3.4	1.1	2.5
-hfdl_weak	1.1	1.1	1.1
-hfdl_why	0.3	0.4	0.3
-hfutil_4481	13.6	10.2	15.2
-hfutil_4529	77.7	39.4	97.3
-hfutil_ale3g	3.7	5.7	9.2
-hfutil_ale3gbw	8.7	9.3	12.5
-hfutil_engine	65.8	49.3	218.1
-hfutil_fsk	3.1	13.3	19.7
-hfutil_hdr	12.2	3.0	5.8
-hfutil_hdreq	74.2	66.1	78.8
-hfutil_link11	0.7	1.3	0.7
+hfdl_rx	14.0	35.6	26.7
+hfdl_speed	3.6		
+hfdl_table	0.0	0.2	0.0
+hfdl_threads	2.7	2.3	3.1
+hfdl_weak	1.7	0.8	1.8
+hfdl_why	0.3	0.5	0.3
+hfutil_4481	18.4	10.2	15.2
+hfutil_4529	40.6	39.4	97.3
+hfutil_ale3g	5.3	5.7	9.2
+hfutil_ale3gbw	5.5	9.3	12.5
+hfutil_engine	46.3	32.6	41.7
+hfutil_fsk	4.2	4.5	4.7
+hfutil_hdr	6.6	1.6	2.9
+hfutil_hdreq	7.3	66.1	78.8
+hfutil_link11	0.7	0.7	0.7
 hfutil_mode	0.1	0.2	0.1
-hfutil_sens39	14.7	7.7	19.1
-hfutil_serial	4.2	4.2	4.4
-hls	0.9	0.6	1.1
-horus_engine	0.2	1.9	0.7
-horus_loopback	15.2	10.3	14.2
+hfutil_sens39	0.8	7.7	19.1
+hfutil_serial	4.8	3.3	4.1
+hls	0.7	1.1	1.3
+horus_engine	0.2	1.5	1.7
+horus_loopback	15.3	10.3	14.2
 horus_proto	0.0	0.1	0.0
-horus_v3	0.0	0.2	0.0
-horus_wide	7.2	5.9	4.7
-hpsdr2	3.4	3.5	3.5
-hrpt_engine	0.5	0.6	1.2
-hrpt_proto	0.1	0.1	0.0
-hrpt_rest	19.1	17.6	20.6
-hrpt_rx	12.7	12.2	24.4
+horus_v3	0.0	0.1	0.0
+horus_wide	5.4	5.8	5.1
+hpsdr2	3.3	3.5	3.6
+hrpt_engine	0.6	1.2	1.0
+hrpt_proto	0.0	0.1	0.0
+hrpt_rest	22.3	13.9	23.4
+hrpt_rx	11.9	5.4	12.3
 hrpt_viterbi	0.1	0.1	0.1
-hunt	113.7	53.5	305.9
-hunt_ui	0.1	0.1	0.1
-hunt_volmet	29.0	16.0	23.5
-hw_guard	0.0	0.2	0.0
+hunt	95.4	53.5	305.9
+hunt_ui	0.1	0.7	0.1
+hunt_volmet	32.4	16.0	23.5
+hw_guard	0.0	0.1	0.0
 hytera	0.0	0.1	0.0
-i18n	1.4	2.0	1.9
-icom_r8600	0.1	0.2	0.1
-idgaps	25.0	6.6	19.6
+i18n	0.9	1.9	1.6
+icom_r8600	0.1	0.3	0.1
+idgaps	25.0	9.3	13.8
 ifkp_codec	0.1	0.2	0.1
-ifkp_engine	6.1	48.6	46.5
-ifkp_rx	26.1	23.0	47.4
-ils_rx	29.7	11.3	20.5
-image_enhance	5.5	6.5	5.8
-imgproc	2.0	1.4	2.9
-incognito	0.0	0.1	0.1
-incognito_writers	0.1	0.1	0.1
-inmc_area	0.1	0.1	0.0
-inmc_basic	0.7	0.4	0.7
-inmc_code	1.5	0.4	1.5
+ifkp_engine	2.4	48.6	46.5
+ifkp_rx	22.3	23.0	47.4
+ils_rx	19.3	11.3	20.5
+image_enhance	6.6	5.1	7.8
+imgproc	1.1	1.4	2.4
+incognito	0.0	0.1	0.0
+incognito_writers	0.1	0.4	0.1
+inmc_area	0.1	0.5	0.1
+inmc_basic	0.5	0.8	1.0
+inmc_code	1.8	0.7	1.5
 inmc_egc	0.0	0.1	0.0
-inmc_engine	3.5	3.8	3.5
-inmc_impair	57.3	39.1	72.3
-inmc_multi	39.6	32.2	157.0
+inmc_engine	3.5	4.0	3.5
+inmc_impair	35.8	39.1	72.3
+inmc_multi	40.4	32.2	157.0
 inmc_pkt	0.0	0.1	0.0
-inmc_rx	28.6	9.1	18.9
-inmc_slow_rates	47.0		
-inmc_slow_sweep	61.5		
-inmsat_churn	138.0	76.1	161.5
-inmsat_cvoice	100.2	28.9	51.5
-inmsat_detect	147.0	58.0	100.0
-inmsat_detect_probe	0.0	0.2	0.0
-inmsat_engine	50.3	65.3	50.2
+inmc_rx	20.2	9.1	18.9
+inmc_slow_rates	42.4		
+inmc_slow_sweep	66.3		
+inmsat_churn	122.5	76.1	161.5
+inmsat_cvoice	62.1	28.9	51.5
+inmsat_detect	71.4	70.0	93.0
+inmsat_detect_probe	0.0	0.1	0.0
+inmsat_engine	38.3	20.4	50.3
 inmsat_live	0.0	0.1	0.0
-inmsat_manager	124.2	84.2	289.8
-inmsat_mode	0.1	0.2	0.1
+inmsat_manager	130.4	84.2	289.8
+inmsat_mode	0.1	0.5	0.1
 inmsat_planes	0.1	0.2	0.1
-inmsat_rates	237.6	103.1	160.3
+inmsat_rates	204.9	103.1	160.3
 inmsat_satid	0.0	0.1	0.0
 inmsat_voice	0.0	0.1	0.0
-input_done	0.1	0.1	0.1
-input_guard	0.0	0.1	0.0
-input_map	0.0	0.1	0.0
-integrations	1.1	1.9	1.1
+input_done	0.0	0.1	0.0
+input_guard	0.1	0.1	0.0
+input_map	0.0	0.2	0.0
+integrations	0.8	1.8	1.6
 iono_dechirp	0.0	0.1	0.0
-iono_dsp	250.3	5.3	142.2
-iono_engine	4.7	5.7	4.8
-iono_fast	7.8	7.7	5.7
+iono_dsp	173.4	5.3	142.2
+iono_engine	4.7	5.4	4.7
+iono_fast	5.6	7.7	5.7
 iono_obs	0.0	0.1	0.0
-iono_scale	3.7	3.9	3.0
-iptv	12.5	14.8	16.9
+iono_scale	3.1	3.0	2.8
+iptv	12.4	14.8	16.9
 iq_correct	0.2	0.2	0.2
-iq_modes	294.8		
-iq_push	0.2	0.8	0.3
-iq_record	10.7	11.2	16.3
-iridium_acars	0.0	0.3	0.0
-iridium_app	11.9		
-iridium_basic	0.4	0.5	0.6
-iridium_bits	3.7	1.9	8.8
+iq_modes	196.8		
+iq_push	0.2	0.9	0.4
+iq_record	10.7	11.1	11.6
+iridium_acars	0.0	0.2	0.0
+iridium_app	6.5		
+iridium_basic	0.3	0.7	0.6
+iridium_bits	3.1	2.5	8.8
 iridium_burst	0.0	0.1	0.0
-iridium_cost	5.2	3.5	6.5
-iridium_doppler	0.1	0.2	0.1
-iridium_engine	15.9	16.6	15.8
-iridium_frame_kat	0.0	0.1	0.0
-iridium_frame_roundtrip	1.2	1.1	1.6
-iridium_impair	7.7	7.9	18.7
-iridium_phy	1.0	1.1	1.3
-iridium_rx	4.2	5.2	11.4
+iridium_cost	1.9	2.4	6.5
+iridium_doppler	0.1	0.1	0.1
+iridium_engine	15.9	16.8	15.8
+iridium_frame_kat	0.0	0.2	0.0
+iridium_frame_roundtrip	0.9	1.4	2.4
+iridium_impair	7.2	6.8	14.7
+iridium_phy	1.0	1.5	1.7
+iridium_rx	4.2	3.1	4.2
 iridium_safetycast	0.0	0.1	0.0
 iridium_sbd	0.0	0.2	0.0
-iridium_sens	270.1	24.0	61.7
-iridium_synth	3.1	3.2	5.5
-iridium_unknown	0.5	0.3	0.6
-iridium_voice	0.0	0.2	0.0
-iridium_voicechain	6.2	3.6	12.8
+iridium_sens	76.9	24.0	61.7
+iridium_synth	4.2	3.7	5.5
+iridium_unknown	0.5	0.3	0.4
+iridium_voice	0.0	0.1	0.0
+iridium_voicechain	4.9	2.1	12.8
 iridium_vslot	0.0	0.1	0.0
-iridium_weak	6.7	2.2	6.5
-iridium_zeros	0.2	0.1	0.1
-isdbs	16.5	17.5	8.1
-isdbs_cost	3.2	3.5	3.6
-isdbs_front	0.6	0.6	2.0
-isdbs_mode	0.0	0.0	0.0
-isdbt_basic	0.0	0.2	0.0
-isdbt_bw	32.1	51.5	29.2
-isdbt_chain	7.4	6.2	14.8
-isdbt_cost	7.7	4.8	12.0
-isdbt_echo	8.7	7.9	12.7
-isdbt_engine	8.4	7.5	14.5
-isdbt_impair	41.4		
-isdbt_resample	0.8	0.9	0.4
-isdbt_rest	108.2	98.2	122.2
-isdbt_rx	15.5	22.6	15.1
-isdbt_viterbi	0.9	0.6	1.1
-isdbtsb	37.4	35.8	35.6
-ism_39	12.0	25.7	25.1
-ism_cpu	5.8	6.6	5.4
-ism_davis	2.6	1.8	2.0
-ism_emax	0.1	0.1	0.0
-ism_engine	3.0	11.3	11.3
+iridium_weak	3.4	3.0	6.5
+iridium_zeros	0.1	0.3	0.1
+isdbs	9.0	17.5	8.1
+isdbs_cost	3.6	4.2	7.5
+isdbs_front	0.5	0.5	0.9
+isdbs_mode	0.0	0.1	0.0
+isdbt_basic	0.0	0.1	0.0
+isdbt_bw	26.5	51.5	29.2
+isdbt_chain	6.7	5.7	8.3
+isdbt_cost	10.3	7.7	12.0
+isdbt_echo	12.3	7.9	12.7
+isdbt_engine	11.2	7.5	14.5
+isdbt_impair	29.0		
+isdbt_resample	0.8	1.0	1.0
+isdbt_rest	144.4	98.2	122.2
+isdbt_rx	23.4	17.6	10.8
+isdbt_viterbi	1.2	1.3	1.5
+isdbtsb	28.0	35.8	35.6
+ism_39	6.5	9.0	9.1
+ism_cpu	4.2	6.3	5.9
+ism_davis	2.4	1.7	2.8
+ism_emax	0.0	0.2	0.1
+ism_engine	3.1	11.3	11.3
 ism_iohome	0.0	0.1	0.0
-ism_iot	5.1	3.0	3.2
-ism_iot_rx	12.0		
+ism_iot	2.9	3.5	3.6
+ism_iot_rx	11.9		
 ism_keeloq	0.0	0.1	0.0
-ism_more	0.1	0.1	0.0
-ism_proto	16.9	19.1	23.6
-ism_rx	44.8		
+ism_more	0.0	0.1	0.0
+ism_proto	16.2	19.1	23.6
+ism_rx	63.7		
 ism_secplus	0.0	0.1	0.0
-ism_sigfox	9.7	7.6	7.0
+ism_sigfox	13.2	5.7	9.3
 ism_somfy	0.0	0.1	0.0
-ism_stall	8.4	29.5	8.2
+ism_stall	7.0	28.5	12.5
 js8_engine	26.2		
 js8_proto	0.0	0.1	0.0
-js8_rx	7.7	5.9	14.4
-kaal_chain	242.8		
-kaal_chain_engine	0.1	0.2	0.1
-kaal_codec3	0.2	0.4	0.3
-kaal_engine	6.4	6.1	7.0
-kaal_file	15.3	11.4	8.9
-kaal_golden	0.0	0.1	0.0
+js8_rx	6.3	6.4	6.4
+kaal_chain	402.3		
+kaal_chain_engine	0.1	0.3	0.1
+kaal_codec3	0.3	0.2	0.3
+kaal_engine	3.4	5.8	5.5
+kaal_file	17.4	17.4	15.6
+kaal_golden	0.1	0.1	0.0
 kaal_heard	0.0	0.1	0.0
-kaal_ldpc2304	5.8	1.7	1.9
-kaal_live_fuzz	193.9	44.2	102.8
-kaal_lock_time	32.6	15.5	23.4
+kaal_ldpc2304	4.0	2.2	3.8
+kaal_live_fuzz	40.5	31.2	69.8
+kaal_lock_time	26.4	15.5	23.4
 kaal_mode	0.0	0.1	0.0
 kaal_phy	0.0	0.1	0.0
-kaal_robust	0.1	0.1	0.1
-kaal_roundtrip	0.1	0.1	0.0
-kaal_rx_loopback	16.6	10.2	13.1
-kaal_sweepid	65.2	39.4	55.6
+kaal_robust	0.1	0.1	0.0
+kaal_roundtrip	0.1	0.2	0.0
+kaal_rx_loopback	14.8	5.7	9.9
+kaal_sweepid	38.9	39.9	57.5
 kaal_synth	34.6	36.4	59.5
-kaal_tx_beacon	1.7	1.8	1.5
-kaal_tx_golden	0.2	0.2	0.2
-kaal_tx_mix	0.8	1.4	1.1
-kaal_tx_resample	4.7	2.4	2.8
-kaal_tx_v3	10.0	9.8	8.4
-kaal_v4	0.5	0.3	0.3
-kaal_v4_impair	49.6		
-kaal_v4_live	0.2	0.4	0.1
-kaal_v4_voice	8.4	4.5	6.6
-kaalvoice_dtx	1.5	1.4	1.3
+kaal_tx_beacon	1.2	1.5	2.3
+kaal_tx_golden	0.2	0.3	0.2
+kaal_tx_mix	1.0	1.1	1.3
+kaal_tx_resample	2.5	3.0	4.3
+kaal_tx_v3	7.8	9.7	8.7
+kaal_v4	0.5	0.6	0.6
+kaal_v4_impair	74.4		
+kaal_v4_live	0.2	0.4	0.2
+kaal_v4_voice	6.6	4.3	6.6
+kaalvoice_dtx	1.7	2.0	1.5
 kaalvoice_enhance	5.0	6.4	5.7
-kaalvoice_golden	0.4	0.4	0.3
-kaalvoice_robust	2.5	3.1	2.5
-kaalvoice_roundtrip	1.6	1.9	1.2
-kaft_engine	25.2	17.3	50.0
-kaft_live_fuzz	72.5	33.8	96.2
-kaft_phy	8.0	10.5	13.8
+kaalvoice_golden	0.3	0.5	0.3
+kaalvoice_robust	2.2	1.6	2.5
+kaalvoice_roundtrip	0.7	1.1	1.5
+kaft_engine	34.6	16.8	47.9
+kaft_live_fuzz	17.3	33.8	96.2
+kaft_phy	4.8	10.5	13.8
 kaft_session	0.2	0.3	0.2
-kaft_synth	6.5	6.8	6.6
-kait_codec	4.3	3.5	4.5
-kait_iqfile	4.1	3.2	16.5
-kait_live	14.9	10.2	77.9
-kait_live_fuzz	107.9	9.1	86.5
+kaft_synth	5.6	6.8	6.6
+kait_codec	2.9	4.9	4.0
+kait_iqfile	6.7	2.0	6.0
+kait_live	12.7	10.2	77.9
+kait_live_fuzz	23.0	9.0	11.8
 kait_mode	0.1	0.3	0.1
-kait_phy	19.6	19.7	31.3
+kait_phy	22.7	19.7	31.3
 kait_save	0.0	0.1	0.0
-kait_synth	34.5	63.4	60.1
-kait_txgen	6.8	4.2	22.6
-kapp_arq	0.1	0.1	0.1
-kapp_engine	30.1	18.9	67.5
-kapp_kaft_mode	0.0	0.1	0.0
-kapp_live_fuzz	120.2	57.4	180.1
-kapp_phy	8.8	5.9	8.3
-kapp_synth	10.9	7.1	25.7
-kavb_av	1.5	1.9	1.5
-kavb_engine	92.6	52.9	86.3
-kavb_iqfile	0.7	0.8	0.5
-kavb_live_fuzz	218.8	121.7	374.5
-kavb_mode	0.0	0.1	0.0
-kavb_phy	2.2	2.7	2.8
-kavb_synth	3.6	3.4	3.5
+kait_synth	28.6	63.4	60.1
+kait_txgen	4.8	3.3	8.3
+kapp_arq	0.1	0.2	0.1
+kapp_engine	37.9	19.2	30.1
+kapp_kaft_mode	0.1	0.1	0.0
+kapp_live_fuzz	40.1	20.4	43.9
+kapp_phy	7.2	6.9	8.0
+kapp_synth	11.7	7.4	20.9
+kavb_av	1.6	1.2	1.8
+kavb_engine	61.7	52.9	86.3
+kavb_iqfile	0.7	0.8	1.0
+kavb_live_fuzz	86.1	121.7	374.5
+kavb_mode	0.1	0.1	0.0
+kavb_phy	4.0	2.3	3.4
+kavb_synth	3.4	3.3	5.1
 kavb_thresholds	0.0	0.2	0.0
-kaws_engine	81.6	23.4	113.1
+kaws_engine	21.2	15.6	56.0
 kaws_frame	0.0	0.1	0.0
-kaws_live_fuzz	7.6	5.2	5.9
+kaws_live_fuzz	14.6	5.2	5.9
 kaws_mode	0.0	0.1	0.0
-kaws_phy	2.7	2.3	2.6
+kaws_phy	3.0	3.0	4.5
 kaws_session	0.0	0.1	0.0
-kaws_synth	49.4	35.4	102.5
-kinematics	0.0	0.0	0.0
+kaws_synth	31.4	35.4	102.5
+kept	0.0	0.1	0.2
+kinematics	0.0	0.1	0.0
 kit_advanced	0.0	0.1	0.0
-kit_export	0.1	0.1	0.0
-kit_warn	0.0	0.0	0.0
-klwtrend	0.1	0.1	0.0
+kit_export	0.0	0.1	0.0
+kit_warn	0.0	0.1	0.0
+klwtrend	0.0	0.1	0.0
 kris_common	0.1	0.1	0.0
-kris_ldpc	0.0	0.1	0.0
+kris_ldpc	0.0	0.2	0.0
 kris_thresholds	0.0	0.1	0.0
 kscope_proto	0.0	0.1	0.0
-l1	0.1	0.1	0.1
-latest_slot	0.2	0.3	0.2
+l1	0.1	0.2	0.1
+latest_slot	0.3	0.3	0.2
 layout	0.0	0.1	0.0
 lbj_fields	0.1	0.1	0.1
-lbj_impair	20.9	13.0	20.1
+lbj_impair	12.0	13.0	20.1
 lbj_proto	0.0	0.1	0.0
 lbj_real	0.0	0.1	0.0
-lbj_rx	3.7	2.4	3.7
+lbj_rx	1.9	1.8	1.9
 learn_logic	0.0	0.1	0.0
 level_logic	0.0	0.1	0.0
-limesdr_mini	1.6	2.0	
-lora_modes	0.1	0.3	0.1
-loraraw_bw	0.3	0.3	0.4
-loraraw_engine	2.6	3.4	7.8
-loraraw_lab	6.3	3.6	2.5
-loraraw_proto	0.1	0.2	0.1
-loraraw_rx	5.0	4.7	3.8
-loraraw_survey	176.4	45.7	63.2
-lorasat_rx	11.2	10.7	12.9
-lorawan_cost	3.2	4.7	3.4
-lorawan_crypto	0.2	0.2	0.1
-lorawan_fsk	6.4	10.2	17.4
+limesdr_mini	1.7	2.1	
+log_at_exit	0.0	0.1	0.2
+lora_modes	0.1	0.4	0.1
+loraraw_bw	0.3	0.4	0.3
+loraraw_engine	1.7	3.7	7.8
+loraraw_lab	4.3	3.1	6.1
+loraraw_proto	0.1	0.1	0.1
+loraraw_rx	6.3	3.7	4.3
+loraraw_survey	33.9	27.4	47.2
+lorasat_rx	8.2	10.7	12.9
+lorawan_cost	4.3	5.3	3.5
+lorawan_crypto	0.1	0.2	0.1
+lorawan_fsk	8.2	5.2	9.8
 lorawan_health	0.0	0.1	0.0
-lorawan_rx	11.5	17.8	19.9
-lrfhss_engine	60.2	60.5	60.2
-lrfhss_impair	30.8	26.5	38.1
-lrfhss_loop	9.3	5.8	8.4
-lrfhss_mode	0.1	0.2	0.1
-ltr_edacs_mode	0.1	0.2	0.1
-ltr_rx	31.0	40.3	25.2
-m17_engine	2.2	13.5	14.2
+lorawan_rx	11.0	17.8	19.9
+lrfhss_engine	1.3	2.1	1.4
+lrfhss_impair	28.0	31.9	49.6
+lrfhss_loop	9.7	5.8	8.4
+lrfhss_mode	0.1	0.7	0.1
+ltr_edacs_mode	0.1	0.4	0.1
+ltr_rx	21.6	39.6	29.3
+m17_engine	1.6	13.5	14.2
 m17_packet	0.0	0.1	0.0
 m17_proto	0.0	0.1	0.0
-m17_rx	24.7	27.7	33.2
-mac_cost	2.0	2.0	4.2
-mac_engine	8.6	11.9	11.0
+m17_rx	8.2	27.7	33.2
+mac_cost	2.8	1.7	2.5
+mac_engine	6.1	5.0	3.1
 mac_proto	0.0	0.1	0.0
-mac_rx	49.7	39.8	68.2
-macos_plist	0.0	0.1	0.0
+mac_rx	63.8	39.8	68.2
+macos_plist	0.1	0.0	0.0
 maidenhead	0.0	0.1	0.0
-map_ask	0.0	0.0	0.0
+map_ask	0.0	0.1	0.0
 map_colours	0.0	0.1	0.0
 map_fit	0.0	0.1	0.0
-map_guard	0.0	0.1	0.0
+map_guard	0.1	0.1	0.0
 map_name	0.0	0.1	0.0
 map_scroll_zoom_652	0.0	0.1	0.0
 maplayers	0.0	0.1	0.0
 margin	0.0	0.1	0.0
-marine_basic	0.8	0.7	0.6
-marine_ccir476	0.1	0.1	0.1
-marine_dsc_audio	5.9	2.6	3.4
-marine_dsc_audit	0.2	0.1	0.1
-marine_dsc_bands	0.8	0.9	1.0
-marine_dsc_bitsweep	0.7	0.6	0.7
-marine_dsc_calls	0.1	0.1	0.1
+marine_basic	0.6	0.6	0.8
+marine_ccir476	0.1	0.2	0.1
+marine_dsc_audio	2.6	4.5	5.8
+marine_dsc_audit	0.1	0.4	0.2
+marine_dsc_bands	0.6	0.9	1.1
+marine_dsc_bitsweep	0.4	0.4	0.6
+marine_dsc_calls	0.1	0.3	0.1
 marine_dsc_centre	0.0	0.1	0.0
 marine_dsc_kat	0.0	0.1	0.0
-marine_dsc_span	21.1	22.2	20.4
-marine_dsc_sweep	70.9	17.4	159.0
-marine_engine	5.0	5.7	4.9
-marine_engine_fax	8.2	3.5	14.9
-marine_fax_decode	26.3	25.4	22.9
-marine_fax_hfstation	17.3	15.1	22.2
-marine_fax_keyed	2.7	2.7	4.5
-marine_fax_known	0.3	0.3	0.2
-marine_fax_noise	21.4	20.5	28.0
-marine_fax_sens39	75.6	106.7	98.2
-marine_fax_sens40	53.2	50.4	56.4
-marine_fax_slant	52.6	82.2	45.8
-marine_fax_thread	16.8	11.7	16.8
-marine_fax_tones	14.9	23.9	24.7
-marine_fax_tune	93.3	67.5	104.9
-marine_fax_weak	2.1	3.1	2.1
-marine_field_hub	0.0	0.1	0.0
+marine_dsc_span	28.9	22.2	20.4
+marine_dsc_sweep	31.2	24.3	26.0
+marine_engine	5.1	5.3	5.3
+marine_engine_fax	4.2	3.1	14.9
+marine_fax_decode	17.0	29.2	35.1
+marine_fax_hfstation	18.3	15.1	22.2
+marine_fax_keyed	2.0	1.6	2.2
+marine_fax_known	0.2	0.9	0.3
+marine_fax_noise	18.6	20.5	28.0
+marine_fax_sens39	11.1	106.7	98.2
+marine_fax_sens40	74.9	50.4	56.4
+marine_fax_slant	71.3	44.1	36.5
+marine_fax_thread	14.5	13.6	19.2
+marine_fax_tones	22.1	23.9	24.7
+marine_fax_tune	73.2	55.1	75.9
+marine_fax_weak	2.4	4.1	2.8
+marine_field_hub	0.0	0.3	0.0
 marine_incident	0.0	0.1	0.0
 marine_navtex_force	0.0	0.1	0.0
-marine_rf_dsc	33.5		
-marine_rf_fax	43.9		
-marine_rf_navtex	53.3	42.9	189.5
-marine_save	1.1	0.8	1.2
-marine_sens39	213.9	5.7	9.5
+marine_rf_dsc	50.9		
+marine_rf_fax	35.8		
+marine_rf_navtex	60.6	15.0	54.0
+marine_save	1.1	0.8	1.1
+marine_sens39	9.1	5.0	12.8
 marine_shipdb_import	0.0	0.1	0.0
-marine_slow_dsc_snr	50.8		
-marine_slow_fax_slant	43.3		
-marine_slow_navtex_snr	95.2		
-marine_wefax_archive	0.0	0.1	0.0
+marine_slow_dsc_snr	86.0		
+marine_slow_fax_slant	28.0		
+marine_slow_navtex_snr	81.7		
+marine_wefax_archive	0.0	0.5	0.0
 marine_wefax_phase	0.0	0.1	0.0
 marine_wefax_rotate	0.0	0.1	0.0
 marine_wefax_stations	0.0	0.1	0.0
-marinevhf_channels	0.0	0.1	0.0
-marinevhf_duplex	3.3	6.0	4.5
-marinevhf_mode	0.1	0.3	0.1
-marinevhf_rx	3.7	3.9	3.3
+marinevhf_channels	0.0	0.2	0.0
+marinevhf_duplex	3.7	6.0	4.2
+marinevhf_mode	0.1	0.2	0.1
+marinevhf_rx	4.3	4.0	3.2
 marinevhf_scan	0.0	0.1	0.0
-marinevhf_speech	9.1	5.5	11.1
+marinevhf_speech	6.1	5.5	11.1
 mb_blocks	0.2	0.3	0.2
 mb_continuous	0.1	0.1	0.1
-mb_gh666	0.9	0.6	1.2
-mb_signal	1.1	0.8	1.4
-mbe_abi_classic	0.0	0.1	0.0
-mbe_abi_neo	0.0	0.1	0.0
-mbtiles	0.2	1.2	0.1
-mcp	14.4	12.2	21.4
-mcp_stdio	5.8	8.2	9.9
-memory_bank	0.1	0.1	0.1
+mb_gh666	0.8	0.5	1.0
+mb_signal	0.8	0.8	1.0
+mbe_abi_classic	0.0	0.2	0.0
+mbe_abi_neo	0.0	0.2	0.0
+mbtiles	0.4	0.8	0.1
+mcp	15.0	15.7	22.1
+mcp_stdio	5.0	8.2	9.9
+memory_bank	0.1	0.2	0.1
 memory_formats	0.1	0.1	0.1
-memory_recall_app		3.4	
+memory_recall_app		4.4	
 menu_groups	0.0	0.1	0.0
 merconst	0.0	0.1	0.0
-mesh_659_custom_preset	5.3	2.5	4.5
+mesh_659_custom_preset	3.7	4.3	3.6
 mesh_bank_eof	0.1	0.1	0.1
-mesh_basic	0.7	0.4	0.6
+mesh_basic	0.3	0.6	0.6
 mesh_census	0.0	0.1	0.0
-mesh_channelurl	0.0	0.2	0.0
+mesh_channelurl	0.0	0.1	0.0
 mesh_coverage	0.0	0.1	0.0
-mesh_crypto_kat	0.1	0.1	0.0
-mesh_custom	2.3	1.6	1.9
+mesh_crypto_kat	0.1	0.2	0.1
+mesh_custom	2.3	1.4	1.9
 mesh_dm_logic	0.0	0.1	0.0
 mesh_dmcrypt	0.0	0.1	0.0
-mesh_engine	30.3	31.6	33.6
-mesh_impair	17.8	15.2	15.1
-mesh_loraaprs	20.1	15.4	16.0
-mesh_lorawan	12.8	5.8	12.6
-mesh_lorawanfwd	2.1	2.2	2.1
-mesh_meshcore_node	29.7	17.1	23.4
-mesh_phy	7.0	3.1	7.6
-mesh_presets	1.5	1.1	1.7
-mesh_presets_meshcore	0.0	0.1	0.0
-mesh_proto_meshcore	0.2	0.5	0.3
-mesh_proto_meshtastic	5.8	3.5	6.2
-mesh_proto_pb	0.0	0.2	0.0
-mesh_proto_rs	88.2	109.7	101.7
+mesh_engine	30.3	30.6	30.9
+mesh_impair	16.3	15.2	15.1
+mesh_loraaprs	11.5	15.4	16.0
+mesh_lorawan	7.7	8.2	8.0
+mesh_lorawanfwd	2.2	2.2	2.4
+mesh_meshcore_node	21.0	17.1	23.4
+mesh_phy	6.1	4.4	6.0
+mesh_presets	1.2	0.9	1.1
+mesh_presets_meshcore	0.0	0.2	0.0
+mesh_proto_meshcore	0.3	0.3	0.5
+mesh_proto_meshtastic	4.5	5.8	6.2
+mesh_proto_pb	0.0	0.1	0.0
+mesh_proto_rs	99.7	109.7	101.7
 mesh_proto_settings	0.0	0.1	0.0
-mesh_rates	12.2	8.2	36.6
-mesh_report	0.1	0.1	0.0
-mesh_rtlrate	1.9	0.6	2.3
-mesh_rx	12.2	3.2	16.0
-mesh_sweep	29.8	11.5	32.5
+mesh_rates	15.1	7.8	12.2
+mesh_report	0.0	0.1	0.0
+mesh_rtlrate	0.9	0.7	2.0
+mesh_rx	9.8	7.1	16.0
+mesh_sweep	24.3	15.6	22.9
 mesh_table_size_455	0.0	0.1	0.0
-mesh_topology	0.5	0.5	1.2
+mesh_topology	0.7	1.0	1.0
 mesh_tx	0.0	0.1	0.0
-mesh_watch	0.1	0.2	0.0
-meshcore_channels	0.1	0.1	0.0
+mesh_watch	0.0	0.2	0.0
+meshcore_channels	0.0	0.2	0.0
 meteor_comp	0.0	0.1	0.0
-meteor_engine	3.1	9.5	9.4
+meteor_engine	2.5	9.5	9.4
 meteor_imagedone	0.0	0.1	0.0
 meteor_passreport	0.0	0.1	0.0
-meteor_proto	0.0	0.1	0.0
-meteor_rx	322.7		
+meteor_proto	0.0	0.2	0.0
+meteor_rx	113.7		
 meter_logic	0.0	0.1	0.0
 mheg	0.0	0.1	0.0
 mheg_engine	0.2	0.3	0.3
-midi	0.0	0.0	0.0
-milhf_ident	7.2	5.2	14.2
-milhf_mode	0.1	0.2	0.1
-mirics	0.1	0.2	0.0
-mobitex_engine	65.7	63.9	63.6
-mobitex_mode	0.1	0.2	0.1
+midi	0.1	0.1	0.0
+milhf_ident	3.5	1.9	4.8
+milhf_mode	0.1	0.5	0.1
+mirics	0.0	0.1	0.0
+mobitex_engine	5.0	5.2	7.0
+mobitex_mode	0.1	0.3	0.1
 mobitex_rx	0.0	0.1	0.0
 mode_actions	0.0	0.1	0.0
-mode_exports	0.1	0.1	0.0
-mode_numbers	0.1	0.4	0.2
-mode_panel_logic	0.0	0.0	0.0
+mode_exports	0.0	0.1	0.0
+mode_numbers	0.1	0.3	0.2
+mode_panel_logic	0.0	0.1	0.0
 mode_picker	0.0	0.1	0.0
-mode_rate_sweep	236.3		
+mode_rate_sweep	154.6		
 mode_search	0.1	0.1	0.0
-mode_settings	0.0	0.0	0.0
-mode_switch_flow	1.6	3.4	1.1
-mode_switch_restart	0.0	0.0	0.0
+mode_settings	0.0	0.1	0.0
+mode_switch_flow	1.8	3.7	2.6
+mode_switch_restart	0.0	0.1	0.0
 mode_table_rows	0.0	0.1	0.0
 mode_visibility	0.0	0.1	0.0
-modeac_cost	10.2	11.9	10.1
-modeac_dsp	13.3	40.5	23.3
-modeac_engine	0.3	1.1	1.0
+modeac_cost	9.9	11.9	10.1
+modeac_dsp	12.8	40.5	23.3
+modeac_engine	0.5	0.9	2.0
 modeac_proto	0.0	0.1	0.0
-modeac_sweep	8.8	23.6	31.1
-modebuilder	0.8	0.9	0.9
-modebuilder_sweep	2.6	0.9	1.6
-modes	19.9		
-modes_rate_choice	0.1	0.3	0.1
+modeac_sweep	8.3	23.6	31.1
+modebuilder	0.9	0.6	0.8
+modebuilder_sweep	1.4	1.5	1.7
+modes	18.4		
+modes_rate_choice	0.1	0.4	0.1
 mount	6.7	8.1	10.6
-mpe_fec	2.3	4.3	2.1
-mpt1327	1.4	1.1	1.6
+mpe_fec	2.2	4.6	2.8
+mpt1327	0.7	1.0	0.9
 mpt1327_chan	0.0	0.1	0.0
-mpt1327_mode	0.0	0.2	0.0
-mpt1327_std	16.9	9.8	16.3
-mscatter_dsp	1.6	1.7	3.1
-mscatter_engine	2.1	1.3	5.4
-mscatter_live	0.3	0.2	0.3
-msgdb	0.3	0.4	0.9
-mt63_engine	6.1	42.9	41.6
+mpt1327_mode	0.0	0.1	0.0
+mpt1327_std	14.8	9.8	16.3
+mscatter_dsp	2.1	3.2	3.2
+mscatter_engine	2.5	2.1	5.4
+mscatter_live	0.3	0.5	0.5
+msgdb	2.5	0.8	1.7
+mt63_engine	2.8	42.9	41.6
 mt63_proto	0.0	0.1	0.0
-mt63_rx	20.5	19.7	79.8
-mt63_sweep	73.3	25.5	74.0
-multi_rx	2.4	6.4	4.0
-multitone_engine	12.1	12.8	12.2
-multitone_real	0.0	0.1	0.0
-multitone_rx	9.1	13.2	12.5
-multitv	52.2	45.4	92.9
-multitv_engine	38.6	44.6	199.9
-multitv_others	97.3	84.7	147.7
-multitv_sat	16.8	12.2	17.3
-multitv_wide	75.6	52.1	91.6
-muse_audio	1.6	0.7	1.3
+mt63_rx	33.5	19.7	79.8
+mt63_sweep	13.4	25.5	74.0
+multi_rx	2.3	6.4	3.3
+multitone_engine	12.1	12.9	12.2
+multitone_real	0.0	0.2	0.1
+multitone_rx	11.4	13.2	12.5
+multitv	76.2	45.4	92.9
+multitv_engine	37.0	44.6	199.9
+multitv_others	91.8	34.5	76.9
+multitv_sat	18.2	14.7	12.1
+multitv_wide	64.4	52.1	91.6
+muse_audio	1.1	0.9	1.8
 muse_ctrl	0.0	0.1	0.0
-muse_engine	1.0	1.0	1.3
+muse_engine	1.1	1.0	1.0
 muse_gen	12.1	7.8	9.1
-muse_pic	7.6	15.1	11.4
-muse_robust	14.0	11.5	9.1
+muse_pic	14.5	9.0	9.2
+muse_robust	10.5	11.5	9.1
 mux_change	0.0	0.1	0.0
-mylocation	0.1	0.7	0.7
-native	46.2		
+mylocation	0.4	0.5	1.0
+native	50.4		
 native_callback_priority	0.0	0.1	0.0
 native_eb200	23.5	27.1	26.8
 native_hpsdr1	13.8	16.6	14.8
-native_hydrasdr	3.0	3.4	2.9
-native_iqstream	16.6	19.7	19.3
-native_kiwisdr	21.3	23.2	21.8
-native_lifecycle	3.5	3.9	3.5
-native_netradio	14.5	22.2	17.6
-native_netsdr	17.2	18.4	17.8
-native_nobias	0.2	0.5	
-native_nrspst	7.6	8.6	10.5
-native_openwebrx	0.1	0.2	0.1
+native_hydrasdr	2.9	3.3	3.2
+native_iqstream	16.5	20.3	19.4
+native_kiwisdr	21.3	23.6	22.7
+native_lifecycle	3.6	3.9	3.5
+native_netradio	27.4	66.7	31.5
+native_netsdr	17.4	18.6	18.0
+native_nobias	0.2	0.7	
+native_nrspst	7.6	8.0	10.6
+native_openwebrx	0.1	0.1	0.1
 native_pluto_probe	0.1	0.2	0.1
-native_rtltcp_chunks	0.3	1.4	0.8
-native_sdrpp	11.0	33.6	12.5
-native_tci	5.7	7.0	9.0
-nav	0.1	0.1	0.0
-navic_cost	4.3	5.7	6.7
-navic_rx	60.5	31.3	72.1
-nbiot_engine	8.4	6.2	7.3
-nbiot_ntn	12.9	22.8	12.3
+native_rtltcp_chunks	0.4	1.6	0.7
+native_sdrpp	11.1	31.8	12.6
+native_tci	5.6	7.5	9.1
+nav	0.0	0.1	0.0
+navic_cost	6.2	4.9	7.4
+navic_rx	20.4	31.3	72.1
+nbiot_engine	7.7	4.1	5.2
+nbiot_ntn	10.4	22.8	12.3
 nbiot_phy	0.0	0.1	0.0
-nbiot_rx	28.0	18.1	28.5
-ndb_census	15.7	9.8	11.8
-ndb_rx	22.8	30.0	32.0
+nbiot_rx	12.2	18.1	28.5
+ndb_census	11.6	9.8	11.8
+ndb_rx	11.0	30.0	32.0
 ndb_stations	0.0	0.1	0.0
 net_crypto	0.0	0.1	0.0
-net_hardening	7.3	6.1	8.4
-net_proto_rs	1.8	3.9	2.3
-netgate	0.0	0.1	0.0
-neural_nr	5.7	3.0	2.7
+net_hardening	7.4	6.2	16.9
+net_proto_rs	1.8	5.5	2.6
+netgate	0.0	0.2	0.0
+neural_nr	2.8	4.5	2.6
 next_step	0.0		0.0
-nfc_capture2msps	0.1	0.1	0.0
-nfc_cost	3.9	2.6	3.2
-nfc_decode	0.2	0.2	0.1
-nfc_mode	0.1	0.3	0.1
+nfc_capture2msps	0.0	0.1	0.0
+nfc_cost	2.8	2.3	3.7
+nfc_decode	0.2	0.4	0.2
+nfc_mode	0.1	0.2	0.1
 nfc_views	19.9	19.4	29.3
-nit_rows	0.0	0.0	0.0
-noise_blanker	0.1	0.1	0.0
-notch_bank	0.8	0.5	0.9
-nr_cost	2.9	2.7	5.0
-nr_engine	0.8	0.8	0.9
-nr_phy	0.1	0.2	0.2
-nr_rx	1.6	1.9	1.4
-nr_sib1	0.3	1.1	0.4
-nrf24_cost	4.8	5.0	4.6
-nrf24_engine	10.8	13.9	20.9
-nrf24_floor	0.9	1.2	1.0
-nrf24_matrix	25.0	61.6	58.7
+nit_rows	0.0	0.1	0.0
+noise_blanker	0.1	0.1	0.1
+notch_bank	0.8	0.6	0.9
+nr_cost	1.9	2.0	2.5
+nr_engine	1.4	0.9	3.1
+nr_phy	0.1	0.3	0.1
+nr_rx	1.3	1.6	1.6
+nr_sib1	0.5	0.3	0.3
+nrf24_cost	4.3	4.9	4.5
+nrf24_engine	6.5	13.9	20.9
+nrf24_floor	0.8	1.2	1.3
+nrf24_matrix	69.2	19.2	40.1
 nrf24_mode	0.1	0.2	0.1
-nrf24_proto	0.1	0.2	0.1
-nrf24_rx	9.3	14.6	12.9
-nrf24_sweep	14.3	27.2	32.7
-nrspst_rate	25.0	24.7	24.6
-nxdn_engine	1.9	13.3	14.7
+nrf24_proto	0.1	0.3	0.1
+nrf24_rx	8.6	14.6	12.9
+nrf24_sweep	14.2	12.3	24.1
+nrspst_rate	24.9	24.5	24.4
+nxdn_engine	1.2	13.3	14.7
 nxdn_gap	0.0	0.1	0.0
-nxdn_plugin	0.7	0.6	0.7
+nxdn_key	1.3	0.5	0.8
+nxdn_plugin	0.5	0.4	0.7
 nxdn_proto	0.0	0.1	0.0
-nxdn_proto_rs	5.4	6.2	5.8
-nxdn_rx	4.6	2.4	7.0
-nxdn_sens	4.6	4.8	8.9
-nxdn_short	52.9	50.3	181.6
-nxdn_wide	42.4	43.6	31.7
+nxdn_proto_rs	6.5	6.2	5.8
+nxdn_rx	2.4	3.9	7.0
+nxdn_sens	4.4	5.3	5.2
+nxdn_short	39.5	50.3	181.6
+nxdn_wide	42.3	25.7	41.0
 occheat	0.0	0.1	0.0
 occheat_store	0.0	0.1	0.0
-ofdm_csi	13.4		
-ofdm_csi_isdbt	111.1		
-offset_tune	19.9	22.6	17.3
+ofdm_csi	7.2		
+ofdm_csi_isdbt	61.7		
+offset_tune	7.8	17.8	14.7
 old_group_names_migrate	0.0	0.1	0.0
-onair_client	3.1	4.4	4.1
-only_tuned	59.8	59.2	70.6
-ook_scatter	0.2	0.1	0.1
-opensky_rx	0.6	1.1	0.8
-optional_libs	0.1	0.2	2.1
-orbcomm_engine	1.2	1.6	2.5
-orbcomm_rx	26.7	12.3	16.9
+onair_client	3.0	4.4	5.1
+only_tuned	58.7	59.2	70.6
+ook_scatter	0.2	0.2	0.1
+opensky_rx	0.5	0.6	0.6
+optional_libs	0.1	0.2	1.2
+orbcomm_engine	1.2	1.8	1.3
+orbcomm_rx	28.8	12.3	16.9
 overflow_cause	0.0	0.1	0.0
-overlap_logic	0.1	0.0	0.0
-overload	10.2		
-overload_hint	0.0	0.0	0.0
-p25_adaptive_chan	3.9	4.5	5.8
+overlap_logic	0.0	0.1	0.0
+overload	10.3		
+overload_hint	0.0	0.1	0.0
+p25_adaptive_chan	4.5	3.0	5.8
 p25_audit	0.0	0.1	0.0
-p25_cc	0.1	0.2	0.1
+p25_cc	0.1	0.1	0.1
 p25_cqpsk_gen	0.0	0.1	0.0
-p25_engine	1.7	13.4	12.6
+p25_engine	1.4	13.4	12.6
 p25_gap	0.0	0.1	0.0
-p25_impair	57.8	38.6	69.8
-p25_knownnac	2.8	1.6	2.7
-p25_lsm	0.1	0.1	0.0
-p25_lsm_rx	1.2	2.1	1.2
-p25_plugin	0.5	0.6	0.5
-p25_proto	0.1	0.1	0.0
-p25_proto_rs	27.0	13.4	31.7
-p25_rx	5.9	3.3	2.5
-p25_scenario_cc	2.6	2.2	2.6
-p25_scenario_hop	11.8	9.5	12.6
-p25_scenario_p2	3.8	6.4	6.0
-p25_scenario_slice	14.9	8.7	11.5
-p25_sens	9.7	6.9	11.7
-p25_short	103.2	49.9	62.4
-p25_simulcast	21.3	21.9	34.1
-p25_trunk	0.1	0.1	0.1
-p25_trunk_rf	0.3	0.6	0.3
-p25_vocoder	0.0	0.2	0.0
-p25_wide_follow	9.8	5.3	8.3
-p25_wide_rates	227.9	62.4	74.1
-p25p2_audit	2.0	1.1	1.4
-p25p2_impair	19.5	23.1	26.1
-p25p2_mode	0.1	0.2	0.1
-p25p2_plugin	1.1	1.9	1.0
-p25p2_proto	0.1	0.1	0.1
-p25p2_rx	5.2	6.7	8.7
-p3i_engine	2.4	3.4	3.1
-p3i_mode	0.1	0.3	0.1
+p25_impair	55.2	38.6	69.8
+p25_key	3.5	1.9	3.7
+p25_knownnac	3.4	2.1	2.9
+p25_lsm	0.1	0.2	0.1
+p25_lsm_rx	1.1	0.7	1.5
+p25_plugin	0.6	0.6	0.6
+p25_proto	0.1	0.1	0.1
+p25_proto_rs	39.4	11.6	35.9
+p25_rx	3.3	6.3	6.3
+p25_scenario_cc	2.7	2.8	3.5
+p25_scenario_hop	9.6	9.5	12.6
+p25_scenario_p2	6.1	7.8	6.0
+p25_scenario_slice	10.4	8.7	11.5
+p25_sens	9.0	6.9	11.7
+p25_short	83.3	49.9	62.4
+p25_simulcast	17.9	21.9	34.1
+p25_trunk	0.1	0.2	0.1
+p25_trunk_rf	0.3	0.4	0.3
+p25_vocoder	0.0	0.1	0.0
+p25_wide_follow	6.2	5.3	8.3
+p25_wide_rates	107.0	62.4	74.1
+p25p2_audit	1.4	0.9	1.5
+p25p2_impair	20.6	23.1	26.1
+p25p2_mode	0.1	0.4	0.1
+p25p2_plugin	1.3	0.9	1.3
+p25p2_proto	0.1	0.2	0.1
+p25p2_rx	4.5	6.7	8.7
+p3i_engine	2.0	1.8	2.3
+p3i_mode	0.1	0.4	0.1
 p3i_prox	0.0	0.1	0.0
-p3i_rx	4.1	5.4	7.3
-packet_aprsboard	11.1	7.8	5.9
-packet_decode	5.6	5.1	7.3
-packet_engine	1.4	1.7	2.3
-packet_fec	0.1	0.1	0.0
-packet_impair	15.2	30.4	26.5
-packet_layers	0.0	0.1	0.0
-packet_path	0.0	0.1	0.0
+p3i_rx	4.2	5.4	7.3
+packet_aprsboard	12.3	7.8	5.9
+packet_decode	9.7	6.0	12.1
+packet_engine	0.9	1.4	1.7
+packet_fec	0.0	0.1	0.0
+packet_impair	10.1	30.4	26.5
+packet_layers	0.0	0.2	0.0
+packet_path	0.0	0.2	0.0
 packet_proto	0.0	0.1	0.0
-packet_proto_rs	6.4	6.6	7.1
-packet_tnc	108.5	93.6	92.3
-packet_votebits	0.8	1.0	0.6
-packet_wide	10.1	4.8	9.9
-packet_width	6.8	8.9	10.8
-packs	6.4	13.2	9.7
-pactor_engine	3.8	32.9	34.0
-pactor_hfid	15.1	18.7	56.7
+packet_proto_rs	4.6	4.3	7.3
+packet_tnc	118.4	93.6	92.3
+packet_votebits	0.9	3.1	1.0
+packet_wide	17.1	4.4	9.9
+packet_width	8.6	8.9	10.8
+packs	6.3	13.2	9.7
+pactor_engine	11.9	32.9	34.0
+pactor_hfid	20.0	18.7	56.7
 pactor_mode	0.1	0.3	0.1
 pactor_proto	0.0	0.1	0.0
-pactor_rx	31.6	259.7	294.9
-pactorhf_dsp	12.3	51.9	32.0
-pactorhf_engine	83.0	83.3	87.1
-pactorhf_frames	4.8	5.2	40.3
+pactor_rx	34.5	72.2	34.6
+pactorhf_dsp	7.4	51.9	32.0
+pactorhf_engine	6.8	83.3	87.1
+pactorhf_frames	4.3	5.2	40.3
 pactorhf_mode	0.1	0.3	0.1
-pactorhf_real	0.7	0.4	0.3
-pactorhf_rx	64.1	22.0	23.8
-pager_alias	0.1	0.1	0.0
-pager_combine	0.0	0.1	0.0
-pager_combine_rx	38.2	18.8	39.8
-pager_dev	19.6	10.1	18.1
-pager_engine	3.6	4.4	7.7
+pactorhf_real	0.3	0.5	0.5
+pactorhf_rx	30.1	22.0	23.8
+pager_alias	0.1	0.1	0.1
+pager_combine	0.0	0.2	0.0
+pager_combine_rx	27.7	18.8	39.8
+pager_dev	15.1	10.1	18.1
+pager_engine	3.3	5.0	7.7
 pager_filter	0.0	0.1	0.0
-pager_find	4.5	4.0	5.6
-pager_flex1600	9.4	25.8	38.9
-pager_flexreal	25.2	41.2	54.6
+pager_find	4.3	3.2	6.7
+pager_flex1600	11.0	5.9	10.6
+pager_flexreal	15.0	22.2	32.0
 pager_gap_flex	0.0	0.1	0.0
-pager_hackrf	4.4	4.1	4.9
-pager_hebrew	1.2	1.1	1.6
-pager_hf	16.9	20.3	20.4
-pager_impair	33.0		
-pager_insight	0.0	0.1	0.0
-pager_intel	0.1	0.1	0.1
+pager_hackrf	4.7	4.5	4.1
+pager_hebrew	1.5	4.0	2.2
+pager_hf	13.2	20.3	20.4
+pager_hide	0.0	0.1	0.0
+pager_impair	33.4		
+pager_insight	0.0	0.2	0.0
+pager_intel	0.1	0.3	0.1
 pager_keywords	0.0	0.1	0.0
 pager_proto	0.1	0.1	0.1
-pager_proto_rs	2.5	3.8	3.4
-pager_rx	13.4	14.8	11.5
-pager_selcall	21.9	10.6	18.9
-pager_sens	40.6	13.0	24.7
-pager_sweep	227.2	68.3	146.4
-pager_wide	5.7	4.0	7.0
-pager_wide_selcall	1.8	2.1	1.8
-pager_width	3.1	4.3	6.7
+pager_proto_rs	3.5	3.7	3.9
+pager_rx	16.1	14.8	11.5
+pager_selcall	15.1	10.6	18.9
+pager_sens	30.8	13.0	24.7
+pager_sweep	138.9	68.3	146.4
+pager_wide	4.1	3.8	7.0
+pager_wide_selcall	1.6	0.9	2.4
+pager_width	2.5	3.6	5.9
 palette	0.0	0.1	0.0
-panorama	0.1	0.3	0.2
+panorama	0.1	0.1	0.1
 pass_sched	0.0	0.1	0.0
 passes	0.0	0.1	0.0
-passes_pick	0.0	0.1	0.0
+passes_pick	0.0	0.0	0.0
 passes_split	0.0	0.1	0.0
-passive_radar	24.9	9.6	16.7
+passive_radar	16.6	9.6	16.7
 per_receiver	0.0	0.1	0.0
-perf40_engine	35.6	27.8	
-perf40_profile	26.2	15.6	
-perf40_rx_thread	240.3		
-perf40_rx_thread_tv	53.6	42.0	
-perf_dvb	49.2		
-perseus_logic	0.0	0.0	
-photo_links	0.0	0.2	0.0
-picsave	0.0	0.0	0.0
-pilots	0.0	0.1	0.0
-plot_batch	0.3	0.3	0.2
-plot_util	0.1	0.1	0.1
-plugin	7.0	8.8	6.7
-pluto_duplex	2.1	4.0	1.2
-pluto_piiod_fast	0.1	0.8	0.7
+perf40_engine	18.6	27.8	
+perf40_profile	4.9	9.9	
+perf40_rx_thread	129.9		
+perf40_rx_thread_tv	45.4	55.4	
+perf_dvb	18.9		
+perseus_logic	0.1	0.1	
+photo_links	0.0	0.1	0.0
+pi_password	1.3	1.3	
+picsave	0.0	0.1	0.0
+pilots	0.0	0.2	0.0
+plot_batch	0.4	0.3	0.6
+plot_util	0.1	0.1	0.0
+plot_view	0.0	0.1	0.0
+plugin	7.0	8.6	7.5
+pluto_duplex	10.2	19.1	5.3
+pluto_piiod_fast	0.1	0.8	0.5
 pluto_ports	0.0	0.1	0.0
-png	0.2	0.2	0.3
+png	0.3	0.3	0.2
 portapack	1.6	1.6	0.1
-power_idle	4.2	4.2	0.0
+power_idle	4.1	4.2	0.0
 ppmapply	0.0	0.1	0.0
-prefs_text	0.0	0.1	0.0
+prefs_text	0.1	0.1	0.0
 preroll_feed	0.0	0.1	0.0
 presets	0.0	0.1	0.0
-privacy	0.0	0.1	0.1
-prop_hf	0.1	0.1	0.0
-prop_itu	0.0	0.2	0.0
-prop_model	0.7	0.6	0.8
+privacy	0.0	0.3	0.1
+prop_hf	0.1	0.2	0.1
+prop_itu	0.0	0.1	0.0
+prop_model	0.7	0.5	0.9
 prop_p1812	0.0	0.1	0.0
-prop_sat	0.0	0.2	0.0
-prop_scenario	0.7	0.4	0.7
-prop_terrain	0.2	0.1	0.1
+prop_sat	0.0	0.1	0.0
+prop_scenario	0.5	0.5	0.7
+prop_terrain	0.1	0.1	0.1
 propnotify	0.0	0.1	0.0
-protolab	68.2	22.1	58.7
-protolab_sweep	186.5		
+protolab	69.3	15.3	88.5
+protolab_sweep	233.7		
 psip	0.0	0.1	0.0
-psk_8psk	5.4	3.5	7.4
-psk_engine	9.0	17.4	17.2
+psk_8psk	1.7	1.0	7.4
+psk_engine	9.2	17.4	17.2
 psk_proto	0.0	0.1	0.0
-psk_rx	4.1	5.5	2.8
-psk_sens39	27.6	6.5	20.1
-psk_wide	180.5		
-pskdsp_analyse	28.5	23.7	31.0
-pskdsp_bits	5.1	2.1	2.8
-pskdsp_cost	41.9	33.7	49.0
-pskdsp_engine	2.2	3.1	2.2
-pskdsp_frames	52.3	23.7	37.8
-pskdsp_ramp	14.7	23.9	36.0
-pskdsp_rx	7.9	4.9	11.5
-pskdsp_span	23.1	11.0	15.3
+psk_rx	4.2	5.5	2.8
+psk_sens39	4.8	6.5	20.1
+psk_wide	70.9		
+pskdsp_analyse	25.7	23.7	31.0
+pskdsp_bits	4.0	3.0	3.6
+pskdsp_cost	32.9	15.2	28.8
+pskdsp_engine	2.2	2.6	2.3
+pskdsp_frames	54.2	23.7	37.8
+pskdsp_ramp	24.7	23.9	36.0
+pskdsp_rx	10.2	5.5	11.5
+pskdsp_span	18.6	11.0	15.3
 pskreporter	0.0	0.1	0.0
-pstore_market	0.2	0.4	0.2
-pstore_store	0.1	0.3	0.1
-qa_hostile_01	63.3		
-qa_hostile_02	48.7		
-qa_hostile_03	57.1		
-qa_hostile_04	70.8		
-qa_hostile_05	79.5		
-qa_hostile_06	53.9		
-qa_hostile_07	46.2		
-qa_hostile_08	43.8		
-qa_hostile_09	54.5		
-qa_hostile_10	62.4		
-qa_hostile_11	46.3		
-qa_hostile_12	54.2		
-qa_hostile_13	64.5		
-qa_hostile_14	50.2		
-qa_hostile_15	43.6		
-qa_hostile_16	49.8		
-qa_sweep_01	154.2		
-qa_sweep_02	214.6		
-qa_sweep_03	180.7		
-qa_sweep_04	88.7		
-qa_sweep_05	364.7		
-qa_sweep_06	331.6		
-qa_sweep_07	91.4		
-qa_sweep_08	74.6		
-qa_sweep_09	158.1		
-qa_sweep_10	107.1		
-qa_sweep_11	102.8		
-qa_sweep_12	44.2		
-qa_sweep_13	120.3		
-qa_sweep_14	397.2		
-qa_sweep_15	117.9		
-qa_sweep_16	79.4		
-qa_sweep_17	89.9		
-qa_sweep_18	135.0		
-qa_sweep_19	143.7		
-qa_sweep_20	339.0		
-qa_sweep_21	240.9		
-qa_sweep_22	139.8		
-qa_sweep_23	80.6		
-qa_sweep_24	181.6		
-qa_sweep_25	289.4		
-qa_sweep_26	339.9		
-qa_sweep_27	227.3		
-qa_sweep_28	118.0		
-qa_sweep_29	148.9		
-qa_sweep_30	100.3		
-qa_sweep_31	176.4		
-qa_sweep_32	209.2		
+pstore_market	0.2	0.2	0.2
+pstore_store	0.1	0.3	0.2
+qa_hostile_01	62.3		
+qa_hostile_02	42.7		
+qa_hostile_03	39.9		
+qa_hostile_04	55.6		
+qa_hostile_05	51.5		
+qa_hostile_06	46.4		
+qa_hostile_07	37.1		
+qa_hostile_08	36.1		
+qa_hostile_09	58.0		
+qa_hostile_10	36.8		
+qa_hostile_11	39.3		
+qa_hostile_12	47.9		
+qa_hostile_13	41.9		
+qa_hostile_14	42.6		
+qa_hostile_15	38.9		
+qa_hostile_16	45.3		
+qa_sweep_01	74.0		
+qa_sweep_02	76.7		
+qa_sweep_03	70.8		
+qa_sweep_04	72.4		
+qa_sweep_05	194.7		
+qa_sweep_06	68.3		
+qa_sweep_07	47.3		
+qa_sweep_08	40.3		
+qa_sweep_09	127.3		
+qa_sweep_10	63.0		
+qa_sweep_11	53.0		
+qa_sweep_12	44.1		
+qa_sweep_13	69.3		
+qa_sweep_14	113.1		
+qa_sweep_15	88.2		
+qa_sweep_16	63.5		
+qa_sweep_17	72.0		
+qa_sweep_18	76.0		
+qa_sweep_19	139.1		
+qa_sweep_20	126.7		
+qa_sweep_21	96.2		
+qa_sweep_22	89.2		
+qa_sweep_23	67.8		
+qa_sweep_24	179.9		
+qa_sweep_25	111.5		
+qa_sweep_26	102.9		
+qa_sweep_27	101.5		
+qa_sweep_28	75.7		
+qa_sweep_29	105.7		
+qa_sweep_30	106.0		
+qa_sweep_31	67.6		
+qa_sweep_32	118.0		
 qa_sweep_sel	0.0		
-qa_switch	264.3		
-qo100_auto	111.9	61.4	83.9
-qo100_beacon_no_jumps_on_dropout	10.8	8.0	12.7
-qo100_beacon_tracks_drift	23.1	17.5	32.8
-qo100_decimator	0.1	0.1	0.0
-qo100_dvbs_second	9.4	8.3	11.9
-qo100_engine	1.3	2.5	9.9
-qo100_narrowband_resolution	9.0	7.0	13.3
-qo100_plan	0.1	0.2	0.1
-qo100_rx	23.4	20.8	37.2
-queue_cap	0.0	0.2	0.0
-quick_stop	13.5	18.2	8.7
-radar_timeline	0.0	0.1	0.0
+qa_switch	187.2		
+qo100_auto	63.4	62.2	45.2
+qo100_beacon_no_jumps_on_dropout	14.1	8.0	12.7
+qo100_beacon_tracks_drift	23.6	17.5	32.8
+qo100_decimator	0.1	0.2	0.0
+qo100_dvbs_second	8.7	10.1	9.1
+qo100_engine	1.6	2.7	9.9
+qo100_narrowband_resolution	12.8	7.0	13.3
+qo100_plan	0.1	0.8	0.1
+qo100_rx	47.5	20.8	37.2
+queue_cap	0.0	0.1	0.0
+quick_stop	8.1	18.2	8.7
+radar_timeline	0.0	0.2	0.0
 radio_e40	0.1	0.1	0.1
-radio_gain	0.0	0.0	0.0
-radio_mode_glue	6.5	9.5	6.5
+radio_gain	0.0	0.1	0.0
+radio_mode_glue	5.9	7.9	7.6
 radio_place	0.0	0.1	0.0
-radioid	0.3	0.3	0.2
-radioreference	0.0	0.1	0.0
+radioid	0.2	0.4	0.2
+radioreference	0.0	0.2	0.0
 railway_cases	0.0	0.1	0.0
-railway_engine	0.2	0.5	0.7
+railway_engine	0.2	0.5	2.7
 railway_modes	0.0	0.1	0.0
 railway_proto	0.0	0.1	0.0
-railway_rx	33.5	26.1	29.5
-railway_telemetry	0.0	0.2	0.0
+railway_rx	41.2	26.1	29.5
+railway_telemetry	0.0	0.1	0.0
 rangeplot	0.0	0.1	0.0
-rclink_39	0.3	9.3	68.1
-rclink_crossfire	456.4	190.6	269.6
-rclink_dsmcost	6.4	7.3	5.5
-rclink_dsmsop	13.9	8.5	7.2
-rclink_elrsfront	2.6	2.3	2.1
+rclink_39	0.1	0.1	0.1
+rclink_crossfire	111.8	190.6	269.6
+rclink_dsmcost	5.2	7.3	5.5
+rclink_dsmsop	6.7	6.0	7.2
+rclink_elrsfront	1.7	1.8	3.4
 rclink_proto	0.0	0.1	0.0
-rclink_rx	4.7	8.9	14.2
-rds_live	2.1	2.7	2.6
-real_adsb	0.1	0.1	0.0
-real_dsc	0.6	0.4	0.3
-real_dtmb	0.1	0.2	0.2
-rec_tags	0.0	0.1	0.0
-recdir	0.0	0.0	0.0
+rclink_rx	2.9	8.9	14.2
+rds_live	3.2	2.7	2.5
+real_adsb	0.1	0.1	0.1
+real_dsc	0.4	0.5	0.4
+real_dtmb	0.1	0.8	0.2
+rec_tags	0.1	0.1	0.0
+recdir	0.1	0.1	0.0
+receiver_wiring	0.0	0.1	0.0
 reception_doctor	2.8	1.4	2.8
-recmgr	0.1	0.1	0.1
-record_rules	0.0	0.1	0.0
-recording_end	0.7	1.1	1.4
+recmgr	0.1	0.3	0.1
+record_rules	0.1	0.1	0.0
+recording_end	0.6	1.1	1.5
 redpitaya_gain	0.1	0.2	0.1
-remote_api	12.2	18.4	12.9
-render_caps	0.0	0.0	0.0
-replay	7.9	9.2	8.8
-results_export	0.1	0.1	0.0
-retune_placement	0.5	1.1	0.6
-rf_fingerprint	18.5	13.6	28.0
-rfi	1.5	2.0	1.8
+relay_service	5.8	3.2	
+remote_api	12.4	18.1	12.4
+render_caps	0.0	0.1	0.0
+replay	8.6	9.2	8.8
+results_export	0.0	0.1	0.0
+retune_placement	1.0	0.9	1.7
+rf_fingerprint	18.4	13.6	28.0
+rfi	1.6	1.8	2.5
 rid_alerts	0.0	0.1	0.0
-rid_cpu	65.9	15.9	22.0
-rid_engine	2.8	1.9	3.0
-rid_g2fix	0.0	0.1	0.0
+rid_cpu	10.1	15.9	22.0
+rid_engine	1.7	1.5	5.8
+rid_g2fix	0.0	0.2	0.0
 rid_proto	0.0	0.1	0.0
-rid_rx	3.6	2.2	5.4
-rig_control	1.0	1.7	1.0
-rig_setup	0.1	0.1	0.1
-rooms_net	2.5	2.7	0.0
-ros_detect	15.5	9.0	12.3
-roshf_engine	5.7	27.4	27.1
-roshf_mode	0.1	0.3	0.1
-roshf_rx	78.5	41.2	75.3
-rotorcraft	0.0	0.0	0.0
-rpr_dsp	5.5	3.1	6.0
-rpr_engine	45.2	45.6	45.2
-rpr_mode	0.2	0.3	0.1
-rpr_rx	8.8	6.2	9.8
+rid_rx	3.1	1.9	5.4
+rig_control	0.9	1.4	1.2
+rig_setup	0.0	0.2	0.1
+rooms_net	2.5	2.6	0.0
+ros_detect	17.0	9.0	12.3
+roshf_engine	4.9	7.1	11.4
+roshf_mode	0.1	0.2	0.1
+roshf_rx	40.0	41.2	75.3
+rotorcraft	0.0	0.1	0.0
+rpr_dsp	3.2	2.8	6.0
+rpr_engine	0.6	2.8	0.6
+rpr_mode	0.1	0.4	0.1
+rpr_rx	6.4	6.2	9.8
 rsa	3.5	5.6	3.5
-rsa_missing	0.1	0.2	0.1
+rsa_missing	0.1	0.4	0.1
 rtl_v4_manual	0.1	0.2	
-rx888	12.8	20.2	20.0
-rx_fault	0.3	0.9	1.7
-rx_width	0.0	0.1	0.0
+rx888	14.2	20.2	20.0
+rx_fault	0.3	0.5	1.0
+rx_width	0.0	0.2	0.0
 rxbar	0.0	0.1	0.0
-same_engine	2.3	3.5	3.1
+same_engine	1.6	3.5	4.9
 same_frame	0.0	0.1	0.0
 same_proto	0.0	0.1	0.0
-same_proto_rs	0.8	1.2	0.8
-same_rx	36.0	18.9	28.3
+same_proto_rs	0.7	1.1	1.2
+same_rx	30.9	27.1	28.3
 sample_guard	0.0	0.1	0.0
-sarsat_async	44.0	52.7	53.5
-sarsat_engine	61.9	65.3	78.6
-sarsat_export	17.0	12.7	20.7
-sarsat_mid	0.0	0.1	0.0
-sarsat_proto	0.1	0.2	0.0
-sarsat_rx	199.9	43.6	90.8
-sarsat_sgb	11.2	7.2	11.4
+sarsat_async	65.3	52.7	53.5
+sarsat_engine	50.4	65.3	78.6
+sarsat_export	10.0	10.2	20.7
+sarsat_mid	0.0	0.2	0.0
+sarsat_proto	0.0	0.2	0.1
+sarsat_rx	50.9	43.6	90.8
+sarsat_sgb	17.3	7.2	11.4
 sat_d40	0.0	0.1	0.0
 sat_e40	0.0	0.1	0.0
-sat_plan	0.4	0.5	0.7
+sat_plan	0.4	0.7	0.7
 satbeacon_decode	0.0	0.1	0.0
-satbeacon_dsp	128.6	92.9	86.0
-satbeacon_engine	2.2	8.2	7.8
-satbeacon_live	9.3	8.7	13.7
-satmisc_detect	53.5	43.5	55.2
-satmisc_feedhunter	0.0	0.1	0.0
+satbeacon_dsp	110.9	92.9	86.0
+satbeacon_engine	2.7	2.4	2.3
+satbeacon_live	11.1	8.7	13.7
+satmisc_detect	15.7	43.5	55.2
+satmisc_feedhunter	0.0	0.2	0.0
 satmisc_gomx	0.0	0.1	0.0
-satmisc_graves	11.7	11.0	6.8
+satmisc_graves	12.5	11.0	6.8
 satmisc_hours	0.0	0.1	0.0
-satmisc_id	0.3	0.2	0.2
+satmisc_id	0.2	0.3	0.2
 satnogs	0.0	0.1	0.0
-satweak_fec	8.3	15.4	14.3
-satweak_pix	54.0	24.2	50.0
-sbas_engine	65.0		
-sbas_mode	0.1	0.2	0.1
-sbas_msg	0.0	0.1	0.0
+satweak_fec	10.4	15.4	14.3
+satweak_pix	23.9	34.0	43.3
+sbas_engine	35.7		
+sbas_mode	0.1	0.4	0.1
+sbas_msg	0.0	0.2	0.0
 sbas_mt0	0.0	0.1	0.0
-sbas_work	3.7	3.9	2.5
+sbas_work	1.3	2.6	3.1
 scan_alerts	0.0	0.1	0.0
-scan_band	356.3	213.3	184.5
-scan_bench_1	341.1		
-scan_bench_2	142.4		
-scan_bench_3	108.2		
-scan_bench_4	96.8		
-scan_bench_5	206.5		
-scan_bench_6	290.2		
-scan_bench_7	182.9		
-scan_bench_8	176.6		
+scan_band	260.1	217.0	219.1
+scan_bench_1	162.0		
+scan_bench_2	177.5		
+scan_bench_3	154.9		
+scan_bench_4	107.2		
+scan_bench_5	79.9		
+scan_bench_6	220.7		
+scan_bench_7	205.3		
+scan_bench_8	195.4		
 scan_channels	0.0	0.1	0.0
-scan_d40	0.1	0.3	0.1
+scan_d40	0.1	0.2	0.2
 scan_floor_per_bin	0.0	0.1	0.0
-scan_handover	69.4		
+scan_handover	66.0		
 scan_hitlog	0.0	0.1	0.0
-scan_hooks	0.1	0.1	0.4
+scan_hooks	0.1	0.2	0.2
 scan_hunt_vm	0.0	0.1	0.0
 scan_learn	0.0	0.1	0.0
 scan_learn_location	0.0	0.1	0.0
-scan_learnwire	1.3	1.2	1.5
+scan_learnwire	1.4	1.4	1.8
 scan_lists	0.0	0.1	0.0
 scan_lockout	0.0	0.1	0.0
 scan_logview	0.0	0.1	0.0
+scan_marks	0.0	0.1	0.1
 scan_plan	0.0	0.1	0.0
-scan_pseudo_spectrum	0.0	0.0	0.0
-scan_radio_pool	0.0	0.1	0.0
+scan_pseudo_spectrum	0.0	0.1	0.0
+scan_radio_pool	0.1	0.0	0.0
 scan_radios	0.1	0.2	0.1
 scan_radios_vm	0.0	0.1	0.0
-scan_skip	0.1	0.2	0.1
-scan_soapy	13.8	14.3	
+scan_skip	0.1	0.3	0.1
+scan_soapy	15.4	15.2	
 scan_spur_comb	0.0	0.1	0.0
-scan_steps	1.3	2.4	2.1
-scan_stt	0.0	0.0	0.0
+scan_steps	1.8	2.1	2.1
+scan_stt	0.0	0.1	0.0
 scan_sweep_declutter	0.0	0.1	0.0
-scan_synth	7.9	6.2	6.8
+scan_synth	9.7	4.5	8.0
 scan_trace	0.0	0.1	0.0
-scan_two_radio	0.0	0.0	0.0
-scan_unknown	0.8	1.1	1.0
+scan_two_radio	0.0	0.1	0.0
+scan_unknown	0.8	0.8	1.0
 scanner	0.0	0.1	0.0
 sched	0.0	0.1	0.0
-sd3_cost	4.4	3.3	0.0
-sd3_lowrate	76.6	36.4	62.8
-sd3_rest	116.9	128.3	173.3
-sd3_rx	31.3	51.5	79.9
-sdrplay	81.9	16.9	15.4
+sd3_cost	4.7	5.3	0.0
+sd3_lowrate	51.5	53.0	98.8
+sd3_rest	123.2	78.8	189.2
+sd3_rx	32.8	43.1	30.9
+sdrplay	81.6	101.7	86.8
 sdrplay_ifbw	0.0	0.1	0.0
-secondary_modes	46.9	151.8	179.2
+secondary_modes	47.3	151.8	179.2
 selcal_mode	0.1	0.3	0.1
-selcal_noise	16.4	10.3	18.7
-selcal_rx	16.2	10.1	19.7
-selfcal_core	14.9	9.3	13.0
-selfcal_ppmcal	0.9	0.9	1.1
-sens39a	461.8		
-sens39c	960.7	44.2	37.7
-sens39d	461.7	66.2	
-sens40a3	407.9	505.5	
-sens40a4	35.9		
-sens40b	714.9	629.1	
-sens40b3	102.6	97.0	
-sens40x1	133.3	271.4	
-sens40x3	47.7		
-sens41	360.0	585.5	
-sens41_iridium	26.5	14.8	
-sens41_rest	111.6	124.3	
-sens41_sonde_mrz1	51.3	513.7	
-sens41_sonde_mrz2	81.3	1525.0	
-sens41_sonde_rs41	27.3	179.8	
-sens41tv	34.9		
+selcal_noise	12.2	10.3	18.7
+selcal_rx	10.3	8.4	14.3
+selfcal_core	10.6	9.3	13.0
+selfcal_ppmcal	0.9	1.2	1.0
+sens39a	20.3		
+sens39c	11.5	44.2	37.7
+sens39d	17.5	27.8	
+sens40a3	156.4	505.5	
+sens40a4	46.9		
+sens40b	17.8	629.1	
+sens40b3	6.5	97.0	
+sens40x1	129.1	271.4	
+sens40x3	40.1		
+sens41	199.0	124.1	
+sens41_iridium	20.2	14.8	
+sens41_rest	108.2	124.3	
+sens41_sonde_mrz1	52.1	513.7	
+sens41_sonde_mrz2	106.0	121.4	
+sens41_sonde_rs41	16.6	179.8	
+sens41tv	27.1		
 sens_full	6763.7		
-sens_quick	515.4		
+sens_quick	343.4		
 sensors_archive	0.0	0.1	0.0
 sensors_dev01	0.0	0.1	0.0
-sensors_dev02	0.0	0.1	0.0
+sensors_dev02	0.0	0.2	0.0
 sensors_dev03	0.0	0.1	0.0
 sensors_dev04	0.0	0.1	0.0
-sensors_dev06	0.0	0.4	0.0
+sensors_dev06	0.0	0.2	0.0
 sensors_dev08	0.0	0.1	0.0
-sensors_dev09	0.0	0.1	0.0
+sensors_dev09	0.0	0.2	0.0
 sensors_dev10	0.0	0.1	0.0
 sensors_dev11	0.0	0.1	0.0
-sensors_dev13	0.0	0.1	0.0
-sensors_dev14	0.0	0.1	0.0
+sensors_dev13	0.0	0.2	0.0
+sensors_dev14	0.0	0.2	0.0
 sensors_dev15	0.0	0.1	0.0
 sensors_dev16	0.0	0.1	0.0
-sensors_dev17	0.0	0.1	0.0
-sensors_dev18	0.0	0.1	0.0
-sensors_dev19	0.0	0.2	0.0
+sensors_dev17	0.0	0.2	0.0
+sensors_dev18	0.0	0.2	0.0
+sensors_dev19	0.0	0.3	0.0
 sensors_dev20	0.0	0.1	0.0
 sensors_dev21	0.0	0.1	0.0
-sensors_dev22	0.0	0.4	0.0
+sensors_dev22	0.0	0.1	0.0
 sensors_dev23	0.0	0.1	0.0
-sensors_dev24	0.0	0.1	0.0
+sensors_dev24	0.0	0.2	0.0
 sensors_dev25	0.0	0.1	0.0
 sensors_dev26	0.0	0.1	0.0
-sensors_dev27	0.0	0.1	0.0
+sensors_dev27	0.0	0.2	0.0
 sensors_dev28	0.0	0.1	0.0
-sensors_dev29	0.0	0.1	0.0
+sensors_dev29	0.0	0.2	0.0
 sensors_dev30	0.0	0.1	0.0
 sensors_dev31	0.0	0.1	0.0
-sensors_dev32	0.0	0.1	0.0
+sensors_dev32	0.0	0.2	0.0
 sensors_dev33	0.0	0.1	0.0
 sensors_dev34	0.0	0.1	0.0
-sensors_engine	1.4	26.3	26.2
-sensors_families	0.3	0.2	0.2
+sensors_engine	1.8	3.0	4.2
+sensors_families	0.2	0.3	0.2
 sensors_health	0.0	0.1	0.0
-sensors_home	1.1	0.8	0.9
-sensors_iq_sweep	28.3	34.4	50.8
+sensors_home	0.8	1.0	1.1
+sensors_iq_sweep	24.0	34.4	50.8
 sensors_mine	0.0	0.1	0.0
 sensors_mode	0.1	0.2	0.1
 sensors_pws	0.0	0.1	0.0
 sensors_re	0.0	0.1	0.0
-sensors_rx	0.4	0.5	0.5
+sensors_rx	0.2	0.5	0.4
 sensors_sg_bits	0.0	0.1	0.0
 sensors_sg_flex	0.0	0.1	0.0
-sensors_sg_pulse	0.1	0.1	0.0
+sensors_sg_pulse	0.0	0.1	0.0
 sensors_sg_records	0.0	0.1	0.0
 sensors_sg_slice	0.0	0.1	0.0
-sensors_views	20.5	20.6	13.4
-server_host	13.0	14.0	14.8
-session_autorec	0.1	0.1	0.0
-session_bench	12.5		
-session_bundle	0.0	0.1	0.0
-session_crash	0.4	0.8	0.4
-session_db	1.4	1.7	1.2
+sensors_views	25.2	20.6	13.4
+server_host	12.8	13.6	20.5
+session_autorec	0.0	0.3	0.0
+session_bench	8.6		
+session_bundle	0.0	0.2	0.0
+session_crash	0.3	0.5	0.4
+session_db	1.9	2.3	2.0
 session_events	0.1	0.1	0.1
 session_gate	0.0	0.1	0.0
-session_model	0.1	0.1	0.0
-session_modes	0.0	0.1	0.1
-session_retention	0.1	0.2	0.1
+session_model	0.1	0.2	0.1
+session_modes	0.0	0.2	0.1
+session_retention	0.1	0.1	0.1
 session_soak_10min	600.2		
-session_soak_short	8.1	8.5	8.2
-session_store_threads	0.7	0.8	12.1
+session_soak_short	8.2	8.3	8.3
+session_store_threads	2.5	0.5	13.5
 session_voice_bridge	0.0	0.2	0.0
-setpos_guard	0.0	0.1	0.0
-settings	0.0	0.1	0.0
+setpos_guard	0.1	0.1	0.0
+settings	0.1	0.2	0.0
 settle_gate	0.0	0.1	0.0
-setup_logic	0.1	0.4	0.1
-sferics_ltpos	32.2	26.3	27.9
-sferics_mode	0.1	0.3	0.1
-sferics_rx	12.9	15.0	12.7
-sferics_storm	0.0	0.1	0.0
-share_server	7.8	9.3	1.5
+setup_logic	0.1	0.3	0.1
+sferics_ltpos	14.3	17.3	16.3
+sferics_mode	0.1	0.2	0.1
+sferics_rx	10.7	15.0	12.7
+sferics_storm	0.0	0.2	0.0
+share_server	8.6	11.2	4.0
 share_snapshot	0.1	0.1	0.0
-sharp_row	27.3	14.9	25.6
+sharp_row	34.5	11.5	20.6
 shortwave_mode	0.1	0.3	0.1
-shortwave_path	66.4	34.3	57.3
+shortwave_path	50.6	46.0	47.9
 shortwave_route	0.0	0.1	0.0
-sidewalk_engine	9.8	6.2	5.6
-sidewalk_loop	0.4	0.4	0.5
-sidewalk_mode	0.1	0.2	0.1
-sig_guess	1.0	0.8	1.1
+sidewalk_engine	4.2	3.6	5.6
+sidewalk_loop	0.4	0.6	0.8
+sidewalk_mode	0.1	0.4	0.1
+sig_guess	1.2	1.2	1.4
 sigfox_proto	0.0	0.1	0.0
-sigfox_rx	6.7	8.3	12.4
-sigmf	0.1	0.2	0.4
-sigmf_import	34.0		
+sigfox_rx	8.2	8.3	12.4
+sigmf	0.1	0.2	0.1
+sigmf_import	50.6		
 signal_check	0.0	0.1	0.0
-signal_library	2.2	4.7	2.4
-signalhound	6.3	11.3	6.4
-signalhound_missing	0.1	0.1	0.1
-signalhound_one	0.1	0.2	0.1
-signallab	48.3	34.1	42.8
-signallab_eval	302.0		
-sigreader_bits	42.1	61.4	45.2
-sigreader_demod	49.0	40.9	65.4
-sigreader_engine	17.9	18.0	19.8
-sigreader_measure	45.1	47.5	50.8
-sigreader_mode	0.1	0.2	0.0
-sigreader_rx	399.8	337.6	336.8
-simtx	1.0	2.1	1.2
-sitor_arq	17.2	16.6	39.8
+signal_library	2.3	5.4	3.7
+signal_log	0.1	0.3	0.2
+signalhound	7.3	11.3	6.4
+signalhound_missing	0.1	0.2	0.1
+signalhound_one	0.1	0.3	0.1
+signallab	15.7	34.1	42.8
+signallab_eval	128.9		
+sigreader_bits	43.7	45.9	81.7
+sigreader_demod	9.8	40.9	65.4
+sigreader_engine	18.4	18.0	19.8
+sigreader_measure	3.9	47.5	50.8
+sigreader_mode	0.0	0.6	0.1
+sigreader_rx	121.9	337.6	336.8
+simtx	1.0	2.5	1.7
+sitor_arq	12.5	16.6	39.8
 sitor_history	0.0	0.1	0.0
-sitor_live	22.6	9.9	55.8
-sitor_mode	0.0	0.1	0.0
-smart5_broadcast	0.7	1.2	0.9
+sitor_live	13.1	9.9	55.8
+sitor_mode	0.1	0.1	0.0
+smart5_broadcast	1.2	0.6	1.0
 smart5_sat	0.0	0.1	0.0
 smart5_science	0.1	0.2	0.1
-smart5_tv	0.1	0.1	0.0
-smart5_wiring	20.1	11.2	26.2
-smartnet_rx	5.6	7.8	7.0
-soapy	3.6	1.9	
-soapy_logic	0.0	0.0	
+smart5_tv	0.1	0.2	0.1
+smart5_wiring	11.8	11.2	26.2
+smartnet_rx	10.5	6.3	9.0
+soapy	3.5	2.2	
+soapy_logic	0.0	0.1	
 soapy_tx	1.9	2.1	
-sonde_all_rf	19.5	14.0	20.1
-sonde_basic	3.2	3.9	0.8
-sonde_bits_kat	0.0	0.2	0.0
-sonde_burst_prior	0.2	0.1	0.1
+sonde_all_rf	21.6	21.5	23.2
+sonde_basic	4.8	3.5	1.6
+sonde_bits_kat	0.0	0.1	0.0
+sonde_burst_prior	0.1	0.1	0.0
 sonde_calib	0.0	0.1	0.0
 sonde_dfm_published	0.0	0.1	0.0
 sonde_dfm_roundtrip	0.2	0.2	0.2
-sonde_engine	10.2		
-sonde_extpred	0.1	0.1	0.0
+sonde_engine	8.8		
+sonde_extpred	0.0	0.1	0.0
 sonde_extra	0.0	0.1	0.0
-sonde_extra_rf	73.7	39.4	56.2
+sonde_extra_rf	88.7	39.4	56.2
 sonde_flight	0.0	0.1	0.0
-sonde_grib2	0.1	0.1	1.2
-sonde_gth	2.9	4.1	3.2
-sonde_hearing	0.1	0.1	0.1
+sonde_grib2	0.1	0.4	0.1
+sonde_gth	2.5	2.5	6.6
+sonde_hearing	0.1	0.2	0.0
 sonde_hub	7.0	8.3	7.5
-sonde_interf	13.6	7.8	14.6
+sonde_interf	26.9	7.8	14.6
 sonde_kml	0.0	0.1	0.0
 sonde_land	0.0	0.1	0.0
-sonde_land_area	0.1	0.1	0.1
-sonde_land_smooth	0.2	0.2	0.2
+sonde_land_area	0.1	0.2	0.1
+sonde_land_smooth	0.1	0.4	0.2
 sonde_lms6	0.0	0.1	0.0
-sonde_m10_roundtrip	0.1	0.3	0.1
-sonde_m20_roundtrip	0.1	0.1	0.0
-sonde_map_overlay	0.1	0.1	0.1
-sonde_nmea	0.1	0.2	0.1
-sonde_nmea_course	0.0	0.1	0.0
-sonde_predict	0.2	0.3	0.1
-sonde_predict_harness	8.0	4.3	8.9
-sonde_predict_harness55	36.9	21.3	18.1
-sonde_predict_real	0.1	0.2	0.1
+sonde_m10_roundtrip	0.1	0.1	0.1
+sonde_m20_roundtrip	0.1	0.1	0.1
+sonde_map_overlay	0.1	0.3	0.1
+sonde_nmea	0.1	0.3	0.1
+sonde_nmea_course	0.0	0.2	0.0
+sonde_predict	0.1	0.3	0.1
+sonde_predict_harness	9.8	7.8	8.9
+sonde_predict_harness55	43.6	25.8	20.9
+sonde_predict_real	0.1	0.1	0.1
 sonde_profile	0.0	0.1	0.0
-sonde_rf_dfm	46.7	51.5	33.2
-sonde_rf_m10	31.8	35.3	22.4
-sonde_rf_m20	40.8	19.8	34.8
-sonde_rs41_kat	0.0	0.1	0.0
-sonde_rs41_multi	28.0	15.4	13.1
-sonde_rs41_rf	46.5	28.0	56.9
+sonde_rf_dfm	51.3	51.5	33.2
+sonde_rf_m10	26.6	19.8	53.3
+sonde_rf_m20	43.4	19.8	34.8
+sonde_rs41_kat	0.1	0.1	0.0
+sonde_rs41_multi	16.9	21.0	18.3
+sonde_rs41_rf	43.2	28.0	56.9
 sonde_rs41_roundtrip	0.0	0.1	0.0
 sonde_rs92_kat	0.0	0.1	0.0
-sonde_rs92_rf	29.1	26.0	28.5
-sonde_sens40	91.7	217.3	71.4
+sonde_rs92_rf	46.2	26.0	28.5
+sonde_sens40	74.2	217.3	71.4
 sonde_sites	0.0	0.1	0.0
 sonde_upload	5.6	9.9	6.3
-sonde_views	139.2	49.3	65.8
-sonde_wind_bank	0.7	0.4	3.5
-sonde_wx_models	0.1	0.1	0.2
+sonde_views	103.3	49.3	65.8
+sonde_wind_bank	0.7	0.6	0.7
+sonde_wx_models	0.1	0.1	0.1
 sound_cues	0.0	0.1	0.0
 spec_axis	0.0	0.1	0.0
-spec_ghost	0.0	0.1	0.0
+spec_ghost	0.1	0.1	0.0
 spec_light	0.0	0.1	0.0
-spec_look	1.6	0.5	1.8
-specan_burst	0.1	0.1	0.0
-specan_cost	1.3	3.4	1.3
-specan_dsp	1.7	1.6	1.4
-specan_engine	1.6	1.6	1.9
-specan_geo	0.0	0.1	0.0
+spec_look	1.7	0.8	1.5
+specan_burst	0.1	0.1	0.1
+specan_cost	1.3	2.0	1.3
+specan_dsp	1.0	1.1	2.1
+specan_engine	0.9	2.1	3.7
+specan_geo	0.0	0.2	0.0
 specan_leo	0.0	0.1	0.0
 specan_lnb	0.0	0.1	0.0
-specan_markers	0.0	0.1	0.0
-specan_readings	0.6	0.5	0.4
+specan_markers	0.0	0.2	0.0
+specan_readings	0.6	0.4	0.5
 specan_res	0.0	0.1	0.0
 specan_rotscan	0.0	0.1	0.0
-specan_stepped	4.8	8.4	4.8
-spectran	33.4	36.6	33.5
-spectran_missing	0.1	0.2	0.7
-spectrum_fastlog	0.2	0.2	0.1
-spectrum_fastrows	10.8	14.4	8.0
-spectrum_threads	8.1	11.1	8.2
-specx_drm	41.5	18.9	45.2
-specx_engine	3.2	3.8	3.3
-specx_find	10.2	29.3	13.7
-specx_ident	3.8	2.8	2.5
-specx_ideval	14.6	6.9	10.1
-specx_idfeatures	4.1	4.3	5.8
-specx_idmatrix	578.8		
-specx_idmatrix_quick	90.5		
-specx_likeness	4.3	1.5	1.9
+specan_stepped	4.8	9.4	4.9
+spectran	33.4	37.5	33.5
+spectran_missing	0.1	0.3	0.1
+spectrum_fastlog	0.1	0.2	0.2
+spectrum_fastrows	10.0	14.4	8.0
+spectrum_threads	5.2	7.3	8.8
+specx_drm	43.7	18.9	45.2
+specx_engine	3.2	4.1	8.3
+specx_find	10.6	20.6	9.6
+specx_ident	3.7	3.8	5.7
+specx_ideval	18.5	6.9	10.1
+specx_idfeatures	3.5	3.6	5.8
+specx_idmatrix	626.5		
+specx_idmatrix_quick	71.7		
+specx_likeness	3.1	1.6	2.2
 specx_measure	0.1	0.1	0.1
-specx_scanpropose	3.4	1.8	2.7
-specx_uplink	1.6	2.5	1.8
+specx_scanpropose	2.7	3.0	3.6
+specx_uplink	2.5	2.1	3.3
 speech_codec	0.0	0.1	0.0
-spur_notch	223.6	54.0	61.4
-ssbconv	62.9	86.1	80.8
-ssdv_audio	1.5	1.5	1.6
+spur_notch	28.3	54.0	61.4
+ssbconv	68.2	86.1	80.8
+ssdv_audio	2.0	2.1	2.1
 ssdv_engine	2.1	17.9	30.1
-ssdv_gapfill	0.0	0.1	0.0
+ssdv_gapfill	0.0	0.2	0.0
 ssdv_highbytes	0.0	0.1	0.0
-ssdv_mode	0.1	0.2	0.1
-ssdv_proto	0.0	0.2	0.0
-ssdv_rx	10.5	10.8	17.1
-ssdv_vectors	0.1	0.1	0.1
-ssdv_wenet	8.4	9.5	9.4
+ssdv_mode	0.1	0.4	0.1
+ssdv_proto	0.0	0.1	0.0
+ssdv_rx	11.7	8.7	15.5
+ssdv_vectors	0.1	0.1	0.0
+ssdv_wenet	7.5	6.1	10.6
 ssdv_wenet_tel	0.0	0.1	0.0
 stage_logic	0.0	0.1	0.0
 star_prompt	0.0	0.1	0.0
 station	0.0	0.1	0.0
 station_fun	0.0	0.1	0.0
-station_health	8.6	3.8	6.2
+station_health	8.5	2.0	7.4
 station_location	0.0	0.1	0.0
 status_strip	0.0	0.1	0.0
 steady_text	0.1	0.1	0.0
 stream_watchdog	0.0	0.1	0.0
-survey	0.1	0.1	0.1
-sw_ident	2.4	0.8	2.1
-swarm	0.0	0.2	0.0
+survey	0.1	0.1	0.0
+sw_ident	2.4	1.4	2.6
+swarm	0.1	0.2	0.0
 swarm_ctl	5.8	6.1	7.8
-swbc	0.0	0.1	0.0
-sweep	0.5	0.9	0.4
+swbc	0.0	0.3	0.0
+sweep	0.4	0.7	0.6
 sweepcaps	0.0	0.1	0.0
-sync	103.3	69.0	53.9
-synth_audio_stream	2.8	3.4	
-synth_media	11.9	15.9	
-synth_wide	6.5	11.5	6.1
-t2_bad_samples	1.4	1.1	0.8
-t2_echo_phase	1.6	1.4	1.6
-t2_fef_layers	12.3	6.1	12.8
-t2_interframe	14.5	601.0	189.2
-t2_layer_reset	1.2	1.9	1.7
-t2_miso	8.6	53.8	25.1
+sync	167.6	69.0	53.9
+synth_audio_stream	1.4	4.2	
+synth_media	13.7	8.8	
+synth_wide	6.4	10.7	7.5
+t2_bad_samples	2.1	1.8	2.0
+t2_echo_phase	2.0	1.4	2.1
+t2_fef_layers	13.2	6.1	12.8
+t2_interframe	7.4	601.0	189.2
+t2_layer_reset	1.4	1.5	1.7
+t2_miso	8.1	53.8	25.1
 t2_p2gather	0.0	0.1	0.0
-t2_payload	24.3		
-t2_plp_stop	3.0	3.1	3.0
-t2_plps	2.9	28.9	11.7
-t2mi_file	0.3	0.3	0.2
-t2mi_in	0.2	0.3	0.3
-t2mi_out	5.1	17.7	11.6
-table_widths	0.1	0.2	0.1
-tdscdma_cell	2.6	2.1	3.6
+t2_payload	31.1		
+t2_plp_stop	3.1	3.2	3.0
+t2_plps	3.4	28.9	11.7
+t2mi_file	0.2	0.4	0.3
+t2mi_in	4.7	3.7	3.9
+t2mi_out	4.2	17.7	11.6
+table_widths	0.3	0.7	0.9
+tdscdma_cell	1.0	0.9	1.0
 teletext	0.0	0.1	0.0
-tetra_echo	1.4	0.9	2.4
-tetra_engine	2.0	2.0	5.0
+tetra_echo	1.3	0.9	1.7
+tetra_engine	1.1	0.9	1.1
 tetra_frag	0.0	0.1	0.0
 tetra_gap	0.0	0.1	0.0
-tetra_listen	3.4	2.1	2.5
+tetra_listen	1.8	2.0	2.1
 tetra_names	0.0	0.1	0.0
-tetra_phy	0.3	0.2	0.4
-tetra_proto_rs	0.9	1.2	1.9
-tetra_rx	20.5	7.6	28.9
-tetra_sds	0.2	0.1	0.1
-tetra_sdsair	1.4	0.5	3.3
-tetra_sdstext	0.0	0.2	0.0
-tetra_sens	31.9	20.3	19.5
+tetra_phy	0.2	0.4	0.3
+tetra_proto_rs	1.2	1.5	2.3
+tetra_rx	14.1	7.6	28.9
+tetra_sds	0.1	0.2	0.1
+tetra_sdsair	0.5	0.7	2.1
+tetra_sdstext	0.0	0.1	0.0
+tetra_sens	2.2	20.3	19.5
 tetra_slots	0.0	0.1	0.0
-tetra_teds	7.8	2.4	7.5
+tetra_teds	3.7	2.1	7.5
 tetra_traffic	0.1	0.1	0.0
-tetra_voice	1.2	0.9	1.5
-tetra_wide	211.8	160.3	246.8
-tetradmo_rx	2.8	2.1	2.1
-tetrapol_engine	2.1	5.7	3.5
-tetrapol_filter	1.2	0.8	2.0
-tetrapol_rx	8.7	6.8	8.8
-tetrapol_voice	1.8	0.9	1.2
-tex_shrink	0.0	0.0	0.0
+tetra_voice	0.6	0.4	1.6
+tetra_wide	66.4	160.3	246.8
+tetradmo_rx	1.7	1.3	1.6
+tetrapol_engine	3.3	5.7	9.3
+tetrapol_filter	1.3	0.7	2.1
+tetrapol_rx	5.2	3.8	8.1
+tetrapol_voice	1.0	1.4	1.2
+tex_shrink	0.1	0.1	0.0
 text_charset	0.0	0.1	0.0
 text_select	0.0	0.1	0.0
-tg_dir	0.0	0.1	0.0
-theme	0.0	0.0	0.0
+tg_dir	0.0	0.2	0.0
+theme	0.0	0.1	0.0
 thread_decrypt	0.0	0.1	0.0
 thread_matter	0.0	0.2	0.0
-thread_name	0.0	0.1	0.0
+thread_name	0.0	0.0	0.0
 thread_proto	0.0	0.1	0.0
-thread_rx	1.2	0.7	1.1
-thuraya_coding	21.6	14.9	17.9
-thuraya_cost	7.2	6.9	11.8
-thuraya_engine	199.7	148.7	208.4
-thuraya_mode	0.1	0.2	0.1
-thuraya_robust	131.6	100.0	98.8
+thread_rx	1.1	1.3	1.6
+thuraya_coding	11.3	14.9	17.9
+thuraya_cost	11.6	10.9	14.1
+thuraya_engine	146.5	159.7	178.0
+thuraya_mode	0.1	1.1	0.1
+thuraya_robust	132.5	100.0	98.8
 tilecache	0.0	0.1	0.0
-time_als162	293.8	297.3	214.5
-time_burst	8.0	3.8	5.7
-time_dcf_phase	1.1	0.4	2.8
-time_engine	1.5	3.0	4.4
-time_machine	4.3	61.0	4.4
+time_als162	41.3	18.5	31.1
+time_burst	4.2	5.2	3.7
+time_dcf_phase	0.8	0.4	1.0
+time_engine	1.2	2.8	2.4
+time_machine	4.4	5.5	4.3
 time_msglog	0.0	0.1	0.0
-time_ntp	1.8	1.7	1.9
-time_proto	0.1	0.2	0.1
-time_rwm	2.9	3.2	4.4
-time_rx	38.4	21.5	103.0
-time_source	0.0	0.1	0.0
-time_views	49.7	14.8	126.8
-time_wwvb_phase	3.2	1.9	3.6
-tmc_db	0.9	1.0	1.0
-tones_engine	2.3	20.8	20.4
+time_ntp	1.8	1.9	2.1
+time_proto	0.1	0.1	0.1
+time_rwm	4.4	2.1	3.0
+time_rx	15.6	13.4	20.4
+time_source	0.0	0.0	0.0
+time_views	16.7	24.0	20.1
+time_wwvb_phase	3.7	2.5	5.0
+tmc_db	0.6	1.1	1.2
+tones_engine	3.3	1.6	2.6
 tones_proto	0.0	0.1	0.0
-tones_rx	35.1	17.6	52.5
-tones_selcall_long	11.1	5.7	13.1
-tones_ssb	5.4	5.3	2.9
+tones_rx	66.8	40.7	46.7
+tones_selcall_long	5.9	5.7	13.1
+tones_ssb	4.5	5.3	5.5
 touch_logic	0.0	0.1	0.0
 tour_logic	0.3		0.4
 tr101290	0.1	0.1	0.1
-track	3.4	4.0	2.9
-transcribe	1.3	1.4	1.3
-transcribe_speech	0.0	0.2	0.0
+track	2.9	3.8	5.0
+transcribe	1.8	1.4	1.8
+transcribe_speech	0.0	0.1	0.0
 transponders	0.0	0.1	0.0
 trigger	0.0	0.1	0.0
-trunkpool_dedup	0.2	0.1	0.1
-trunkpool_health	0.0	0.2	0.0
-trunkpool_onerig	23.7	23.8	17.6
-trunkpool_pool	0.8	0.5	0.9
-ts	0.1	0.1	0.1
+trunkpool_dedup	0.3	0.4	0.2
+trunkpool_health	0.0	0.1	0.0
+trunkpool_onerig	22.2	23.8	17.6
+trunkpool_pool	0.7	0.5	0.9
+ts	0.1	0.2	0.1
 ts_align	0.0	0.1	0.0
 ts_complete	0.0	0.1	0.0
-ts_pid_invert	0.0	0.1	0.0
-ts_proto_rs	2.7	3.4	4.1
-ts_record	0.0	0.1	0.0
-ts_udp_in	0.2	0.4	0.5
+ts_pid_invert	0.0	0.2	0.0
+ts_proto_rs	1.9	2.8	6.1
+ts_record	0.0	0.2	0.0
+ts_udp_in	0.2	0.2	0.5
 tsout_file	0.0	0.1	0.0
-tsout_net	5.0	5.9	5.1
+tsout_net	5.1	6.0	5.1
 tsout_udp	10.8	11.1	0.0
 tune_drag	0.0	0.1	0.0
-tuned_channel	4.4	2.3	2.5
-tv_chip	3.4	3.9	3.0
+tuned_channel	4.9	3.7	6.8
+tv_chip	3.0	4.0	5.2
 tv_d40	0.1	0.1	0.1
-tv_diag	0.0	0.0	0.0
-tv_dra	0.1	0.1	0.0
-tv_epg	0.1	0.2	0.3
+tv_diag	0.0	0.1	0.0
+tv_dra	0.1	0.2	0.1
+tv_epg	0.1	0.3	0.2
 tv_hd_pair	0.0	0.1	0.0
-tv_interactive	0.0	0.1	0.0
-tv_look	20.8	17.8	43.3
-tv_recorder	0.4	0.6	0.4
+tv_interactive	0.0	0.2	0.0
+tv_look	28.4	17.8	43.3
+tv_recorder	0.4	0.7	0.4
 tv_scan_results	0.0	0.1	0.0
 tv_scan_rows	0.0	0.1	0.0
-tv_timeshift	4.1	4.9	4.0
-tvplan	0.0	0.1	0.0
-tx	43.7	49.1	
-tx_660_analog_modes	3.2	2.5	
-tx_audio_tone	2.9	1.3	2.7
-tx_cdr	2.5	2.0	
-tx_control	16.6	8.6	
-tx_dpd	62.1	41.3	
-tx_dtmf	7.0	6.1	
-tx_dvbt_file_audio	6.4	3.8	4.5
-tx_file_pace	1.3	1.4	1.2
-tx_iqfile	0.1	0.4	
-tx_iqstream	0.5	2.1	
-tx_loopback_rest	141.9	98.2	
-tx_loopback_tv	35.1	23.3	
-tx_loraaprs	0.6	0.4	
-tx_measure	0.7	0.9	
-tx_mux	61.8	39.2	
-tx_netsink	149.8	266.9	
+tv_timeshift	4.1	4.5	4.1
+tvplan	0.0	0.0	0.0
+tx	37.7	49.1	
+tx_660_analog_modes	2.8	4.5	
+tx_audio_tone	1.9	2.9	3.3
+tx_cdr	3.2	2.3	
+tx_control	15.1	8.6	
+tx_dpd	47.3	46.1	
+tx_dtmf	6.7	5.0	
+tx_dvbt_file_audio	4.0	3.7	5.4
+tx_file_pace	1.2	1.4	1.6
+tx_iqfile	0.1	0.6	
+tx_iqstream	0.5	1.9	
+tx_loopback_rest	94.9	84.3	
+tx_loopback_tv	22.4	25.6	
+tx_loraaprs	0.7	0.6	
+tx_measure	0.8	0.5	
+tx_mux	33.1	32.1	
+tx_netsink	242.6	214.0	
+tx_own	0.7	0.6	
+tx_own_data	1.0	0.9	
+tx_own_pics	3.8	1.6	
+tx_own_sensor	2.2	1.7	
 tx_paint	0.2	0.4	
-tx_paint_editor	0.9	0.3	
-tx_param_model_1	58.4	24.6	
-tx_param_model_2	63.9	26.1	
-tx_param_model_3	26.2	27.5	
-tx_param_model_4	105.3	38.3	
-tx_params	6.0	4.5	
-tx_polish	7.2	9.0	
-tx_quality_a	88.6	88.2	
-tx_quality_a_rt	16.7	19.3	
-tx_quality_b	17.5	16.6	
-tx_rate	10.7	8.7	12.9
-tx_station	1.3	0.9	
-tx_studio	0.8	1.0	
-tx_t2lite	9.9	11.0	18.7
-typography	0.4	0.6	0.4
+tx_paint_editor	0.7	0.4	
+tx_param_model_1	51.4	19.5	
+tx_param_model_2	56.1	38.0	
+tx_param_model_3	29.3	24.3	
+tx_param_model_4	63.9	35.6	
+tx_params	6.2	4.2	
+tx_polish	7.3	9.4	
+tx_quality_a	117.4	51.6	
+tx_quality_a_rt	15.4	15.1	
+tx_quality_b	20.1	13.0	
+tx_rate	4.3	7.2	25.0
+tx_station	1.2	1.4	
+tx_studio	0.5	1.4	
+tx_t2lite	7.9	10.8	26.4
+typography	1.4	0.6	0.5
 u8file	0.0	0.1	0.0
 u8fopen_sources	0.0	0.1	0.0
-uat_cost	3.7	4.6	1.6
-uat_gap	0.0	0.2	0.0
-uat_gen	2.2	1.4	5.7
+uat_cost	3.0	3.3	1.8
+uat_gap	0.0	0.1	0.0
+uat_gen	3.6	3.7	5.7
 uat_msg	0.0	0.1	0.0
 uat_nexrad	0.0	0.1	0.0
-uat_proto	0.1	0.1	0.0
+uat_proto	0.1	0.1	0.1
 uat_proto_rs	0.7	1.0	1.1
-uat_rf	6.3	7.7	8.3
+uat_rf	1.2	7.7	8.3
 uat_twgo	0.0	0.1	0.0
-ui_motion	0.1	0.1	0.1
+ui_motion	0.1	0.2	0.1
 umts_bch_sib	0.0	0.1	0.0
-umts_cell	42.8	20.7	44.3
-umts_rx	9.4	4.3	9.8
-undo_history	0.1	0.1	0.2
-uni_split	0.0	0.0	0.0
+umts_cell	2.1	1.2	4.4
+umts_rx	1.4	1.8	9.8
+undo_history	0.0	0.1	0.0
+uni_split	0.1	0.1	0.0
 up6	0.1	0.1	0.1
-updater	7.8	27.5	0.0
-updater_mirror	8.8	139.7	0.0
-uplink_engine	5.0	8.9	8.6
+updater	7.5	27.5	0.0
+updater_mirror	9.4	139.7	0.0
+uplink_engine	2.0	8.9	8.6
 uplink_group	0.0	0.1	0.0
 uplink_msg	0.0	0.1	0.0
-uplink_rx	5.7	8.5	10.1
+uplink_rx	8.7	8.5	10.1
 usb_fd	0.0	0.1	0.0
-usb_fd_open	0.0	0.2	0.0
-vdes_engine	1.4	9.4	8.6
-vdes_rx	5.9	5.2	7.6
-vdl2_caps	8.6	34.2	60.6
-vdl2_cost	1.8	0.9	0.8
-vdl2_engine	3.3	15.2	14.2
+usb_fd_open	0.0	0.1	0.0
+vdes_engine	1.3	9.4	8.6
+vdes_rx	3.0	5.2	7.6
+vdl2_caps	7.4	34.2	60.6
+vdl2_cost	1.0	1.0	1.2
+vdl2_engine	3.0	15.2	14.2
 vdl2_gsmap	0.0	0.1	0.0
-vdl2_gsstable	0.1	0.2	0.1
-vdl2_log	0.0	0.1	0.0
+vdl2_gsstable	0.1	0.3	0.1
+vdl2_log	0.1	0.1	0.0
 vdl2_proto	0.0	0.1	0.0
-vdl2_proto_rs	14.0	18.1	12.7
-vdl2_rx	9.3	30.2	63.2
-vdl3_all	5.1	5.0	7.4
-vdl4_proto	0.0	0.2	0.0
-vdl4_rx	62.5	66.2	34.8
-vfo	10.5	3.6	7.0
-video_file_pace	8.4	5.2	
+vdl2_proto_rs	11.7	19.9	17.1
+vdl2_rx	6.5	30.2	63.2
+vdl3_all	2.7	1.7	7.4
+vdl4_proto	0.0	0.1	0.0
+vdl4_rx	22.8	66.2	34.8
+vfo	6.7	4.5	7.0
+video_file_pace	7.1	5.7	
 video_fit	0.0	0.1	0.0
-videogen	29.7	29.9	22.3
+videogen	27.2	29.9	22.3
 view_switch	0.0	0.1	0.0
-viterbi8_ber	1.2	1.9	1.8
-viterbi_gpu	0.0	0.5	0.0
-viterbi_simd	0.2	0.2	0.3
+viterbi27_float	0.1	0.1	0.0
+viterbi8_ber	1.3	0.9	1.5
+viterbi_gpu	0.0	0.6	0.0
+viterbi_simd	0.2	0.3	0.3
 voice_access_learn	0.0	0.1	0.0
-voice_channel_hz	53.4	44.2	59.8
+voice_channel_hz	48.1	44.2	59.8
 voice_clips	0.0	0.1	0.0
-voice_codec_setup	0.0	0.2	0.0
-voice_conceal	0.2	0.3	0.2
+voice_codec_setup	0.0	0.1	0.0
+voice_conceal	0.2	0.8	0.3
 voice_conversation	0.0	0.1	0.0
-voice_fec	0.9	0.3	0.7
-voice_heard	0.1	0.3	0.1
-voice_insight	0.1	0.1	0.0
-voice_inversion	41.0	11.1	19.4
-voice_keys	1.5	1.6	1.4
-voice_keys_win	0.1	0.1	0.0
+voice_fec	0.6	0.4	0.8
+voice_heard	0.1	0.2	0.1
+voice_insight	0.1	0.2	0.1
+voice_inversion	11.1	8.2	44.5
+voice_keys	1.0	2.2	1.1
+voice_keys_win	0.0	0.2	0.1
 voice_monitor	0.0	0.1	0.0
 voice_silence	0.0	0.2	0.0
-voice_symeq	0.3	0.3	0.3
-voice_trunk_modes	0.1	0.2	0.1
+voice_symeq	1.0	0.4	0.4
+voice_trunk_modes	0.1	0.4	0.1
 voice_watch	0.0	0.1	0.0
-voice_why	0.0	0.1	0.0
+voice_why	0.0	0.2	0.0
 vor_cdi	0.0	0.1	0.0
 vor_db	0.0	0.1	0.0
-vor_engine	7.3	16.9	14.2
-vor_marker	35.8	49.6	77.3
+vor_engine	4.1	7.7	8.0
+vor_marker	28.7	49.6	77.3
 vor_navaids	0.0	0.1	0.0
-vor_navcheck	24.2	5.8	5.8
-vor_rx	44.2		
-w1a_dsp	11.1	7.4	16.8
-w4_dvbsched	0.0	0.1	0.0
-w4_dvbssu	0.0	0.1	0.0
+vor_navcheck	10.8	5.2	4.4
+vor_rx	50.5		
+w1a_dsp	7.4	7.4	16.8
+w4_dvbsched	0.0	0.3	0.0
+w4_dvbssu	0.0	0.2	0.0
 watchlist	0.1	0.1	0.0
-wb_bits	0.0	0.2	0.0
-wb_demod	0.4	0.5	0.6
-wb_measure	1.0	1.2	2.3
-wb_source	0.2	0.7	1.9
+wb_bits	0.0	0.1	0.0
+wb_demod	0.4	0.3	0.5
+wb_measure	1.2	1.5	1.3
+wb_source	0.2	0.7	1.6
 web_a11y	0.0	0.1	0.0
-web_app_client	0.7	0.7	
-web_app_load	36.2	39.0	
-web_app_smoke	1.3	0.2	
-web_client	0.2	0.5	
-web_decoders	19.2	19.1	18.9
-web_directory	0.1	0.1	0.0
-web_dsp	0.7	1.4	0.7
-web_hub	2.1	2.6	2.0
-web_import	0.1	0.1	0.1
-web_proto	0.5	0.4	0.4
-web_ranges	0.0	0.1	0.0
-web_relay	6.6	7.3	6.5
-web_safety	0.7	1.2	0.3
-web_schema	0.3	0.8	0.8
-web_server	8.4	9.3	9.8
-web_tx_guard	0.0	0.1	0.0
-webapp	68.5	99.9	67.1
-webonair_e2e	0.0	0.4	
+web_app_client	2.9	0.3	
+web_app_load	35.4	38.4	
+web_app_smoke	0.0	0.1	
+web_client	0.2	0.7	
+web_decoders	19.6	19.0	19.0
+web_directory	0.0	0.2	0.0
+web_dsp	0.7	0.6	1.1
+web_hub	2.1	2.4	2.6
+web_import	0.1	0.3	0.2
+web_proto	0.2	0.3	0.5
+web_ranges	0.1	0.1	0.0
+web_relay	6.6	7.4	7.0
+web_safety	0.4	1.4	0.7
+web_schema	0.3	1.0	0.9
+web_server	8.3	9.7	8.4
+web_tx_guard	0.0	0.2	0.0
+webapp	72.3	110.0	76.5
+webonair_e2e	1.3	0.1	
 webshare	0.0	0.1	0.0
-webshare_core	0.7	0.5	0.9
-webshare_fake_directory	89.8	96.2	105.3
-wf3d	0.8	0.3	0.6
-wf_fast	0.1	0.1	0.0
+webshare_core	0.6	0.8	0.8
+webshare_fake_directory	90.3	89.9	140.3
+wf3d	0.6	0.6	0.9
+wf_fast	0.1	0.1	0.1
 wf_fast_scroll	0.0	0.1	0.0
-wf_history	18.7	22.9	10.2
-wf_scroll	0.0	0.0	0.0
-wf_steady_noise	3.2	1.3	1.6
-whart_cpu	0.7	0.7	2.5
-whart_engine	60.2	61.7	60.3
-whart_mode	0.1	0.3	0.1
+wf_history	15.5	22.9	10.2
+wf_scroll	0.0	0.1	0.0
+wf_steady_noise	1.1	1.8	1.8
+whart_cpu	0.7	0.6	3.9
+whart_engine	0.5	1.6	0.9
+whart_mode	0.1	0.2	0.1
 whart_proto	0.0	0.1	0.0
-whart_rx	6.4	26.7	31.3
-wheel_rule	0.0	0.0	0.0
+whart_rx	4.9	26.7	31.3
+wheel_rule	0.0	0.1	0.0
 wheel_zoom_limits	0.2	0.2	0.3
-whisper_model	0.0	0.2	0.0
-wide_bank_audio	0.1	0.1	0.1
-wide_detector	4.1	3.2	3.3
-wide_multi	111.1	42.8	59.5
-wide_multi_tv	40.5	55.4	61.2
-wide_placed	4.3	4.6	9.1
-wide_session	29.9	27.8	24.7
-wide_session_tv	118.0	46.4	48.4
-wifi_56	4.4	8.7	14.9
+whisper_model	0.0	0.1	0.0
+wide_bank_audio	0.2	0.3	0.1
+wide_detector	3.0	5.4	3.0
+wide_multi	252.1	111.4	115.5
+wide_multi_tv	41.6	37.5	41.5
+wide_placed	4.6	4.1	9.1
+wide_session	34.0	32.6	49.0
+wide_session_radio	28.9	17.1	37.9
+wide_session_services	12.5	14.3	18.8
+wide_session_tv	91.1	71.8	98.1
+wide_settings	5.5	5.4	6.9
+wide_sync	0.0	0.1	0.0
+wifi_56	3.6	8.7	14.9
 wifi_clients	0.0	0.1	0.0
 wifi_elems	0.0	0.1	0.0
-wifi_engine	5.2	7.5	5.3
+wifi_engine	5.2	5.5	5.3
 wifi_engine56	6.6	6.9	7.6
-wifi_ofdm	0.1	0.1	0.0
-wifi_proto	0.0	0.1	0.0
-wifi_rx	4.3	1.8	6.6
+wifi_ofdm	0.1	0.1	0.1
+wifi_proto	0.0	0.2	0.0
+wifi_rx	4.0	2.9	6.6
 wifi_viterbi_nan	0.0	0.1	0.0
 wifi_wigle	0.0	0.1	0.0
 window_place	0.0	0.1	0.0
+window_scope	0.0	0.0	0.1
 windows_setup			44.1
-winlink_b2f	0.1	0.2	1.2
-winlink_extmodem	6.8	8.8	17.2
+winlink_b2f	0.1	0.8	1.3
+winlink_extmodem	6.8	8.2	17.3
 winlink_lzhuf	0.1	0.2	0.1
-winlink_modem	22.1	18.3	50.2
-winlink_p2p	0.5	0.5	0.3
+winlink_modem	14.5	18.3	50.2
+winlink_p2p	0.4	0.9	0.5
 winlink_telnet	0.2	0.3	0.1
 winradio	6.1	8.8	6.7
-wirecap	0.6	3.3	0.5
-wisun_cost	3.7	1.7	2.9
-wisun_engine	5.6	6.8	5.6
-wisun_impulse	4.1	3.3	2.9
-wisun_live	1.3	1.3	1.1
+wirecap	0.9	3.3	1.1
+wisun_cost	1.9	1.9	2.2
+wisun_engine	5.6	6.2	5.7
+wisun_impulse	2.8	2.2	2.8
+wisun_live	1.1	0.7	1.1
 wisun_proto	0.0	0.1	0.0
-wisun_proto_rs	4.8	4.7	4.1
-wisun_rx	0.5	0.3	5.9
-wmbus_engine	0.6	1.1	0.6
-wmbus_leak	0.1	0.2	0.1
-wmbus_live	17.1	18.2	29.9
-wmbus_proto	0.0	0.1	0.0
+wisun_proto_rs	3.8	6.4	6.0
+wisun_rx	0.2	0.4	0.7
+wmbus_engine	0.5	0.9	0.7
+wmbus_leak	0.1	0.1	0.1
+wmbus_live	14.7	18.2	29.9
+wmbus_proto	0.1	0.1	0.1
 wmbus_trend	0.0	0.1	0.0
-wmbus_views	67.5	53.1	64.9
-wmbus_wize	7.0	7.9	8.8
-workspace_window	0.0	0.0	0.0
-wsprnet	0.0	0.2	0.0
-wx_overlay	0.2	0.3	0.3
-wxsat_apt40	27.9	22.8	36.9
-wxsat_apt_engine	1.9	2.4	2.5
-wxsat_apt_tune	12.2	11.4	18.8
-wxsat_awsl_cost	8.7	9.7	9.6
-wxsat_filecast	25.7	36.4	36.6
-wxsat_meteorhrpt_cost	6.0	8.3	6.4
-wxsat_mode	0.1	0.3	0.1
-wxsat_pass	0.0	0.0	0.0
-wxsat_rdas_cost	13.5	13.7	10.9
-wxsat_rest	22.2	19.8	17.0
-wxsat_rx	62.4	39.8	50.4
-wxstudio	0.0	0.1	0.0
-x40_afsk	1.9	1.5	1.9
-x40_ammon	15.1	8.3	14.3
-x40_beacon	118.8	78.8	90.8
-x40_birdie	246.9	104.4	184.8
-x40_burst	34.9	78.2	28.4
-x40_crowd36	16.1	18.8	14.7
-x40_cwkeying	5.0	6.3	6.8
-x40_darc	1.2	1.1	1.4
-x40_dcr	38.2	40.0	27.1
-x40_dopplerlog	68.0	36.1	49.4
-x40_em4100	16.0	13.6	24.7
-x40_evm	59.1	73.6	61.8
-x40_f01	2.4	2.6	1.4
-x40_f06	3.2	2.1	2.4
-x40_fading	9.9	4.2	5.3
-x40_fmmon	79.5	50.9	49.0
-x40_freqacc	10.4	12.2	9.8
-x40_fskan	17.9	18.4	27.0
-x40_fskmodem	4.6	7.2	5.5
-x40_glitch	10.1	17.7	8.7
-x40_gnssjam	126.2	272.9	298.6
-x40_graves	36.1	23.9	43.2
-x40_gsc	5.3	13.5	5.8
-x40_gwfsk	4.8	2.3	3.6
-x40_hop	20.8	16.5	28.6
-x40_inputhealth	2.9	2.2	2.6
-x40_intermod	215.3	145.1	257.7
-x40_jove	15.1	17.3	14.3
-x40_marker	11.8	10.5	9.1
-x40_nfenr	0.0	0.1	0.0
-x40_nfmdev	2.0	2.7	2.2
-x40_noisefloor	270.3	126.6	263.7
+wmbus_views	37.5	53.1	64.9
+wmbus_wize	7.9	7.9	8.8
+workspace_window	0.0	0.1	0.0
+wsprnet	0.1	0.1	0.0
+wx_overlay	0.2	0.4	0.3
+wxsat_apt40	27.6	29.3	31.0
+wxsat_apt_engine	1.9	2.4	3.0
+wxsat_apt_tune	10.2	11.4	18.8
+wxsat_awsl_cost	9.5	9.7	9.6
+wxsat_filecast	29.6	35.1	41.1
+wxsat_meteorhrpt_cost	7.3	6.6	7.0
+wxsat_mode	0.1	0.2	0.1
+wxsat_pass	0.0	0.1	0.0
+wxsat_rdas_cost	11.7	9.3	12.2
+wxsat_rest	20.7	25.3	21.4
+wxsat_rx	75.0	39.8	50.4
+wxstudio	0.0	0.2	0.0
+x40_afsk	1.3	1.7	1.3
+x40_ammon	8.0	8.3	14.3
+x40_beacon	124.7	78.8	90.8
+x40_birdie	84.6	104.4	184.8
+x40_burst	10.5	24.4	22.0
+x40_crowd36	3.7	18.8	14.7
+x40_cwkeying	7.3	6.3	6.8
+x40_darc	1.4	1.5	1.4
+x40_dcr	46.7	40.0	27.1
+x40_dopplerlog	37.9	36.1	49.4
+x40_em4100	15.0	13.6	24.7
+x40_evm	79.7	36.0	81.0
+x40_f01	1.4	2.1	1.9
+x40_f06	1.0	1.5	2.3
+x40_fading	6.6	5.0	5.3
+x40_fmmon	34.3	50.9	49.0
+x40_freqacc	12.9	12.2	9.8
+x40_fskan	15.8	18.4	27.0
+x40_fskmodem	6.1	6.8	4.4
+x40_glitch	6.3	17.7	8.7
+x40_gnssjam	115.0	98.9	156.6
+x40_graves	36.9	23.9	43.2
+x40_gsc	4.5	4.8	6.0
+x40_gwfsk	2.5	2.4	3.0
+x40_hop	13.8	16.5	28.6
+x40_inputhealth	2.9	2.4	4.0
+x40_intermod	110.2	145.1	257.7
+x40_jove	23.5	17.3	14.3
+x40_marker	13.2	10.5	9.1
+x40_nfenr	0.0	0.3	0.0
+x40_nfmdev	2.5	1.1	1.8
+x40_noisefloor	87.1	277.4	180.4
 x40_obwlimit	0.0	0.1	0.0
-x40_occbw	148.8	54.6	61.9
-x40_occupancy	189.8	170.2	227.5
-x40_ookpulse	2.2	2.2	2.1
-x40_papr	23.1	24.8	29.7
-x40_passband	22.0	25.1	14.3
-x40_phasenoise	21.4	23.8	29.1
-x40_plnoise	33.5	22.7	27.8
-x40_pttlog	57.2	26.5	42.6
-x40_qi	17.0	19.4	24.8
-x40_radar	85.5	85.7	99.7
-x40_rcppm	5.9	4.2	6.3
-x40_rtk	0.6	1.2	0.8
-x40_scada	22.4	20.6	20.5
-x40_sinad	2.3	1.9	1.5
-x40_speckurt	108.3	147.4	148.2
-x40_spur	310.7	165.2	256.0
+x40_occbw	41.1	54.6	61.9
+x40_occupancy	123.7	95.2	137.7
+x40_ookpulse	2.8	1.5	2.7
+x40_papr	10.9	24.8	29.7
+x40_passband	19.0	25.1	14.3
+x40_phasenoise	26.4	13.2	26.2
+x40_plnoise	33.0	22.7	27.8
+x40_pttlog	32.4	44.9	35.8
+x40_qi	16.6	19.4	24.8
+x40_radar	91.9	85.7	99.7
+x40_rcppm	4.1	4.2	4.6
+x40_rtk	0.5	0.7	1.1
+x40_scada	11.0	20.6	20.5
+x40_sinad	2.7	1.8	2.2
+x40_speckurt	86.6	147.4	148.2
+x40_spur	161.6	165.2	256.0
 x40_ssblimits	0.0	0.1	0.0
-x40_ssbtest	8.7	6.0	8.0
-x40_ssrint	84.7	63.3	77.9
-x40_stl	31.3	135.0	278.3
-x40_txstability	1.0	1.6	1.4
-x40_uhfrfid	43.1	47.9	40.9
-x40_uvb76	30.4	28.5	26.9
+x40_ssbtest	5.5	6.0	8.0
+x40_ssrint	42.8	63.3	77.9
+x40_stl	59.0	135.0	278.3
+x40_txstability	1.2	2.1	1.9
+x40_uhfrfid	70.6	47.9	40.9
+x40_uvb76	26.2	28.5	26.9
 x40_uvbnotify	0.0	0.1	0.0
-x40_vlfmsk	9.5	8.3	10.6
-x40_vlfnotify	0.0	0.1	0.0
-x40_xpa	50.2	71.5	46.9
-x40_xpa2	33.4	37.5	27.0
-x40_yfactor	159.6	122.4	183.5
-xband_kanopus	1.8	1.3	2.1
-xband_kernels	0.1	0.1	0.1
+x40_vlfmsk	7.0	8.3	10.6
+x40_vlfnotify	0.0	0.2	0.0
+x40_xpa	14.9	71.5	46.9
+x40_xpa2	6.5	37.5	27.0
+x40_yfactor	176.7	122.4	183.5
+xband_kanopus	2.3	2.0	2.2
+xband_kernels	0.1	0.2	0.1
 xband_mode	0.1	0.3	0.1
-xband_rest	76.7	110.6	122.0
-xband_rx	80.9	38.6	33.8
-xband_viterbi	1.0	0.6	0.5
-xlink_ht	0.3	0.2	0.2
-xlink_mioty	53.1	107.0	54.1
-xlink_npr	0.3	0.2	0.2
-xlink_npr_idle	2.5	2.0	2.8
-xlink_nrplus	0.8	0.5	0.6
-xlink_search	3.9	2.2	2.2
-xlink_wfb	0.2	0.2	0.2
+xband_rest	160.4	110.6	122.0
+xband_rx	33.7	38.6	33.8
+xband_viterbi	0.9	0.8	0.6
+xlink_ht	0.3	0.3	0.3
+xlink_mioty	74.5	61.5	62.6
+xlink_npr	0.2	0.3	0.3
+xlink_npr_idle	3.3	3.0	3.1
+xlink_nrplus	0.3	0.2	0.2
+xlink_search	2.0	2.6	2.1
+xlink_wfb	0.2	0.3	0.1
 xlink_winmor	0.2	0.1	0.1
-zigbee_bpsk	5.7	6.5	5.8
+zigbee_bpsk	7.0	6.5	5.8
 zigbee_engine	5.7	7.3	7.2
 zigbee_pcap	0.0	0.1	0.0
 zigbee_proto	0.0	0.1	0.0
-zigbee_rx	3.1	2.3	2.5
-zoom_detail	0.1	0.2	0.1
-zoom_spectrum	7.5	7.9	10.0
-zwave_engine	5.6	6.6	5.5
+zigbee_rx	2.9	3.1	2.8
+zoom_detail	0.1	0.1	0.1
+zoom_spectrum	5.4	7.9	10.0
+zwave_engine	5.7	6.3	5.6
 zwave_homenet	0.0	0.1	0.0
 zwave_proto	0.0	0.1	0.0
-zwave_rx	0.6	0.5	0.6
+zwave_rx	0.4	0.7	0.6
