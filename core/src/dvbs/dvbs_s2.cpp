@@ -5,6 +5,7 @@
 #include "dvbs_s2x.h"
 #include "dvbs_s2x_tables.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -646,12 +647,22 @@ void s2DemapCodeword(const cf32* sym, int nldpc, int mod, int rate, float sigma2
 
 // ============================================================================ BBHEADER
 uint8_t s2Crc8(const uint8_t* bytes, int n) {
-    unsigned crc = 0;
-    for (int i = 0; i < n; i++) {
-        crc ^= bytes[i];
-        for (int b = 0; b < 8; b++) crc = (crc & 0x80) ? ((crc << 1) ^ 0xD5) & 0xFF : (crc << 1) & 0xFF;
-    }
-    return (uint8_t)crc;
+    // eight bytes at a time: t[k][b] is the remainder of byte b with k bytes behind it (every packet of a 50 Mbit/s carrier passes here)
+    static const auto t = [] {
+        std::array<std::array<uint8_t, 256>, 8> a{};
+        for (int b = 0; b < 256; b++) {
+            int c = b;
+            for (int i = 0; i < 8; i++) c = (c & 0x80) ? ((c << 1) ^ 0xD5) & 0xFF : c << 1;
+            a[0][(size_t)b] = (uint8_t)c;
+        }
+        for (size_t k = 1; k < 8; k++) for (size_t b = 0; b < 256; b++) a[k][b] = a[0][a[k - 1][b]];
+        return a;
+    }();
+    uint8_t crc = 0;
+    for (; n >= 8; n -= 8, bytes += 8)
+        crc = (uint8_t)(t[7][bytes[0] ^ crc] ^ t[6][bytes[1]] ^ t[5][bytes[2]] ^ t[4][bytes[3]] ^ t[3][bytes[4]] ^ t[2][bytes[5]] ^ t[1][bytes[6]] ^ t[0][bytes[7]]);
+    for (; n > 0; n--) crc = t[0][crc ^ *bytes++];
+    return crc;
 }
 
 void s2BuildBbHeader(const S2BbHeader& h, uint8_t* bits) {
