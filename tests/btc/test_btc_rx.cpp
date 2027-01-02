@@ -88,6 +88,15 @@ int main() {
         row(nm, r, r.want);
         CHECK(r.laps.size() >= r.want && r.wrong == 0 && r.wrongFhs == 0, "%s: %zu LAPs, %d wrong", nm, r.laps.size(), r.wrong);
     }
+    {   // a strong signal over a quiet background is the easy case (a burst's splash over the other channels made the receiver drop it: half were lost)
+        const int plain = run(scene(20e6), 6.0, 2441e6).hits;
+        for (double snr : {50.0, 60.0, 90.0}) {
+            const Result r = run(scene(20e6, snr), 6.0, 2441e6);
+            char nm[48]; snprintf(nm, sizeof nm, "strong, SNR %.0f dB", snr);
+            row(nm, r, r.want);
+            CHECK(r.laps.size() == r.want && r.wrong == 0 && r.hits * 100 >= plain * 92, "%s: %zu / %zu LAPs, %d hits of %d, %d wrong", nm, r.laps.size(), r.want, r.hits, plain, r.wrong);
+        }
+    }
     for (double snr : {22.0, 16.0, 10.0}) {
         const Result r = run(scene(20e6, snr), 6.0, 2441e6);
         char nm[48]; snprintf(nm, sizeof nm, "%.0f dB C/N in 1 MHz", snr);

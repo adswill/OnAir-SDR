@@ -23,6 +23,7 @@ constexpr double kChanHz = 1e6;
 constexpr double kBinSpan = 450e3;         // bins within this of a channel's centre belong to it
 constexpr float kThrDb = 10.f;             // a channel is active when it is this far over its floor
 constexpr double kMinBurstSec = 40e-6, kCapSec = 500e-6, kMaxBurstSec = 3.3e-3;
+constexpr double kSplash = 10.0;             // the splash of a step: this over the square of the distance in bins, of the burst's power
 constexpr int kWideChannels = 5;           // this many adjacent channels up at once: Wi-Fi or another wideband signal
 constexpr size_t kRssiHist = 24;
 
@@ -141,6 +142,18 @@ struct BtcReceiver::Impl {
             if (frames == 1) q.floorP = P[c];
             over[c] = !learn && q.floorP > 0 && P[c] > q.floorP * thr && P[c] > 1e-9f;
         }
+        // A burst that begins or ends inside the frame splashes over the whole band: a step seen through the window falls off with the square of the
+        // distance. Over a quiet background (a strong signal, nothing else) that lifted every channel, and the run below kept only the strongest of
+        // the bursts on the air. A channel is up when it stands clear of the splash of every stronger one.
+        const double binHz = rate / N;
+        for (size_t c = 0; c < ch.size(); c++) {
+            if (!over[c]) continue;
+            for (size_t j = 0; j < ch.size() && over[c]; j++) {
+                double bins = std::fabs(ch[j].fb - ch[c].fb) / binHz;
+                bins = std::min(bins, N - bins);
+                if (P[j] > P[c] && ch[j].k != ch[c].k && std::abs(ch[j].k - ch[c].k) > 2) over[c] = P[c] * bins * bins > kSplash * P[j];
+            }
+        }
         // wideband: a run of adjacent channels up at once and about equally strong is not Bluetooth (Wi-Fi). Around one strong narrow signal the
         // neighbours are only its leakage: they are skipped, the strong channel itself is analysed.
         std::vector<uint8_t> wide(ch.size(), 0), realWide(ch.size(), 0);
@@ -163,7 +176,9 @@ struct BtcReceiver::Impl {
         for (size_t c = 0; c < ch.size(); c++) {
             Chan& q = ch[c];
             if (wide[c]) {
-                if (q.state == 1) q.state = 2;
+                // the burst so far is read: its own last frame can look wide (a short tail splashes evenly over the band, which shows over a quiet
+                // background), and so can another burst that begins meanwhile; the access code is at the start
+                if (q.state == 1) { q.state = 2; burst(q, q.start, q.last, P[c], q.floorP); }
                 if (q.state == 0) { q.state = 2; if (realWide[c] && (c == 0 || !realWide[c - 1])) tel.burstsWide++; }
                 q.idle = 0;
                 continue;
