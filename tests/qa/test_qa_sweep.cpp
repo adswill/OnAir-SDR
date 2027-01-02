@@ -1219,19 +1219,23 @@ int cpuSweep(const std::string& self, const std::vector<const Entry*>& sel, doub
 //      the file cut off where the signal comes back (reports come by the clock, so a count read in passing would be of any moment)
 // Meant for comparing two versions (cpu.yml kind=wake compare=...): a mode may well decode nothing under impulses, the question is whether it
 // used to. Noise and signal get shorter together at wide rates (600 MB a file), but no noise is shorter than 1 s, no signal than 0.25 s.
-struct WakeRow { std::string id, name, state, locks, err; int stdMode = 0; double rate = 0, noise = 0, secs = 0, gap = 0, snr = 0, wall = 0; long long a = -1, b = -1, c = -1, c1 = -1; };
+// A mode that counts no blocks (text, pictures) is measured by what it saves beyond what it saves for the noise in front of A, and gets a longer
+// signal when six seconds hold nothing. In both kinds the same length of signal decoded from the first sample of a file (C before its gap) is the
+// measure for A: a receiver that needs its signal to be there when it starts (Coquelet and Piccolo up to 5.9) shows as "A none" or "A weak".
+struct WakeRow { bool text = false; std::string id, name, state, locks, err; int stdMode = 0; double rate = 0, noise = 0, secs = 0, gap = 0, snr = 0, wall = 0; long long a = -1, b = -1, c = -1, c1 = -1; };
 
 int wakeSweep(const std::string& self, const std::vector<const Entry*>& sel, double secs, double maxSamples, double snrDb, bool snrSet, const std::string& outPrefix) {
     const std::string tmpDir = (std::filesystem::temp_directory_path() / ("qa_wake_" + std::to_string(getpid()))).string();
     const int width = std::max(1, (int)envNum("QA_WAKE_JOBS", 3));   // A, B and C side by side
     std::vector<WakeRow> rows;
-    for (auto* e : sel) {
+    constexpr double kTextSecs = 30;
+    for (auto* e : sel) for (const double secsNow : {secs, std::max(secs, kTextSecs)}) {
         const auto t0 = Clock::now();
         std::filesystem::create_directories(tmpDir);
         WakeRow r; r.id = e->id; r.name = e->name; r.stdMode = e->stdMode;
-        const double rr = e->rate > 0 ? e->rate : 9.142857e6, room = maxSamples / rr, f = std::min(1.0, room / (2 * secs + 6));
+        const double rr = e->rate > 0 ? e->rate : 9.142857e6, room = maxSamples / rr, f = std::min(1.0, room / (2 * secsNow + 6));
         r.noise = std::max(1.0, 4 * f); r.gap = std::max(1.0, 6 * f);
-        r.secs = std::min(secs, std::max(0.25, (room - r.gap) / 2));
+        r.secs = std::min(secsNow, std::max(0.25, (room - r.gap) / 2));
         r.snr = !snrSet && knownWhy(e->id, "snr") ? 30 : snrDb;
         char rs[64], ss[64], sn[32], wg[96];
         snprintf(rs, sizeof rs, "%.4f", e->rate); snprintf(ss, sizeof ss, "%.3f", 2 * r.secs + r.gap); snprintf(sn, sizeof sn, "%.2f", r.snr);
@@ -1247,7 +1251,7 @@ int wakeSweep(const std::string& self, const std::vector<const Entry*>& sel, dou
             bool la = false, lb = false, lc = false;
             std::mutex mu;
             // one file: its checked blocks, -1 when the run failed
-            auto run = [&](const char* tag, const std::string& file, double samples, double t, long long& blocks, bool& lock) {
+            auto run = [&](const char* tag, const std::string& file, double samples, double t, long long& blocks, bool& lock, long long& res) {
                 char rt[64], len[64];
                 snprintf(rt, sizeof rt, "%.4f", r.rate); snprintf(len, sizeof len, "%.3f", samples / r.rate);
                 const double s = samples / r.rate;
@@ -1257,38 +1261,50 @@ int wakeSweep(const std::string& self, const std::vector<const Entry*>& sel, dou
                 std::lock_guard<std::mutex> lk(mu);
                 if (cr.timedOut || cr.out.find("HANG ") != std::string::npos) r.err += std::string(" ") + tag + ":HANG";
                 else if (cr.status != 0 || jp == std::string::npos) r.err += std::string(" ") + tag + ":" + (cr.out.find("STARTFAIL") != std::string::npos ? std::string("NOSTART") : "CRASH(" + std::to_string(cr.status) + ")");
-                else { blocks = (long long)jnum(cr.out.substr(jp), "total"); lock = jnum(cr.out.substr(jp), "locked") > 0; }
+                else { blocks = (long long)jnum(cr.out.substr(jp), "total"); res = (long long)jnum(cr.out.substr(jp), "res"); lock = jnum(cr.out.substr(jp), "locked") > 0; }
             };
             const double nA = genNum(" NA "), nC1 = genNum(" NC1 "), nC = genNum(" NC ");
-            long long all = -1;
+            long long all = -1, ra = 0, rb = 0, rc = 0, rc1 = 0, rz = 0, none = -1;
             JobPool pool;
-            pool.add([&] { run("C", tmpDir + "/c.ci16", nC, genT0, all, lc); });   // the longest first
-            pool.add([&] { run("A", tmpDir + "/a.ci16", nA, genT0 - r.noise, r.a, la); });
-            pool.add([&] { run("B", tmpDir + "/b.ci16", nA, genT0 - r.noise, r.b, lb); });
+            pool.add([&] { run("C", tmpDir + "/c.ci16", nC, genT0, all, lc, rc); });   // the longest first
+            pool.add([&] { run("A", tmpDir + "/a.ci16", nA, genT0 - r.noise, r.a, la, ra); });
+            pool.add([&] { run("B", tmpDir + "/b.ci16", nA, genT0 - r.noise, r.b, lb, rb); });
             pool.run(width);
             bool l1 = false;
             std::error_code ec;
-            if (all > 0) {
+            r.text = r.a <= 0 && r.b <= 0 && all <= 0 && r.err.empty();
+            if (all > 0 || r.text) {
                 std::filesystem::resize_file(tmpDir + "/c.ci16", (uintmax_t)nC1 * 4, ec);
-                if (!ec) run("C1", tmpDir + "/c.ci16", nC1, genT0, r.c1, l1);
+                if (!ec) run("C1", tmpDir + "/c.ci16", nC1, genT0, r.c1, l1, rc1);
+            }
+            if (r.text) {
+                const double nZ = std::floor(r.noise * r.rate);
+                std::filesystem::resize_file(tmpDir + "/a.ci16", (uintmax_t)nZ * 4, ec);
+                if (!ec) run("Z", tmpDir + "/a.ci16", nZ, genT0 - r.noise, none, l1, rz);
+                auto beyond = [&](long long v) { return v > rz + 16 ? v - rz : 0LL; };
+                r.a = beyond(ra); r.b = beyond(rb); all = beyond(rc); r.c1 = beyond(rc1);
             }
             r.c = all > 0 && r.c1 >= 0 ? std::max(0LL, all - r.c1) : all;   // no first part to take off: the whole
             r.locks = std::string(la ? "A" : "-") + (lb ? "B" : "-") + (lc ? "C" : "-");
             if (!r.err.empty()) r.state = "failed";
-            else if (r.a <= 0 && r.b <= 0 && all <= 0) r.state = la || lb || lc ? "lock only" : "nothing";
+            else if (r.a <= 0 && r.b <= 0 && all <= 0 && r.c1 <= 0) r.state = la || lb || lc ? "lock only" : "nothing";
             else {
                 if (r.a <= 0) r.state += "A none ";
                 if (r.b <= 0) r.state += "B none ";
                 if (r.c <= 0) r.state += "C none ";
+                if (r.a > 0 && 2 * r.a < r.c1) r.state += "A weak ";
                 if (r.state.empty()) r.state = "ok"; else r.state.pop_back();
             }
         }
         std::error_code ec;
         std::filesystem::remove_all(tmpDir, ec);
         r.wall = std::chrono::duration<double>(Clock::now() - t0).count();
+        const bool longer = secsNow < kTextSecs && r.err.empty() && (r.state == "lock only" || r.state == "nothing") && room > 2 * r.secs + r.gap + 4;
+        if (longer) continue;
         fprintf(stderr, "[%s] %.4g Msps %.2f + %.2f s, %.0f dB: blocks A %lld B %lld C %lld (before the gap %lld), lock %s, %s%s (%.0f s, signal %.0f LSB)\n", r.id.c_str(), r.rate / 1e6, r.noise, r.secs, r.snr,
                 r.a, r.b, r.c, r.c1, r.locks.c_str(), r.state.c_str(), r.err.c_str(), r.wall, genNum("SIGLSB "));
         rows.push_back(r);
+        break;
     }
     printf("\n| mode | name | Msps | noise s | signal s | gap s | SNR dB | A noise, signal | B with impulses | C after the gap | C before it | lock | state |\n|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|---|\n");
     auto num = [](long long v) { return v < 0 ? std::string("-") : std::to_string(v); };
@@ -1304,10 +1320,10 @@ int wakeSweep(const std::string& self, const std::vector<const Entry*>& sel, dou
     printf("\n");
     if (!outPrefix.empty())
         if (FILE* f = fopen((outPrefix + ".tsv").c_str(), "w")) {
-            fprintf(f, "id\tname\tstd\trate\tnoise\tsecs\tgap\tsnr\tblocks_a\tblocks_b\tblocks_c\tblocks_c1\tlocks\tstate\twall\terr\n");
+            fprintf(f, "id\tname\tstd\trate\tnoise\tsecs\tgap\tsnr\tblocks_a\tblocks_b\tblocks_c\tblocks_c1\tlocks\tstate\twall\terr\tmeasure\n");
             for (auto& r : rows)
-                fprintf(f, "%s\t%s\t%d\t%.0f\t%.3f\t%.3f\t%.3f\t%.0f\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%.0f\t%s\n", r.id.c_str(), md(r.name).c_str(), r.stdMode, r.rate, r.noise, r.secs, r.gap, r.snr, r.a, r.b, r.c, r.c1,
-                        r.locks.c_str(), r.state.c_str(), r.wall, r.err.c_str());
+                fprintf(f, "%s\t%s\t%d\t%.0f\t%.3f\t%.3f\t%.3f\t%.0f\t%lld\t%lld\t%lld\t%lld\t%s\t%s\t%.0f\t%s\t%s\n", r.id.c_str(), md(r.name).c_str(), r.stdMode, r.rate, r.noise, r.secs, r.gap, r.snr, r.a, r.b, r.c, r.c1,
+                        r.locks.c_str(), r.state.c_str(), r.wall, r.err.c_str(), r.text ? "text" : "blocks");
             fclose(f);
         }
     return 0;
