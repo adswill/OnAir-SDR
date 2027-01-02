@@ -5,6 +5,8 @@
 #include "dect2/gsmr/gsmr_phy.h"
 #include "dect2/common/mathconst.h"
 #include "dect2/cell/cell_dsp.h"
+#include "dect2/dsp/dsp_compat.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -262,15 +264,10 @@ std::vector<cf32> channelize(const cf32* x, size_t n, double fs, double shiftHz,
     const double fs1 = fs / d1;
     const double w = 2 * M_PI * shiftHz / fs;
     std::vector<cf32> s1;   // after the first decimation
+    double ph = std::remainder(-w * (double)start, 2 * M_PI);
     if (d1 == 1) {
         s1.resize(count);
-        for (size_t i0 = 0; i0 < count; i0 += 1024) {
-            const double ph = -w * (double)(start + i0);
-            std::complex<double> o(std::cos(ph), std::sin(ph));
-            const std::complex<double> st(std::cos(-w), std::sin(-w));
-            const size_t m = std::min<size_t>(1024, count - i0);
-            for (size_t k = 0; k < m; k++) { s1[i0 + k] = x[start + i0 + k] * cf32((float)o.real(), (float)o.imag()); o *= st; }
-        }
+        dsp::mixBlock(x + start, count, s1.data(), ph, -w);
     } else {
         const int M = 16 * d1 + 1;
         const double fc = 0.5 * 0.55 / d1;
@@ -287,27 +284,30 @@ std::vector<cf32> channelize(const cf32* x, size_t n, double fs, double shiftHz,
         for (auto& v : h) v = (float)(v / sum);
         const size_t nOut = count / (size_t)d1;
         s1.resize(nOut);
-        constexpr size_t kChunk = 1 << 16;   // outputs per chunk
-        std::vector<cf32> mix((kChunk + (size_t)M) * (size_t)d1);
+        // a stretch at a time: mixed down once, its real and imaginary parts apart; the filter looks M - 1 samples forward (zeros behind the end)
+        constexpr size_t kChunk = 2048;   // outputs
+        const size_t keep = (size_t)M, take = kChunk * (size_t)d1;
+        std::vector<cf32> mix(take);
+        std::vector<float> re(take + keep, 0.f), im(re), or_(kChunk), oi(kChunk);
+        size_t in = start, have = 0;
+        const auto fill = [&](size_t upTo) {
+            while (have < upTo) {
+                const size_t m = std::min({upTo - have, n - in, take});
+                if (!m) { std::fill(re.begin() + (ptrdiff_t)have, re.begin() + (ptrdiff_t)upTo, 0.f); std::fill(im.begin() + (ptrdiff_t)have, im.begin() + (ptrdiff_t)upTo, 0.f); have = upTo; break; }
+                dsp::mixBlock(x + in, m, mix.data(), ph, -w);
+                for (size_t i = 0; i < m; i++) { re[have + i] = mix[i].real(); im[have + i] = mix[i].imag(); }
+                in += m; have += m;
+            }
+        };
         for (size_t o0 = 0; o0 < nOut; o0 += kChunk) {
             const size_t no = std::min(kChunk, nOut - o0);
-            const size_t i0 = start + o0 * (size_t)d1;   // first input of the chunk (the filter looks M - 1 samples forward)
-            const size_t len = std::min(no * (size_t)d1 + (size_t)M, n - i0);
-            for (size_t b = 0; b < len; b += 1024) {
-                const double ph = -w * (double)(i0 + b);
-                std::complex<double> o(std::cos(ph), std::sin(ph));
-                const std::complex<double> st(std::cos(-w), std::sin(-w));
-                const size_t m = std::min<size_t>(1024, len - b);
-                for (size_t k = 0; k < m; k++) { mix[b + k] = x[i0 + b + k] * cf32((float)o.real(), (float)o.imag()); o *= st; }
-            }
-            for (size_t k = 0; k < no; k++) {
-                const cf32* p = &mix[k * (size_t)d1];
-                const size_t avail = len - k * (size_t)d1;
-                float re = 0, im = 0;
-                const int mm = (int)std::min<size_t>((size_t)M, avail);
-                for (int i = 0; i < mm; i++) { re += h[(size_t)i] * p[i].real(); im += h[(size_t)i] * p[i].imag(); }
-                s1[o0 + k] = cf32(re, im);
-            }
+            fill(no * (size_t)d1 + keep);
+            desamp(re.data(), d1, h.data(), or_.data(), (int)no, M);
+            desamp(im.data(), d1, h.data(), oi.data(), (int)no, M);
+            for (size_t k = 0; k < no; k++) s1[o0 + k] = cf32(or_[k], oi[k]);
+            std::copy(re.begin() + (ptrdiff_t)(no * (size_t)d1), re.begin() + (ptrdiff_t)have, re.begin());
+            std::copy(im.begin() + (ptrdiff_t)(no * (size_t)d1), im.begin() + (ptrdiff_t)have, im.begin());
+            have -= no * (size_t)d1;
         }
     }
     const size_t nOut2 = (size_t)std::floor((double)s1.size() * kStreamRate / fs1) - 8;
@@ -326,11 +326,16 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
     // is therefore constant for the FCCH, while for modulated bursts it is +-90 degrees at random and averages out.
     const double w0 = M_PI / 2;
     std::vector<cf32> d(n);
-    for (size_t i = 0; i < (size_t)kSps; i++) d[i] = 0;
-    for (size_t i = kSps; i < n; i++) d[i] = x[i] * std::conj(x[i - kSps]);
+    std::vector<float> mag(n);
+    for (size_t i = kSps; i < n; i++) {
+        const float ar = x[i].real(), ai = x[i].imag(), br = x[i - kSps].real(), bi = x[i - kSps].imag();
+        const float re = ar * br + ai * bi, im = ai * br - ar * bi;
+        d[i] = cf32(re, im);
+        mag[i] = std::sqrt(re * re + im * im);
+    }
     std::complex<double> s(0, 0);
     double a = 0;
-    for (int i = 1; i <= W; i++) { s += std::complex<double>(d[(size_t)i]); a += math::mag(d[(size_t)i]); }
+    for (int i = 1; i <= W; i++) { s += std::complex<double>(d[(size_t)i]); a += mag[(size_t)i]; }
     struct Run { long i0 = -1, last = -1; double peak = 0; long peakAt = 0; std::complex<double> sAtPeak; };
     Run run;
     std::vector<std::pair<long, std::complex<double>>> pl;   // indices at the plateau of the current run
@@ -362,11 +367,15 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
         // window = d[i0 + 1 .. i0 + W]
         if (i0 > 0) {
             s += std::complex<double>(d[i0 + W]) - std::complex<double>(d[i0]);
-            a += math::mag(d[i0 + W]) - math::mag(d[i0]);
+            a += mag[i0 + W] - mag[i0];
         }
-        const double coh = a > 1e-9 ? std::abs(s) / a : 0;
-        const double dw = std::remainder(std::arg(s) - w0, 2 * M_PI);
-        const bool good = coh > 0.55 && std::fabs(dw) < 1.5;
+        // the angle only where the tone may be: nearly every window fails the first test
+        double coh = 0;
+        bool good = false;
+        if (a > 1e-9 && std::norm(s) > 0.55 * 0.55 * a * a) {
+            coh = std::sqrt(std::norm(s)) / a;
+            good = coh > 0.55 && std::fabs(std::remainder(std::arg(s) - w0, 2 * M_PI)) < 1.5;
+        }
         if (good) {
             if (run.i0 < 0) run.i0 = (long)i0;
             run.last = (long)i0;
@@ -376,7 +385,7 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
         } else if (run.i0 >= 0) {
             flush();
         }
-        if (i0 % 4096 == 0) { s = 0; a = 0; for (int i = 1; i <= W; i++) { s += std::complex<double>(d[i0 + (size_t)i]); a += math::mag(d[i0 + (size_t)i]); } }   // no drift from the running sum
+        if (i0 % 4096 == 0) { s = 0; a = 0; for (int i = 1; i <= W; i++) { s += std::complex<double>(d[i0 + (size_t)i]); a += mag[i0 + (size_t)i]; } }   // no drift from the running sum
     }
     flush();
     // a run broken by one noisy window shows twice: merge hits closer than a burst

@@ -3,6 +3,7 @@
 
 // Cell towers: resampler, mixer and spectrum (cell_dsp.h).
 #include "dect2/cell/cell_dsp.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -22,10 +23,34 @@ Resampler::Resampler(double cutoff, int halfLen) : fc_(std::max(0.005, std::min(
         tab_[(size_t)i] = (float)(2 * fc_ * s * w);
     }
     const int taps = 2 * H_;
-    bank_.assign((size_t)(kOver + 1) * (size_t)taps, 0.f);
+    bank_.assign((size_t)(kOver + 1) * (size_t)(2 * taps), 0.f);
     for (int q = 0; q <= kOver; q++)
-        for (int j = 0; j < taps; j++) bank_[(size_t)q * (size_t)taps + (size_t)j] = tab_[(size_t)((taps - 1 - j) * kOver + q)];
+        for (int j = 0; j < taps; j++) {
+            float* b = &bank_[((size_t)q * (size_t)taps + (size_t)j) * 2];
+            b[0] = b[1] = tab_[(size_t)((taps - 1 - j) * kOver + q)];
+        }
 }
+
+namespace {
+// Two neighbouring rows of the bank against the same samples, blended by f. Every tap is there twice, for the real and the imaginary part; n values.
+DECT2_SIMD_BODY void rowsBody(const float* x, const float* b0, const float* b1, int n, float f, float* out) {
+    Vec8f a{}, b{}, c{}, d{}, v, w, t;
+    int j = 0;
+    for (; j + 16 <= n; j += 16) {
+        DECT2_VEC_LOAD(v, x + j); DECT2_VEC_LOAD(w, x + j + 8);
+        DECT2_VEC_LOAD(t, b0 + j); a += t * v; DECT2_VEC_LOAD(t, b0 + j + 8); c += t * w;
+        DECT2_VEC_LOAD(t, b1 + j); b += t * v; DECT2_VEC_LOAD(t, b1 + j + 8); d += t * w;
+    }
+    a += c; b += d;
+    a += (b - a) * f;
+    float s[8];
+    DECT2_VEC_STORE(s, a);
+    float re = s[0] + s[2] + s[4] + s[6], im = s[1] + s[3] + s[5] + s[7];
+    for (; j < n; j += 2) { const float h = b0[j] + f * (b1[j] - b0[j]); re += h * x[j]; im += h * x[j + 1]; }
+    out[0] = re; out[1] = im;
+}
+DECT2_AVX2_DISPATCH(void, rows, (const float* x, const float* b0, const float* b1, int n, float f, float* out), (x, b0, b1, n, f, out))
+} // namespace
 
 void Resampler::run(const cf32* x, size_t n, double start, double step, cf32* out, size_t nOut) const {
     const float* tb = tab_.data();
@@ -42,16 +67,8 @@ void Resampler::run(const cf32* x, size_t n, double start, double step, cf32* ou
             int q = (int)qf;
             if (q >= kOver) q = kOver - 1;
             const float f = (float)(qf - q);
-            const float* b0 = &bank_[(size_t)q * (size_t)taps];
-            const float* b1 = b0 + taps;
-            const float* xs = reinterpret_cast<const float*>(x + i0);
-            float r0 = 0, i0s = 0, r1 = 0, i1s = 0;
-            for (int j = 0; j < taps; j++) {
-                const float xr = xs[2 * j], xi = xs[2 * j + 1];
-                r0 += b0[j] * xr; i0s += b0[j] * xi;
-                r1 += b1[j] * xr; i1s += b1[j] * xi;
-            }
-            out[o] = cf32(r0 + f * (r1 - r0), i0s + f * (i1s - i0s));
+            const float* b0 = &bank_[(size_t)q * (size_t)(2 * taps)];
+            rows(reinterpret_cast<const float*>(x + i0), b0, b0 + 2 * taps, 2 * taps, f, reinterpret_cast<float*>(out + o));
             continue;
         }
         i0 = std::max(i0, 0L); i1 = std::min(i1, (long)n - 1);
