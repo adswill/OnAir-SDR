@@ -111,6 +111,48 @@ static void testMfsk() {
     }
 }
 
+// the station begins two seconds after the radio was switched on, at several places, weak (4 dB in 3 kHz)
+static void testSilenceFirst() {
+    struct T { FskKind k; double ms; } tt[] = {{FskKind::Piccolo6, 50}, {FskKind::Coquelet8, 37.5}, {FskKind::Coquelet8, 75}};
+    for (const auto& t : tt)
+        for (int n = 0; n < 6; n++) {
+            FskGenCfg c;
+            c.kind = t.k; c.toneMs = t.ms; c.centre = 0; c.idleChars = 40; c.leadSec = 2;
+            const auto r = run(t.k, noisy(genFsk(c, kMsg), n * 31 - 80, 4, 20 + (uint32_t)n));
+            CHECK(hasText(r.text, kMsg), "kind %d, %.1f ms, after a silence, %+d Hz: got '%s'", (int)t.k, t.ms, n * 31 - 80, squeeze(r.text).c_str());
+        }
+}
+
+// a plain carrier is there first, and goes: the tones are looked for again, they are not kept where the carrier was
+static void testCarrierFirst() {
+    for (FskKind k : {FskKind::Piccolo6, FskKind::Coquelet8}) {
+        FskGenCfg c;
+        c.kind = k; c.centre = 0; c.idleChars = 400;
+        const auto sig = genFsk(c, kMsg);
+        std::vector<cf32> s(20 * 24000);
+        for (size_t i = 0; i < s.size(); i++) { const double a = 2 * M_PI * 2300 * (double)i / 24000; s[i] = cf32((float)(0.5 * std::cos(a)), (float)(0.5 * std::sin(a))); }
+        s.insert(s.end(), sig.begin(), sig.end());
+        const auto r = run(k, noisy(s, 0, 20, 12));
+        CHECK(hasText(r.text, "LAZY DOG 12345 ONAIR"), "kind %d after a carrier: got '%s'", (int)k, squeeze(r.text).c_str());
+    }
+}
+
+// one station ends, and after a pause another one sends 300 Hz higher
+static void testNextStation() {
+    for (FskKind k : {FskKind::Piccolo6, FskKind::Coquelet8}) {
+        FskGenCfg c;
+        c.kind = k; c.centre = 0; c.idleChars = 100;
+        auto s = genFsk(c, "FIRST STATION");
+        s.insert(s.end(), 90 * 24000, cf32(0, 0));
+        c.idleChars = 300;
+        auto sig = genFsk(c, kMsg);
+        for (size_t i = 0; i < sig.size(); i++) { const double a = 2 * M_PI * 300 * (double)i / 24000; sig[i] *= cf32((float)std::cos(a), (float)std::sin(a)); }
+        s.insert(s.end(), sig.begin(), sig.end());
+        const auto r = run(k, noisy(s, 0, 16, 13));
+        CHECK(hasText(r.text, "LAZY DOG 12345 ONAIR"), "kind %d, the next station: got '%s'", (int)k, squeeze(r.text).c_str());
+    }
+}
+
 static void testNoise() {
     std::vector<cf32> z(240000);
     std::mt19937 g(1);
@@ -145,6 +187,9 @@ int main() {
     testGTor();
     testEfr();
     testMfsk();
+    testSilenceFirst();
+    testCarrierFirst();
+    testNextStation();
     testNoise();
     testHeld();
     if (fails) std::printf("%d FAILED\n", fails); else std::printf("OK\n");

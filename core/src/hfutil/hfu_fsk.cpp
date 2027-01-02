@@ -1,6 +1,7 @@
 // HF utility FSK / MFSK decoders and test generators, see hfu_fsk.h.
 #include "dect2/hfutil/hfu_fsk.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -274,7 +275,7 @@ struct FskRx::Impl {
 
     void clear() {
         y.clear(); decCnt = 0; decAcc = {0, 0}; ph = 0; consumed = 0; searched = 0;
-        haveTones = false; haveMfsk = false; refined = false; pairPhase = -1; mfReady = false; f0 = f1 = 0; baud = 0; tNext = 0; softs.clear(); softBase = 0;
+        haveTones = false; haveMfsk = false; sumBase = -1; refined = false; pairPhase = -1; mfReady = false; f0 = f1 = 0; baud = 0; tNext = 0; softs.clear(); softBase = 0;
         lockOff = -1; lockPol = 0; lockCycle = 0; lockPhase = 0; lockDepth = 1;
         text.clear(); ita = Ita2(); words = 0; mbits.clear(); mPos = 0;
         st = FskStatus();
@@ -809,7 +810,14 @@ struct FskRx::Impl {
             for (int t = 0; t < K; t++) { const double v = sm[(size_t)((bestF + t * sp) / bin + 0.5)]; if (v > 0.25 * best) strong.push_back(t); }
             if ((int)strong.size() == 2 && strong[1] == strong[0] + 1) bestF += (strong[0] - 3) * sp;
         }
+        // looks again until the timing is found: in the first second and a half the strongest one counts, later only a far stronger one (the
+        // first was noise, and this is the signal)
+        const size_t now = consumed + y.size();
+        const bool fresh = haveMfsk && now - mfFound < 12000;
+        if (haveMfsk && best <= mfPower * (fresh ? 1.0 : 2.0)) return true;
+        if (!fresh) mfFound = now;
         mfBase = bestF;
+        mfPower = best;
         haveMfsk = true;
         st.centreHz = bestF + (K - 1) * sp / 2;
         st.state = std::max(st.state, 1);
@@ -820,32 +828,85 @@ struct FskRx::Impl {
 
     double mfTs = 0, mfNext = 0;
     bool mfReady = false;
+    double mfSharp = 1;              // share of the winning tone in the slots, averaged over 64
+    int mfSame = 0, mfDull = 0;      // slots in a row with the same winner; and without a signal
+    size_t mfFound = 0;              // samples since the start when the tones' place was found
+    double mfPower = 0;              // and their power there
+
+    // For the timing search: the running sum of each tone turned to 0 Hz, from sample sumFrom (since the start) on. A slot's energy is then the
+    // difference of two of them, and the next search adds only the samples that are new.
+    std::vector<std::complex<double>> toneSum[8];
+    dsp::BlockMixer toneMix[8];
+    size_t sumFrom = 0;
+    double sumBase = -1;
+    void extendToneSums(size_t from) {   // covers from .. the newest sample
+        const size_t end = consumed + y.size();
+        if (sumBase != mfBase || sumFrom > from || sumFrom + toneSum[0].size() <= from) {
+            sumBase = mfBase; sumFrom = from;
+            for (int t = 0; t < nTones(); t++) {
+                toneMix[t] = dsp::BlockMixer();
+                toneMix[t].set(-2 * kPi * (mfBase + t * toneSpacing()) / kFs);
+                toneSum[t].assign(1, {0, 0});
+            }
+        }
+        const size_t have = sumFrom + toneSum[0].size() - 1;
+        for (int t = 0; t < nTones(); t++) {
+            auto& v = toneSum[t];
+            cf z[256];
+            std::complex<double> a = v.back();
+            for (size_t i = have; i < end;) {
+                const size_t m = std::min<size_t>(256, end - i);
+                toneMix[t].mix(&y[i - consumed], m, z);
+                for (size_t k = 0; k < m; k++) v.push_back(a += std::complex<double>(z[k]));
+                i += m;
+            }
+            if (from - sumFrom > 65536) v.erase(v.begin(), v.begin() + (long)(from - sumFrom));
+        }
+        if (from - sumFrom > 65536) sumFrom = from;
+    }
 
     bool mfTiming() {
-        // tone duration and slot phase: maximise how much energy goes to the winning tone in a slot
+        // tone duration and slot phase: maximise how much energy goes to the winning tone in a slot. Every duration is tried on the same newest
+        // samples (80 of the longest slots): on fewer, a short one saw only signal where the long one still had the silence before it, and won
         double bestV = 0, bestT = 0, bestOff = 0;
+        bool carrier = false;            // one tone alone in a third of the slots there
         const size_t avail = y.size();
-        for (double ms : mfskCandidates()) {
+        const auto cand = mfskCandidates();
+        const size_t span = (size_t)(cand.back() * 1e-3 * kFs * 80);
+        if (avail < span) return false;
+        extendToneSums(consumed + avail - span);
+        for (double ms : cand) {
             const double Ts = ms * 1e-3 * kFs;
-            const size_t need = (size_t)(Ts * 80);
-            if (avail < need) return false;
+            const int slots = (int)((double)span / Ts) * 7 / 8;
             for (int k = 0; k < 8; k++) {
                 const double off = Ts * k / 8.0;
                 double metric = 0;
-                for (int s = 0; s < 70; s++) {
-                    const double t = (double)(avail - need) + off + s * Ts;
-                    double e[12], total = 0, mx = 0;
-                    slotEnergy(t, Ts, e);
-                    for (int i = 0; i < nTones(); i++) { total += e[i]; mx = std::max(mx, e[i]); }
+                int wins[3][8] = {};
+                for (int s = 0; s < slots; s++) {
+                    const double t = (double)(avail - span) + off + s * Ts;
+                    double total = 0, mx = 0;
+                    int win = 0;
+                    const size_t a = consumed + (size_t)t - sumFrom, b = consumed + std::min((size_t)(t + Ts), avail) - sumFrom;
+                    for (int i = 0; i < nTones(); i++) { const double e = std::norm(toneSum[i][b] - toneSum[i][a]); total += e; if (e > mx) { mx = e; win = i; } }
+                    wins[s * 3 / slots][win]++;
                     metric += total > 0 ? mx / total : 0;
                 }
-                if (metric > bestV * 1.05 || (metric > 0.9 * bestV && Ts > bestT)) { bestV = std::max(bestV, metric); bestT = Ts; bestOff = off; }
+                metric /= slots;
+                if (metric > bestV * 1.05 || (metric > 0.9 * bestV && Ts > bestT)) {
+                    bestV = std::max(bestV, metric); bestT = Ts; bestOff = off;
+                    carrier = false;
+                    for (const auto& w : wins) carrier |= *std::max_element(w, w + 8) > slots * 3 / 10;
+                }
             }
         }
-        if (bestV / 70 < 0.55) return false;
+        if (bestV < 0.55) return false;
+        if (carrier) { haveMfsk = false; return false; }   // both modes change tones even while they idle: the tones' place is looked for again until only keying is left
         mfTs = bestT;
-        mfNext = (double)consumed + (double)avail - (double)((size_t)(bestT * 80)) + bestOff;
+        mfNext = (double)consumed + (double)(avail - span) + bestOff;
         mfReady = true;
+        mfSharp = 1; mfSame = 0; mfDull = 0;
+        sumBase = -1;
+        for (auto& v : toneSum) std::vector<std::complex<double>>().swap(v);
         slotTones.clear();
         st.detail = std::to_string((int)std::lround(mfTs / kFs * 1e3)) + " ms tones";
         return true;
@@ -867,6 +928,16 @@ struct FskRx::Impl {
             slotEnergy(rel, mfTs, e);
             int bi = 0;
             for (int i = 1; i < nTones(); i++) if (e[i] > e[bi]) bi = i;
+            double total = 1e-30;
+            for (int i = 0; i < nTones(); i++) total += e[i];
+            mfSharp += (e[bi] / total - mfSharp) / 64;
+            mfSame = !slotTones.empty() && slotTones.back() == bi ? mfSame + 1 : 0;
+            mfDull = mfSharp < 0.47 || mfSame > 40 ? mfDull + 1 : 0;   // noise alone: 0.34 (8 tones), 0.41 (6)
+            if (mfDull * mfTs > 60 * kFs) {   // nothing keyed for a minute: the next station may be elsewhere
+                haveMfsk = mfReady = false;
+                pairPhase = -1; slotTones.clear(); slotPos = 0; idleRun = 0;
+                return;
+            }
             slotTones.push_back(bi);
             mfNext += mfTs;
         }
@@ -935,8 +1006,14 @@ struct FskRx::Impl {
             trim();
         }
         if (multi) {
-            if (!haveMfsk) { if (!findMfsk()) return; }
-            if (!mfReady) { if (!mfTiming()) return; }
+            if (!mfReady) {   // the first look holds little of a signal that has just begun
+                findMfsk();
+                if (!haveMfsk || consumed + y.size() - mfFound < 12000) return;
+            }
+            if (!mfReady && !mfTiming()) {   // no keying there for 12 s (a carrier, say): look for the tones again
+                if (consumed + y.size() - mfFound > 96000) haveMfsk = false;
+                return;
+            }
             slotsMfsk();
             trim();
             return;
