@@ -44,6 +44,7 @@
 #include "dect2/nbiot/nbiot_rx.h"
 #include "dect2/source/source.h"
 #include "dect2/tx/tx.h"
+#include "../common/cpu_time.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -612,10 +613,11 @@ int genChild(const Entry& en, double rate, double secs, double snrDb, const std:
         emit(chunk);
     }
     for (auto& x : w) if (x.f) fclose(x.f);
+    const double genCpu = (processCpuSecs() - threadCpuSecs()) / ((double)(done + ring.available()) / r);   // the transmitter's threads, all but this one
     if (!getenv("QA_CPUGEN") && !writeSilence(dir + "/zero.ci16", w[0].n)) return 4;
     src->stop();
     const double txRate = getenv("QA_NOTX") || getenv("QA_CPUGEN") ? 0.0 : writeTx(en, secs, dir);
-    printf("RATE %.6f PSIG %.6g OBW %.1f ACTIVE %.3f CLIP %llu TXRATE %.4f\n", r, psig, obw, bp.empty() ? 0.0 : (double)act / bp.size(), (unsigned long long)(w[0].clipped + w[3].clipped), txRate);
+    printf("RATE %.6f PSIG %.6g OBW %.1f ACTIVE %.3f CLIP %llu TXRATE %.4f GENCPU %.3f\n", r, psig, obw, bp.empty() ? 0.0 : (double)act / bp.size(), (unsigned long long)(w[0].clipped + w[3].clipped), txRate, genCpu);
     fflush(stdout);
     _exit(0);
 }
@@ -1120,7 +1122,7 @@ std::string md(const std::string& s) { std::string o; for (char c : s) { if (c =
 // The mode's test signal at its default sample rate (60 dB, 16-bit file; a mode without a test signal: its transmitter's signal, if it has
 // one), then noise alone at the same rate, each through the Engine as fast as it goes. CPU seconds per second of signal after the first
 // quarter: the whole process (all threads: what the computer pays) and the busiest single thread (what one core must carry).
-struct CpuRow { std::string id, name, src, tname, top, ntname; int stdMode = 0; double rate = 0, secs = 0, scost = 0, tcost = 0, nscost = -1, ntcost = -1; uint64_t good = 0; bool locked = false; std::string err; };
+struct CpuRow { std::string id, name, src, tname, top, ntname; int stdMode = 0; double rate = 0, secs = 0, scost = 0, tcost = 0, nscost = -1, ntcost = -1, gen = 0; uint64_t good = 0; bool locked = false; std::string err; };
 
 bool cpuRun(const std::string& self, const std::string& id, double rate, double s, const std::string& file, CpuRow& r, bool noise) {
     char rs[64], ss[64];
@@ -1174,6 +1176,7 @@ int cpuSweep(const std::string& self, const std::vector<const Entry*>& sel, doub
             if (g.status != 0 || rp == std::string::npos) { r.err = g.timedOut ? " generator hang" : " generator failed"; }
             else {
                 r.rate = atof(g.out.c_str() + rp + 5);
+                if (const size_t gp = g.out.find("GENCPU "); gp != std::string::npos) r.gen = atof(g.out.c_str() + gp + 7);
                 r.src = noisy ? "test signal, " + std::to_string((int)snr) + " dB" : "test signal";
                 cpuRun(self, e->id, r.rate, s, tmpDir + (noisy ? "/snr.ci16" : "/clean.ci16"), r, false);
                 if (withNoise) cpuRun(self, e->id, r.rate, s, tmpDir + "/noise.ci16", r, true);
@@ -1181,8 +1184,8 @@ int cpuSweep(const std::string& self, const std::vector<const Entry*>& sel, doub
         }
         std::error_code ec;
         for (auto& f : std::filesystem::directory_iterator(tmpDir, ec)) std::filesystem::remove_all(f.path(), ec);
-        fprintf(stderr, "[%s] %.4g Msps %.2f s: all threads %.3f, busiest %.3f (%s), noise %.3f / %.3f, blocks %llu%s\n", r.id.c_str(), r.rate / 1e6, r.secs, r.scost, r.tcost, r.tname.c_str(), r.nscost, r.ntcost,
-                (unsigned long long)r.good, r.err.c_str());
+        fprintf(stderr, "[%s] %.4g Msps %.2f s: all threads %.3f, busiest %.3f (%s), noise %.3f / %.3f, blocks %llu, test signal %.3f%s\n", r.id.c_str(), r.rate / 1e6, r.secs, r.scost, r.tcost, r.tname.c_str(), r.nscost, r.ntcost,
+                (unsigned long long)r.good, r.gen, r.err.c_str());
         rows.push_back(r);
     }
     std::error_code ec;
