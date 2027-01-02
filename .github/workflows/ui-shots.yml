@@ -65,6 +65,18 @@ jobs:
           mkdir -p dist && cp build/dect2 dist/ && find build -maxdepth 2 -name '*.so*' -exec cp {} dist/ \; ; ls -la dist
       - uses: actions/upload-artifact@v7
         with: { name: dect2-bin, path: dist, retention-days: 3 }
+      # the app's own files: quick.yml compiles only what its tests need, so without this they were compiled in every run (591 files, 14 minutes)
+      - name: Collect this branch's ccache delta
+        id: delta
+        if: always() && github.ref_name != 'main'
+        continue-on-error: true
+        env: { CCACHE_DIR: .ccache }
+        run: tools/ci_ccache_delta.sh collect .ccache-delta.tar
+      - name: Hand the delta to this branch's next run
+        if: always() && steps.delta.outputs.files
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with: { name: ccache-delta-linux, path: .ccache-delta.tar, retention-days: 3, compression-level: 0, include-hidden-files: true, overwrite: true }
 
   shots:
     name: Shots ${{ matrix.size }} at ${{ matrix.scale }}
