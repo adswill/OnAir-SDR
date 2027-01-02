@@ -7983,6 +7983,7 @@ Search artist, title, station	搜索艺术家、曲名、电台
 Search callsign, hex, reg, type	搜索呼号、hex、注册号、机型
 Search callsign, place or node	搜索呼号、地点或节点
 Search everything heard	搜索所有听到的内容
+Type above to search everything the decoders have heard so far.	在上方输入，即可搜索解码器至今听到的所有内容。
 Search now	立即搜索
 Search now##psr	立即搜索##psr
 Search plugins	搜索插件

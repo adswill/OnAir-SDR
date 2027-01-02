@@ -785,7 +785,7 @@ void synth(App& a, bool& changed) {
     if (ImGui::SliderFloat("##vdrate", &rate, 0.5f, 4.f, "x%.1f")) { sc.modeVal[0] = rate; changed = true; }
     flowNext(); ImGui::TextDisabled(tr("weak ch.")); ImGui::SameLine(); ImGui::SetNextItemWidth(80 * gUi);
     float att = (float)sc.modeVal[1];
-    if (ImGui::SliderFloat("##vdatt", &att, 0.f, 30.f, "-%.0f dB")) { sc.modeVal[1] = att; changed = true; }
+    if (ImGui::SliderFloat("##vdatt", &att, 0.f, 30.f, att < 0.5f ? "0 dB" : "-%.0f dB")) { sc.modeVal[1] = att; changed = true; }
     flowNext(); ImGui::TextDisabled("CFO"); ImGui::SameLine(); ImGui::SetNextItemWidth(90 * gUi);
     float cfo = (float)(sc.cfoHz / 1e3);
     if (ImGui::SliderFloat("##vdcfo", &cfo, -5, 5, "%.2f kHz")) { sc.cfoHz = cfo * 1e3; changed = true; }

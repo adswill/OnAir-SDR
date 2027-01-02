@@ -169,6 +169,7 @@ void heardWindow(App& a) {
     if (!db.isOpen()) (void)msgdbQuickSearch("", 1);   // starts the store when Messages has not been opened yet
     if (!db.isOpen()) { ImGui::TextDisabled("%s", tr("The message history could not be opened.")); ImGui::End(); return; }
     if (S.last != S.q) { S.last = S.q; S.rows = st::searchHeard(db, S.last, liveOf); }
+    if (!S.q[0]) ImGui::TextDisabled("%s", tr("Type above to search everything the decoders have heard so far."));
     if (S.rows.empty() && S.q[0]) ImGui::TextDisabled("%s", tr("Not heard yet."));
     if (!S.rows.empty() && ImGui::BeginTable("##heard", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable)) {
         ImGui::TableSetupScrollFreeze(0, 1);

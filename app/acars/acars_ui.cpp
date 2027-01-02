@@ -721,7 +721,7 @@ void synth(App& a, bool& changed) {
     if (ImGui::SliderFloat("##acrate", &rate, 0.5f, 4.f, "x%.1f")) { sc.modeVal[0] = rate; changed = true; }
     flowNext(); ImGui::TextDisabled(tr("weak ch.")); ImGui::SameLine(); ImGui::SetNextItemWidth(80 * gUi);
     float att = (float)sc.modeVal[1];
-    if (ImGui::SliderFloat("##acatt", &att, 0.f, 40.f, "-%.0f dB")) { sc.modeVal[1] = att; changed = true; }
+    if (ImGui::SliderFloat("##acatt", &att, 0.f, 40.f, att < 0.5f ? "0 dB" : "-%.0f dB")) { sc.modeVal[1] = att; changed = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Extra attenuation of the last channel of the set: a weak channel next to strong ones."));
     flowNext(); ImGui::TextDisabled("CFO"); ImGui::SameLine(); ImGui::SetNextItemWidth(90 * gUi);
     float cfo = (float)(sc.cfoHz / 1e3);

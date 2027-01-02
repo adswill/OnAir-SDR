@@ -4763,3 +4763,4 @@ Gold code
 Root code
 DVB-S2 only. Auto takes 0, or finds the code when the signal has pilots. A signal without pilots and with another code needs the number from the transponder list, as a Gold or a root code.
 The steepness of the signal's edges. Auto takes it from the spectrum and from the signal itself.
+Type above to search everything the decoders have heard so far.
