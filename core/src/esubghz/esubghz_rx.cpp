@@ -61,6 +61,21 @@ std::vector<Found> findPackets(const std::vector<uint8_t>& bits) {
     return out;
 }
 
+// K outputs of the low-pass side by side, the windows `step` samples apart. Each one adds its products in the same order as alone, but the
+// processor no longer waits for one sum before it starts the next.
+template <int K>
+void lowPass(const cf32* w, size_t step, const float* taps, size_t N, cf32* y) {
+    float re[K] = {}, im[K] = {};
+#ifdef __clang__
+#pragma clang loop vectorize(disable) interleave(disable)   // the vectorizer would round each product on its own: other last digits
+#endif
+    for (size_t t = 0; t < N; t++) {
+        const float h = taps[t];
+        for (int k = 0; k < K; k++) { const cf32 v = w[(size_t)k * step + t]; re[k] += v.real() * h; im[k] += v.imag() * h; }
+    }
+    for (int k = 0; k < K; k++) y[k] = cf32(re[k], im[k]);
+}
+
 } // namespace
 
 struct EsubghzReceiver::Impl {
@@ -73,8 +88,7 @@ struct EsubghzReceiver::Impl {
     int D = 1;
     double chanRate = kChanRate;
     std::vector<float> taps;
-    std::vector<cf32> ring;
-    size_t rpos = 0;
+    std::vector<cf32> line, outs;   // the last taps-1 mixed samples and the block behind them; the decimated samples of the block
     int dcount = 0;
     float pe = 0, nz = 0;
     int nzInit = 0, above = 0, below = 0;
@@ -128,8 +142,8 @@ struct EsubghzReceiver::Impl {
             sum += s * win;
         }
         for (auto& t : taps) t = (float)(t / sum);
-        ring.assign((size_t)N, cf32(0, 0));
-        rpos = 0; dcount = 0;
+        line.assign((size_t)N - 1, cf32(0, 0));
+        dcount = 0;
         pe = nz = 0; nzMin = 0; initRise = 0; nzInit = above = below = 0;
         inBurst = false;
         hist.assign(256, cf32(0, 0));
@@ -228,19 +242,35 @@ struct EsubghzReceiver::Impl {
     }
 
     void feedSamples(const cf32* x, size_t n) {
-        const size_t N = taps.size();
-        for (size_t i = 0; i < n; i++) {
-            rot *= step;
-            if ((i & 1023) == 1023) rot /= std::abs(rot);
-            ring[rpos] = x[i] * rot;
-            rpos = rpos + 1 == N ? 0 : rpos + 1;
-            if (++dcount < D) continue;
-            dcount = 0;
-            float re = 0, im = 0;
-            size_t k = rpos;
-            for (size_t t = 0; t < N; t++) { const cf32 v = ring[k]; re += v.real() * taps[t]; im += v.imag() * taps[t]; k = k + 1 == N ? 0 : k + 1; }
-            const cf32 y(re, im);
-            const float p = re * re + im * im;
+        constexpr size_t kBlock = 4096;
+        const size_t N = taps.size(), dec = (size_t)D;
+        for (size_t done = 0; done < n;) {
+            const size_t len = std::min(n - done, kBlock);
+            line.resize(N - 1 + len);
+            cf32* in = line.data() + N - 1;
+            for (size_t j = 0; j < len; j++) {
+                rot *= step;
+                if (((done + j) & 1023) == 1023) rot /= std::abs(rot);
+                in[j] = x[done + j] * rot;
+            }
+            const size_t first = dec - 1 - (size_t)dcount;   // the block sample that completes the first output
+            const size_t count = ((size_t)dcount + len) / dec;
+            dcount = (int)(((size_t)dcount + len) % dec);
+            outs.resize(count);
+            size_t o = 0;
+            for (; o + 4 <= count; o += 4) lowPass<4>(line.data() + first + o * dec, dec, taps.data(), N, outs.data() + o);
+            for (; o < count; o++) lowPass<1>(line.data() + first + o * dec, dec, taps.data(), N, outs.data() + o);
+            detect();
+            std::copy(line.end() - (std::ptrdiff_t)(N - 1), line.end(), line.begin());
+            line.resize(N - 1);
+            done += len;
+        }
+    }
+
+    // The burst detector, over the decimated samples of one block
+    void detect() {
+        for (const cf32 y : outs) {
+            const float p = y.real() * y.real() + y.imag() * y.imag();
             pe += 0.2f * (p - pe);
             if (nzInit < 2000) {
                 // the first 2000 samples set the floor; a burst in them (a transmitter keyed with the recording, 5 ms in) once became the
