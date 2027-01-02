@@ -13,6 +13,8 @@ namespace {
 struct Undo {
     bool have = false;
     double until = 0;
+    int rx = 0, device = -1, kind = -1;
+    std::string board, serial, name;
     std::string what, family;         // the note ("Auto setup: ...") and the mode it belongs to
     dect2::presets::Preset preset;    // frequency, rate, bandwidth, gain
     RxWidthSnap width;
@@ -22,11 +24,24 @@ Undo gUndo;
 
 bool hasRadioRunning(const App& a) { return a.devIdx >= 0 && a.devIdx < (int)a.devices.size(); }
 
+// Reset also captures AGC and the RF amplifier. Do not apply those settings
+// to another receiver or a different radio at the same index after a rescan.
+bool canUndo(const App& a) {
+    if (!gUndo.have || gUndo.rx != a.rxId || gUndo.device != a.devIdx || !hasRadioRunning(a)) return false;
+    const auto& d = a.devices[(size_t)a.devIdx];
+    return gUndo.kind == (int)d.kind && gUndo.board == d.board && gUndo.serial == d.serial &&
+           gUndo.name == d.name && gUndo.family == presetsapp::modeKey(a);
+}
+
 void snapshot(App& a, const char* what) {
     gUndo = Undo{};
+    followRadioGain(a);   // a radio chosen in this frame must own the gains before they are captured
     gUndo.have = true;
     gUndo.until = ImGui::GetTime() + 12;
     gUndo.what = what;
+    const auto& d = a.devices[(size_t)a.devIdx];
+    gUndo.rx = a.rxId; gUndo.device = a.devIdx; gUndo.kind = (int)d.kind;
+    gUndo.board = d.board; gUndo.serial = d.serial; gUndo.name = d.name;
     gUndo.family = presetsapp::modeKey(a);
     gUndo.preset = presetsapp::capture(a, "undo");
     gUndo.width = rxWidthSnapshot(a);
@@ -34,7 +49,7 @@ void snapshot(App& a, const char* what) {
 }
 
 void doUndo(App& a) {
-    if (!gUndo.have || gUndo.family != presetsapp::modeKey(a)) { gUndo.have = false; return; }
+    if (!canUndo(a)) { gUndo.have = false; return; }
     a.agcOn = gUndo.agcOn;
     rxWidthRestore(a, gUndo.width);
     presetsapp::apply(a, gUndo.preset);
@@ -60,7 +75,7 @@ void modeResetButton(App& a) {
 void modeActionBar(App& a) {
     navaidFetchTick(a);
     if (gUndo.have && ImGui::GetTime() >= gUndo.until) gUndo.have = false;
-    if (gUndo.have && gUndo.family == presetsapp::modeKey(a)) {
+    if (canUndo(a)) {
         ImGui::PushID("##modeactions");
         const std::string note = ellipsize(gUndo.what, 260 * gUi);
         ImGui::AlignTextToFramePadding();
