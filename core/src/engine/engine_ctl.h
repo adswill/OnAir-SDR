@@ -9,4 +9,6 @@
 
 namespace dect2 {
 inline std::recursive_mutex& engineControlMutex() { static auto* m = new std::recursive_mutex; return *m; }   // never destroyed: a thread may still hold it at exit
+// Sticky decode shift carried across an internal rate-change restart (restartIfRateChanged -> start), protected by engineControlMutex().
+inline double& engineRestartDecodeShiftHz() { static double s = 0.0; return s; }
 }

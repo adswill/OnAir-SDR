@@ -9,13 +9,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 using namespace agsim;
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL: " __VA_ARGS__); printf("\n"); fails++; } } while (0)
 
-namespace dect2 { namespace native { void sdrplayGainSplitForTest(unsigned char, double, double, bool, int&, int&, int&, bool hdr = false); } }
+namespace dect2 { namespace native {
+void sdrplayGainSplitForTest(unsigned char, double, double, bool, int&, int&, int&, bool hdr = false);
+void sdrplayGainWithOverrideForTest(unsigned char, double, const dect2::TuneSettings&, int&, int&, int&, bool hdr = false, bool hiZ = false);
+} }
 
 struct Scene { const char* name; double sig; std::vector<Tone> blk; double startFrac; };
 
@@ -155,6 +159,125 @@ static void sdrplaySplit() {
     CHECK(modeTargetFor(11, 9e3, 2e6, 225e3).policy == Policy::Sensitivity, "AM at 225 kHz: sensitivity");
     CHECK(modeTargetFor(11, 9e3, 2e6, 999e3).policy == Policy::Sensitivity, "AM at 999 kHz: sensitivity");
     CHECK(modeTargetFor(11, 9e3, 2e6, 9.6e6).policy == Policy::Linearity, "AM at 9.6 MHz: linearity");
+    // #1120: pinning one SDRplay gain stage must let the other stage follow the gain slider linearly while keeping non-HDR RSPdx LF protection
+    {
+        dect2::TuneSettings so;
+        so.radio["lnastate"] = "0";
+        int prevGr = 100;
+        for (int g = 84; g <= 123; g++) {
+            so.gainDb = (double)g;
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, so, l, r, gl, true);
+            const int wantGr = 123 - g + 20;
+            CHECK(l == 0 && gl == 0 && r == wantGr && r < prevGr,
+                  "RSPdx-R2 HDR lnastate=0 g=%d: got lna=%d(%ddB) gr=%d (want 0/%d)", g, l, gl, r, wantGr);
+            prevGr = r;
+        }
+        so.radio["lnastate"] = "4";   // 12 dB in HDR table
+        so.gainDb = 90;               // reduce = 123 - 90 + 20 = 53 -> IF = 41
+        {
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, so, l, r, gl, true);
+            CHECK(l == 4 && gl == 12 && r == 41, "RSPdx-R2 HDR lnastate=4 g=90: got lna=%d(%ddB) gr=%d (want 4/12/41)", l, gl, r);
+        }
+        so.gainDb = 20;               // low gain saturates IF to 59
+        {
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, so, l, r, gl, true);
+            CHECK(l == 4 && r == 59, "RSPdx-R2 HDR lnastate=4 g=20: got lna=%d gr=%d (want 4/59)", l, r);
+        }
+
+        // IF-only tracking on HDR: exact states plus tie-break to lower LNA reduction (25 vs 27 dB at wantLna=26)
+        dect2::TuneSettings si;
+        si.radio["ifgr"] = "30";
+        for (const auto& tc : std::vector<std::pair<int, int>>{{113, 0}, {87, 25}, {83, 30}, {59, 54}}) {
+            si.gainDb = (double)tc.first;
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, si, l, r, gl, true);
+            CHECK(r == 30 && gl == tc.second,
+                  "RSPdx-R2 HDR ifgr=30 g=%d: got lna=%d(%ddB) gr=%d (want gl=%d)", tc.first, l, gl, r, tc.second);
+        }
+
+        // Non-HDR RSPdx / RSPdx-R2 below 2 MHz must keep LF ADC protection; HDR is exempt
+        for (unsigned char hw : {sp::kRspDx, sp::kRspDxR2}) {
+            dect2::TuneSettings lf;
+            lf.gainDb = 89;   // reduce = 54
+            lf.radio["ifgr"] = "30";
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(hw, 149e3, lf, l, r, gl, false);
+            CHECK(l == 5 && gl == 15 && r == 30, "hw %d non-HDR LF ifgr=30 g=89: got lna=%d(%ddB) gr=%d (want 5/15/30)", hw, l, gl, r);
+
+            lf.radio.clear();
+            lf.radio["lnastate"] = "6";   // 24 dB
+            dect2::native::sdrplayGainWithOverrideForTest(hw, 149e3, lf, l, r, gl, false);
+            CHECK(l == 6 && r == 51, "hw %d non-HDR LF lnastate=6 g=89: got lna=%d gr=%d (want 6/51)", hw, l, r);
+
+            lf.radio.clear();
+            lf.gainDb = 64;   // reduce = 79 -> wantLna = 24 with ifgr=55
+            lf.radio["ifgr"] = "55";
+            dect2::native::sdrplayGainWithOverrideForTest(hw, 149e3, lf, l, r, gl, false);
+            CHECK(gl >= 24 && r == 55, "hw %d non-HDR LF ifgr=55 g=64: got lna=%d(%ddB) gr=%d (want gl>=24, gr=55)", hw, l, gl, r);
+
+            // HDR exempt from non-HDR LF guard
+            dect2::TuneSettings hd;
+            hd.gainDb = 89;
+            hd.radio["ifgr"] = "30";
+            dect2::native::sdrplayGainWithOverrideForTest(hw, 149e3, hd, l, r, gl, true);
+            CHECK(gl == 24 && r == 30, "hw %d HDR ifgr=30 g=89: got lna=%d(%ddB) gr=%d (want gl=24, gr=30)", hw, l, gl, r);
+            hd.radio.clear();
+            hd.radio["lnastate"] = "8";   // 24 dB in HDR table
+            dect2::native::sdrplayGainWithOverrideForTest(hw, 149e3, hd, l, r, gl, true);
+            CHECK(l == 8 && gl == 24 && r == 30, "hw %d HDR lnastate=8 g=89: got lna=%d(%ddB) gr=%d (want 8/24/30)", hw, l, gl, r);
+        }
+
+        // Hi-Z (RSPduo): gMax = 37 + 39 = 76; g=50 -> reduce=46; lnastate=1 (6 dB) -> gr=40
+        {
+            dect2::TuneSettings hz;
+            hz.gainDb = 50;
+            hz.radio["lnastate"] = "1";
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDuo, 1e6, hz, l, r, gl, false, true);
+            CHECK(l == 1 && gl == 6 && r == 40, "RSPduo Hi-Z lnastate=1 g=50: got lna=%d(%ddB) gr=%d (want 1/6/40)", l, gl, r);
+        }
+
+        // Out-of-range stage clamps, negative/excessive/NaN gainDb, and both pinned
+        {
+            dect2::TuneSettings cl;
+            cl.gainDb = 100;
+            cl.radio["lnastate"] = "99";
+            cl.radio["ifgr"] = "99";
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, cl, l, r, gl, true);
+            CHECK(l == 21 && r == 59, "out-of-range clamp: got lna=%d gr=%d (want 21/59)", l, r);
+
+            for (double g : {-10.0, 200.0, std::numeric_limits<double>::quiet_NaN()}) {
+                cl.radio.clear();
+                cl.radio["lnastate"] = "0";
+                cl.gainDb = g;
+                dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, cl, l, r, gl, true);
+                CHECK(l == 0 && r >= 20 && r <= 59, "bad gainDb: got lna=%d gr=%d", l, r);
+            }
+
+            // Neither stage pinned: must match sdrplayGainSplitForTest identically
+            dect2::TuneSettings autoS;
+            autoS.gainDb = 77;
+            autoS.radio["gainsplitmode"] = "linearity";
+            int l0 = -1, r0 = -1, gl0 = -1;
+            dect2::native::sdrplayGainSplitForTest(sp::kRspDx, 1188e3, 77, true, l0, r0, gl0, true);
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDx, 1188e3, autoS, l, r, gl, true);
+            CHECK(l == l0 && r == r0 && gl == gl0, "unpinned mismatch: got %d/%d/%d vs %d/%d/%d", l, r, gl, l0, r0, gl0);
+        }
+
+        dect2::TuneSettings sb;
+        sb.radio["lnastate"] = "2";
+        sb.radio["ifgr"] = "35";
+        for (int g : {20, 75, 120}) {
+            sb.gainDb = (double)g;
+            int l = -1, r = -1, gl = -1;
+            dect2::native::sdrplayGainWithOverrideForTest(sp::kRspDxR2, 149e3, sb, l, r, gl, true);
+            CHECK(l == 2 && r == 35, "RSPdx-R2 HDR both pinned g=%d: got lna=%d gr=%d (want 2/35)", g, l, r);
+        }
+    }
 }
 
 // the class numbers of every mode are kept except for the listed ones

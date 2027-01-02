@@ -9,6 +9,7 @@
 #include "dect2/engine/engine_testkit.h"
 #include "dect2/pager/pager_gen.h"
 #include "dect2/pager/pager_rx.h"
+#include "dect2/source/source.h"
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -70,25 +71,54 @@ static void wideRowsStay() {
     e.stop();
 }
 
-// A recording played with the tune box off its centre, then a radio (the test signal here): the recording's offset must not shift the radio's signal
-static void recordingThenRadio(const std::string& path, double rate) {
+// #1135: switching from an IQ recording (with a VFO offset / decode shift) back to a live radio must clear the stale decode shift.
+static void fileToRadioClearsShift(const std::string& path) {
+    const double rate = 2.048e6;
+    struct FakeRadio : public IqSource {
+        double r = 0;
+        bool start(const TuneSettings& s, IqRing&, std::string&) override { r = s.sampleRate; return true; }
+        void stop() override {}
+        bool retune(const TuneSettings& s, std::string&) override { r = s.sampleRate; return true; }
+        double sampleRate() const override { return r; }
+        bool realtimeHardware() const override { return true; }
+    };
     Engine e;
-    DeviceInfo file; file.kind = DeviceInfo::File;
-    TuneSettings t; t.sampleRate = rate; t.centerHz = 220.2e6; t.bandwidthMhz = 1.536;
-    FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = rate; fo.loop = true; fo.centreHz = 220e6;
-    e.setStandard(3);   // DAB
-    CHECK(e.start(file, t, fo), "recording then radio: the recording did not start");
-    CHECK(std::fabs(e.decodeShiftHz() - 200e3) < 1, "a recording tuned 200 kHz off its centre: decode shift %.0f Hz", e.decodeShiftHz());
+    e.setStandard(3);   // DAB: zero mode tune offset, so captureCentreHz() equals centerHz on a radio
+    e.setAutoOffset(false);
+    DeviceInfo fileDev; fileDev.kind = DeviceInfo::File; fileDev.name = "file shift test";
+    TuneSettings fileTune; fileTune.centerHz = 145.8e6; fileTune.sampleRate = rate; fileTune.bandwidthMhz = 1.536;
+    FileOptions fo; fo.path = path; fo.format = FileFormat::CF32; fo.sampleRate = rate; fo.centreHz = 145.8e6; fo.loop = true;
+    CHECK(e.start(fileDev, fileTune, fo), "file->radio: file start failed");
+    e.setFileVfoHz(145.8e6 - 300e3);
+    CHECK(std::fabs(e.decodeShiftHz() + 300e3) < 1.0, "file->radio: expected file shift -300000 Hz, got %.1f", e.decodeShiftHz());
+    CHECK(std::fabs(e.fileCentreHz() - 145.8e6) < 1.0, "file->radio: expected fileCentreHz 145.8 MHz, got %.1f", e.fileCentreHz());
     e.stop();
-    DeviceInfo radio;
-    t.synth.mode = 25;
-    CHECK(e.start(radio, t, FileOptions()), "recording then radio: the radio did not start");
-    CHECK(e.decodeShiftHz() == 0, "the radio starts with the recording's shift of %.0f Hz", e.decodeShiftHz());
-    // a shift made on the radio stays over a restart on the same dial (another bandwidth): the app takes it out when it opens the radio on the click
-    e.setDecodeShiftHz(50e3);
+
+    setTestSourceFactory([](const DeviceInfo&) { return std::unique_ptr<IqSource>(new FakeRadio()); });
+    DeviceInfo radio; radio.kind = DeviceInfo::HackRF; radio.board = "HackRF"; radio.name = "Fake Radio";
+    TuneSettings radioTune; radioTune.centerHz = 137.9e6; radioTune.sampleRate = rate; radioTune.bandwidthMhz = 1.536;
+    FileOptions emptyFo;
+    CHECK(e.start(radio, radioTune, emptyFo), "file->radio: radio start failed");
+    CHECK(std::fabs(e.decodeShiftHz()) < 1.0, "file->radio: stale decodeShiftHz %.1f after switching back to radio", e.decodeShiftHz());
+    CHECK(e.fileCentreHz() == 0.0, "file->radio: fileCentreHz %.1f not cleared on radio", e.fileCentreHz());
+    CHECK(std::fabs(e.captureCentreHz() - 137.9e6) < 1.0, "file->radio: captureCentreHz %.1f expected 137.9 MHz", e.captureCentreHz());
+
+    // Internal rate-change restart (via retune -> restartIfRateChanged) must preserve a valid sticky shift.
+    e.setDecodeShiftHz(120e3);
+    CHECK(std::fabs(e.decodeShiftHz() - 120e3) < 1.0, "rate restart: expected shift 120000 Hz, got %.1f", e.decodeShiftHz());
+    radioTune.sampleRate = 2.4e6;
+    CHECK(e.retune(radioTune), "rate restart: retune failed");
+    CHECK(std::fabs(e.decodeShiftHz() - 120e3) < 1.0, "rate restart: expected shift 120000 Hz preserved, got %.1f", e.decodeShiftHz());
+    CHECK(std::fabs(e.sampleRate() - 2.4e6) < 1.0, "rate restart: expected sampleRate 2.4 MHz, got %.1f", e.sampleRate());
+
+    // Explicit radio -> radio restart with a nonzero sticky shift must clear it.
+    radioTune.centerHz = 137.1e6;
+    CHECK(e.start(radio, radioTune, emptyFo), "radio->radio: radio restart failed");
+    CHECK(std::fabs(e.decodeShiftHz()) < 1.0, "radio->radio: stale decodeShiftHz %.1f after restart", e.decodeShiftHz());
+    CHECK(std::fabs(e.captureCentreHz() - 137.1e6) < 1.0, "radio->radio: captureCentreHz %.1f expected 137.1 MHz", e.captureCentreHz());
+
     e.stop();
-    CHECK(e.start(radio, t, FileOptions()) && std::fabs(e.decodeShiftHz() - 50e3) < 1, "a radio's own shift after a restart: %.0f Hz", e.decodeShiftHz());
-    e.stop();
+    setTestSourceFactory(nullptr);
 }
 
 int main() {
@@ -126,9 +156,9 @@ int main() {
     CHECK(std::fabs(hz - toneHz) < bin, "with a decode shift of %+.0f Hz the tone shows at %+.0f Hz, expected it to stay at %+.0f Hz", shiftHz, hz, toneHz);
     CHECK(std::fabs(e.decodeShiftHz() - shiftHz) < 1, "decodeShiftHz %.0f", e.decodeShiftHz());
     e.stop();
-    recordingThenRadio(path, rate);
-    std::remove(path.c_str());
     wideRowsStay();
+    fileToRadioClearsShift(path);
+    std::remove(path.c_str());
     if (fails) { printf("%d check(s) failed\n", fails); return 1; }
     printf("decode shift: the spectrum stays around the radio's centre\n");
     return 0;

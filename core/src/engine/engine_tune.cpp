@@ -146,8 +146,10 @@ bool Engine::restartIfRateChanged(const TuneSettings& tune) {
     }
     const DeviceInfo dev = lastDev_;
     const FileOptions file = lastFile_;
+    engineRestartDecodeShiftHz() = dev.kind != DeviceInfo::File ? decodeShiftHz_.load() : 0.0;
     stop();
     start(dev, tune, file);
+    engineRestartDecodeShiftHz() = 0.0;
     return true;
 }
 

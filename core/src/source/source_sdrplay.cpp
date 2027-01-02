@@ -227,6 +227,7 @@ static int sdrplayMaxGain(unsigned char hw, bool hiZ = false) {
 // past it the IF stays near its largest reduction. Either split: the linearity one reaches LNAstate 6 with the IF at gRdB 20.
 // Not in HDR mode: it has its own signal path and LNA table.
 constexpr int kDxLfLineLnaDb = 24;
+constexpr int kDxLfSafeIfMin = 51;
 static int sdrplayDxLfLna(unsigned char hw, double hz, const LnaBand& b, int reduce, int pick, bool hdr) {
     if (hdr || !(hw == sp::kRspDx || hw == sp::kRspDxR2) || hz >= 2e6 || b.gr[pick] < kDxLfLineLnaDb) return pick;
     int below = -1, past = -1;
@@ -269,8 +270,36 @@ void sdrplayGainSplitForTest(unsigned char hw, double hz, double gainDb, bool li
 static void sdrplayStageOverride(unsigned char hw, double hz, const TuneSettings& s, int& lnaState, int& gRdB, bool hiZ = false, bool hdr = false) {
     const int l = (int)std::lround(atof(radioOption(s, "lnastate", "-1").c_str()));
     const int g = (int)std::lround(atof(radioOption(s, "ifgr", "-1").c_str()));
-    if (l >= 0) lnaState = std::min(l, lnaBand(hw, hz, hiZ, hdr).n - 1);
-    if (g >= 0) gRdB = std::min(kGrIfMax, std::max(kGrIfMin, g));
+    if (l < 0 && g < 0) return;
+    const LnaBand& b = lnaBand(hw, hz, hiZ, hdr);
+    if (l >= 0 && g >= 0) {
+        lnaState = std::min(l, b.n - 1);
+        gRdB = std::min(kGrIfMax, std::max(kGrIfMin, g));
+        return;
+    }
+    const int gMax = sdrplayMaxGain(hw, hiZ);
+    const int gain = (int)std::lround(std::min<double>(gMax, std::max(0.0, s.gainDb)));
+    const int reduce = gMax - gain + kGrIfMin;
+    const bool dxLfGuard = !hdr && (hw == sp::kRspDx || hw == sp::kRspDxR2) && hz < 2e6;
+    if (l >= 0) {
+        // Only LNA pinned: let IF carry the remaining reduction, keeping non-HDR RSPdx LF ADC protection when LNA >= 24 dB (#1120).
+        lnaState = std::min(l, b.n - 1);
+        const int minIf = (dxLfGuard && b.gr[lnaState] >= kDxLfLineLnaDb) ? kDxLfSafeIfMin : kGrIfMin;
+        gRdB = std::min(kGrIfMax, std::max(minIf, reduce - b.gr[lnaState]));
+    } else {
+        // Only IF pinned: pick the LNA state closest to the remaining reduction (tie: lower reduction), avoiding >= 24 dB on non-HDR RSPdx LF when IF < 51 dB (#1120).
+        gRdB = std::min(kGrIfMax, std::max(kGrIfMin, g));
+        const bool forbidHighLna = dxLfGuard && gRdB < kDxLfSafeIfMin;
+        const int wantLna = std::max(0, reduce - gRdB);
+        int best = 0;
+        int bestDiff = std::abs(b.gr[0] - wantLna);
+        for (int k = 1; k < b.n; k++) {
+            if (forbidHighLna && b.gr[k] >= kDxLfLineLnaDb) continue;
+            const int d = std::abs(b.gr[k] - wantLna);
+            if (d < bestDiff || (d == bestDiff && b.gr[k] < b.gr[best])) { best = k; bestDiff = d; }
+        }
+        lnaState = best;
+    }
 }
 
 // Antenna power (bias-tee): the RSP1A/1B, RSP2, RSPduo and RSPdx/dx-R2 have it, each in its own part of the parameters; the RSP1 has none
@@ -291,6 +320,13 @@ static bool sdrplayLinearity(const TuneSettings& s) {
     const std::string m = radioOption(s, "gainsplitmode", "auto");
     if (m == "linearity" || m == "sensitivity") return m == "linearity";
     return radioOption(s, "gainsplit", "sensitivity") == "linearity";
+}
+
+// Tests (tests/source/test_autogain_models.cpp): overall gain split with manual single-stage overrides (#1120)
+void sdrplayGainWithOverrideForTest(unsigned char hw, double hz, const TuneSettings& s, int& lnaState, int& gRdB, int& lnaGrDb, bool hdr = false, bool hiZ = false) {
+    sdrplayGain(hw, hz, s.gainDb, lnaState, gRdB, hiZ, sdrplayLinearity(s), hdr);
+    sdrplayStageOverride(hw, hz, s, lnaState, gRdB, hiZ, hdr);
+    lnaGrDb = lnaBand(hw, hz, hiZ, hdr).gr[lnaState];
 }
 
 static std::vector<RadioSetting> sdrplaySettings(unsigned char hw) {

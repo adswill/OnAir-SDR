@@ -574,7 +574,10 @@ const Sat* satByNorad(int norad) {
 
 void retuneTo(App& a, double mhz) {
     a.freqMhz = mhz;
-    if (a.engine.running()) { a.tune.centerHz = a.freqMhz * 1e6; retuneDial(a); }
+    if (!a.engine.running()) return;
+    a.tune.centerHz = a.freqMhz * 1e6;
+    if (fileVfoActive(a)) a.engine.retune(a.tune);   // a recording: its tune box moves
+    else retuneDial(a);                              // the pass tunes the radio itself: an earlier click's shift must not offset it (#1135)
 }
 
 dect2::RadioCaps radioCaps(App& a) {

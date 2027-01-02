@@ -59,6 +59,8 @@ bool Engine::startRemote(const DeviceInfo& dev, const TuneSettings& tune) {
     c->run(true);
     { std::lock_guard<std::mutex> lk(remoteMu_); remote_ = std::move(c); }
     remoteCentreHz_ = 0;
+    fileCentreHz_ = 0;
+    decodeShiftHz_ = 0;   // a remote capture starts centred on the server's dial, not a prior file/sticky shift (#1135)
     rate_ = tune.sampleRate;
     { std::lock_guard<std::mutex> lk(noteMu_); startErr_.clear(); note_ = "the OnAir server runs the receiver; this computer shows its spectrum and plays its sound"; retuneNote_.clear(); }
     log("connected to the OnAir server " + dev.nativeArgs);
@@ -70,6 +72,8 @@ bool Engine::startRemote(const DeviceInfo& dev, const TuneSettings& tune) {
 
 bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOptions& file) {
     std::lock_guard<std::recursive_mutex> ctl(engineControlMutex());
+    const double keepShiftHz = engineRestartDecodeShiftHz();
+    engineRestartDecodeShiftHz() = 0.0;
     stop();
     { std::lock_guard<std::mutex> lk(rxMu_); rxTel_ = RxTelemetry(); }   // the last report of the previous mode must not be shown as this mode's (its seq stays below rxPub_)
     if (dev.kind == DeviceInfo::Native && dev.board == "onair-server") return startRemote(dev, tune);
@@ -196,8 +200,9 @@ bool Engine::start(const DeviceInfo& dev, const TuneSettings& tune, const FileOp
         const double lim = 0.45 * rate_.load();
         decodeShiftHz_ = std::min(lim, std::max(-lim, tune.centerHz - fileCentreHz_.load()));
     } else {
-        if (fileCentreHz_.load() > 0) decodeShiftHz_ = 0;   // the shift was the last recording's tune box: a radio starts on its dial
         fileCentreHz_ = 0;
+        const double lim = 0.45 * rate_.load();
+        decodeShiftHz_ = keepShiftHz != 0.0 && lim > 0 ? std::min(lim, std::max(-lim, keepShiftHz)) : 0.0;   // internal rate-change restart keeps sticky shift; explicit start clears stale shift (#1135)
     }
     drmSearch_ = dev.kind == DeviceInfo::File && std::fabs(decodeShiftHz_.load()) <= 600;   // drmSearchFile(): only while the box is on the centre
     drmSearchFind_.reset();

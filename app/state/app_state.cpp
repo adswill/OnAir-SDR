@@ -1093,9 +1093,11 @@ void followBandwidth(App& a) {
     savePrefs(a);
     if (hw && a.tune.sampleRate != oldRate) {
         a.engine.log(a.tune.sampleRate > oldRate ? "restarting at 10 Msps" : "restarting at 8 Msps");
+        const double shiftHz = a.engine.decodeShiftHz();
         a.engine.stop();
         applyGpuPolicy(a); a.engine.setComputeMode(a.computeMode); a.engine.setStandard(engineStd(a));
         a.engine.start(a.devices[a.devIdx], a.tune, a.file);
+        a.engine.setDecodeShiftHz(shiftHz);   // the dial stays where it was, so does a click beside it (a start clears the shift)
         a.smooth.clear(); a.peak.clear(); a.lastSeq = 0;
         a.mpd.reset(); a.quality.reset();
     }
