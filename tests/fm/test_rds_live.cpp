@@ -85,10 +85,13 @@ int main() {
     {   // UDP command port on the loopback, with a token and without
         RdsLive L;
         std::string e;
-        CHECK(L.listen(0 + 38917, false, "", e), "listen %s", e.c_str());
+        // another program (or a connection's own end) may have the port: the next free one
+        const auto listenFrom = [&](int port, const char* token) { const int last = port + 20; while (!L.listen(port, false, token, e)) if (++port > last) return 0; return port; };
+        const int p1 = listenFrom(38917, "");
+        CHECK(p1, "listen %s", e.c_str());
         netInit();
         sock_t s = socket(AF_INET, SOCK_DGRAM, 0);
-        sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons(38917); inet_pton(AF_INET, "127.0.0.1", &to.sin_addr);
+        sockaddr_in to{}; to.sin_family = AF_INET; to.sin_port = htons((uint16_t)p1); inet_pton(AF_INET, "127.0.0.1", &to.sin_addr);
         const char* m = "PS=UDPNAME\nRT=from udp\n";
         sockSendTo(s, m, strlen(m), to);
         for (int i = 0; i < 30 && L.get().rt != "from udp"; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -106,9 +109,10 @@ int main() {
         CHECK(L.listen(0, false, "", e), "stop");
         // token
         CHECK(!L.listen(38918, true, "short", e), "lan without a token refused");
-        CHECK(L.listen(38918, false, "0123456789abcdef", e), "listen with token");
+        const int p2 = listenFrom(38947, "0123456789abcdef");
+        CHECK(p2, "listen with token: %s", e.c_str());
         s = socket(AF_INET, SOCK_DGRAM, 0);
-        to.sin_port = htons(38918);
+        to.sin_port = htons((uint16_t)p2);
         const char* bad = "PS=NOTOKEN";
         sockSendTo(s, bad, strlen(bad), to);
         const char* good = "0123456789abcdef;PS=TOKENED";

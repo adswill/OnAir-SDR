@@ -26,6 +26,7 @@ std::string lower(std::string s) { for (char& c : s) c = (char)std::tolower((uns
 
 void mt63Rows(std::vector<TxParamDef>& v) {
     v.push_back(text("mt63.text", "Text", "What is sent, repeated until Stop. Empty: the built-in test texts.", TxPField::Text));
+    v.back().probeSec = 8;   // behind the filling of the interleaver (64 symbols, 10 a second)
     v.push_back(advanced(choice("mt63.bw", "Bandwidth", "The wider, the faster: 500 Hz is 5, 1000 Hz 10 and 2000 Hz 20 characters a second.", 1, {"500 Hz", "1000 Hz", "2000 Hz"}, {500, 1000, 2000}, 2), TxPGroup::Modulation));
     v.push_back(advanced(choice("mt63.long", "Interleaver", "Long spreads every character over more time: safer on a fading path, and slower to start.", 1, {"Short", "Long"}, {0, 1}, 0), TxPGroup::Modulation));
     v.push_back(advanced(number("mt63.pauseSec", "Pause", "Idle time between two repeats of the text.", "s", 2, 0, 60, "%.1f", 0), TxPGroup::Timing));
@@ -84,6 +85,7 @@ std::unique_ptr<ModeSynth> ifkpMake(const TxRequest& r, const SynthConfig& s, do
 // ARDOP: an ID frame (callsign and grid), then the text as 4FSK.500.100 data frames of up to 64 bytes, even and odd in turn
 void ardopRows(std::vector<TxParamDef>& v) {
     v.push_back(text("ardop.call", "Callsign", "Sent in an ID frame before the text. Empty with a grid typed: N0CALL.", TxPField::Callsign));
+    v.back().probeSec = 1;   // behind the leader and the frame type
     v.push_back(text("ardop.grid", "Grid", "Your Maidenhead locator, sent in the ID frame. May be empty.", TxPField::Grid));
     v.back().meta = "after the callsign in the ID frame, later than the first half second; tests/tx/test_tx_own_pics.cpp receives it";
     v.push_back(text("ardop.text", "Text", "What is sent, repeated until Stop. Empty: only the ID frame. All three empty: the built-in test frames.", TxPField::Text));
