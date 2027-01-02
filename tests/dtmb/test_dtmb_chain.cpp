@@ -19,7 +19,7 @@ static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { failures++; printf("FAIL line %d: %s  ", __LINE__, #c); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 // The byte stream a chain delivers for a fixed noisy signal (the same noise every time), with the given number of decoder threads
-static std::vector<uint8_t> streamOf(Header h, const Profile& p, double snrDb, int frames, int workers) {
+static std::vector<uint8_t> streamOf(Header h, const Profile& p, double snrDb, int frames, int workers, int gap = -1) {
     TxConfig tc; tc.header = h; tc.profile = p;
     FrameTx tx(tc, testPacketSource(3));
     FecChain chain(p, h, workers);
@@ -38,7 +38,8 @@ static std::vector<uint8_t> streamOf(Header h, const Profile& p, double snrDb, i
         for (auto& b : bins) b *= 1.f / std::sqrt((float)kBody);
         splitBody(bins.data(), si.data(), data.data());
         for (auto& d : data) d += cf32{sd * nd(rng), sd * nd(rng)};
-        chain.pushFrame(data.data(), var.data());
+        if (gap >= 0 && f >= gap && f < gap + 3) chain.skipFrame();
+        else chain.pushFrame(data.data(), var.data());
         chain.poll(cb);
     }
     chain.flush(cb);
@@ -117,6 +118,17 @@ int main() {
         printf("  threads against none at %.0f dB: %zu and %zu bytes\n", snr, a.size(), b.size());
         CHECK(!a.empty() && a == b, "the output with decoder threads differs from the output without (%zu and %zu bytes)", a.size(), b.size());
     }
+    // Across a gap, preserve the partial codeword at a frame boundary and the order after recovery.
+    Profile p;
+    profileFromSi(17, p);
+    const auto serial = streamOf(Header::Pn945, p, 45.0, 650, 0, 320);
+    const auto threaded = streamOf(Header::Pn945, p, 45.0, 650, 2, 320);
+    CHECK(!serial.empty() && serial == threaded, "packet stream differs after three erased frames");
+    // Both modes could stop at the gap and still agree. Require the same last packet as an uninterrupted run.
+    const auto uninterrupted = streamOf(Header::Pn945, p, 45.0, 650, 0);
+    CHECK(serial.size() >= 188 && uninterrupted.size() >= 188 &&
+          std::memcmp(serial.data() + serial.size() - 188, uninterrupted.data() + uninterrupted.size() - 188, 188) == 0,
+          "packet delivery did not recover after the gap");
     printf(failures ? "dtmb_chain: %d FAILED\n" : "dtmb_chain: all passed\n", failures);
     return failures ? 1 : 0;
 }

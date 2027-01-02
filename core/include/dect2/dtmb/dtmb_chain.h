@@ -66,6 +66,7 @@ public:
 private:
     struct Job { uint64_t seq; std::vector<float> llr; int groupIndex; };
     struct Result { bool ok = false, dropped = false, skipped = false; int iterations = 0, bchCorrected = 0; double ldpcSec = 0, tsSec = 0; std::vector<uint8_t> packets; };
+    void appendFrame(const cf32* sym, const float* var, bool erased);
     void llrFrame(const cf32* sym, const float* var, std::vector<float>& out);
     void trySearch();
     void dispatch();

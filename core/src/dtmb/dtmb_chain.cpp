@@ -9,6 +9,7 @@
 #include "dect2/dtmb/dtmb_map.h"
 #include "../dvbs/dvbs_compute.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <cmath>
@@ -121,23 +122,26 @@ void FecChain::llrFrame(const cf32* sym, const float* var, std::vector<float>& o
 }
 
 void FecChain::pushFrame(const cf32* sym, const float* var) {
-    if (llr0_ > 0 && llr0_ > llr_.size() / 2) { llr_.erase(llr_.begin(), llr_.begin() + (long)llr0_); llr0_ = 0; }
-    const size_t had = llr_.size();
-    llrFrame(sym, var, llr_);
-    frames_++;
-    if (frames_ <= primed_) { llr_.resize(had); return; }   // the de-interleaver still holds its start-up zeros
-    if (!aligned_) trySearch();
-    if (aligned_) dispatch();
+    appendFrame(sym, var, false);
 }
 
 void FecChain::skipFrame() {
-    std::vector<cf32> s((size_t)kDataSymbols, cf32(0, 0));
-    std::vector<float> v((size_t)kDataSymbols, 1e30f);
-    // erased symbols keep the interleaver in step; the codewords that depend on them will fail
+    // Erasures still advance the interleaver. Reuse the same input throughout a gap.
+    static const std::array<cf32, kDataSymbols> silence{};
+    static const std::vector<float> uncertain((size_t)kDataSymbols, 1e30f);
+    appendFrame(silence.data(), uncertain.data(), true);
+}
+
+void FecChain::appendFrame(const cf32* sym, const float* var, bool erased) {
+    // Compact only after consuming more than half the buffer, including during a gap.
+    if (llr0_ > llr_.size() / 2) {
+        llr_.erase(llr_.begin(), llr_.begin() + (std::ptrdiff_t)llr0_);
+        llr0_ = 0;
+    }
     const size_t had = llr_.size();
-    llrFrame(s.data(), v.data(), llr_);
-    frames_++;
-    if (frames_ <= primed_) { llr_.resize(had); return; }
+    llrFrame(sym, var, llr_);
+    if (++frames_ <= primed_) { llr_.resize(had); return; }
+    if (!aligned_ && !erased) trySearch();
     if (aligned_) dispatch();
 }
 
