@@ -12454,6 +12454,9 @@ circles	圆圈
 both	两者
 landing area	落点区域
 hearing help	收听帮助
+show best listening spot	显示最佳收听点
+use shared winds for tracked sondes	跟踪探空仪时使用共享风场
+estimated altitude %.0f m, lands in %d:%02d	估算高度 %.0f 米，将在 %d:%02d 后着陆
 before launch	放飞前
 forget shared winds	清除共享风场
 your median error from 5 km: %.0f m (%d flights)	从5公里高度起的中位误差：%.0f 米（%d 次飞行）
