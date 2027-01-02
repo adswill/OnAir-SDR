@@ -3,6 +3,7 @@
 
 // NAVDAT receiver: radio samples in, messages and files out (ITU-R M.2010-3, M.2058-2). Receive only.
 #pragma once
+#include "dect2/engine/mode_tuning.h"
 #include "dect2/navdat/navdat_files.h"
 #include <functional>
 #include <memory>
@@ -27,7 +28,7 @@ struct NavdatMessage {
 };
 
 struct NavdatTelemetry {
-    enum class State : int { Search = 0, SyncOnly, Tracking, Mis, Packets };
+    enum State : int { Search = 0, SyncOnly, Tracking, Mis, Packets };
     uint64_t seq = 0;
     State state = State::Search;       // SyncOnly: a synchronisation symbol, but the pilots behind it do not fit. Mis: the kind of signal is known. Packets: good ones in the last 20 s
     double timeSec = 0;                // signal time since the receiver was made
@@ -40,9 +41,10 @@ struct NavdatTelemetry {
     double bitsPerSec = 0;             // of the files
     float snrDb = 0, merDb = 0;
     double cfoHz = 0, clockPpm = 0;
+    bool dataValid = false;            // good packets in the last 20 s
     uint64_t framesReceived = 0, framesMissing = 0;
     uint64_t packetsGood = 0, packetsBad = 0, packetsFiller = 0;
-    uint64_t blocksGood = 0, blocksBad = 0;   // LDPC code words
+    uint64_t blocksOk = 0, blocksBad = 0;     // LDPC code words
     std::string assumptions;           // the choices that are not the defaults (Assumptions::describe)
     bool assumptionsFound = false;     // ... and the receiver found them by itself
     bool onAir = false;
@@ -76,6 +78,8 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
+ModeTuning navdatTuning();
+std::vector<double> navdatChannelsMhz();   // the published channels, the default first
 std::string navdatSummary(const NavdatTelemetry& t);
 
 } // namespace dect2

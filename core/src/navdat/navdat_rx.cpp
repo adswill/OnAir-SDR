@@ -454,7 +454,7 @@ struct NavdatReceiver::Impl {
         softData(q.f, q.head, *lay, as, soft);
         for (int b = 0; b < coding.blocks; b++) {
             Block x = decodeBlock(soft, b);
-            (x.ok ? tel.blocksGood : tel.blocksBad)++;
+            (x.ok ? tel.blocksOk : tel.blocksBad)++;
             q.good += x.ok;
             grid.push(std::move(x));
         }
@@ -654,6 +654,7 @@ struct NavdatReceiver::Impl {
         tel.timeSec = now();
         if (following) tel.state = misNow < 0 ? S::Tracking : now() - lastPacket < kPacketsFor ? S::Packets : S::Mis;
         else tel.state = det->syncButNoPilots() ? S::SyncOnly : S::Search;
+        tel.dataValid = tel.state == S::Packets;
         tel.assumptions = as.describe();
         list();
         const Received* c = files.current();
@@ -698,7 +699,7 @@ void NavdatReceiver::clearResults() {
     Impl& m = *p_;
     m.files.clear(); m.times.clear();
     NavdatTelemetry& t = m.tel;
-    t.framesReceived = t.framesMissing = t.packetsGood = t.packetsBad = t.packetsFiller = t.blocksGood = t.blocksBad = 0;
+    t.framesReceived = t.framesMissing = t.packetsGood = t.packetsBad = t.packetsFiller = t.blocksOk = t.blocksBad = 0;
     m.missingBefore = m.following ? -m.trk->missing() : 0;
     m.badSince = 0;
     m.publish();
@@ -770,6 +771,17 @@ std::string NavdatReceiver::messageText(uint32_t id) const {
     return m ? m->text(p_->as.text) : std::string();
 }
 void NavdatReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> lk(p_->mu); p_->log = std::move(cb); }
+
+ModeTuning navdatTuning() {
+    ModeTuning t;
+    t.stdMode = 920; t.id = "navdat"; t.name = "NAVDAT (maritime broadcast)";
+    t.minMhz = 0.1; t.maxMhz = 30; t.defMhz = navdatChannelsMhz().front();
+    t.sampleRate = 2000000; t.basebandHz = 1750000; t.bandwidthMhz = 0.01;
+    t.minSampleRate = kRate;
+    t.tuneOffsetHz = 20000;   // as the other HF modes: the radio sits 20 kHz above the channel, away from its DC spike
+    return t;
+}
+std::vector<double> navdatChannelsMhz() { return {0.5, 4.226, 6.3375, 8.443, 12.6635, 16.9095, 22.4505}; }
 
 std::string navdatSummary(const NavdatTelemetry& t) {
     using S = NavdatTelemetry::State;

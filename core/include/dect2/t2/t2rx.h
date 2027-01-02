@@ -126,6 +126,8 @@
 #include "dect2/hdzero/hdzero_tel.h"
 #include "dect2/sigreader/sigreader_tel.h"
 #include "dect2/rail/rail_tel.h"
+#include "dect2/navdat/navdat_rx.h"
+#include "dect2/wbhf/wbhf_rx.h"
 #include "dect2/lrfhss/lrfhss_tel.h"
 #include "dect2/auracast/auracast_tel.h"
 #include "dect2/muse/muse_tel.h"
@@ -314,6 +316,8 @@ struct RxTelemetry {
     HdzeroTelemetry hdzero;   // valid when standard == 915 (HDZero, family 914, engine standard 916)
     SigReaderTelemetry sigreader;   // valid when standard == 916 (Unknown signal reader, family 915, engine standard 917)
     RailTelemetry rail;   // valid when standard == 917 (ATCS, family 916, engine standard 918) or 918 (PTC, family 917, engine standard 919)
+    NavdatTelemetry navdat;   // valid when standard == 919 (NAVDAT, family 918, engine standard 920)
+    WbhfTelemetry wbhf;   // valid when standard == 920 (wideband HF data, family 919, engine standard 921)
     P3iTelemetry p3i;   // valid when standard == 910 (PilotAware P3i, family 909, engine standard 911)
     DvbNipTelemetry dvbnip;   // valid when standard == 905 (DVB-NIP, family 904, engine standard 906)
     WhartTelemetry whart;   // valid when standard == 908 (WirelessHART, family 907, engine standard 909)

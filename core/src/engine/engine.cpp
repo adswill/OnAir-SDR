@@ -486,6 +486,8 @@ void Engine::visitReceivers(int a, F&& f) {
     case 916: f(rxSr_); break;
     case 917: f(rxAtcs_); break;
     case 918: f(rxPtc_); break;
+    case 919: f(rxNavdat_); break;
+    case 920: f(rxWbhf_); break;
     case 905: f(rxDvbNip_); break;
     case 904: f(rxLrfhss_); break;
     case 903: f(rxAuracast_); break;
@@ -824,6 +826,8 @@ void Engine::feedReceiverImpl(int a, const cf32* x, size_t n, bool second) {
     if (a == 916) { rxSr_.feed(x, n); return; }   // Unknown signal reader
     if (a == 917) { rxAtcs_.feed(x, n); return; }   // ATCS
     if (a == 918) { rxPtc_.feed(x, n); return; }   // PTC
+    if (a == 919) { rxNavdat_.feed(x, n); return; }   // NAVDAT
+    if (a == 920) { rxWbhf_.feed(x, n); return; }   // wideband HF data
     if (a == 905) { rxDvbNip_.feed(x, n); return; }   // DVB-NIP
     if (a == 904) { rxLrfhss_.feed(x, n); return; }   // LR-FHSS
     if (a == 903) { rxAuracast_.feed(x, n); return; }   // Auracast

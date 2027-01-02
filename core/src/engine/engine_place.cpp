@@ -338,6 +338,8 @@ void Engine::configureReceiver(int a, double r) {
     case 916: rxSr_.configure(r); break;
     case 917: rxAtcs_.configure(r); break;
     case 918: rxPtc_.configure(r); break;
+    case 919: rxNavdat_.configure(r); break;
+    case 920: rxWbhf_.configure(r); break;
     case 905: rxDvbNip_.configure(r); break;
     case 904: rxLrfhss_.configure(r); break;
     case 903: { double c; { std::lock_guard<std::mutex> lk(tuneMu_); c = lastTune_.centerHz; } rxAuracast_.configure(r, c); break; }   // Auracast: the capture's RF centre
@@ -616,6 +618,8 @@ void Engine::placeReceiver(int a, double o, double centreHz, double dialHz, doub
     }
     case 917: off(rxAtcs_); rxAtcs_.setCenterHz(centreHz > 0 ? centreHz : chanHz); break;   // a second mode in a recording: its channel is on the centre
     case 918: off(rxPtc_); rxPtc_.setCenterHz(centreHz > 0 ? centreHz : chanHz); break;
+    case 919: off(rxNavdat_); break;
+    case 920: off(rxWbhf_); break;
     case 904: off(rxLrfhss_); break;
     case 903: off(rxAuracast_); break;
     case 907: off(rxXf_); rxXf_.setCenterHz(centreHz); break;
