@@ -256,7 +256,7 @@ void siteSection(App& a, State& S, pr::Scenario& s) {
     if (ImGui::BeginTable("##propsite", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
         ImGui::TableSetupColumn("MHz"); ImGui::TableSetupColumn("km"); ImGui::TableSetupColumn(tr("Model")); ImGui::TableSetupColumn(tr("Measured"));
         ImGui::TableSetupColumn(tr("Time")); ImGui::TableSetupColumn("##del");
-        ImGui::TableHeadersRow();
+        tablew::headersRow();
         int del = -1;
         for (int i = 0; i < (int)S.site.size(); i++) {
             const pr::SiteReading& r = S.site[(size_t)i];

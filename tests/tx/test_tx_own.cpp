@@ -89,7 +89,7 @@ static void pictures() {
     TxRequest r = request("ssdv");
     r.callsign = "n0abc"; r.file = picture(dir, 400, 300);
     r.opt["ssdv.width"] = 160; r.opt["ssdv.baud"] = 9600; r.opt["ssdv.image"] = 42;
-    const double rate = 250e3;
+    const double rate = 1e6;   // the least its tuning asks for
     auto whole = [](const SsdvTelemetry& t) { for (const auto& im : t.images) if (im.complete) return true; return false; };
     const auto t = receive<SsdvReceiver, SsdvTelemetry>(r, rate, ssdvTuning().tuneOffsetHz, 30, whole);
     bool ok = false;
