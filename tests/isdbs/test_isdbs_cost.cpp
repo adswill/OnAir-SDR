@@ -67,18 +67,14 @@ static Frame make(int mod, double snrDb, uint32_t seed, int hole) {
     return r;
 }
 
-// the smallest of five, in ns for each step
+// ns for each step, over about 6 ms
 static double stepNs(const Frame& f, void (*decode)(const Cost*, const uint8_t*, int, int, int, uint8_t*)) {
     std::vector<uint8_t> out(f.cost.size());
-    double best = 1e30;
-    {
-        const double t0 = threadCpuSecs();
-        double t = t0;
-        int n = 0;
-        do { decode(f.cost.data(), f.sign.data(), (int)f.cost.size(), -1, -1, out.data()); n++; t = threadCpuSecs(); } while (t - t0 < 0.06);
-        best = std::min(best, (t - t0) * 1e9 / n / (double)f.cost.size());
-    }
-    return best;
+    const double t0 = threadCpuSecs();
+    double t = t0;
+    int n = 0;
+    do { decode(f.cost.data(), f.sign.data(), (int)f.cost.size(), -1, -1, out.data()); n++; t = threadCpuSecs(); } while (t - t0 < 0.006);
+    return (t - t0) * 1e9 / n / (double)f.cost.size();
 }
 
 int main() {
@@ -163,9 +159,10 @@ int main() {
 #endif
     for (int mod : {(int)kTc8psk23, (int)kQpsk12}) {
         const Frame good = make(mod, 20, 7, 0), weak = make(mod, mod == kTc8psk23 ? 11 : 4, 8, 0);
-        // in turns: the three are compared with each other, and a machine that slows down half way must not hit only one of them
+        // in turns: the three are compared with each other, and a machine that slows down half way must not hit only one of them.
+        // Many short turns: on a busy machine a quiet 6 ms is found far more often than a quiet 60 ms
         double g = 1e30, w = 1e30, all = 1e30;
-        for (int k = 0; k < 6; k++) {
+        for (int k = 0; k < 60; k++) {
             g = std::min(g, stepNs(good, viterbi16) / chain);
             w = std::min(w, stepNs(weak, viterbi16) / chain);
             all = std::min(all, stepNs(weak, viterbi16All) / chain);
