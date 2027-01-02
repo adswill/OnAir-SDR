@@ -4985,3 +4985,43 @@ Found by trying.
 SNR per carrier
 The frequencies planned for NAVDAT. A station may use another one.
 MESSAGES
+Receive only. The bytes are shown as they were sent. They may be encrypted or belong to a higher protocol; nothing is decrypted.\n\nA transmission can only be read from its beginning.\n\nThe standard has no check sum, so nothing proves that a block is right. A block is called doubtful when the decoder had to correct too much.\n\nChecked with our own test signals only, no real recording yet. The preamble lengths above 24 kHz are a guess, because the standard leaves them open.
+ultra short
+medium
+Bit/s
+Interleaver
+Beginning
+Doubtful blocks
+%llu of %llu bits (%.2f %%)
+%llu (bytes %llu to %llu)
+%llu bytes
+only the first %llu bytes
+doubtful blocks
+channel errors
+Save bytes...
+Copies the bytes as they are shown, as text or as hex
+This colour: bytes of a doubtful block
+no bytes
+Forgets every message received so far
+Searches the columns and the first 4096 bytes of every message
+No messages yet. A message appears here when its transmission ends.
+receiving data
+preamble heard, the data begin in %.1f s
+the sample rate is too low for this bandwidth
+waiting for the beginning of a transmission
+Nothing is being received. What was received before is under Messages.
+so far
+Newest bytes
+%llu good, %llu doubtful
+delay (ms)
+Echoes: the level by delay, against the strongest path
+Of the signal. Found by itself: every width that fits the sample rate is tried. Choosing the right one saves work and false starts.
+Find it by itself
+Signal position
+Where the signal lies. Centred: its middle is on the tuned frequency. Upper or lower sideband dial: the tuned frequency is the dial of a sideband radio, and the signal lies above or below it.
+Centred on the frequency
+Upper sideband dial
+Lower sideband dial
+Wideband HF data (110D)
+MESSAGES
+HF data
