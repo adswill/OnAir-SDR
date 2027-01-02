@@ -1834,8 +1834,10 @@ static void dragRetune(App& a) {
     const double fs = (a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate) / 1e6;
     const tunedrag::DragResult r = tunedrag::dragWithMarker(centre, a.freqMhz, d, lo, hi, fs, a.dragMovesTuned);
     if (std::fabs(r.centre - centre) < 1e-9) return;
-    a.tune.centerHz = r.centre * 1e6;
+    const double previousMhz = a.freqMhz;
     a.freqMhz = r.tuned;
+    if (autoSwitchRadioOnFreqChange(a, previousMhz, r.centre, (r.tuned - r.centre) * 1e6)) { pacer.pending = 0; return; }
+    a.tune.centerHz = r.centre * 1e6;
     { tunestat::RetuneTimer rtm(tuneStats()); tunework::post(a.engine, a.tune, false); }   // the driver call on the tuning thread
     a.engine.setDecodeShiftHz((r.tuned - r.centre) * 1e6);
     a.peak.clear(); a.minPk.clear();

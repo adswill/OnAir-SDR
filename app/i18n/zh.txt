@@ -6216,6 +6216,11 @@ Hide not recognised	隐藏未识别
 Hide scrambled services	隐藏加扰业务
 Hide the sidebar (Ctrl+B)	隐藏侧边栏（Ctrl+B）
 Hide this radio	隐藏此电台
+preferred	首选
+Prefer until rescan	设为首选，重新扫描设备后失效
+Clear preferred radio	取消首选接收机
+Set as preferred radio	设为首选接收机
+Automatic radio selection switches back to this radio whenever the frequency and sample rate are within its range.	当频率和采样率在该设备支持范围内时，自动选择接收机将切回此设备。
 Hide##codecnote	隐藏##codecnote
 Hides passes whose frequency is outside the selected radio or antenna. Nothing is blocked: untick it to arm anything.	隐藏频率超出所选电台或天线范围的过境。不做任何阻止：取消勾选即可预约任意项。
 Hides signals seen in one sweep only, steady spurs and images of strong signals. Untick to see every raw hit.	隐藏仅在一次扫频中出现的信号、稳定杂散和强信号的镜像。取消勾选查看全部原始命中。

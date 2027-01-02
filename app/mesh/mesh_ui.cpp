@@ -148,9 +148,9 @@ double meshBandwidthHz(App& a) {
 double meshSampleRate(App& a) { return meshBandwidthHz(a) > 500e3 ? 4e6 : 2e6; }
 
 // 0 = the usual rate. An RTL-SDR (USB or rtl_tcp) runs a channel that fits in 1.024 Msps there (meshRtlRateHz, issue #386); other radios keep 2 Msps.
-double meshRtlRate(App& a) {
+double meshRtlRate(App& a, const DeviceInfo& dv) {
     const double bw = meshBandwidthHz(a);
-    if (bw > 0 && a.devIdx >= 0 && a.devIdx < (int)a.devices.size()) return dect2::meshRtlRateHz(a.devices[a.devIdx].board, bw);
+    if (bw > 0) return dect2::meshRtlRateHz(dv.board, bw);
     return 0;
 }
 

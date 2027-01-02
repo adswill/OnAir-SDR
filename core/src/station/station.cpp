@@ -16,12 +16,15 @@ constexpr double kUsable = 0.8;           // share of the span that is usable (t
 struct Eval {
     std::vector<Missing> missing;
     double score = 0;
+    bool preferred = false;
     bool ok() const { return missing.empty(); }
 };
 
 Eval eval(const Radio& r, const ModeNeed& n) {
     Eval e;
-    if (n.freqHz > 0 && r.maxHz > 0 && (n.freqHz < r.minHz || n.freqHz > r.maxHz)) e.missing.push_back(Missing::RadioRange);
+    e.preferred = r.preferred;
+    const double hwHz = r.converter.rfToIf(n.freqHz + r.tuneOffsetHz);
+    if (n.freqHz > 0 && (hwHz <= 0 || hwHz < r.minHz || (r.maxHz > 0 && hwHz > r.maxHz))) e.missing.push_back(Missing::RadioRange);
     if (n.minRateHz > 0 && r.maxRateHz > 0 && r.maxRateHz + 1 < n.minRateHz) e.missing.push_back(Missing::RadioRate);
     // a radio much wider than the mode needs is left free for the modes that need it
     if (n.minRateHz > 0 && r.maxRateHz > 0) e.score -= 5.0 * std::log2(std::max(1.0, r.maxRateHz / n.minRateHz));
@@ -29,7 +32,11 @@ Eval eval(const Radio& r, const ModeNeed& n) {
     return e;
 }
 
-bool better(const Eval& a, const Eval& b) { return a.ok() != b.ok() ? a.ok() : a.score > b.score; }
+bool better(const Eval& a, const Eval& b) {
+    if (a.ok() != b.ok()) return a.ok();
+    if (a.ok() && a.preferred != b.preferred) return a.preferred;
+    return a.score > b.score;
+}
 
 bool isBusy(const std::vector<bool>& busy, size_t i) { return i < busy.size() && busy[i]; }
 
@@ -57,6 +64,8 @@ int pickRadio(const std::vector<Radio>& radios, const ModeNeed& n, int current, 
     const Verdict best = assess(radios, n, busy);
     if (best.radio < 0 || best.radio == current) return current;
     if (isBusy(busy, (size_t)current)) return best.radio;
+    // #1050: if the user set a preferred/primary SDR and it is free and capable of this frequency/rate, switch back to it
+    if (best.ok && radios[(size_t)best.radio].preferred && !radios[(size_t)current].preferred) return best.radio;
     return best.ok && !eval(radios[(size_t)current], n).ok() ? best.radio : current;   // only a clearly better radio: otherwise the user's choice stays
 }
 

@@ -5,6 +5,7 @@
 // classic bar and the side panels, and the tuning helpers (tuneFreq, spectrumTune, the second-mode control) live here.
 // The source, rig windows, status bar and mode selection are in toolbar_source.cpp, toolbar_rig.cpp, statusbar.cpp and mode_select.cpp.
 #include "../app.h"
+#include "dect2/engine/device_claims.h"
 #include "ui_common.h"
 #include "../web/usb_web.h"
 #include "dect2/dsp/gpu_policy.h"
@@ -39,13 +40,25 @@ static void toolbarSource(App& a, bool vertical, bool running) {
     ImGui::BeginDisabled(a.scanner.progress().running);   // a running receiver can be switched to another radio: stopped, then the new one opened (below)
     bool switchRadio = false;
     if (ImGui::BeginCombo("##src", srcName.c_str())) {
+        const std::string prefId = plat::prefs().getS("preferredRadio", "");
+        if (a.preferredRadioIdx >= 0 || !prefId.empty()) {
+            if (ImGui::MenuItem(tr("Clear preferred radio"))) {
+                a.preferredRadioIdx = -1;
+                plat::prefs().setS("preferredRadio", "");
+                plat::prefs().flush();
+            }
+            ImGui::Separator();
+        }
         for (int i = 0; i < (int)a.devices.size(); i++)
         {
             const DeviceInfo& d = a.devices[i];
             if (!d.canReceive) continue;   // TX-only radios do not belong in the RX selector
-            const int held = deviceHolder(d);   // a radio another receiver has open cannot be picked here
+            const int held = deviceHolderOther(d, a.rxId);   // a radio another receiver has open cannot be picked here
             const bool other = held != 0 && held != a.rxId;
-            const std::string nm = tr(d.name.c_str()) + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
+            const std::string rk = radioPreferenceKey(d, a.devices);
+            const bool canPref = d.isRadio() && d.autoPickable();
+            const bool isPref = canPref && (a.preferredRadioIdx >= 0 ? i == a.preferredRadioIdx : !rk.empty() && rk == prefId);
+            const std::string nm = tr(d.name.c_str()) + (isPref ? std::string(" (") + tr("preferred") + ")" : std::string()) + (other ? " (in use by " + deviceHolderText(held) + ")" : std::string());
             ImGui::BeginDisabled(other);
             if (ImGui::Selectable(nm.c_str(), i == a.devIdx) && i != a.devIdx) {
                 a.devIdx = i;
@@ -54,6 +67,15 @@ static void toolbarSource(App& a, bool vertical, bool running) {
             }
             ImGui::EndDisabled();
             if (d.isRadio() && ImGui::BeginPopupContextItem(("##hide" + std::to_string(i)).c_str())) {
+                if (canPref && !isPref) {
+                    if (ImGui::MenuItem(rk.empty() ? tr("Prefer until rescan") : tr("Set as preferred radio"))) {
+                        a.preferredRadioIdx = rk.empty() ? i : -1;
+                        plat::prefs().setS("preferredRadio", rk);
+                        plat::prefs().flush();
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Automatic radio selection switches back to this radio whenever the frequency and sample rate are within its range."));
+                    ImGui::Separator();
+                }
                 if (ImGui::MenuItem(tr("Hide this radio"))) {
                     auto h = hiddenRadios(); h.push_back(a.devices[i].name); setHiddenRadios(h);
                     a.hiddenRadios = h; a.devIdx = 0; a.devicesDirty = true; switchRadio = running;
@@ -454,9 +476,73 @@ static double radioDialHz(const App& a) {
     return a.engine.captureCentreHz() - (mt && !noOff ? tuneOffsetAt(*mt, a.tune.sampleRate, a.tune.signalBwMhz() * 1e6) : 0.0);
 }
 
+// #1050: after a hardware frequency change, check whether another radio (out-of-range fallback or preferred radio) should take over.
+// Returns true if the active radio was switched (and restarted when running). Never switches while IQ recording is active.
+bool autoSwitchRadioOnFreqChange(App& a, double previousMhz, double requestedCentreMhz, double requestedShiftHz) {
+    const bool running = a.engine.running();
+    if (a.preferredRadioIdx < 0 && plat::prefs().getS("preferredRadio", "").empty()) return false;
+    if (a.second.drawing || a.fmScan.running || a.dabScan.running || a.scanner.progress().running || (running && a.engine.recordingStats().active)) return false;
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || !a.devices[a.devIdx].autoPickable() || !a.devices[a.devIdx].isRadio()) return false;
+    const TuneSettings oldTune = a.tune;
+    const auto oldGainTrack = a.gainTrack;
+    const bool oldAgc = a.agcOn;
+    const double oldShift = a.engine.decodeShiftHz();
+    const std::string oldGainDev = a.gainDev, oldBiasCtx = a.biasCtx, oldRadioKey = a.radioKey;
+    const int prevDev = a.devIdx;
+    const double targetCentreMhz = requestedCentreMhz > 0 ? requestedCentreMhz : a.freqMhz;
+    const double targetShiftHz = requestedCentreMhz > 0 ? requestedShiftHz : 0.0;
+    const double savedFreqMhz = a.freqMhz;
+    radioAutoPick(a, false, targetCentreMhz);
+    if (a.devIdx == prevDev) return false;
+    a.tune.centerHz = targetCentreMhz * 1e6;
+    if (!running) {
+        a.engine.setDecodeShiftHz(targetShiftHz);
+        savePrefsSoon(a);
+        return true;
+    }
+    tunework::discard(a.engine);
+    if (tunework::busy(a.engine)) {   // a slow driver still owns the previous tune
+        a.devIdx = prevDev;
+        a.tune = oldTune;
+        return false;
+    }
+    a.engine.stop();
+    a.freqMhz = targetCentreMhz;   // startReceiver tunes hardware to freqMhz
+    a.engine.setDecodeShiftHz(0);
+    startReceiver(a);
+    if (!a.engine.running()) {   // new radio failed to open: restore the previous working radio
+        a.devIdx = prevDev;
+        a.freqMhz = oldTune.centerHz * 1e-6;   // startReceiver tunes to freqMhz, not the shifted marker
+        a.tune = oldTune;
+        a.gainTrack = oldGainTrack;
+        a.agcOn = oldAgc;
+        a.gainDev = oldGainDev;
+        a.biasCtx = oldBiasCtx;
+        a.radioKey = oldRadioKey;
+        startReceiver(a);
+        if (a.engine.running()) {
+            a.engine.setDecodeShiftHz(oldShift);
+            a.freqMhz = previousMhz;
+        } else {
+            a.engine.setDecodeShiftHz(0);
+            a.engine.log("automatic switch failed and the previous radio could not be restarted");
+        }
+    } else {
+        const double newFs = a.engine.sampleRate() > 0 ? a.engine.sampleRate() : a.tune.sampleRate;
+        const double maxShift = newFs > 0 ? 0.45 * newFs : std::fabs(targetShiftHz);
+        const double clampedShift = std::clamp(targetShiftHz, -maxShift, maxShift);
+        a.engine.setDecodeShiftHz(clampedShift);
+        a.freqMhz = requestedCentreMhz > 0 ? (targetCentreMhz + clampedShift * 1e-6) : savedFreqMhz;
+    }
+    a.peak.clear();
+    savePrefs(a);
+    return true;
+}
+
 void toolbarParts(App& a, int mask, bool vertical) {
     bool running = a.engine.running();
     bool retune = false;
+    const double freqBefore = a.freqMhz;
     ImGui::AlignTextToFramePadding();
     if (mask & TbSource) toolbarSource(a, vertical, running);
 
@@ -498,6 +584,7 @@ void toolbarParts(App& a, int mask, bool vertical) {
     }
     if (!vertical) flowEnd();
 
+    const bool freqChanged = (mask & TbTuner) && std::fabs(a.freqMhz - freqBefore) > 1e-9;
     if (running && a.devices[a.devIdx].kind == DeviceInfo::Native && a.devices[a.devIdx].board == "iqstream") iqStreamFollow(a);   // the sender's frequency moves the frequency box
     if (running && a.devices[a.devIdx].kind == DeviceInfo::Hamlib) hamlibFollowRig(a);   // the rig's knob moves the frequency box
     else if (!running) a.hamlibRigSeq = 0;
@@ -505,14 +592,18 @@ void toolbarParts(App& a, int mask, bool vertical) {
         fileSetVfo(a, a.freqMhz);
         a.peak.clear();
     } else if (retune && running) {
-        const tunedrag::TunerRetune rt = tunedrag::tunerRetune(a.tune.centerHz, radioDialHz(a), a.engine.decodeShiftHz(), a.freqMhz * 1e6);
-        if (rt.clearShift) a.engine.setDecodeShiftHz(0);   // a new frequency: the radio goes there, the old click shift no longer applies
-        const bool moved = std::fabs(a.tune.centerHz - rt.dialHz) > 1;
-        a.tune.centerHz = rt.dialHz;
-        // the driver call goes to the tuning thread (newest request wins): the box and the wheel never wait for the radio
-        tunework::post(a.engine, a.tune, (a.fmMode || a.family >= 6) && moved);   // reset: forget the old station's name and flush its sound
-        a.peak.clear();
-        savePrefsSoon(a);
+        if (!freqChanged || !autoSwitchRadioOnFreqChange(a, freqBefore)) {
+            const tunedrag::TunerRetune rt = tunedrag::tunerRetune(a.tune.centerHz, radioDialHz(a), a.engine.decodeShiftHz(), a.freqMhz * 1e6);
+            if (rt.clearShift) a.engine.setDecodeShiftHz(0);   // a new frequency: the radio goes there, the old click shift no longer applies
+            const bool moved = std::fabs(a.tune.centerHz - rt.dialHz) > 1;
+            a.tune.centerHz = rt.dialHz;
+            // the driver call goes to the tuning thread (newest request wins): the box and the wheel never wait for the radio
+            tunework::post(a.engine, a.tune, (a.fmMode || a.family >= 6) && moved);   // reset: forget the old station's name and flush its sound
+            a.peak.clear();
+            savePrefsSoon(a);
+        }
+    } else if (freqChanged && !running) {
+        autoSwitchRadioOnFreqChange(a, freqBefore);
     }
 
 }
@@ -565,9 +656,11 @@ void tuneFreq(App& a, double mhz) {
         if (a.second.modeIdx >= 0) a.engine.setSecondaryHz(kModes[a.second.modeIdx].family + 2, mhz * 1e6);
         return;
     }
-    a.engine.setDecodeShiftHz(0);
+    const double previousMhz = a.freqMhz;
     const bool moved = std::fabs(a.tune.centerHz - mhz * 1e6) > 1;
     a.freqMhz = mhz;
+    if (moved && autoSwitchRadioOnFreqChange(a, previousMhz)) return;
+    a.engine.setDecodeShiftHz(0);
     a.tune.centerHz = mhz * 1e6;
     if (a.engine.running()) {
         tunestat::RetuneTimer rtm(tuneStats());   // the UI thread's part only: posting to the tuning thread

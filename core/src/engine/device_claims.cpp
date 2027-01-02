@@ -4,6 +4,7 @@
 #include "dect2/engine/device_claims.h"
 #include "dect2/common/diag.h"
 #include "dect2/source/synth_group.h"
+#include <algorithm>
 #include <map>
 #include <mutex>
 
@@ -52,12 +53,35 @@ void releaseDevice(int owner) {
 
 std::string deviceHolderText(int holder) { return holder == kDpdClaimOwner ? "the DPD observation receiver" : holder >= kTxClaimOwner ? "the transmitter" : "RX " + std::to_string(holder); }
 
-int deviceHolder(const DeviceInfo& d) {
+std::string radioPreferenceKey(const DeviceInfo& d, const std::vector<DeviceInfo>& devices) {
+    // An RTL serial (including a custom one) can belong to two sticks plugged in one at a time.
+    // Use a list-local selection for these and for radios without a unique serial. Never save driver arguments.
+    if (!d.isRadio() || !d.canReceive || !d.autoPickable() || d.board == "rtlsdr" || d.serial.empty()) return {};
+    if (d.serial == "00000001" || d.serial.find_first_not_of('0') == std::string::npos) return {};
+    if (d.board.find_first_of("|:\r\n") != std::string::npos || d.serial.find_first_of("|:\r\n") != std::string::npos) return {};
+    const auto matches = std::count_if(devices.begin(), devices.end(), [&](const DeviceInfo& other) {
+        return other.kind == d.kind && other.board == d.board && other.serial == d.serial;
+    });
+    if (matches != 1) return {};
+    return std::to_string((int)d.kind) + ":" + d.board + ":" + d.serial;
+}
+
+int deviceHolder(const DeviceInfo& d) { return deviceHolderOther(d, 0); }
+
+int deviceHolderOther(const DeviceInfo& d, int owner) {
     const std::string k = deviceClaimKey(d);
     if (k.empty()) return 0;
+    std::vector<std::string> keys{k};
+    if (d.kind == DeviceInfo::Group) for (const auto& m : synthGroupMembers(d)) {
+        const std::string mk = deviceClaimKey(m);
+        if (!mk.empty()) keys.push_back(mk);
+    }
     std::lock_guard<std::mutex> lk(gMu);
-    auto it = gHeld.find(k);
-    return it == gHeld.end() ? 0 : it->second;
+    for (const auto& kk : keys) {
+        auto it = gHeld.find(kk);
+        if (it != gHeld.end() && it->second != owner) return it->second;
+    }
+    return 0;
 }
 
 }

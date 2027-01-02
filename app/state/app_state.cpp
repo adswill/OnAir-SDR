@@ -229,6 +229,7 @@ void refreshDevices(App& a) {
     // entry. It stays in the list as it was.
     const bool inUse = hadRadio && (a.devices[a.devIdx].isRadio() || a.devices[a.devIdx].isAudio()) && (a.engine.running() || a.scanner.progress().running);
     const DeviceInfo keepDev = inUse ? a.devices[a.devIdx] : DeviceInfo();
+    a.preferredRadioIdx = -1;
     a.devices.clear();
     DeviceInfo s; s.kind = DeviceInfo::Synthetic; s.name = synthLabel(a); a.devices.push_back(s);
     DeviceInfo f; f.kind = DeviceInfo::File; f.name = "IQ recording file…"; a.devices.push_back(f);
@@ -389,11 +390,13 @@ std::string rateModeId(const App& a) {
     static const char* kIds[] = {"dvb", "atsc", "dab", "atsc3", "isdbt", "fm"};
     return a.family >= 0 && a.family < 6 ? kIds[a.family] : "mode" + std::to_string(a.family);
 }
-static std::string ratePrefKey(const App& a) {
-    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return "";
-    const DeviceInfo& dv = a.devices[a.devIdx];
+static std::string ratePrefKey(const App& a, const DeviceInfo& dv) {
     const std::string rk = dv.kind == DeviceInfo::Synthetic ? std::string("synthetic") : radioKeyOf(dv);   // (3.4: the test signal keeps a chosen rate too)
     return rk.empty() ? "" : rxRateKey(rateModeId(a), rk);
+}
+static std::string ratePrefKey(const App& a) {
+    if (a.devIdx < 0 || a.devIdx >= (int)a.devices.size()) return "";
+    return ratePrefKey(a, a.devices[a.devIdx]);
 }
 std::string rateContext(const App& a) { return ratePrefKey(a) + "|" + std::to_string(a.devIdx) + "|" + std::to_string(a.family) + "." + std::to_string(a.sub) + "|" + std::to_string(a.bwIdx) + "|" + std::to_string(a.dtmbBwMhz) + "|" + std::to_string(rxWidthMhz(a)); }
 double savedSampleRate(const App& a) {
@@ -424,28 +427,124 @@ void saveBiasTee(const App& a) {
     plat::prefs().setI(k.c_str(), a.tune.biasTee ? 1 : 0);
     plat::prefs().flush();
 }
-double modeMinSampleRate(const App& a) {
-    if (engineStd(a) == 23) return hdrMinSampleRate(a.freqMhz);   // HD Radio: AM needs far less than FM
-    if (engineStd(a) == 12 && a.freqMhz >= 30.0) return kDrmPlusMinRateHz;   // DRM+: the 100 kHz channel must fit
+static double minRateAt(const App& a, const TuneSettings& tune, double mhz) {
+    if (engineStd(a) == 23) return hdrMinSampleRate(mhz);   // HD Radio: AM needs far less than FM
+    if (engineStd(a) == 12 && mhz >= 30.0) return kDrmPlusMinRateHz;   // DRM+: the 100 kHz channel must fit
     if (a.family == 8 && a.atvNbtv) return dect2::nbtvWidthHz(atvRasterFormat(a), atvRasterOpts(a));
-    const double chan = a.tune.channelBwMhz > 0 ? a.tune.channelBwMhz : a.tune.bandwidthMhz;   // the signal's channel (a custom capture bandwidth is not it)
+    const double chan = tune.channelBwMhz > 0 ? tune.channelBwMhz : tune.bandwidthMhz;   // the signal's channel (a custom capture bandwidth is not it)
     return minSampleRateFor(engineStd(a), chan > 0 ? chan : kBw[a.bwIdx].mhz);
+}
+
+double modeMinSampleRate(const App& a) { return minRateAt(a, a.tune, a.freqMhz); }
+
+// A possible switch must be assessed with the destination mode and radio. Only an actual
+// start applies the decoder settings. A preview writes to its own copy of the tune.
+static void planBandwidth(App& a, const DeviceInfo& dv, TuneSettings& t, double mhz, bool applying) {
+    // HackRF Pro: the tuned centre is only exact at <= 10 Msps and at 20 Msps, so use 10 Msps (8 for narrow channels). #955: the amateur widths
+    // (1 MHz down to 125 kHz) take 2 Msps, which every radio offers: at 8 Msps a 125 kHz channel was under 2 % of the capture, too narrow for
+    // the receiver to find it beside the centre, and the resampler did six times the work
+    t.sampleRate = kBw[a.bwIdx].mhz >= 7 ? 10e6 : kBw[a.bwIdx].mhz >= 1.5 ? 8e6 : 2e6;
+    {   // a radio that cannot reach that rate runs as fast as it can (the source picks the nearest rate it offers)
+        // the DVB-T/T2 channel is natively 64/7 Msps per 8 MHz: a PlutoSDR can run exactly that, which saves the receiver its resampler (a sixth
+        // of its work); on its USB cable it goes above the 4 Msps the cable carries (linkRateFor), with a note on screen (linkNote)
+        const bool plutoDvb = dv.kind == DeviceInfo::Native && dv.board == "pluto" && a.family == 0 && kBw[a.bwIdx].mhz >= 5;
+        if (plutoDvb) t.sampleRate = dvbNativeRate(kBw[a.bwIdx].mhz);
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, minSampleRateFor(engineStd(a), kBw[a.bwIdx].mhz));
+    }
+    t.basebandFilterHz = 0;
+    t.channelBwMhz = 0;   // set again below when a custom capture bandwidth replaces the width
+    t.bandwidthMhz = kBw[a.bwIdx].mhz;
+    t.rigSideband = hamlibSidebandFor(engineStd(a), generalApiDemod());   // #709: a Hamlib rig's sideband for this mode
+    t.synth.atsc = a.family == 1;
+    t.synth.dab = a.dabMode;
+    t.synth.mode = engineStd(a) >= 4 ? engineStd(a) : 0;   // the test signal of DAB (4), ATSC 3.0 (5), ISDB-T (6), FM (7) and the modes after them
+    if (const ModeTuning* mt = a.family >= 6 ? modeTuning(a.family + 2) : nullptr) {   // the mode says what the radio should do
+        t.bandwidthMhz = mt->bandwidthMhz; t.sampleRate = mt->sampleRate; t.basebandFilterHz = mt->basebandHz;
+        if (applying && mt->stdMode == 10 && dv.kind == DeviceInfo::Synthetic) atvFollowSynth(a);   // the test signal decides the modulation
+        if (mt->stdMode == 9) {   // DTMB: the channel width the user picked (6 MHz in Cuba); the test signal follows it
+            const int dtmbW = a.dtmbAuto ? 8 : a.dtmbBwMhz;    // Auto captures the whole 8 MHz and measures the width in the receiver
+            t.bandwidthMhz = dtmbW; t.basebandFilterHz = dtmbW * 1e6;
+            t.synth.modeOpt[7] = a.dtmbBwMhz == 6 ? 1 : 0;
+            if (applying) a.engine.dtmb().setAutoWidth(a.dtmbAuto);
+        } else if (mt->stdMode == 10 && a.atvFm && !a.atvNbtv) {   // analog FPV video: a link about 17 MHz wide, the radio's filter at 18 MHz
+            t.bandwidthMhz = 18; t.sampleRate = 20e6; t.basebandFilterHz = 18e6;
+        } else if (mt->stdMode == 10 && a.atvWide && !a.atvNbtv) {   // system E: a 14 MHz channel
+            t.bandwidthMhz = 14; t.sampleRate = 20e6; t.basebandFilterHz = 16e6;
+        } else if (mt->stdMode == 22 && meshRtlRate(a, dv) > 0) {   // Mesh on an RTL-SDR: 1.024 Msps, no lost samples (#386)
+            t.sampleRate = meshRtlRate(a, dv); t.basebandFilterHz = 0.45 * t.sampleRate;
+        } else if (mt->stdMode == 22 && meshSampleRate(a) > mt->sampleRate) {   // Mesh: 2.4 GHz LoRa (812.5 / 1625 kHz) needs more
+            t.sampleRate = meshSampleRate(a); t.basebandFilterHz = 0.875 * t.sampleRate;
+        } else if (mt->stdMode == 61) {   // Meteor-M LRPT: a 2 Msps capture keeps the 150 kHz channel inside the window while the tracker moves the centre
+            t.sampleRate = 2e6; t.basebandFilterHz = 0;
+        } else if (mt->stdMode == 14) {   // GNSS: the rate of the tune (L1 / E1, BeiDou B1I, ...)
+            t.sampleRate = gnssAutoRate(mhz);
+            if (t.sampleRate > 2 * mt->basebandHz) t.basebandFilterHz = 0.8 * t.sampleRate;
+        } else if (mt->stdMode == 57 && dv.isRadio() && dv.maxRateHz > 0 && dv.maxRateHz < mt->sampleRate) {   // #764: a slow radio (Airspy HF+, 768 ksps) runs the General receiver / AM broadcast at its own top rate, not 2 Msps
+            t.sampleRate = dv.maxRateHz;
+            t.bandwidthMhz = 0.8 * t.sampleRate / 1e6; t.basebandFilterHz = 0;
+        } else if (mt->stdMode == 23 && hdrIsAmBand(mhz)) {   // HD Radio AM: a 30 kHz station; 1 Msps suits the HF radios (an HF+ gives 912 ksps)
+            t.sampleRate = hdrSampleRate(mhz); t.basebandFilterHz = 0;
+        } else if (mt->stdMode == 72) {   // Wi-Fi HaLow: the rate of the receive width (4 Msps Auto 1 - 4 MHz, 20 Msps Auto all, else the width's own); the marker shows the channel width
+            t.sampleRate = halowWantedRateHz(); t.bandwidthMhz = halowWantedWidthMhz(); t.basebandFilterHz = 0;
+        } else if (mt->stdMode == 16 && mhz > 156.9 && mhz < 161.9) {   // AIS between the pairs: one capture for AIS 1 + 2 and 75 + 76 (message 27)
+            t.bandwidthMhz = 5.4; t.sampleRate = 8e6; t.basebandFilterHz = 7e6;
+        } else if (mt->stdMode == 917) {   // Unknown signal reader: the width the user chose on its screen
+            t.bandwidthMhz = sigReaderWidthHz() / 1e6;
+        } else if (mt->stdMode == 12) {   // DRM: DRM+ (100 kHz) in the VHF bands, DRM30 below 30 MHz; the offset tuning keeps the DC spike outside it
+            t.bandwidthMhz = drmChannelMhz(mhz);
+        } else if (mt->stdMode == 15 && dect2::sondeIsLbandMhz(mhz)) {   // LMS6-1680: wide FSK (~170 kHz)
+            t.bandwidthMhz = 0.4; t.sampleRate = 2e6; t.basebandFilterHz = 0.4e6;
+        }
+        const double minRate = mt->stdMode == 23 ? hdrMinSampleRate(mhz) : mt->stdMode == 12 && mhz >= 30.0 ? kDrmPlusMinRateHz : mt->minSampleRate;
+        // analog TV works from 2 Msps (black and white, no sound), but a link that is too slow for the whole channel still gets the rate for all of it
+        const bool wholeTv = mt->stdMode == 10 && !a.atvNbtv;
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, wholeTv ? kAtvFullRateHz : minRate);
+        if (wholeTv && t.sampleRate < 7.9e6) t.basebandFilterHz = 0;
+        if (applying) if (const SubMode* sm = curSub(a)) { applySubModeSynth(t.synth, *sm); applySubMode(a.engine, sm); }   // one protocol: only its decoder, only its test signal
+    } else if (a.dabMode) {   // a DAB ensemble is 1.536 MHz wide: 2.048 Msps is the natural rate (RTL-SDR dongles do it too)
+        t.bandwidthMhz = 1.7; t.sampleRate = 2.048e6; t.basebandFilterHz = 1.75e6;
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, minSampleRateFor(4, 1.7));
+    } else if (a.fmMode) {   // one 200 kHz station; 4 Msps keeps the neighbours that fold in from the sides well down
+        t.bandwidthMhz = 0.25; t.sampleRate = 4e6; t.basebandFilterHz = 2.5e6;
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, minSampleRateFor(7, 0.25));
+    } else if (a.isdbtMode) {   // ISDB-T: 6, 7 or 8 MHz (the Maldives) or automatic, which needs the radio open for the widest; the test signal follows a set width
+        const int w = a.isdbtBwMhz;
+        t.bandwidthMhz = w ? w : 8; t.sampleRate = w == 6 ? 8e6 : 10e6;
+        t.isdbtBwMhz = w; t.synth.isdbtBwMhz = w ? w : 6;
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, minSampleRateFor(6, t.bandwidthMhz));
+    } else if (a.atscMode) { t.bandwidthMhz = 6; t.sampleRate = 8e6; if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, minSampleRateFor(3, 6)); }   // an ATSC channel is always 6 MHz wide
+    // 3.4: the custom bandwidth of any mode (Advanced > Custom); the mode's own value stays the default. It replaces the bandwidth, the rate that
+    // carries it and the radio's analogue filter, whatever the branches above chose.
+    if (applying) a.autoBwMhz = t.bandwidthMhz;
+    if (const double w = rxWidthMhz(a); w > 0) {
+        const ModeTuning* mt = a.family >= 6 ? modeTuning(a.family + 2) : nullptr;
+        rxApplyWidth(t, w, mt ? mt->minSampleRate : minSampleRateFor(engineStd(a), t.bandwidthMhz));   // the shared receive path (rx_width.h): the same call the all-modes test makes
+        if (dv.isGeneric()) t.sampleRate = linkRateFor(dv, t, t.sampleRate, t.sampleRate);   // a link that is too slow: some samples lost, the width kept
+    }
+    // the rate chosen for this mode on this radio replaces the mode's own (Auto: nothing changes); one outside this radio's limits or below
+    // what the mode needs now (a wider DVB channel) is not used, the control shows Auto
+    if (applying) a.autoRateHz = t.sampleRate;
+    const std::string key = ratePrefKey(a, dv);
+    const double want = key.empty() ? 0 : plat::prefs().getD(key.c_str(), 0);
+    const bool chosen = want > 0 && (dv.isRadio() || dv.kind == DeviceInfo::Synthetic) &&
+                        rxApplyRate(t, want, rateLimitsOf(dv), minRateAt(a, t, mhz)).ok;
+    if (applying) a.chosenRateHz = chosen ? want : 0;
+}
+
+TuneSettings previewRadioTune(App& a, const DeviceInfo& dv, double mhz) {
+    TuneSettings t = a.tune;
+    t.centerHz = mhz * 1e6;
+    const std::string key = radioKeyOf(dv);
+    if (key != a.radioKey) t.radio = savedRadioSettings(key);
+    planBandwidth(a, dv, t, mhz, false);
+    return t;
 }
 
 void applyBandwidth(App& a) {
     syncRadioSettings(a);   // the selected radio's own settings go with every start
     if (const std::string bc = biasContext(a); bc != a.biasCtx) { a.biasCtx = bc; loadBiasTee(a); }   // antenna power saved for this mode and radio
-    // HackRF Pro: the tuned centre is only exact at <= 10 Msps and at 20 Msps, so use 10 Msps (8 for narrow channels). #955: the amateur widths
-    // (1 MHz down to 125 kHz) take 2 Msps, which every radio offers: at 8 Msps a 125 kHz channel was under 2 % of the capture, too narrow for
-    // the receiver to find it beside the centre, and the resampler did six times the work
-    a.tune.sampleRate = kBw[a.bwIdx].mhz >= 7 ? 10e6 : kBw[a.bwIdx].mhz >= 1.5 ? 8e6 : 2e6;
-    {   // a radio that cannot reach that rate runs as fast as it can (the source picks the nearest rate it offers)
+    {
         const DeviceInfo& dv = a.devices[a.devIdx];
-        // the DVB-T/T2 channel is natively 64/7 Msps per 8 MHz: a PlutoSDR can run exactly that, which saves the receiver its resampler (a sixth
-        // of its work); on its USB cable it goes above the 4 Msps the cable carries (linkRateFor), with a note on screen (linkNote)
-        const bool plutoDvb = dv.kind == DeviceInfo::Native && dv.board == "pluto" && a.family == 0 && kBw[a.bwIdx].mhz >= 5;
-        if (plutoDvb) a.tune.sampleRate = dvbNativeRate(kBw[a.bwIdx].mhz);
-        if (dv.isGeneric()) a.tune.sampleRate = linkRateFor(dv, a.tune, a.tune.sampleRate, minSampleRateFor(engineStd(a), kBw[a.bwIdx].mhz));
         // "30 dB" is nearly deaf on an SDRplay (0..103), full gain on an Airspy (0..21), attenuation on an HF+: a radio that the gain was not
         // set for starts at 60 % of its own range (settings from before this rule keep their gain)
         if (dv.isGeneric() && dv.gainMaxDb > dv.gainMinDb) {
@@ -465,89 +564,8 @@ void applyBandwidth(App& a) {
         if (dv.isGeneric() && a.tune.gainDb > dv.gainMaxDb && dv.gainMaxDb > 0) a.tune.gainDb = dv.gainMaxDb;
         if (dv.isGeneric() && a.tune.gainDb < dv.gainMinDb && dv.gainMaxDb > dv.gainMinDb) a.tune.gainDb = dv.gainMinDb;   // a gain left by another radio
     }
-    a.tune.basebandFilterHz = 0;
-    a.tune.channelBwMhz = 0;   // set again below when a custom capture bandwidth replaces the width
-    a.tune.bandwidthMhz = kBw[a.bwIdx].mhz;
-    a.tune.rigSideband = hamlibSidebandFor(engineStd(a), generalApiDemod());   // #709: a Hamlib rig's sideband for this mode
-    a.tune.synth.atsc = a.family == 1;
-    a.tune.synth.dab = a.dabMode;
-    a.tune.synth.mode = engineStd(a) >= 4 ? engineStd(a) : 0;   // the test signal of DAB (4), ATSC 3.0 (5), ISDB-T (6), FM (7) and the modes after them
-    if (const ModeTuning* mt = a.family >= 6 ? modeTuning(a.family + 2) : nullptr) {   // the mode says what the radio should do
-        a.tune.bandwidthMhz = mt->bandwidthMhz; a.tune.sampleRate = mt->sampleRate; a.tune.basebandFilterHz = mt->basebandHz;
-        if (mt->stdMode == 10 && a.devices[a.devIdx].kind == DeviceInfo::Synthetic) atvFollowSynth(a);   // the test signal decides the modulation
-        if (mt->stdMode == 9) {   // DTMB: the channel width the user picked (6 MHz in Cuba); the test signal follows it
-            const int dtmbW = a.dtmbAuto ? 8 : a.dtmbBwMhz;    // Auto captures the whole 8 MHz and measures the width in the receiver
-            a.tune.bandwidthMhz = dtmbW; a.tune.basebandFilterHz = dtmbW * 1e6;
-            a.tune.synth.modeOpt[7] = a.dtmbBwMhz == 6 ? 1 : 0;
-            a.engine.dtmb().setAutoWidth(a.dtmbAuto);
-        } else if (mt->stdMode == 10 && a.atvFm && !a.atvNbtv) {   // analog FPV video: a link about 17 MHz wide, the radio's filter at 18 MHz
-            a.tune.bandwidthMhz = 18; a.tune.sampleRate = 20e6; a.tune.basebandFilterHz = 18e6;
-        } else if (mt->stdMode == 10 && a.atvWide && !a.atvNbtv) {   // system E: a 14 MHz channel
-            a.tune.bandwidthMhz = 14; a.tune.sampleRate = 20e6; a.tune.basebandFilterHz = 16e6;
-        } else if (mt->stdMode == 22 && meshRtlRate(a) > 0) {   // Mesh on an RTL-SDR: 1.024 Msps, no lost samples (#386)
-            a.tune.sampleRate = meshRtlRate(a); a.tune.basebandFilterHz = 0.45 * a.tune.sampleRate;
-        } else if (mt->stdMode == 22 && meshSampleRate(a) > mt->sampleRate) {   // Mesh: 2.4 GHz LoRa (812.5 / 1625 kHz) needs more
-            a.tune.sampleRate = meshSampleRate(a); a.tune.basebandFilterHz = 0.875 * a.tune.sampleRate;
-        } else if (mt->stdMode == 61) {   // Meteor-M LRPT: a 2 Msps capture keeps the 150 kHz channel inside the window while the tracker moves the centre
-            a.tune.sampleRate = 2e6; a.tune.basebandFilterHz = 0;
-        } else if (mt->stdMode == 14) {   // GNSS: the rate of the tune (L1 / E1, BeiDou B1I, ...)
-            a.tune.sampleRate = gnssAutoRate(a.freqMhz);
-            if (a.tune.sampleRate > 2 * mt->basebandHz) a.tune.basebandFilterHz = 0.8 * a.tune.sampleRate;
-        } else if (mt->stdMode == 57 && a.devices[a.devIdx].isRadio() && a.devices[a.devIdx].maxRateHz > 0 && a.devices[a.devIdx].maxRateHz < mt->sampleRate) {   // #764: a slow radio (Airspy HF+, 768 ksps) runs the General receiver / AM broadcast at its own top rate, not 2 Msps
-            a.tune.sampleRate = a.devices[a.devIdx].maxRateHz;
-            a.tune.bandwidthMhz = 0.8 * a.tune.sampleRate / 1e6; a.tune.basebandFilterHz = 0;
-        } else if (mt->stdMode == 23 && hdrIsAmBand(a.freqMhz)) {   // HD Radio AM: a 30 kHz station; 1 Msps suits the HF radios (an HF+ gives 912 ksps)
-            a.tune.sampleRate = hdrSampleRate(a.freqMhz); a.tune.basebandFilterHz = 0;
-        } else if (mt->stdMode == 72) {   // Wi-Fi HaLow: the rate of the receive width (4 Msps Auto 1 - 4 MHz, 20 Msps Auto all, else the width's own); the marker shows the channel width
-            a.tune.sampleRate = halowWantedRateHz(); a.tune.bandwidthMhz = halowWantedWidthMhz(); a.tune.basebandFilterHz = 0;
-        } else if (mt->stdMode == 16 && a.freqMhz > 156.9 && a.freqMhz < 161.9) {   // AIS between the pairs: one capture for AIS 1 + 2 and 75 + 76 (message 27)
-            a.tune.bandwidthMhz = 5.4; a.tune.sampleRate = 8e6; a.tune.basebandFilterHz = 7e6;
-        } else if (mt->stdMode == 917) {   // Unknown signal reader: the width the user chose on its screen
-            a.tune.bandwidthMhz = sigReaderWidthHz() / 1e6;
-        } else if (mt->stdMode == 12) {   // DRM: DRM+ (100 kHz) in the VHF bands, DRM30 below 30 MHz; the offset tuning keeps the DC spike outside it
-            a.tune.bandwidthMhz = drmChannelMhz(a.freqMhz);
-        } else if (mt->stdMode == 15 && dect2::sondeIsLbandMhz(a.freqMhz)) {   // LMS6-1680: wide FSK (~170 kHz)
-            a.tune.bandwidthMhz = 0.4; a.tune.sampleRate = 2e6; a.tune.basebandFilterHz = 0.4e6;
-        }
-        const DeviceInfo& dv = a.devices[a.devIdx];
-        const double minRate = mt->stdMode == 23 ? hdrMinSampleRate(a.freqMhz) : mt->stdMode == 12 && a.freqMhz >= 30.0 ? kDrmPlusMinRateHz : mt->minSampleRate;
-        // analog TV works from 2 Msps (black and white, no sound), but a link that is too slow for the whole channel still gets the rate for all of it
-        const bool wholeTv = mt->stdMode == 10 && !a.atvNbtv;
-        if (dv.isGeneric()) a.tune.sampleRate = linkRateFor(dv, a.tune, a.tune.sampleRate, wholeTv ? kAtvFullRateHz : minRate);
-        if (wholeTv && a.tune.sampleRate < 7.9e6) a.tune.basebandFilterHz = 0;
-        if (const SubMode* sm = curSub(a)) { applySubModeSynth(a.tune.synth, *sm); applySubMode(a.engine, sm); }   // one protocol: only its decoder, only its test signal
-    } else if (a.dabMode) {   // a DAB ensemble is 1.536 MHz wide: 2.048 Msps is the natural rate (RTL-SDR dongles do it too)
-        a.tune.bandwidthMhz = 1.7; a.tune.sampleRate = 2.048e6; a.tune.basebandFilterHz = 1.75e6;
-        const DeviceInfo& dv = a.devices[a.devIdx];
-        if (dv.isGeneric()) a.tune.sampleRate = linkRateFor(dv, a.tune, a.tune.sampleRate, minSampleRateFor(4, 1.7));
-    } else if (a.fmMode) {   // one 200 kHz station; 4 Msps keeps the neighbours that fold in from the sides well down
-        a.tune.bandwidthMhz = 0.25; a.tune.sampleRate = 4e6; a.tune.basebandFilterHz = 2.5e6;
-        const DeviceInfo& dv = a.devices[a.devIdx];
-        if (dv.isGeneric()) a.tune.sampleRate = linkRateFor(dv, a.tune, a.tune.sampleRate, minSampleRateFor(7, 0.25));
-    } else if (a.isdbtMode) {   // ISDB-T: 6, 7 or 8 MHz (the Maldives) or automatic, which needs the radio open for the widest; the test signal follows a set width
-        const int w = a.isdbtBwMhz;
-        a.tune.bandwidthMhz = w ? w : 8; a.tune.sampleRate = w == 6 ? 8e6 : 10e6;
-        a.tune.isdbtBwMhz = w; a.tune.synth.isdbtBwMhz = w ? w : 6;
-        if (a.devices[a.devIdx].isGeneric()) a.tune.sampleRate = linkRateFor(a.devices[a.devIdx], a.tune, a.tune.sampleRate, minSampleRateFor(6, a.tune.bandwidthMhz));
-    } else if (a.atscMode) { a.tune.bandwidthMhz = 6; a.tune.sampleRate = 8e6; if (a.devices[a.devIdx].isGeneric()) a.tune.sampleRate = linkRateFor(a.devices[a.devIdx], a.tune, a.tune.sampleRate, minSampleRateFor(3, 6)); }   // an ATSC channel is always 6 MHz wide
-    // 3.4: the custom bandwidth of any mode (Advanced > Custom); the mode's own value stays the default. It replaces the bandwidth, the rate that
-    // carries it and the radio's analogue filter, whatever the branches above chose.
-    a.autoBwMhz = a.tune.bandwidthMhz;
-    if (const double w = rxWidthMhz(a); w > 0) {
-        const ModeTuning* mt = a.family >= 6 ? modeTuning(a.family + 2) : nullptr;
-        rxApplyWidth(a.tune, w, mt ? mt->minSampleRate : minSampleRateFor(engineStd(a), a.tune.bandwidthMhz));   // the shared receive path (rx_width.h): the same call the all-modes test makes
-        const DeviceInfo& dv = a.devices[a.devIdx];
-        if (dv.isGeneric()) a.tune.sampleRate = linkRateFor(dv, a.tune, a.tune.sampleRate, a.tune.sampleRate);   // a link that is too slow: some samples lost, the width kept
-    }
-    // the rate chosen for this mode on this radio replaces the mode's own (Auto: nothing changes); one outside this radio's limits or below
-    // what the mode needs now (a wider DVB channel) is not used, the control shows Auto
-    a.autoRateHz = a.tune.sampleRate;
-    a.chosenRateHz = 0;
+    planBandwidth(a, a.devices[a.devIdx], a.tune, a.freqMhz, true);
     a.rateCtx = rateContext(a);
-    if (const double want = savedSampleRate(a); want > 0 && (a.devices[a.devIdx].isRadio() || a.devices[a.devIdx].kind == DeviceInfo::Synthetic)) {   // (3.4: any saved rate is used; the driver decides)
-        const RateCheck c = rxApplyRate(a.tune, want, rateLimitsOf(a.devices[a.devIdx]), modeMinSampleRate(a));
-        if (c.ok) a.chosenRateHz = want;
-    }
     // the rate was lowered to the radio's top: a filter meant for the faster rate lets everything up to its edge fold into the band (the
     // 8-9 MHz filters of DTMB, analog TV, DVB-S and Iridium on a PlutoSDR's 4 Msps over USB); a rate the user raised: the mode's narrow filter
     // would hide what the wider capture is for (P25 traffic channels away from the control channel), so the radio opens its own filter. A

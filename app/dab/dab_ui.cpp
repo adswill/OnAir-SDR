@@ -174,7 +174,9 @@ static void dabPlaySub(App& a, int sub) {
 // shift left by a click on the spectrum (sticky tuning) is dropped: kept, the receiver would look for the ensemble beside its channel by
 // that shift (#262). The old ensemble is forgotten (retuneReset).
 void dabTuneMhz(App& a, double mhz) {
+    const double previousMhz = a.freqMhz;
     a.freqMhz = mhz;
+    if (mhz != previousMhz && autoSwitchRadioOnFreqChange(a, previousMhz)) return;
     a.tune.centerHz = a.freqMhz * 1e6;
     if (!a.engine.running()) return;
     a.engine.setDecodeShiftHz(0);

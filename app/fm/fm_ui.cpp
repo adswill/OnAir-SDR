@@ -23,7 +23,10 @@ static double fmStepMhz() { return plat::prefs().getI("fmStepKhz", 100) >= 200 ?
 
 // Tune now (or at the next start, when the receiver is stopped).
 void fmTune(App& a, double mhz) {
+    // A slider drag already updated the displayed frequency before the release callback.
+    const double previousMhz = (a.tune.centerHz + a.engine.decodeShiftHz()) * 1e-6;
     a.freqMhz = fmRound(mhz);
+    if (std::fabs(a.freqMhz - previousMhz) > 1e-9 && autoSwitchRadioOnFreqChange(a, previousMhz)) return;
     a.tune.centerHz = a.freqMhz * 1e6;
     a.engine.setDecodeShiftHz(0);   // the radio goes to the station: the shift of an earlier pan no longer applies
     if (a.engine.running()) { a.engine.retuneReset(a.tune); a.peak.clear(); }

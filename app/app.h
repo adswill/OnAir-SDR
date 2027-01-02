@@ -289,6 +289,7 @@ struct App {
     std::vector<FoundNetRadio> netFound;   // the last result
     bool netSearched = false;
     int devIdx = 0;
+    int preferredRadioIdx = -1;   // only for radios without a persistent identity, cleared on rescan
     TuneSettings tune;
     FileOptions file;
     int audioIqMode = 0;          // AudioIqMode: I/Q stereo, USB audio, LSB audio, real (mono) (sound-card source)
@@ -898,7 +899,8 @@ void wmbusMineTick(App& a); void wmbusMineView(App& a);   // app/wmbus/wmbus_min
 void wmbusTrendTick(App& a); void wmbusTrendView(App& a, const std::string& meterKey);   // app/wmbus/wmbus_trend_ui.cpp: per-meter reading trend (last readings, plot in the meter's detail)
 void smart5GnssCard(App& a); void smart5AstroCard(App& a); void smart5SidCard(App& a); void smart5MeteorCard(App& a);
 void heardWindow(App& a);                           // heard_ui.cpp: one box for a call sign, ICAO, MMSI or frequency over every mode's history
-void radioAutoPick(App& a, bool onlyIfBusy = false);   // radio_pick.cpp: selecting a mode moves to a free radio that can receive it when the selected one cannot; Start (onlyIfBusy) moves only off a radio another receiver holds
+bool autoSwitchRadioOnFreqChange(App& a, double previousMhz, double requestedCentreMhz = -1.0, double requestedShiftHz = 0.0);   // call after changing freqMhz, before changing the hardware tune
+void radioAutoPick(App& a, bool onlyIfBusy = false, double checkFreqMhz = -1.0);   // radio_pick.cpp: selecting a mode moves to a free radio that can receive it when the selected one cannot; Start (onlyIfBusy) moves only off a radio another receiver holds
 struct ModeDef;
 bool radiosFit(const App& a, const ModeDef& m, bool& ok, std::string& reason);   // radio_pick.cpp: the mode list's verdict over all connected radios; false with fewer than two (the selected radio's check applies)
 std::string radioUseLine(const App& a, const ModeDef& m);      // radio_pick.cpp: the radio this mode would use, "" with fewer than two
@@ -1023,6 +1025,7 @@ void netRadioWindow(App& a);
 void synthGroupWindow(App& a);   // the "Group radios" window: define, save and watch synthetic wideband groups (synth_group_ui.cpp)   // the "Add network radio" window (toolbar_rig.cpp)
 void hamlibRigWindow(App& a);  // the "Add Hamlib rig" window (toolbar_rig.cpp)
 void applyBandwidth(App& a);
+TuneSettings previewRadioTune(App& a, const DeviceInfo& dv, double mhz);
 namespace dect2 { struct NbtvFormat; struct NbtvRadioOpts; struct NbtvManual; struct NbtvSoundRxOpts; }
 dect2::NbtvFormat atvRasterFormat(const App& a);     // any raster: the format, radio settings and manual settings the panel sets (atv/atv_ui.cpp)
 dect2::NbtvRadioOpts atvRasterOpts(const App& a);
@@ -1416,7 +1419,7 @@ void tuneDecode(App& a, double absMhz);                // sticky LO: decode absM
 bool specDragTunes(const App& a);                    // plots.cpp: Settings > Radio > Drag on spectrum is Tune (gfx/drag_tune.h)
 void spectrumTune(App& a, double absMhz);              // spectrum / waterfall click (respects tuningMode)
 void uplinkNoteAdsb(const dect2::AdsbTelemetry& t);   // uplink_ui.cpp: callsigns heard by the ADS-B mode in this session
-double meshRtlRate(App& a);                     // mesh_ui.cpp: 1.024 Msps on an RTL-SDR for a channel of up to 500 kHz, else 0 (#386)
+double meshRtlRate(App& a, const DeviceInfo& dv);                     // mesh_ui.cpp: 1.024 Msps on an RTL-SDR for a channel of up to 500 kHz, else 0 (#386)
 double meshSampleRate(App& a);                  // mesh_ui.cpp: the radio rate the selected LoRa bandwidth needs (2 Msps; 4 above 500 kHz)
 void dvbsStatusRows(App& a, const DvbsTelemetry& t, bool on, bool run);   // dvbs_ui.cpp: the lock lamps and readouts of a report (QO-100's decoder panel)
 bool dvbsAutoService();         // dvbs_ui.cpp: start the only service of a DVB-S/S2 signal by itself (#322)

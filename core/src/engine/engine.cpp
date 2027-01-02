@@ -66,8 +66,7 @@ static void cleanSamples(IqCorrector& fix, OffsetMixer& mix, bool forceDc, cf32*
 
 // Offset tuning only where one channel sits on the centre: the TV standards, DAB, FM, DVB-S, DTMB, DMR, DRM, ADS-B, GNSS and radiosondes.
 // Not analog TV (its own DC handling, carriers both sides), and not the modes that already tune off the channel or watch several channels.
-bool Engine::offsetAllowed(double centerHz) const {
-    const int m = stdMode_.load();
+bool Engine::offsetAllowed(int m, double centerHz) {
     if (m == 10 || m == 16 || m == 18 || m == 21) return false;   // analog TV, AIS, ACARS, Iridium
     if (const ModeTuning* mt = modeTuning(m)) if (mt->tuneOffsetHz != 0) return false;
     if (m == 23) return hdrIsAmBand(centerHz / 1e6);   // HD Radio: in AM the carrier itself sits on the spike (#1063); in FM the spike is between the sidebands

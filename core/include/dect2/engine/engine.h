@@ -519,6 +519,12 @@ public:
     const IqCorrector& iqFix() const { return iqFix_; }
     // Offset tuning, the alternative to removing the DC spike: the radio is tuned beside the channel so that its spike falls outside it.
     // Radios only, for the modes with one channel on the centre; a radio too slow for it gets the DC removal instead. Applies at start().
+    // The same offset decision for a candidate radio and for start(), before any driver rounding.
+    struct StartOffset { OffsetPlan plan; bool removeDc = false; };
+    static StartOffset startOffset(int mode, const DeviceInfo& dev, const TuneSettings& tune, bool automatic, bool wholeSpan);
+    StartOffset startOffset(int mode, const DeviceInfo& dev, const TuneSettings& tune) const {
+        return startOffset(mode, dev, tune, autoOffset_, mtvOn_.load());
+    }
     void setAutoOffset(bool on) { autoOffset_ = on; }
     bool autoOffset() const { return autoOffset_; }
     double offsetHz() const { return offHz_; }   // the offset in use, 0 = none
@@ -969,7 +975,7 @@ private:
     double gmRate_ = 0;
     uint64_t gmOverSeen_ = 0;   // IqSource::adcOverloadSamples as it was last read (engine thread)
     double srcRate_ = 0;   // the radio's rate (rate_ is what the receivers get: the same, or the mode's rate with offset tuning)
-    bool offsetAllowed(double centerHz) const;
+    static bool offsetAllowed(int mode, double centerHz);
     // the steps of start() (engine_start.cpp), called in this order
     void configureTvReceivers(const DeviceInfo& dev, const TuneSettings& tune);
     void placeNarrowReceivers(const DeviceInfo& dev, const TuneSettings& tune);

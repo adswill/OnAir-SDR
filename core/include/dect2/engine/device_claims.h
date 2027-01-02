@@ -13,6 +13,9 @@ std::string deviceClaimKey(const DeviceInfo& d);
 // Claims the radio for receiver `owner` (1-based). False when another receiver has it: *holder is that receiver's number.
 bool claimDevice(const DeviceInfo& d, int owner, int* holder = nullptr);
 void releaseDevice(int owner);                          // everything the receiver holds
+// Empty if the preference must expire when the device list is rebuilt.
+std::string radioPreferenceKey(const DeviceInfo& d, const std::vector<DeviceInfo>& devices);
+int deviceHolderOther(const DeviceInfo& d, int owner);   // any holder except owner, including group members
 int deviceHolder(const DeviceInfo& d);                  // 0 = free, else the receiver number
 constexpr int kTxClaimOwner = 1000;                     // the transmitter (tx.h) holds its radio under this number; receivers are 1 to 99
 constexpr int kDpdClaimOwner = 1001;                    // the DPD observation receiver (tx_dpd_obs.h) of a transmission
