@@ -3,6 +3,7 @@
 
 // One tracking channel (see gnss_track.h).
 #include "dect2/gnss/gnss_track.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/common/diag.h"
 #include "dect2/gnss/gnss_b1c.h"
 #include "dect2/gnss/gnss_bds.h"
@@ -14,8 +15,9 @@
 
 namespace dect2 {
 
-void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float out[6]) {
-    float er[8] = {}, ei[8] = {}, pr[8] = {}, pi[8] = {}, lr[8] = {}, li[8] = {};
+namespace {
+DECT2_SIMD_BODY void correlateEplBody(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float* out) {
+    Vec8f er = {}, ei = {}, pr = {}, pi = {}, lr = {}, li = {};
     const float* xf = reinterpret_cast<const float*>(x);
     // the carrier in blocks of 64: w[k] = exp(-j 2 pi dtheta k), block phasor z_b
     constexpr int B = 64;
@@ -43,13 +45,14 @@ void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const 
         const float* re_ = reB + n;
         const float* rl = rlB + n;
         int k = 0;
-        for (; k + 8 <= len; k += 8)
-            for (int l = 0; l < 8; l++) {
-                const float a = yr[k + l], b = yi[k + l];
-                pr[l] += a * rp[k + l]; pi[l] += b * rp[k + l];
-                er[l] += a * re_[k + l]; ei[l] += b * re_[k + l];
-                lr[l] += a * rl[k + l]; li[l] += b * rl[k + l];
-            }
+        for (; k + 8 <= len; k += 8) {
+            Vec8f a, b, p, e, l;
+            DECT2_VEC_LOAD(a, yr + k); DECT2_VEC_LOAD(b, yi + k);
+            DECT2_VEC_LOAD(p, rp + k); DECT2_VEC_LOAD(e, re_ + k); DECT2_VEC_LOAD(l, rl + k);
+            pr += a * p; pi += b * p;
+            er += a * e; ei += b * e;
+            lr += a * l; li += b * l;
+        }
         for (; k < len; k++) {
             pr[0] += yr[k] * rp[k]; pi[0] += yi[k] * rp[k];
             er[0] += yr[k] * re_[k]; ei[0] += yi[k] * re_[k];
@@ -59,8 +62,49 @@ void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const 
         zs = zc * sb + zs * cb; zc = nc;
         n += len;
     }
-    auto sum = [](const float* a) { float s = 0; for (int l = 0; l < 8; l++) s += a[l]; return s; };
+    auto sum = [](const Vec8f& a) { float s = 0; for (int l = 0; l < 8; l++) s += a[l]; return s; };
     out[0] = sum(er); out[1] = sum(ei); out[2] = sum(pr); out[3] = sum(pi); out[4] = sum(lr); out[5] = sum(li);
+}
+// AVX2 without FMA: the sums round as the baseline ones do, so a channel does the same on every processor
+#ifdef DECT2_X86_DISPATCH
+__attribute__((target("avx2"))) void correlateEplAvx2(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float* out) {
+    correlateEplBody(x, N, theta0, dtheta, rpB, reB, rlB, out);
+}
+#endif
+
+// out[j] = chips[floor(p)], p starting at `phase` (0 .. L), going up by rc and wrapping at L < 65536. The sum is done in 16.48 fixed
+// point, which does not hold up the loop as a double sum does. A sample next to a chip edge may fall on either side there, so such a
+// call is done again with the double sum: the result is the same as that sum's.
+void chipReplica(const float* chips, int L, double phase, double rc, int n, float* out) {
+    constexpr double kOne = 281474976710656.0;                   // 2^48
+    constexpr uint64_t kNear = 1ull << 25, kFrac = (1ull << 48) - 1;     // 1.2e-7 chip: well above the rounding of either sum
+    const uint64_t end = (uint64_t)L << 48, step = (uint64_t)(rc * kOne);
+    uint64_t p = (uint64_t)(phase * kOne), near = 0;
+    if (p >= end) p -= end;
+    for (int j = 0; j < n;) {
+        const int run = (int)std::min<uint64_t>((uint64_t)(n - j), (end - p + step - 1) / step);
+        for (int k = 0; k < run; k++, p += step) {
+            out[j + k] = chips[p >> 48];
+            near |= (uint64_t)(((p + kNear) & kFrac) < 2 * kNear);
+        }
+        j += run;
+        if (p >= end) p -= end;
+    }
+    if (!near) return;
+    double q = phase;
+    for (int j = 0; j < n; j++) {
+        out[j] = chips[std::min((int)q, L - 1)];
+        q += rc;
+        if (q >= L) q -= L;
+    }
+}
+}
+
+void gnssCorrelateEpl(const cf32* x, int N, double theta0, double dtheta, const float* rpB, const float* reB, const float* rlB, float out[6]) {
+#ifdef DECT2_X86_DISPATCH
+    if (cpuHasAvx2()) return correlateEplAvx2(x, N, theta0, dtheta, rpB, reB, rlB, out);
+#endif
+    correlateEplBody(x, N, theta0, dtheta, rpB, reB, rlB, out);
 }
 
 void gnssFractionalReplica(const float* chips, int L, double phi, double rc, int N, double shiftChips, float* out) {
@@ -186,11 +230,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         rep_.resize((size_t)N + 2 * D);
         double p = phi_ - D * rc;
         p -= std::floor(p / L) * L;
-        for (int j = 0; j < N + 2 * D; j++) {
-            rep_[j] = chips_[std::min((int)p, L - 1)];
-            p += rc;
-            if (p >= L) p -= L;
-        }
+        chipReplica(chips_.data(), L, p, rc, N + 2 * D, rep_.data());
         rp = rep_.data() + D; re = rep_.data() + 2 * D; rl = rep_.data();
     }
     float c[6];
@@ -209,11 +249,7 @@ void GnssTracker::epoch(const GnssBand& band, int N, double startIdx) {
         if (spec.halfSpacingChips > 0) gnssFractionalReplica(chipsD_.data(), L, phi_, rc, N, 0, repD_.data());
         else {
             double p = phi_ - std::floor(phi_ / L) * L;
-            for (int j = 0; j < N; j++) {
-                repD_[(size_t)j] = chipsD_[(size_t)std::min((int)p, L - 1)];
-                p += rc;
-                if (p >= L) p -= L;
-            }
+            chipReplica(chipsD_.data(), L, p, rc, N, repD_.data());
         }
         float cd[6];
         gnssCorrelateEpl(band.at(pos_), N, theta_, fcar_ / fs, repD_.data(), repD_.data(), repD_.data(), cd);
