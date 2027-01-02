@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace dect2 {
 
@@ -83,7 +84,8 @@ struct Job {
     int n1, n2;
     const float* const* xr; const float* const* xi;
     const float *cr, *ci, *tw1, *tw2, *twStart, *twStep;
-    float *mid, *P;
+    Vec8f* mid;
+    float* P;
 };
 
 DECT2_SIMD_BODY void gnssCorrPowerBody(const Job& j) {
@@ -113,14 +115,13 @@ DECT2_SIMD_BODY void gnssCorrPowerBody(const Job& j) {
             }
             transpose8(re);
             transpose8(im);
-            float* m = j.mid + 2 * ((size_t)k * (size_t)n2 + 8 * (size_t)b);
-            for (int c = 0; c < 8; c++) { DECT2_VEC_STORE(m + 16 * c, re[c]); DECT2_VEC_STORE(m + 16 * c + 8, im[c]); }
+            Vec8f* m = j.mid + (size_t)(k / 8) * 2 * (size_t)n2 + 2 * (size_t)b;
+            for (int c = 0; c < 8; c++) { m[2 * c] = re[c]; m[2 * c + 1] = im[c]; }
         }
     }
     for (int k = 0; k < n1; k += 8) {
-        const float* m = j.mid + 2 * (size_t)k * (size_t)n2;
-        for (int b = 0; b < 2 * n2; b++) DECT2_VEC_LOAD(bufA[b], m + 8 * b);
-        const Vec8f* r = shortInverse(bufA, bufB, n2, j.tw2);
+        // transformed where it lies: this block of mid is not read again
+        const Vec8f* r = shortInverse(j.mid + (size_t)(k / 8) * 2 * (size_t)n2, bufB, n2, j.tw2);
         for (int i = 0; i < n2; i++) {
             float* p = j.P + (size_t)i * (size_t)n1 + k;
             Vec8f v;
@@ -178,7 +179,7 @@ void GnssCorrelator::init(int log2n) {
             twStep_[16 * (size_t)k + 8 + (size_t)c] = (float)std::sin(a);
         }
     }
-    mid_.assign(2 * (size_t)n_, 0.f);
+    mid_.assign(2 * (size_t)n_ + 8, 0.f);      // 8 more: it starts on a vector boundary
     wrapRe_.assign((size_t)n2_, 0.f); wrapIm_.assign((size_t)n2_, 0.f);
     rowRe_.assign((size_t)n1_, nullptr); rowIm_.assign((size_t)n1_, nullptr);
 }
@@ -193,7 +194,7 @@ void GnssCorrelator::addPower(const float* xRe, const float* xIm, const float* c
         for (int b = 0; b < n2_; b++) { wrapRe_[(size_t)b] = xRe[(at + b) % n_]; wrapIm_[(size_t)b] = xIm[(at + b) % n_]; }
         rowRe_[(size_t)a] = wrapRe_.data(); rowIm_[(size_t)a] = wrapIm_.data();
     }
-    gnssCorrPower({n1_, n2_, rowRe_.data(), rowIm_.data(), cRe, cIm, tw1_.data(), tw2_.data(), twStart_.data(), twStep_.data(), mid_.data(), P});
+    gnssCorrPower({n1_, n2_, rowRe_.data(), rowIm_.data(), cRe, cIm, tw1_.data(), tw2_.data(), twStart_.data(), twStep_.data(), reinterpret_cast<Vec8f*>((reinterpret_cast<uintptr_t>(mid_.data()) + 31) & ~(uintptr_t)31), P});
 }
 
 } // namespace dect2
