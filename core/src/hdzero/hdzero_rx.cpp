@@ -32,6 +32,12 @@ int lobes(int band, double in) {
 }
 int half(int band, double in) { return (int)std::ceil(lobes(band, in) / std::min(1.0, kBandRate[band] / in)); }
 
+// four floats at once, each lane on its own as a plain loop over them would have it
+typedef float V4 __attribute__((vector_size(16)));
+inline V4 load4(const float* p) { V4 v; std::memcpy(&v, p, sizeof v); return v; }
+inline void store4(float* p, V4 v) { std::memcpy(p, &v, sizeof v); }
+inline float sum4(V4 v) { return v[0] + v[1] + v[2] + v[3]; }
+
 // (re, im)[i] = (re, im)[i] e^{j (phase + i step)}; the table of 64 turns is built by doubling, so there are few calls of sin and cos
 struct Turns {
     float r[64], i[64];
@@ -410,10 +416,10 @@ void Receiver::interpolate() {
         const float* w = t.weight[c];
         const float* x = a + t.first[c];
         const float* y = b + t.first[c];
-        float r[4] = {}, q[4] = {};
-        for (int i = 0; i < kTaps; i += 4) for (int j = 0; j < 4; j++) { r[j] += w[i + j] * x[i + j]; q[j] += w[i + j] * y[i + j]; }
-        hr_[c] = r[0] + r[1] + r[2] + r[3];
-        hi_[c] = q[0] + q[1] + q[2] + q[3];
+        V4 r{}, q{};
+        for (int i = 0; i < kTaps; i += 4) { const V4 wi = load4(w + i); r += wi * load4(x + i); q += wi * load4(y + i); }
+        hr_[c] = sum4(r);
+        hi_[c] = sum4(q);
     }
     float sum = 0;
     for (int c = 0; c < kCarriers; c++) sum += iw_[c] = hr_[c] * hr_[c] + hi_[c] * hi_[c];
@@ -484,20 +490,25 @@ Receiver::Kind Receiver::symbol() {
         const float g = 1 / std::max(f.gain, 1e-3f);
         float explainedS = 0, explainedF = 0, hh = 0, yy = 0;
         for (int s = 0; s < 8; s++) {
-            float v[4][4] = {}, w[2][4] = {};
+            V4 sr{}, si{}, fr{}, fi{}, wh{}, wy{};
             const int a = t.segment[s], b = t.segment[s + 1];
-            const auto one = [&](int c, int j) {
+            int c = a;
+            for (; c + 4 <= b; c += 4) {
+                const V4 ar = load4(yr_ + c), ai = load4(yi_ + c), br = load4(hr_ + c), bi = load4(hi_ + c);
+                const V4 zr = ar * br + ai * bi, zi = ai * br - ar * bi, iw = load4(iw_ + c), always = load4(t.always + c);
+                store4(xr_ + c, zr * iw * g); store4(xi_ + c, zi * iw * g);
+                const V4 sy = load4(t.sync + c), fl = load4(t.fill + c);
+                sr += zr * sy; si += zi * sy; fr += zr * fl; fi += zi * fl;
+                wh += always * (br * br + bi * bi); wy += always * (ar * ar + ai * ai);
+            }
+            for (; c < b; c++) {
                 const float zr = yr_[c] * hr_[c] + yi_[c] * hi_[c], zi = yi_[c] * hr_[c] - yr_[c] * hi_[c];
                 xr_[c] = zr * iw_[c] * g; xi_[c] = zi * iw_[c] * g;
-                v[0][j] += zr * t.sync[c]; v[1][j] += zi * t.sync[c]; v[2][j] += zr * t.fill[c]; v[3][j] += zi * t.fill[c];
-                w[0][j] += t.always[c] * (hr_[c] * hr_[c] + hi_[c] * hi_[c]); w[1][j] += t.always[c] * (yr_[c] * yr_[c] + yi_[c] * yi_[c]);
-            };
-            int c = a;
-            for (; c + 4 <= b; c += 4) for (int j = 0; j < 4; j++) one(c + j, j);
-            for (; c < b; c++) one(c, 0);
-            const auto sum = [](const float* q) { return q[0] + q[1] + q[2] + q[3]; };
-            explainedS += std::hypot(sum(v[0]), sum(v[1])); explainedF += std::hypot(sum(v[2]), sum(v[3]));
-            hh += sum(w[0]); yy += sum(w[1]);
+                sr[0] += zr * t.sync[c]; si[0] += zi * t.sync[c]; fr[0] += zr * t.fill[c]; fi[0] += zi * t.fill[c];
+                wh[0] += t.always[c] * (hr_[c] * hr_[c] + hi_[c] * hi_[c]); wy[0] += t.always[c] * (yr_[c] * yr_[c] + yi_[c] * yi_[c]);
+            }
+            explainedS += std::hypot(sum4(sr), sum4(si)); explainedF += std::hypot(sum4(fr), sum4(fi));
+            hh += sum4(wh); yy += sum4(wy);
         }
         explainedS *= explainedS / (hh * yy); explainedF *= explainedF / (hh * yy);
         kind = std::max(explainedS, explainedF) < 0.06f ? Kind::Picture : explainedS > explainedF ? Kind::Sync : Kind::Fill;
