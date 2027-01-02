@@ -1081,7 +1081,7 @@ if(DECT2_BUILD_APP)
   list(APPEND APP_SOURCES ${DECT2_D40_UI})
   list(APPEND APP_SOURCES app/ui/topo_view.cpp)   # the mesh topology picture shared by the mesh, Zigbee / Thread and Z-Wave screens
   list(APPEND APP_SOURCES app/station/station_loc.cpp)   # #453: the one station location (Settings > Location)
-  list(APPEND APP_SOURCES app/map/my_location.cpp)   # 4.1: my location, range rings and distance/bearing on every map (docs/MY-LOCATION-MAPS-4.1.md)
+  list(APPEND APP_SOURCES app/map/my_location.cpp app/map/start_place.cpp)   # 4.1: my location, range rings and distance/bearing on every map (docs/MY-LOCATION-MAPS-4.1.md)
   list(APPEND APP_SOURCES app/map/contact_lines.cpp)   # contact lines on the QSO-mode maps
   file(GLOB DECT2_IPTV_UI CONFIGURE_DEPENDS app/iptv/*.cpp)   # Internet TV (family 209): its core is in core/src/tv
   list(APPEND APP_SOURCES ${DECT2_IPTV_UI})

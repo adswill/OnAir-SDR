@@ -17,8 +17,10 @@ constexpr int kMinZoom = 2, kMaxZoom = 19;   // continent to single buildings (t
 // selected item. The ADS-B map's rule, shared by all the other maps.
 constexpr int kLabelMinZoom = 6;
 inline bool labelsAt(int zoom, bool selected) { return selected || zoom >= kLabelMinZoom; }
+struct StartPlace { double lat, lon; };
+StartPlace startPlace();               // while no location is set: this computer's own country (app/map/start_place.cpp)
 struct View {
-    double lat = 25.25, lon = 55.36;   // the centre of the map
+    double lat = startPlace().lat, lon = startPlace().lon;   // the centre of the map
     int zoom = 7;                      // kMinZoom to kMaxZoom
 };
 

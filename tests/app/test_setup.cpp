@@ -27,6 +27,13 @@ int main() {
     { std::ifstream f(std::string(DECT2_SOURCE_DIR) + "/data/bandplans/builtin.json"); ss << f.rdbuf(); }
     const std::string plans = ss.str();
     CHECK(!plans.empty(), "builtin.json is readable");
+    {   // a map without a location starts in this computer's country (it was one fixed place for everybody)
+        const MapStart lt = mapStart("", "Europe/Vilnius", 2), br = mapStart("BR", "", -3), chi = mapStart("", "America/Chicago", -6), none = mapStart("", "", 0);
+        CHECK(std::fabs(lt.lat - 54.69) < 0.1 && std::fabs(lt.lon - 25.28) < 0.1, "time zone: %.1f %.1f", lt.lat, lt.lon);
+        CHECK(br.lat < 0 && br.lon < -30, "region code: %.1f %.1f", br.lat, br.lon);
+        CHECK(chi.lat == 40 && chi.lon == -90, "only the clock: %.1f %.1f", chi.lat, chi.lon);
+        CHECK(none.lat == 40 && none.lon == 0, "nothing known: %.1f %.1f", none.lat, none.lon);
+    }
     int nk = 0, nc = 0;
     const Country* K = countries(&nk);
     const City* C = cities(&nc);

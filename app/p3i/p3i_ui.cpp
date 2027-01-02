@@ -22,7 +22,7 @@ namespace {
 
 struct State {
     bool loaded = false;
-    double lat = 25.25, lon = 55.36;       // the receiver's position, shared with the ADS-B screen's setting
+    double lat = adsbmap::startPlace().lat, lon = adsbmap::startPlace().lon;       // the receiver's position, shared with the ADS-B screen's setting
     bool haveRef = false;
     PerRx<double> pushedLat{1e9}, pushedLon{1e9};
     uint32_t sel = 0xFFFFFFFFu;

@@ -30,7 +30,7 @@ namespace adsbui {
 
 struct State {
     bool loaded = false; PerRx<bool> wasRunning{false};
-    double refLat = 25.25, refLon = 55.36;      // where the antenna is: ranges and local decoding; the default is only a placeholder
+    double refLat = adsbmap::startPlace().lat, refLon = adsbmap::startPlace().lon;      // where the antenna is: ranges and local decoding; the default is only a placeholder
     double refAltM = 0;                         // its height above sea level (metres): the pass planner's look angles
     PerRx<double> pushedLat{1e9}, pushedLon{1e9};
     std::string place;                      // whose location refLat, refLon are (plat::radioPlace)

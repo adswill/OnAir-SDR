@@ -29,7 +29,7 @@ struct State {
     int port = 8600;
     bool lan = false;
     char group[40] = "";
-    double lat = 25.25, lon = 55.36;       // the radar / system centre
+    double lat = adsbmap::startPlace().lat, lon = adsbmap::startPlace().lon;       // the radar / system centre
     bool haveRef = false;
     PerRx<double> pushedLat{1e9}, pushedLon{1e9};
     PerRx<bool> pushedValid{false};
