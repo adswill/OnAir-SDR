@@ -320,7 +320,15 @@ void HfdigReceiver::setWide(bool on, double spanHz) {
     if (p_->wideReq.exchange(on) != on) p_->wideChanged = true;
 }
 bool HfdigReceiver::wide() const { return p_->wideReq.load(); }
-void HfdigReceiver::setDialHz(double hz) { if (p_->dialHz.exchange(hz) != hz) { if (p_->mbReq.load() && !p_->wideReq.load()) p_->mbDirty = true; else p_->wideChanged = true; } }
+void HfdigReceiver::setDialHz(double hz) { trackDialHz(hz, 0); }
+void HfdigReceiver::trackDialHz(double hz, double trackingHz) {
+    const double old = p_->dialHz.exchange(hz);
+    if (old == hz) return;
+    if (p_->wideReq.load()) p_->wideChanged = true;
+    else if (p_->mbReq.load()) p_->mbDirty = true;
+    else if (trackingHz > 0 && std::fabs(hz - old) <= trackingHz) p_->ftx->setDialHz(hz);
+    else p_->wideChanged = true;   // a different signal, even if the baseband offset did not change
+}
 void HfdigReceiver::setMultiBand(bool on, const std::vector<MbSel>& sels) {
     { std::lock_guard<std::mutex> lk(p_->mu); p_->mbSel = sels; }
     p_->mbReq = on;

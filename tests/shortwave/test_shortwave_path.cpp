@@ -10,6 +10,7 @@
 #include "dect2/shortwave/shortwave_tel.h"
 #include "dect2/shortwave/shortwave_gen.h"
 #include "dect2/hfdig/hfdig_rtty.h"
+#include "dect2/hfdig/hfdig_ftx.h"
 #include "dect2/hfdig/hfdig_gen.h"
 #include <cmath>
 #include <cstdio>
@@ -315,6 +316,135 @@ int main() {
         bool noted = false;
         for (const auto& s : t.decoders) if (s.id == (int)Dec::Rtty && !s.note.empty()) noted = true;
         CHECK(noted, "the too-narrow capture is reported in the decoder's note");
+    }
+
+    // ---- #1055: dial snapshot across mid-decode retune (FT8) and Shortwave FT8 effective dial
+    {
+        SynthConfig fc; fc.modeOpt[0] = 3; fc.snrDb = 15;   // FT8 test stations, slot 0 from sample 0
+        auto aud = makeFtxTestAudio(fc);
+        CHECK(aud != nullptr, "FT8 test audio");
+        if (aud) {
+            HfdigFtx ftx;
+            for (int m = 0; m < kFtxModes; m++) ftx.setEnabled(m, m == 0);
+            ftx.setStartTime(1700000010.0);
+            ftx.setEarlyDecode(false);
+            ftx.setDialHz(7074000.0);
+            std::vector<float> a(8000 * 16);
+            aud->generate(a.data(), a.size());
+            ftx.feedAudio(a.data(), a.size());
+            ftx.flushSlots();
+            // Retune immediately after queuing the 7.074 MHz slot
+            ftx.setDialHz(14074000.0);
+            ftx.waitIdle();
+            HfdigFtxTelemetry ft;
+            ftx.telemetry(ft);
+            CHECK(!ft.decodes.empty(), "FT8 decoded before retune");
+            for (const auto& d : ft.decodes)
+                CHECK(std::fabs(d.dialHz - 7074000.0) < 1.0, "mid-decode retune kept slot dial %.0f (msg '%s')", d.dialHz, d.msg.c_str());
+
+            for (const auto& d : ft.decodes)
+                CHECK(!d.audioInverted && d.rfOffsetHz() == d.hz, "USB spot offset follows audio");
+
+            HfdigFtx lower;
+            for (int m = 0; m < kFtxModes; m++) lower.setEnabled(m, m == 0);
+            lower.setStartTime(1700000010.0);
+            lower.setEarlyDecode(false);
+            lower.setDialHz(7077000.0);
+            lower.setAudioInverted(true);
+            lower.feedAudio(a.data(), a.size());
+            lower.flushSlots();
+            lower.setAudioInverted(false);
+            lower.waitIdle();
+            HfdigFtxTelemetry lsb;
+            lower.telemetry(lsb);
+            CHECK(!lsb.decodes.empty(), "FT8 on mirrored audio");
+            for (const auto& d : lsb.decodes)
+                CHECK(d.audioInverted && d.dialHz == 7077000.0 && d.hz > 0 && d.rfOffsetHz() == -d.hz, "LSB spot offset retained in telemetry");
+
+            FtxDecode unknown;
+            unknown.call = "K1ABC";
+            CHECK(unknown.canSpot(), "ordinary unknown dial keeps the tuned-frequency fallback");
+            // Mid-slot retune (while slot audio is still being buffered) must clear dialHz so old audio is not spotted on the new dial
+            HfdigFtx ftxMid;
+            for (int m = 0; m < kFtxModes; m++) ftxMid.setEnabled(m, m == 0);
+            ftxMid.setStartTime(1700000010.0);
+            ftxMid.setEarlyDecode(false);
+            ftxMid.setDialHz(7074000.0);
+            ftxMid.feedAudio(a.data(), 8000 * 12);
+            ftxMid.setDialHz(7074060.0);
+            ftxMid.feedAudio(a.data() + 8000 * 12, 8000 * 4);
+            ftxMid.flushSlots();
+            ftxMid.waitIdle();
+            HfdigFtxTelemetry ftm;
+            ftxMid.telemetry(ftm);
+            CHECK(!ftm.decodes.empty(), "FT8 decoded across mid-slot retune");
+            for (const auto& d : ftm.decodes)
+                CHECK(d.dialHz == 0.0 && d.dialAmbiguous && !d.canSpot(), "mid-slot retune suppresses ambiguous RF spot dial (got %.0f)", d.dialHz);
+        }
+        // HfdigReceiver: setDialHz() before first feed() survives resetState(), and explicit Shortwave tracking retains DSP state
+        {
+            HfdigReceiver hrx;
+            hrx.setSilent(true);
+            hrx.setDecoders(8);
+            for (int m = 0; m < kFtxModes; m++) hrx.ftx().setEnabled(m, m == 0);
+            hrx.ftx().setStartTime(1700000010.0);
+            hrx.ftx().setEarlyDecode(false);
+            hrx.configure(480000.0);
+            hrx.setDialHz(7074000.0);
+            // Feed 16 s of USB-modulated FT8 test audio at 480 ksps (first feed triggers resetState(), which must preserve dialHz=7074000)
+            SynthConfig rxConfig; rxConfig.modeOpt[0] = 3; rxConfig.snrDb = 15;
+            auto rxAudio = makeFtxTestAudio(rxConfig);
+            CHECK(rxAudio != nullptr, "FT8 test audio for HfdigReceiver");
+            if (rxAudio) {
+                std::vector<float> a8(8000 * 16);
+                rxAudio->generate(a8.data(), a8.size());
+                // Simple 8 kHz -> 480 kHz ZOH real signal (USB sideband preserves tones in 0..4 kHz)
+                std::vector<cf32> iq(48000);
+                for (int blk = 0; blk < 160; blk++) {   // 160 * 0.1 s = 16 s at 480 ksps
+                    for (int k = 0; k < 48000; k++) {
+                        const float v = a8[(size_t)blk * 800 + (size_t)(k / 60)];
+                        iq[(size_t)k] = cf32(v, 0.f);
+                    }
+                    hrx.feed(iq.data(), iq.size());
+                }
+                hrx.ftx().flushSlots();
+                hrx.ftx().waitIdle();
+                HfdigFtxTelemetry ft;
+                hrx.ftx().telemetry(ft);
+                CHECK(!ft.decodes.empty(), "HfdigReceiver first-feed FT8 decoded");
+                for (const auto& d : ft.decodes)
+                    CHECK(std::fabs(d.dialHz - 7074000.0) < 1.0, "HfdigReceiver first-feed resetState preserved dial %.0f", d.dialHz);
+                // Now move dial by +60 Hz with wide/multi off: must NOT trigger resetState() (audioSamples keeps increasing, not reset to 0)
+                const uint64_t samplesBefore = ft.audioSamples;
+                hrx.trackDialHz(7074060.0, 120.0);
+                std::vector<cf32> z(48000, cf32(0.f, 0.f));
+                hrx.feed(z.data(), z.size());
+                hrx.ftx().telemetry(ft);
+                CHECK(ft.audioSamples > samplesBefore, "HfdigReceiver +60 Hz trackDialHz did not reset DSP (%llu -> %llu)",
+                      (unsigned long long)samplesBefore, (unsigned long long)ft.audioSamples);
+                hrx.trackDialHz(14074000.0, 120.0);
+                hrx.feed(z.data(), z.size());
+                hrx.ftx().telemetry(ft);
+                CHECK(ft.audioSamples < samplesBefore, "large dial jump discarded buffered audio");
+                const uint64_t afterJump = ft.audioSamples;
+                hrx.setDialHz(14074060.0);   // ordinary HF digital keeps its original reset policy
+                hrx.feed(z.data(), z.size());
+                hrx.ftx().telemetry(ft);
+                CHECK(ft.audioSamples == afterJump, "ordinary HF retune restarted the decoder");
+            }
+        }
+        // Small retune (+60 Hz) with a non-zero RF dial must NOT reset an active Shortwave HfdigSlot decoder (#1055)
+        Rig rDial(cfg(2, 30));
+        rDial.rx.setDialHz(7075500.0);
+        rDial.rx.startDecoder(Dec::Rtty);
+        rDial.run(14);
+        const std::string rBefore = rDial.dec(Dec::Rtty).text;
+        CHECK(has(rBefore, "CQ CQ"), "RTTY with non-zero dial before +60 Hz retune: '%s'", rBefore.c_str());
+        rDial.rx.setChannelOffsetHz(kMarker + 60.0);
+        rDial.run(14);
+        const std::string rAfter = rDial.dec(Dec::Rtty).text;
+        CHECK(rAfter.size() > rBefore.size() && has(rAfter, rBefore.substr(0, 12)),
+              "non-zero dial +60 Hz move kept text without resetting (%zu -> %zu)", rBefore.size(), rAfter.size());
     }
     return testSummary("shortwave_path");
 }

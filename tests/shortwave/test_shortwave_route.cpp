@@ -128,6 +128,29 @@ int main() {
     a.start(Dec::Cw);   // the newest decoder decides (CW: pitch 0)
     CHECK(a.audioShiftHz(true, false) == 0, "CW is the newest: no shift");
     a.stop(Dec::Cw);
+
+    // ---- #1055: effective slot RF dial accounts for user channel marker, pitch, and sideband
+    {
+        Router dr;
+        dr.start(Dec::Ft8);
+        dr.start(Dec::TimeSig);
+        dr.start(Dec::Ft4);
+        dr.start(Dec::Navtex);
+        CHECK(slotDialHz(4200000.0, 9500.0, dr.plan(Dec::Navtex)) == 4200000.0, "NAVTEX keeps its original dial");
+        CHECK(std::fabs(slotDialHz(7075500.0, 0.0, dr.plan(Dec::Ft8)) - 7074000.0) < 1e-6, "FT8 40m preset dial");
+        CHECK(std::fabs(slotDialHz(14075500.0, 0.0, dr.plan(Dec::Ft8)) - 14074000.0) < 1e-6, "FT8 20m preset dial");
+        CHECK(std::fabs(slotDialHz(10000000.0, -4000.0, dr.plan(Dec::TimeSig)) - 10000000.0) < 1e-6, "Time keeps its original dial");
+        Opts lo; lo.sideband = -1; lo.pitchHz = 1500;
+        dr.setOpts(Dec::Ft4, lo);
+        CHECK(std::fabs(slotDialHz(7075500.0, -1000.0, dr.plan(Dec::Ft4)) - 7076000.0) < 1e-6, "LSB slot dial adds pitch");
+        CHECK(slotDialHz(0.0, -4000.0, dr.plan(Dec::Ft8)) == 0.0, "unknown dial stays 0");
+        for (const auto mode : {Dec::Ft8, Dec::Ft4, Dec::Wspr}) {
+            CHECK(resetOnMove(mode, 0, 60) && resetOnMove(mode, 0, -60), "discard mixed slots when the dial is unknown");
+            CHECK(!resetOnMove(mode, 0, 0), "stable unknown dial can use the fallback");
+            CHECK(!resetOnMove(mode, 7074000, 120) && resetOnMove(mode, 7074000, -121), "track only small moves");
+        }
+        CHECK(!resetOnMove(Dec::Rtty, 0, 60), "RTTY tracks even without an absolute dial");
+    }
     CHECK(std::fabs(a.audioShiftHz(true, false) - (-1500)) < 1e-9, "after stopping CW the RTTY decides again");
     CHECK(a.wantedSideband() == +1, "wanted sideband");
 

@@ -134,6 +134,11 @@ private:
     uint64_t rev_ = 1, moves_ = 1;
 };
 
+// Effective RF dial frequency for a decoder slot given the radio dial, user channel offset, and routed plan (0 if dialHz <= 0).
+double slotDialHz(double dialHz, double userChanHz, const Plan& p);
+constexpr double kResetHz = 120.0;   // larger changes select another signal
+bool resetOnMove(Dec d, double dialHz, double deltaHz);
+
 // ---- text log helpers (pure)
 // The new characters of a decoder's text since the last time: the decoders keep only the last few thousand characters, so the window slides.
 // prev is what was returned the last time (the whole window then); cur the window now. Returns what to append to the log.

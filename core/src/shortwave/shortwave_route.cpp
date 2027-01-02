@@ -162,6 +162,19 @@ double signalFromMarkerHz(Dec d, bool lower, const float* power, size_t n, doubl
     return heard > 0 && other > 0 && heard > 1.6 * other ? side * decoderInfo(d).pitchHz : 0;
 }
 
+double slotDialHz(double dialHz, double userChanHz, const Plan& p) {
+    if (dialHz <= 0) return 0.0;
+    if (p.id != Dec::Ft8 && p.id != Dec::Ft4 && p.id != Dec::Wspr) return dialHz;   // leave other decoders' tuning unchanged
+    return dialHz + userChanHz + (p.mirror ? p.pitchHz : -p.pitchHz);
+}
+
+bool resetOnMove(Dec d, double dialHz, double deltaHz) {
+    // Without an absolute dial the slot's audio timeline cannot distinguish
+    // two positions. Never report such a mixed decode on the fallback dial.
+    const bool timed = d == Dec::Ft8 || d == Dec::Ft4 || d == Dec::Wspr;
+    return std::fabs(deltaHz) > kResetHz || (timed && dialHz <= 0 && deltaHz != 0);
+}
+
 std::string textDelta(const std::string& prev, const std::string& cur) {
     if (cur.size() >= prev.size() && cur.compare(0, prev.size(), prev) == 0) return cur.substr(prev.size());   // it only grew
     if (prev.empty()) return cur;

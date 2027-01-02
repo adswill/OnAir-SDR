@@ -411,6 +411,8 @@ struct XMem {
     struct Caller { std::string call; double slotUtc = 0; };
     std::deque<Caller> callers;                                     // "CQ X ..." heard
     unsigned version = 0;
+    double dialHz = 0;
+    bool inverted = false;
     void clear() { st.clear(); pairs.clear(); callers.clear(); version++; }
     void prune(double nowUtc, double period) {
         const double keep = nowUtc - (kXSlots + 0.5) * period;
@@ -510,6 +512,8 @@ struct Job {
     double period = 60;
     bool early = false;       // FT8 / FT4: only the first part of the slot is in x (zeros after earlyEnd)
     double earlyEnd = 0;      // time of the last audio there is, against the slot start, s
+    double dialHz = 0;        // RF dial snapshot at slot capture time (not mutated by mid-decode retunes)
+    bool audioInverted = false, dialAmbiguous = false;
 };
 
 struct Result {
@@ -1307,6 +1311,9 @@ struct HfdigFtx::Impl {
     std::map<uint32_t, std::string> wsprHash;
     std::thread th;
     std::atomic<double> dialHz{0}, spotShift{0};
+    std::atomic<bool> audioInverted{false};
+    struct DialSeg { int64_t at = 0; double dialHz = 0; bool inv = false; };
+    std::deque<DialSeg> dialSegs;         // audio-sample timeline of (dialHz, audioInverted) changes (audio thread only, #1055)
     std::atomic<HfdigFtx*> fwd{nullptr};
 
     Impl() {
@@ -1332,6 +1339,7 @@ struct HfdigFtx::Impl {
 
     void resetState() {
         nAudio = 0; first = true; errEma = 0;
+        dialSegs.clear();
         for (int s = 0; s < kStreams; s++) { rs[s]->reset(); buf[s].clear(); bufBase[s] = 0; }
         for (double& v : nextSlot) v = std::numeric_limits<double>::quiet_NaN();
         for (double& v : earlyDone) v = -1;
@@ -1359,6 +1367,25 @@ struct HfdigFtx::Impl {
         const double guard = 2 * s.symSec;
         a = s.t0 + dtMin - guard;
         b = s.t0 + len + dtMax + guard;
+    }
+
+    // Resolve the (dialHz, audioInverted) active across audio interval [a0, a1].
+    // If dial or sideband inversion changed inside the interval, return dialHz = 0 so cross-retune audio is never mis-spotted (#1055).
+    void dialForAudioSpan(double a0, double a1, Job& j) const {
+        if (dialSegs.empty()) { j.dialHz = dialHz.load(); j.audioInverted = audioInverted.load(); return; }
+        const int64_t lo = (int64_t)std::floor(a0), hi = (int64_t)std::ceil(a1);
+        size_t idx = 0;
+        for (size_t i = 0; i < dialSegs.size(); i++) {
+            if (dialSegs[i].at <= lo) idx = i;
+            else break;
+        }
+        j.dialHz = dialSegs[idx].dialHz;
+        j.audioInverted = dialSegs[idx].inv;
+        for (size_t i = idx + 1; i < dialSegs.size(); i++) {
+            if (dialSegs[i].at < hi) {
+                if (dialSegs[i].dialHz != j.dialHz || dialSegs[i].inv != j.audioInverted) { j.dialHz = 0.0; j.dialAmbiguous = true; return; }
+            } else break;
+        }
     }
 
     void schedule(bool flushAll) {
@@ -1394,6 +1421,7 @@ struct HfdigFtx::Impl {
                     Job j;
                     j.mode = m; j.slotUtc = S; j.dtMin = dtMin; j.dtMax = dtMax; j.sub = sub[m].load(); j.period = P;
                     j.early = true; j.earlyEnd = tE - S;
+                    dialForAudioSpan(audioOfUtc(S + a), audioOfUtc(tE), j);
                     const double ja = r.outputPos(audioOfUtc(S + a));
                     const int64_t i0 = (int64_t)std::floor(ja);
                     const int64_t nwin = (int64_t)std::ceil((b - a) * rate);
@@ -1419,6 +1447,7 @@ struct HfdigFtx::Impl {
                 if (!enabled[m].load() || ((autoMask.load() >> m) & 1)) continue;   // Auto: the child decoders have this mode
                 Job j;
                 j.mode = m; j.slotUtc = S; j.search = search; j.dtMin = dtMin; j.dtMax = dtMax; j.sub = sub[m].load(); j.period = P;
+                dialForAudioSpan(audioOfUtc(S + a), audioOfUtc(S + b), j);
                 const double ja = r.outputPos(audioOfUtc(S + a));
                 const int64_t i0 = (int64_t)std::floor(ja);
                 const int64_t nwin = (int64_t)std::ceil((b - a) * rate);
@@ -1460,7 +1489,7 @@ struct HfdigFtx::Impl {
         }
     }
 
-    void feed(const float* x, size_t n) {
+    void feed(const float* x, size_t n, double curDial, bool curInv) {
         if (first) {
             first = false;
             double st;
@@ -1508,6 +1537,13 @@ struct HfdigFtx::Impl {
             for (float& v : tmp) if (!std::isfinite(v)) v = 0.f;
             x = tmp.data();
         }
+        if (n > 0) {
+            if (dialSegs.empty() || dialSegs.back().dialHz != curDial || dialSegs.back().inv != curInv) {
+                dialSegs.push_back({nAudio, curDial, curInv});
+                // Two periods of the longest FST4 window, including clock search.
+                while (dialSegs.size() > 1 && dialSegs[1].at < nAudio - (int64_t)(3600 * kHfdigAudioRate)) dialSegs.pop_front();
+            }
+        }
         for (int s = 0; s < kStreams; s++) rs[s]->process(x, n, buf[s]);
         nAudio += (int64_t)n;
         if (timeMode == 0) {   // follow the system clock; a jump (a stall, the clock set) moves the anchor
@@ -1544,15 +1580,20 @@ struct HfdigFtx::Impl {
                 if (j.mode >= kJt65) dec = decodeOther(j);
                 else {
                     if (memClear.exchange(false)) for (auto& mm : mem) mm.clear();
-                    SlotDecoder sd(j, hash, wsprHash, mirrored.load(), mem[j.mode]);
+                    XMem& history = mem[j.mode];
+                    if (j.dialAmbiguous || history.dialHz != j.dialHz || history.inverted != j.audioInverted) history.clear();
+                    history.dialHz = j.dialHz;
+                    history.inverted = j.audioInverted;
+                    SlotDecoder sd(j, hash, wsprHash, mirrored.load(), history);
                     dec = sd.run();
+                    if (j.dialAmbiguous) history.clear();   // never lend mixed soft bits to the next slot
                 }
             }
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             std::unique_lock<std::mutex> lk(mu);
             const int m = j.mode;
             if (j.early) {   // shown at once; the full decode of the slot replaces it. Not counted as a slot, not spotted
-                for (auto& d : dec) { d.dialHz = dialHz.load(); tel.decodes.push_back(d); tel.total++; tel.perMode[m]++; }
+                for (auto& d : dec) { d.dialHz = j.dialHz; d.dialAmbiguous = j.dialAmbiguous; d.audioInverted = j.audioInverted; tel.decodes.push_back(d); tel.total++; tel.perMode[m]++; }
                 if (tel.decodes.size() > kFtxKeep) tel.decodes.erase(tel.decodes.begin(), tel.decodes.end() - (long)kFtxKeep);
                 clockStats();
                 continue;
@@ -1573,15 +1614,16 @@ struct HfdigFtx::Impl {
             tel.decodeMs[m] = (float)ms;
             std::sort(dec.begin(), dec.end(), [](const FtxDecode& a, const FtxDecode& b) { return a.snrDb > b.snrDb; });
             for (auto& d : dec) {
-                d.dialHz = dialHz.load();
+                d.dialHz = j.dialHz; d.dialAmbiguous = j.dialAmbiguous; d.audioInverted = j.audioInverted;
                 // the full decode replaces the early one of the same message
                 bool wasEarly = false;
                 for (auto it = tel.decodes.begin(); it != tel.decodes.end(); ++it)
                     if (it->early && it->mode == m && it->slotUtc == j.slotUtc && it->msg == d.msg) { tel.decodes.erase(it); wasEarly = true; break; }
                 tel.decodes.push_back(d);
-                if (!d.call.empty() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), d.hz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0, (int64_t)std::floor(j.slotUtc));   // the slot start (#890)
-                if (m == kWspr && !d.call.empty() && WsprNet::get().want())
-                    WsprNet::get().spot(d.hz, d.snrDb, d.dt, d.call, d.grid, d.dbm, d.slotUtc, d.dialHz > 0 ? d.dialHz : 0.0);
+                const float spotAudioHz = d.rfOffsetHz();
+                if (d.canSpot() && PskReporter::get().want()) PskReporter::get().spot(ftxModeName(m), spotAudioHz, d.snrDb, d.call, d.grid, d.dialHz > 0 ? d.dialHz : 0.0, (int64_t)std::floor(j.slotUtc));   // the slot start (#890)
+                if (m == kWspr && d.canSpot() && WsprNet::get().want())
+                    WsprNet::get().spot(spotAudioHz, d.snrDb, d.dt, d.call, d.grid, d.dbm, d.slotUtc, d.dialHz > 0 ? d.dialHz : 0.0);
                 if (!wasEarly) { tel.total++; tel.perMode[m]++; }
             }
             if (tel.decodes.size() > kFtxKeep) tel.decodes.erase(tel.decodes.begin(), tel.decodes.end() - (long)kFtxKeep);
@@ -1625,11 +1667,18 @@ void HfdigFtx::feedAudio(const float* x, size_t n) {
         for (int m = 0; m < kFtxModes; m++) t.enabled[m] = p_->enabled[m].load();
         p_->tel = t;
     }
-    p_->feed(x, n);
+    const double dial = p_->dialHz.load();
+    const bool inv = p_->audioInverted.load();
+    p_->feed(x, n, dial, inv);
     const uint32_t mask = p_->autoMask.load();
     if (mask != p_->autoBuilt) p_->autoBuild(*this, mask);
     if (p_->autoKids.empty()) return;
-    for (auto& k : p_->autoKids) k.d->feedAudio(x, n);
+    // autoBuild and the child list are owned by the audio thread. All decoders see the same metadata for this block.
+    for (auto& k : p_->autoKids) {
+        k.d->setDialHz(dial);
+        k.d->setAudioInverted(inv);
+        k.d->feedAudio(x, n);
+    }
     p_->autoScanAt += (int64_t)n;
     if (p_->autoScanAt < 16000) return;
     p_->autoScanAt = 0;
@@ -1661,7 +1710,6 @@ void HfdigFtx::Impl::autoBuild(HfdigFtx& self, uint32_t mask) {
         k.d->setMirrored(false);
         k.d->setEarlyDecode(false);
         k.d->copyClockFrom(self);
-        k.d->setDialHz(dialHz);
         k.d->setForwardTo(&self);
         k.d->reset();
         k.mode = m; k.sub = s; k.period = p; k.seen = 0;
@@ -1720,7 +1768,8 @@ void HfdigFtx::setDecodes(std::vector<FtxDecode> d) {
 void HfdigFtx::setStartTime(double utc) { std::lock_guard<std::mutex> lk(p_->setMu); p_->startTime = utc; }
 void HfdigFtx::setSlotSearch(bool on) { std::lock_guard<std::mutex> lk(p_->setMu); p_->slotSearch = on; }
 void HfdigFtx::setWallClock(std::function<double()> fn) { std::lock_guard<std::mutex> lk(p_->setMu); p_->wall = std::move(fn); }
-void HfdigFtx::setDialHz(double hz) { p_->dialHz = hz; for (auto& k : p_->autoKids) k.d->setDialHz(hz); }
+void HfdigFtx::setDialHz(double hz) { p_->dialHz = hz; }
+void HfdigFtx::setAudioInverted(bool inv) { p_->audioInverted = inv; }
 void HfdigFtx::setSpotShiftHz(double hz) { p_->spotShift = hz; }
 void HfdigFtx::setForwardTo(HfdigFtx* main) { p_->fwd = main; }
 void HfdigFtx::addForeign(const std::vector<FtxDecode>& d, int m, double slotUtc, float ms) {

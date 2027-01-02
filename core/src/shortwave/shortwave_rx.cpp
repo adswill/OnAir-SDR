@@ -52,7 +52,6 @@ using swr::Dec;
 namespace {
 
 constexpr double kPollSec = 0.15;          // how often the decoders' results are collected (signal time)
-constexpr double kResetHz = 120.0;         // a retune this far means another signal: the decoder forgets the old one; less is tracking
 constexpr double kAutoMaxSec = 40.0;       // Auto gives up after this much signal time
 constexpr double kAutoGraceSec = 4.0;      // after the first decoder has valid text the others get this long to show a better one
 constexpr size_t kTextKeep = 6000;
@@ -66,7 +65,7 @@ public:
     virtual ~Slot() = default;
     virtual void configure(double rate) = 0;
     virtual void setOffset(double hz) = 0;
-    virtual void setDial(double) {}
+    virtual void setDial(double, bool = false) {}
     virtual void reset() = 0;
     virtual void feed(const cf32* x, size_t n) = 0;
     virtual void poll(SwDecoderStatus& st) = 0;       // fills st from the newest telemetry
@@ -130,7 +129,13 @@ public:
     }
     void configure(double r) override { rx_.configure(r); }
     void setOffset(double hz) override { rx_.setSignalOffset(hz); }
-    void setDial(double hz) override { if (dec_ == Dec::Ft8 || dec_ == Dec::Ft4 || dec_ == Dec::Wspr) rx_.ftx().setDialHz(hz); }
+    void setDial(double hz, bool mirror = false) override {
+        // Preserve decoder state only for the small adjustments that Shortwave treats as tracking.
+        if (dec_ == Dec::Ft8 || dec_ == Dec::Ft4 || dec_ == Dec::Wspr) {
+            rx_.ftx().setAudioInverted(mirror);
+            rx_.trackDialHz(hz, swr::kResetHz);
+        }
+    }
     void reset() override { rx_.reset(); }
     void feed(const cf32* x, size_t n) override { rx_.feed(x, n); }
     void clear() override { rx_.clearResults(); last_ = SwDecoderStatus(); have_ = false; }
@@ -328,7 +333,7 @@ public:
     explicit MarineSlot(Dec d) : dec_(d) { rx_.setSilent(true); rx_.setService(d == Dec::Navtex ? 1 : 3); }
     void configure(double r) override { rx_.configure(r); }
     void setOffset(double hz) override { rx_.setSignalOffset(hz); }
-    void setDial(double hz) override { rx_.setFrequencyHz(hz); }
+    void setDial(double hz, bool = false) override { rx_.setFrequencyHz(hz); }
     void reset() override { rx_.reset(); }
     void feed(const cf32* x, size_t n) override { rx_.feed(x, n); }
     void clear() override { rx_.clearResults(); last_ = SwDecoderStatus(); have_ = false; }
@@ -387,7 +392,7 @@ std::unique_ptr<Slot> makeSlot(Dec d) {
     case Dec::Ale: {
         struct AleSlot : Plain<AleReceiver, AleTelemetry> {
             AleSlot() : Plain(fillAle) {}
-            void setDial(double hz) override { rx.setDialHz(hz); }
+            void setDial(double hz, bool = false) override { rx.setDialHz(hz); }
         };
         return std::make_unique<AleSlot>();
     }
@@ -400,7 +405,7 @@ std::unique_ptr<Slot> makeSlot(Dec d) {
     case Dec::TimeSig: {
         struct TimeSlot : Plain<TimeReceiver, TimeTelemetry> {
             TimeSlot() : Plain([](const TimeTelemetry& t, SwDecoderStatus& s) { s.state = t.state; s.chars = t.blocksOk; s.valid = t.state >= 2; s.status = timeSummary(t); }) {}
-            void setDial(double hz) override { rx.setDialHz(hz); }
+            void setDial(double hz, bool = false) override { rx.setDialHz(hz); }
         };
         return std::make_unique<TimeSlot>();
     }
@@ -422,7 +427,8 @@ std::unique_ptr<Slot> makeSlot(Dec d) {
 struct ShortwaveReceiver::Impl {
     struct Run {
         std::unique_ptr<Slot> slot;
-        double lastOff = 0;
+        double lastOff = 0, lastDial = 0;
+        bool lastMirror = false;
         bool placed = false;
         bool mirror = false;               // fed the conjugate of the capture (a lower sideband decoder)
         swr::Opts opts;
@@ -599,7 +605,6 @@ void ShortwaveReceiver::Impl::sync() {
             }
             Run& r = it->second;
             if (!r.optsSet || !(r.opts == router.opts(d))) { r.opts = router.opts(d); r.optsSet = true; r.slot->apply(r.opts); }
-            r.slot->setDial(dial);
         }
         // Auto bookkeeping: a button the user pressed while Auto ran is theirs from then on
     }
@@ -608,9 +613,12 @@ void ShortwaveReceiver::Impl::sync() {
         Run& r = kv.second;
         const swr::Plan p = router.plan((Dec)kv.first);
         r.mirror = p.mirror;
-        if (!r.placed) { r.slot->setOffset(p.dialOffsetHz); r.slot->setDial(dial); r.lastOff = p.dialOffsetHz; r.placed = true; continue; }
+        // Effective RF dial for this decoder slot: dial + userChan is the routed signal, minus (USB) / plus (LSB) pitchHz
+        const double slotDial = swr::slotDialHz(dial, userChan, p);
+        if (!r.placed) { r.slot->setOffset(p.dialOffsetHz); r.slot->setDial(slotDial, p.mirror); r.lastOff = p.dialOffsetHz; r.lastDial = slotDial; r.lastMirror = p.mirror; r.placed = true; continue; }
+        if (slotDial != r.lastDial || p.mirror != r.lastMirror) { r.slot->setDial(slotDial, p.mirror); r.lastDial = slotDial; r.lastMirror = p.mirror; }
         if (p.dialOffsetHz != r.lastOff) {
-            if (std::fabs(p.dialOffsetHz - r.lastOff) > kResetHz) r.slot->reset();
+            if (swr::resetOnMove(p.id, slotDial, p.dialOffsetHz - r.lastOff)) r.slot->reset();
             r.slot->setOffset(p.dialOffsetHz);
             r.lastOff = p.dialOffsetHz;
         }
