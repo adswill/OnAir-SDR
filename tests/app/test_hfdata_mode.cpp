@@ -73,9 +73,10 @@ static void navdatRun() {
     CHECK(has(modeSummary(r), "NAVDAT mode A, 10 kHz"), "navdat: summary %s", modeSummary(r).c_str());
 
     // a retune: the receiver starts afresh, the messages stay
+    const uint32_t found = r.navdat.signalsFound;
     run.t.centerHz = navdatChannelsMhz().at(1) * 1e6;
     e.retune(run.t);
-    CHECK(run.wait([&] { return !r.navdat.signal; }), "navdat: the receiver went on after the retune");   // a new signal takes it most of a second or more
+    CHECK(run.wait([&] { return r.navdat.signalsFound > found; }), "navdat: the receiver went on after the retune");   // without pacing the gap is too short to be seen
     CHECK(both(), "navdat: the messages went with the retune");
     e.navdat().clearResults();   // what the old place has sent goes: only what is decoded after the move counts
     CHECK(run.wait([&] { return r.navdat.messages.empty(); }), "navdat: clear");

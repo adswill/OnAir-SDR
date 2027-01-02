@@ -262,7 +262,7 @@ struct NavdatReceiver::Impl {
         trk->start(h);
         hit = h; following = true;
         if (!same) { forgetMis(); lay = makeLayout(h.mode, h.width, as); }
-        tel.signal = true; tel.mode = h.mode; tel.width = h.width; tel.cfoHz = h.freqHz;
+        tel.signal = true; tel.signalsFound++; tel.mode = h.mode; tel.width = h.width; tel.cfoHz = h.freqHz;
         char s[120];
         snprintf(s, sizeof s, "signal found, mode %c, %d kHz wide, %+.1f Hz off", modeParams(h.mode).name, widthKhz(h.width), h.freqHz);
         say(s);

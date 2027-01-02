@@ -3244,6 +3244,7 @@ case 918: {
 case 919: {
     const auto& t = rx.navdat; (void)t;
     cardIf(o, "Time Sec", t.timeSec);
+    cardIf(o, "Signals Found", t.signalsFound);
     cardIf(o, "Bits Per Sec", t.bitsPerSec);
     cardIf(o, "Snr dB", t.snrDb);
     cardIf(o, "Mer dB", t.merDb);
@@ -3254,7 +3255,6 @@ case 919: {
     cardIf(o, "Packets Good", t.packetsGood);
     cardIf(o, "Packets Bad", t.packetsBad);
     cardIf(o, "Packets Filler", t.packetsFiller);
-    cardIf(o, "Blocks OK", t.blocksOk);
     { Table tb({"Id", "Type Name", "File Name", "Size", "Received", "Total", "Heard", "Preview"}); int n = 0; for (auto it = t.messages.rbegin(); it != t.messages.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.typeName), cell(e.fileName), cell(e.size), cell(e.received), cell(e.total), cell(e.heard), cell(e.preview)}); } if (n) addTable(o, "Messages", tb); }
     break;
 }

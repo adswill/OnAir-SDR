@@ -33,6 +33,7 @@ struct NavdatTelemetry {
     State state = State::Search;       // SyncOnly: a synchronisation symbol, but the pilots behind it do not fit. Mis: the kind of signal is known. Packets: good ones in the last 20 s
     double timeSec = 0;                // signal time since the receiver was made
     bool signal = false;               // a signal is followed; the fields up to clockPpm are of the last one
+    uint32_t signalsFound = 0;         // how often one was found since the receiver was made
     navdat::Mode mode = navdat::Mode::A;
     navdat::Width width = navdat::Width::k10;
     bool misValid = false, tisValid = false;
