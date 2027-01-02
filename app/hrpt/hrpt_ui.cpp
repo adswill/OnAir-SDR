@@ -10,6 +10,7 @@
 #include "platform/platform.h"
 #include "dect2/hrpt/hrpt_rx.h"
 #include "dect2/hrpt/hrpt_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -33,7 +34,7 @@ const char* const kVars[] = {"Automatic", "MetOp AHRPT (QPSK 2.33 Msym/s)", "FY-
 
 struct State {
     bool loaded = false;
-    int view = 0, var = 0, pushedVar = -1;
+    int view = 0, var = 0; PerRx<int> pushedVar{-1};
     gfx::Image* tex = nullptr;
     int texRows = 0;
     uint64_t imgId = 0;

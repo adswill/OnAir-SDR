@@ -13,6 +13,7 @@
 #include "dect2/meteor/meteor_comp.h"
 #include "dect2/meteor/meteor_rx.h"
 #include "dect2/meteor/meteor_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -41,7 +42,7 @@ const char* const kMods[] = {"Automatic", "OQPSK 72k (N2-3, N2-4)", "QPSK 72k (N
 
 struct State {
     bool loaded = false;
-    int view = 0, mod = 0, pushedMod = -1;
+    int view = 0, mod = 0; PerRx<int> pushedMod{-1};
     gfx::Image* tex = nullptr;
     int texRows = 0;                      // rows the texture holds
     uint64_t imgId = 0;

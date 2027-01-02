@@ -9,6 +9,7 @@
 #include "dect2/modeac/modeac_live.h"
 #include "dect2/modeac/modeac_proto.h"
 #include "dect2/modeac/modeac_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
@@ -23,9 +24,9 @@ namespace {
 struct MState {
     int view = 0;                       // 0 map, 1 codes
     uint16_t sel = 0; bool haveSel = false;
-    int confirm = 2, pushedConfirm = -1;
-    double pushedLat = 1e9, pushedLon = 1e9;
-    bool wasRunning = false;
+    int confirm = 2; PerRx<int> pushedConfirm{-1};
+    PerRx<double> pushedLat{1e9}, pushedLon{1e9};
+    PerRx<bool> wasRunning{false};
     std::deque<float> rate, codes;
     uint64_t lastSeq = 0;
     std::string note;

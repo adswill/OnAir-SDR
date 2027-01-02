@@ -7,6 +7,7 @@
 #include "app.h"
 #include "ui/ui_common.h"
 #include "dect2/isdbs/isdbs_rx.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <deque>
 
@@ -14,9 +15,9 @@ namespace {
 
 struct State {
     uint64_t lastSeq = 0;
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     int sel = -1;                 // relative stream to decode, -1 the biggest
-    int pushedSel = -2;
+    PerRx<int> pushedSel{-2};
     std::deque<float> snr;
 };
 State S;

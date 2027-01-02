@@ -12,6 +12,7 @@
 #include "dect2/zwave/zwave_proto.h"
 #include "dect2/zwave/zwave_rx.h"
 #include "dect2/zwave/zwave_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,7 +25,7 @@ namespace {
 
 struct State {
     int view = 0;                 // 0 frames, 1 nodes, 2 networks, 3 channels
-    bool loaded = false, applied = false;   // applied: the receiver has the choice
+    bool loaded = false; PerRx<bool> applied{false};   // applied: the receiver has the choice
     std::string region;           // "" automatic
     char filter[64] = "";
     std::string selHome;
@@ -37,7 +38,7 @@ bool live(const App& a) { return a.rx.standard == 99; }   // the engine reports 
 void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
-    S.applied = false;
+    S.applied.reset();
     S.region = plat::prefs().getS("zwRegion", "");
     if (!S.region.empty() && !dect2::zwave::region(S.region)) S.region.clear();
 }
@@ -212,7 +213,7 @@ void channelsView(App& a) {
     kvRow(a, N_("command classes"), "%s", cc.empty() ? "-" : cc.c_str());
 }
 
-void applyRegion(App& a) { a.engine.zwave().setRegion(S.region); }
+void applyRegion(App& a) { S.applied.reset(); S.applied = true; a.engine.zwave().setRegion(S.region); }   // the other receivers get it in their next tick
 
 void tuner(App& a, bool& retune) {
     loadState();
@@ -300,7 +301,7 @@ void healthView(App& a) {
 void tick(App& a) {
     loadState();
     if (live(a)) healthFeed(a.rx.zwave);
-    if (!S.applied) { S.applied = true; applyRegion(a); }
+    if (!S.applied) S.applied = true, a.engine.zwave().setRegion(S.region);
 }
 
 void tab(App& a) {

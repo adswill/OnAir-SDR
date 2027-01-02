@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -27,9 +28,9 @@ struct State {
     int gateMode = 0, gateKind = 0, gateTone = 12, gateCode = 0;   // tone: index into the CTCSS list, code: index into the standard list
     bool gateInv = false;
     int demod = -1;               // -1 auto (USB below 30 MHz, FM above), else dect2::TonesDemod
-    bool wasRunning = false;
-    int pushedListen = -1, pushedGate = -1, pushedDemod = -1;
-    float pushedVol = -1; int pushedMute = -1;
+    PerRx<bool> wasRunning{false};
+    PerRx<int> pushedListen{-1}, pushedGate{-1}, pushedDemod{-1};
+    PerRx<float> pushedVol{-1}; PerRx<int> pushedMute{-1};
 };
 State S;
 

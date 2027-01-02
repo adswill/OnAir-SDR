@@ -22,6 +22,7 @@
 #include "../codec/speech_codec_ui.h"
 #include "../voice/voice_clips_ui.h"
 #include "../state/recdir.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -46,8 +47,8 @@ struct State {
     adsbmap::View map;
     bool mapFollow = true;           // the map fits the satellites until the user moves it
     float thrDb = 13.f;
-    double pushedCenter = 0;
-    float pushedThr = -1;
+    PerRx<double> pushedCenter{0};
+    PerRx<float> pushedThr{-1};
     char bitsName[256] = "output.bits";   // iridium-toolkit file, in the recordings folder unless a full path is typed
     std::string bitsErr;
     bool netOn = false, netTcp = false, autoTried = false, fileAuto = false;   // live copy of the RAW lines to host:port

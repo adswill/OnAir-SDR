@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 #include "ui/kit/kit.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -49,7 +50,7 @@ struct State {
     gfx::Image* psImg = nullptr;
     bool wfDirty = false, psDirty = false;
     std::string note;
-    bool applied = false;
+    PerRx<bool> applied{false};
     // automatic CSV saving
     bool autoOn = false;
     int autoSecs = 60, autoKeep = 0;          // keep 0 = all
@@ -452,7 +453,7 @@ void controls(App& a) {
         if (S.autoCount || S.autoOn) { ImGui::SameLine(); ImGui::TextDisabled(tr("%d saved, last %s"), S.autoCount, S.autoLast.empty() ? "-" : S.autoLast.c_str()); }
     }
     flowEnd();
-    if (range || other || !S.applied) { if (S.hiMhz < S.loMhz + 0.1f) S.hiMhz = S.loMhz + 0.1f; pushSettings(a, range); S.applied = true; }
+    if (range || other || !S.applied) { if (S.hiMhz < S.loMhz + 0.1f) S.hiMhz = S.loMhz + 0.1f; pushSettings(a, range); S.applied.reset(); S.applied = true; }
 }
 
 void chart(App& a, float h) {

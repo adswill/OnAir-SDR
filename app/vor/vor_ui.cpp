@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 #include "dect2/common/u8file.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -65,9 +66,9 @@ struct State {
     bool haveLoc = false, haveGs = false;
     std::deque<float> radHist;
     uint64_t histSeq = 0;
-    bool identFilter = true, pushedFilter = false;
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    bool identFilter = true; PerRx<bool> pushedFilter{false};
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     char search[32] = "";
 };
 State S;

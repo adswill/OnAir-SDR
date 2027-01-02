@@ -20,6 +20,7 @@
 #include "dect2/airband/airband_clips.h"
 #include "state/recdir.h"
 #include "voice/voice_clips_ui.h"
+#include "state/per_rx.h"
 #include <memory>
 #include <map>
 #include <algorithm>
@@ -76,8 +77,8 @@ struct State {
     int editing = -1;
     bool editFocus = false;              // the rename field takes the keyboard on its first frame
     char editLabel[32] = "";
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     bool rec = false;                    // one WAV per transmission (prefs airRecEach)
     std::shared_ptr<dect2::AirbandClipWriter> clips;
     std::vector<dect2::voice::Clip> fresh;   // this run's clips with their channel label

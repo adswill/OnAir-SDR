@@ -14,6 +14,7 @@
 #include "dect2/rid/rid_alerts.h"
 #include "dect2/airports/airports.h"
 #include "../smart5/smart5_ui.h"
+#include "state/per_rx.h"
 #include <deque>
 #include <unordered_map>
 #include <algorithm>
@@ -28,7 +29,7 @@
 namespace {
 
 struct State {
-    bool loaded = false, pushed = false;
+    bool loaded = false; PerRx<bool> pushed{false};
     int view = 0;                        // 0 signals, 1 DroneID, 2 bursts
     int selTrack = 0;
     std::string selDrone;
@@ -36,12 +37,12 @@ struct State {
 };
 State S;
 
-void saveState() { plat::prefs().setB("djiDecode", S.decode); S.pushed = false; }
+void saveState() { plat::prefs().setB("djiDecode", S.decode); S.pushed.reset(); }
 
 void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
-    S.pushed = false;
+    S.pushed.reset();
     S.decode = plat::prefs().getB("djiDecode", true);
 }
 

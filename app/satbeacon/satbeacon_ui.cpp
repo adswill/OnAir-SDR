@@ -6,6 +6,7 @@
 #include "ui/ui_common.h"
 #include "dect2/satbeacon/satbeacon_live.h"
 #include "dect2/satbeacon/satbeacon_tel.h"
+#include "state/per_rx.h"
 #include <fstream>
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,7 @@ struct State {
     int view = 0;                 // 0 carrier, 1 telemetry, 2 decoded
     std::string saved;            // where the last export went
     bool logOn = true;
-    int pushedLog = -1;
+    PerRx<int> pushedLog{-1};
 };
 State S;
 

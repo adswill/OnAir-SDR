@@ -236,7 +236,7 @@ void channelLink(App& a) {
                 msg += b;
                 if (a.engine.running()) startReceiver(a);
             } else if (cs.hasLora) msg += " (radio setting not used: " + le + ")";
-            pushKeys(a);
+            S.keysPushed.reset();
             url[0] = 0;
         }
     }
@@ -453,7 +453,7 @@ void settingsView(App& a) {
         ImGui::SameLine(300 * gUi);
         if (ImGui::SmallButton(tr("remove"))) {
             S.keys.erase(S.keys.begin() + (long)i);
-            saveKeys(); pushKeys(a);
+            saveKeys(); S.keysPushed.reset();   // every receiver gets the list again
             ImGui::PopID();
             break;
         }

@@ -13,6 +13,7 @@
 #include "dect2/ais/ais_longrange.h"
 #include "dect2/ais/ais_sat.h"
 #include "dect2/geo/passes.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -25,7 +26,7 @@ namespace {
 
 struct SatState {
     bool loaded = false;
-    bool sat = false, applied = false, appliedSat = false;   // satellite mode wanted / pushed to the receiver
+    bool sat = false; PerRx<bool> applied{false}, appliedSat{false};   // satellite mode wanted / pushed to the receiver
     bool hop = false; int hopStep = 0; double hopAt = 0;      // the retune plan of a narrow radio
     int view = 0;                                             // 0 map, 1 passes, 2 statistics, 3 vessels
     // the receiving satellite
@@ -38,7 +39,7 @@ struct SatState {
     std::vector<dect2::Pass> passes; double passesAt = 0; float minEl = 0;
     bool autoArm = false, inPass = false, weStarted = false; double passAos = 0, passLos = 0;
     double fileStartUnix = 0;                                  // a recording's start time (0 = the computer's clock)
-    double appliedBase = -1;
+    PerRx<double> appliedBase{-1};
     // the analysis
     dect2::AisSatStats stats;
     uint64_t statsSeq = 0;

@@ -9,6 +9,7 @@
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/mscatter/mscatter_dsp.h"
 #include "dect2/mscatter/mscatter_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,14 +25,14 @@ struct State {
     int view = 0;                 // 0 pings, 1 rates, 2 echoes
     uint32_t sel = 0;             // id of the ping shown in detail
     int thr = 13;                 // detection level, dB over the background
-    int pushedThr = -1;
-    int fftSel = 1, pushedFft = -1;   // spectrogram size: 1024, 2048 (default), 4096, 8192
-    int bwSel = 2, pushedBw = -1;     // analysis bandwidth: 3, 6, 12 (default), 24, 48 kHz
+    PerRx<int> pushedThr{-1};
+    int fftSel = 1; PerRx<int> pushedFft{-1};   // spectrogram size: 1024, 2048 (default), 4096, 8192
+    int bwSel = 2; PerRx<int> pushedBw{-1};     // analysis bandwidth: 3, 6, 12 (default), 24, 48 kHz
     bool logOn = true;
     bool markPings = true, markSats = true;   // echo waterfall overlays
-    int pushedLog = -1;
+    PerRx<int> pushedLog{-1};
     std::vector<dect2::Tle> tles;
-    uint64_t seen = 0, pushed = 0;
+    uint64_t seen = 0; PerRx<uint64_t> pushed{0};
 };
 State S;
 

@@ -13,6 +13,7 @@
 #include "dect2/fpv/fpv_chan.h"
 #include "dect2/fpv/fpv_live.h"
 #include "dect2/fpv/fpv_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -31,7 +32,7 @@ using dect2::FpvTelemetry;
 
 struct State {
     int view = 0;                               // 0 video, 1 channels, 2 spectrum
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     gfx::Image* img = nullptr;
     int imgW = 0, imgH = 0;
     uint64_t frameSeq = 0;
@@ -44,10 +45,10 @@ struct State {
     vadj::Control adjust;                       // display brightness and contrast (#239)
     float saturation = 1.f;
     int sub = 0;                                // 0 automatic, 1 6.0 MHz, 2 6.5 MHz
-    int pushedDeint = -1, pushedSys = -2, pushedSub = -1;
-    bool pushedColour = false;
-    float pushedSat = -1.f, pushedVol = -1.f;
-    bool pushedMute = false, pushedAudio = false;
+    PerRx<int> pushedDeint{-1}, pushedSys{-2}, pushedSub{-1};
+    PerRx<bool> pushedColour{false};
+    PerRx<float> pushedSat{-1.f}, pushedVol{-1.f};
+    PerRx<bool> pushedMute{false}, pushedAudio{false};
     // the scan
     bool scanning = false, scanBest = true;
     std::vector<double> scanList;               // centre frequencies, MHz

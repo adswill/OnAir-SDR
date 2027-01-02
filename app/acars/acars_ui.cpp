@@ -18,6 +18,7 @@
 #include "map/derived_kin.h"
 #include "state/results_export.h"
 #include "dect2/acars/acars_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
@@ -38,9 +39,9 @@ struct State {
     uint64_t selected = 0;               // serial of the message shown in the detail pane (0 = none)
     char chans[96] = "";                 // watched channels in MHz, empty = every carrier on the 25 kHz grid
     float thrDb = 8.f;
-    char pushedChans[96] = "\x01";
-    double pushedCenter = 0, pushedThr = -1;
-    bool wasRunning = false;
+    PerRx<std::string> pushedChans{"\x01"};
+    PerRx<double> pushedCenter{0}, pushedThr{-1};
+    PerRx<bool> wasRunning{false};
     adsbmap::View map;
     bool mapFollow = true;               // the map fits the aircraft until the user moves it
     std::string selReg;                  // the aircraft chosen on the map
@@ -130,11 +131,11 @@ void tick(App& a) {
     loadState();
     feedEstimates(a.rx.acars);
     for (auto it = a.rx.acars.messages.rbegin(); it != a.rx.acars.messages.rend(); ++it) acarsWxFeed(0, it->serial, it->text, it->wallTime);   // airport weather (3.9)
-    if (!a.engine.running()) { S.wasRunning = false; S.pushedCenter = 0; S.pushedThr = -1; S.pushedChans[0] = '\x01'; S.pushedChans[1] = 0; return; }
+    if (!a.engine.running()) { S.wasRunning = false; S.pushedCenter = 0; S.pushedThr = -1; S.pushedChans = "\x01"; return; }
     dect2::AcarsReceiver& r = a.engine.acars();
     if (S.pushedCenter != a.freqMhz) { r.setCenterHz(a.freqMhz * 1e6); S.pushedCenter = a.freqMhz; }
     if (S.pushedThr != S.thrDb) { r.setThresholdDb(S.thrDb); S.pushedThr = S.thrDb; }
-    if (std::strcmp(S.pushedChans, S.chans) != 0) {
+    if (S.pushedChans != std::string(S.chans)) {
         std::vector<double> hz;
         const char* p = S.chans;
         while (*p) {
@@ -145,7 +146,7 @@ void tick(App& a) {
             p = e;
         }
         r.setChannels(hz);
-        std::snprintf(S.pushedChans, sizeof S.pushedChans, "%s", S.chans);
+        S.pushedChans = S.chans;
     }
 }
 

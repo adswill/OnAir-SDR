@@ -15,6 +15,7 @@
 #include "dect2/m17/m17_codec2.h"
 #include "dect2/m17/m17_rx.h"
 #include "dect2/m17/m17_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -27,8 +28,8 @@ namespace {
 struct State {
     int view = 0;                        // 0 now, 1 activity, 2 messages, 3 map
     int can = -1;                        // play only this CAN (-1 all)
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false; int pushedCan = -2;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false}; PerRx<int> pushedCan{-2};
     adsbmap::View map;
     bool mapFollow = true;
     bool loaded = false;

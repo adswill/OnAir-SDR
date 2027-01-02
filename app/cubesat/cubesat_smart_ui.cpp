@@ -22,6 +22,7 @@
 #include <sstream>
 #include <thread>
 #include "dect2/common/version.h"
+#include "state/per_rx.h"
 
 namespace fs = std::filesystem;
 using namespace dect2;
@@ -34,7 +35,7 @@ namespace {
 struct State {
     bool loaded = false, tlesLoaded = false;
     SmartSettings cfg;
-    bool settingsPushed = false;
+    PerRx<bool> settingsPushed{false};
     // passes, computed on a worker thread
     std::mutex mu;
     std::vector<PlannedPass> passes;
@@ -71,7 +72,7 @@ void saveCfg() {
     p.setD("csmMinSnr", S.cfg.minSnrDb); p.setI("csmMaxCh", S.cfg.maxChannels); p.setD("csmMinEl", S.cfg.minElDeg); p.setD("csmSearch", S.cfg.searchHz);
     p.setI("csmForceMod", S.cfg.forceMod); p.setI("csmForceBaud", S.cfg.forceBaud); p.setD("csmChanHz", S.cfg.channelHz); p.setD("csmScanBin", S.cfg.scanBinHz);
     p.setS("csmUserTx", txToText(S.userTx));
-    S.settingsPushed = false;
+    S.settingsPushed.reset();
 }
 
 void load() {

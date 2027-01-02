@@ -10,6 +10,7 @@
 #include "platform/platform.h"
 #include "trunkpool/trunk1.h"
 #include "voice/tgdir_ui.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -33,8 +34,8 @@ struct State {
     char groups[160] = "";
     bool follow = true, followPrivate = false, record = false;
     int listen = -1;
-    bool dirty = true, wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    bool dirty = true; PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
 };
 State S;
 

@@ -11,6 +11,7 @@
 #include "dect2/bletrk/bletrk_live.h"
 #include "dect2/bletrk/bletrk_proto.h"
 #include "dect2/bletrk/bletrk_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,7 @@ struct State {
     bool loaded = false;
     int alertMin = 10;            // minutes a tracker must stay
     int nearDb = -60;             // averaged level counted as near
-    int pushedMin = -1, pushedNear = 1;
+    PerRx<int> pushedMin{-1}, pushedNear{1};
     uint32_t sel = 0;
 };
 State S;

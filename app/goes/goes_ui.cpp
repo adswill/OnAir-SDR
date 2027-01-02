@@ -16,6 +16,7 @@
 #include "dect2/goes/goes_proto.h"
 #include "dect2/goes/goes_rx.h"
 #include "dect2/goes/goes_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,7 +36,7 @@ using dect2::goes::Product;
 struct State {
     bool loaded = false, caduSet = false;
     bool saveCadu = false;                // write the good frames to <data folder>/goes/frames.cadu
-    int link = 0, appliedLink = -1;       // 0 GOES-R HRIT 927 ksym/s, 1 GOES-N / O / P LRIT 293.883 ksym/s
+    int link = 0; PerRx<int> appliedLink{-1};       // 0 GOES-R HRIT 927 ksym/s, 1 GOES-N / O / P LRIT 293.883 ksym/s
 };
 State S;
 

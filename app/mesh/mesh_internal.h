@@ -19,6 +19,7 @@
 #include <set>
 #include <thread>
 #include "dect2/common/thread_name.h"
+#include "state/per_rx.h"
 
 
 namespace meshui {
@@ -35,16 +36,16 @@ struct State {
     int chatChannel = 0;                         // index into the channel list built each frame (0 = all)
     int region = 0, protocols = 15;              // region: index into kPlans
     bool allPresets = false;
-    int tableScale = 1, pushedScale = -1;         // table sizes times 1 / 5 / 20 (pref meshTableScale)
+    int tableScale = 1; PerRx<int> pushedScale{-1};         // table sizes times 1 / 5 / 20 (pref meshTableScale)
     std::vector<Key> keys;
-    bool keysPushed = false;
-    int pushedRegion = -1, pushedProtocols = -1, pushedPresets = -1;
+    PerRx<bool> keysPushed{false};
+    PerRx<int> pushedRegion{-1}, pushedProtocols{-1}, pushedPresets{-1};
     // Meshtastic region / modem preset ("" = from the band plan) and the custom LoRa setting of each entry (prefs "meshCustom<mask>")
-    std::string mtRegion, mtPreset = "LongFast", pushedMt = "-", pushedCustom = "-";
+    std::string mtRegion, mtPreset = "LongFast"; PerRx<std::string> pushedMt{"-"}, pushedCustom{"-"};
     using Custom = dect2::MeshCustomLora;
     std::map<int, Custom> custom;                // by entry (subMask)
     int customEntry = -1;                        // the entry whose custom frequency was last applied
-    double pushedTuned = 0;
+    PerRx<double> pushedTuned{0};
     // MeshCore radio presets (meshcore.nz): the title chosen ("" = custom), the list in use, and the optional refresh from the internet
     std::string mcPreset;
     std::vector<dect2::MeshCorePresetEntry> mcList;

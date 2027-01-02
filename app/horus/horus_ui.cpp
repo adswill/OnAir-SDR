@@ -10,6 +10,7 @@
 #include "dect2/horus/horus_rx.h"
 #include "dect2/geo/maidenhead.h"
 #include "../adsb/adsb_map.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -26,7 +27,7 @@ struct State {
     bool mapFollow = true;
     std::string sel;                   // callsign of the selected payload ("" = the most recently heard)
     uint64_t lastSeq = 0;
-    bool pushed = false, wasRunning = false;
+    PerRx<bool> pushed{false}, wasRunning{false};
     int maxCh = 6;
     bool wide = true;
     bool listen = false;               // play the dial channel as upper sideband on the sound card (a Multi-VFO row this window owns)
@@ -310,7 +311,8 @@ void tablesEditor(App& a) {
     if (ImGui::Button(tr("Apply"))) {
         plat::prefs().setS("horusIds", S.ids);
         plat::prefs().setS("horusFields", S.fields);
-        if (a.engine.running()) pushSettings(a); else S.pushed = false;
+        S.pushed.reset();   // the other receivers too
+        if (a.engine.running()) { pushSettings(a); S.pushed = true; }
         if (!a.engine.running()) { dect2::HorusReceiver probe; S.tableErr = probe.setTables(S.ids, S.fields); }
     }
     ImGui::SameLine();

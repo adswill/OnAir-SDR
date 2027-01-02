@@ -9,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "gfx/drag_tune.h"
 #include "ui/touch.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,9 +21,9 @@ int gDrag = -1;   // row whose centre is held
 bool gGrabTune = false; double gGrabOff = 0;   // drag to tune: grabbed anywhere in its band, by this offset from its centre (MHz)
 const ImVec4 kCols[6] = {{0.95f, 0.75f, 0.25f, 1}, {0.35f, 0.80f, 0.95f, 1}, {0.55f, 0.90f, 0.40f, 1}, {0.95f, 0.45f, 0.70f, 1}, {0.75f, 0.60f, 0.95f, 1}, {0.95f, 0.55f, 0.30f, 1}};
 ImVec4 colFor(const VfoRow& r, float a) { ImVec4 c = kCols[(size_t)(r.id % 6)]; c.w = a; return c; }
-std::vector<dect2::VfoConfig> gPushed;
-bool gPushedValid = false;
-double gPushedCentre = -1;
+PerRx<std::vector<dect2::VfoConfig>> gPushed;
+PerRx<bool> gPushedValid{false};
+PerRx<double> gPushedCentre{-1};
 
 int nextId(const App& a) { int m = 0; for (const VfoRow& r : a.vfoRows) m = std::max(m, r.id); return m + 1; }
 

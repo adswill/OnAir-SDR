@@ -12,6 +12,7 @@
 #include "dect2/selcal/selcal_tel.h"
 #include "dect2/tones/tones_rx.h"
 #include "platform/platform.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,8 +27,8 @@ struct State {
     int view = 0;
     bool listen = false, loaded = false, tableSent = false;
     int demod = -1;                 // -1 auto (USB below 30 MHz, AM above), else dect2::TonesDemod
-    int pushedDemod = -2;
-    bool wasRunning = false;
+    PerRx<int> pushedDemod{-2};
+    PerRx<bool> wasRunning{false};
 };
 State S;
 

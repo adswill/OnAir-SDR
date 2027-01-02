@@ -10,6 +10,7 @@
 #include "dect2/satmisc/sat_hours.h"
 #include "dect2/satmisc/satdetect_tel.h"
 #include "state/results_export.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -58,7 +59,7 @@ namespace {
 
 struct State {
     std::vector<dect2::Tle> tles;
-    uint64_t seen = 0, pushed = 0;
+    uint64_t seen = 0; PerRx<uint64_t> pushed{0};
     double lastHop = 0, lastActive = 0;
     bool hop = true;
     dect2::satmisc::HourProfile hours;   // hour-of-day activity of each channel, kept in satcom-hours.txt

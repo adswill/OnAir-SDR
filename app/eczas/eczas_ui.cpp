@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -26,7 +27,7 @@ struct State {
     bool loaded = false;
     bool audio = false;           // the file is a recording of the radio's audio (a BFO recording), not IQ
     int tone = 1000;              // the carrier in that audio, Hz
-    int pushedAudio = -1, pushedTone = -1;
+    PerRx<int> pushedAudio{-1}, pushedTone{-1};
 };
 State S;
 

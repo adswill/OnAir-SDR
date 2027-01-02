@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 using namespace dect2::timesig;
@@ -28,9 +29,9 @@ struct State {
     bool loaded = false;
     int station = -1;             // -1: from the frequency
     int pref60 = Msf;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; int pushedMute = -1;
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<int> pushedMute{-1};
     bool audio = false; int tone = 500; float clockPct = 0;   // a recording of the demodulated audio, the BPC tone in it, the recorder's clock error
-    int pushedAudio = -1, pushedTone = -1; float pushedScale = -1;
+    PerRx<int> pushedAudio{-1}, pushedTone{-1}; PerRx<float> pushedScale{-1};
 };
 State S;
 

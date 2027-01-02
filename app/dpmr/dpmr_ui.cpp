@@ -19,6 +19,7 @@
 #include "dect2/dpmr/dpmr_rx.h"
 #include "dect2/dpmr/dpmr_tel.h"
 #include "dect2/nxdn/nxdn_ambe.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -30,8 +31,8 @@ namespace {
 
 struct State {
     int view = 0;                        // 0 now, 1 calls, 2 messages
-    bool wasRunning = false, loaded = false, scan = false, pushedScan = false;
-    float pushedVol = -1; bool pushedMute = false;
+    bool loaded = false, scan = false; PerRx<bool> wasRunning{false}, pushedScan{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
 };
 State S;
 

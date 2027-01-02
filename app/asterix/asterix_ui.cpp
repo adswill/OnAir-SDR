@@ -13,6 +13,7 @@
 #include "../station/station_loc.h"
 #include "dect2/asterix/asterix_engine.h"
 #include "dect2/geo/maidenhead.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -30,8 +31,8 @@ struct State {
     char group[40] = "";
     double lat = 25.25, lon = 55.36;       // the radar / system centre
     bool haveRef = false;
-    double pushedLat = 1e9, pushedLon = 1e9;
-    bool pushedValid = false;
+    PerRx<double> pushedLat{1e9}, pushedLon{1e9};
+    PerRx<bool> pushedValid{false};
     char posText[64] = "";
     uint64_t sel = 0;
     bool showCat[3] = {true, true, true};  // 021, 048, 062

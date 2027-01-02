@@ -18,6 +18,7 @@
 #include "dect2/ale/ale_lqa.h"
 #include "../hfbeacon/hfprop_ui.h"
 #include "platform/platform.h"
+#include "state/per_rx.h"
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -30,13 +31,13 @@
 namespace {
 
 struct State {
-    bool wasRunning = false, loaded = false;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;   // "Listen": off until switched on
+    bool loaded = false; PerRx<bool> wasRunning{false};
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};   // "Listen": off until switched on
     int view = 0;                        // 0 events, 1 stations, 2 words, 3 link quality
     std::string lqaSel;                  // the station the link-quality view shows in detail
     int demod = dect2::HfDemodAuto;      // the front end's demodulator (HfDemod)
     char nets[128] = "";
-    std::string pushedNets = "\x01";
+    PerRx<std::string> pushedNets{"\x01"};
     std::vector<dect2::AleChannel> chans;   // the user's channel list, in scan order
     bool chansOn = false;                   // the channel editor window
     char addKhz[16] = "", addLabel[40] = "";

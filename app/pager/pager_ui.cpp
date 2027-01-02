@@ -23,6 +23,7 @@
 #include "dect2/pager/pager_rx.h"
 #include "dect2/pager/pager_tel.h"
 #include "platform/platform.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -52,8 +53,8 @@ struct State {
     bool decodedOnly = false;            // hide tone-only and empty pages from the table, Copy and the list (saved as pagerDecodedOnly)
     bool hideAuto = false;               // hide the pages of capcodes the insight analyser found automatic or test pages (pagerHideAuto; insight/pager_patterns.h)
     bool baud512 = true, baud1200 = true, baud2400 = true;
-    int pushedBaud = -1;
-    int pushedNarrow = -1;
+    PerRx<int> pushedBaud{-1};
+    PerRx<int> pushedNarrow{-1};
     bool loaded = false;
     int readMode = dect2::kPocsagReadAuto;   // PocsagReadMode, saved as "pocsagRead"
     bool hebHint = false;                    // the last pages look like Hebrew code: offer the switch (never done by itself)
@@ -63,14 +64,14 @@ struct State {
     char nameEdit[128] = "";                 // the name being typed in the address menu
     bool aliasDirty = false;                 // names edited in the table, written to the file when the field is left
     bool combine = true;                     // multi-copy combining (#20), saved as pagerCombine
-    int pushedCombine = -1;
+    PerRx<int> pushedCombine{-1};
     bool smartRepair = true, smartInsight = true, smartMedical = false;   // the smart layer (pager_intel.h), saved as pagerSmartRepair / pagerSmartInsight / pagerSmartMedical
-    int pushedSmart = -1;
-    bool pushedPlaces = false;
+    PerRx<int> pushedSmart{-1};
+    PerRx<bool> pushedPlaces{false};
     bool selcall = false;                // also decode five-tone selective calls on the channel audio (saved as pagerSelcall)
-    int pushedSelcall = -1;
+    PerRx<int> pushedSelcall{-1};
     uint32_t selStd = 0xFFFFFFFFu;           // which five-tone standards are reported (bit i = tones::kSeqSets[i]), saved as pagerSelcallStd
-    int64_t pushedSelStd = -1;
+    PerRx<int64_t> pushedSelStd{-1};
     dect2::PagerKeywords kw;                 // keyword alerts: matched against the text and the capcode name, saved as pagerKeywords
     char kwText[2000] = "";                  // the list as typed, one keyword per line, "re:" starts a regular expression
     int kwBad = 0;                           // lines of the list that could not be used

@@ -10,6 +10,7 @@
 #include "i18n/i18n.h"
 #include "dect2/lrfhss/lrfhss_rx.h"
 #include "dect2/lrfhss/lrfhss_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -17,7 +18,7 @@
 
 namespace {
 
-struct State { int view = 0; int width = 0; bool applied = false; } S;   // width: 0 Auto, 1 137, 2 336, 3 1523 kHz
+struct State { int view = 0; int width = 0; PerRx<bool> applied{false}; } S;   // width: 0 Auto, 1 137, 2 336, 3 1523 kHz
 
 const int kWidthKhz[4] = {0, 137, 336, 1523};
 

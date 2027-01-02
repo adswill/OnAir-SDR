@@ -25,6 +25,7 @@
 #include "../adsb/adsb_map.h"
 #include "dect2/sonde/sonde_tel.h"
 #include "dect2/ease/ease.h"
+#include "state/per_rx.h"
 #include <ctime>
 #include <algorithm>
 #include <cmath>
@@ -62,7 +63,7 @@ struct State {
     adsbmap::View map;
     bool mapFollow = true;             // the map follows the selected sonde until the user drags it
     std::string sel;                   // serial of the selected sonde ("" = the most recently heard)
-    double pushedCenter = 0;
+    PerRx<double> pushedCenter{0};
     uint64_t lastSeq = 0;
     bool autoStart = false;            // start by itself at the next launch window (off until ticked)
     int64_t autoFired = 0;             // the last window that used its start

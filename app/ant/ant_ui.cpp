@@ -14,6 +14,7 @@
 #include "dect2/ant/ant_tel.h"
 #include "dect2/common/u8file.h"
 #include "state/results_export.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -31,8 +32,8 @@ struct State {
     bool loaded = false;
     int view = 0;                           // 0 sensor, 1 frames
     uint32_t selKey = 0;                    // the selected sensor (device number | type << 16 | trans << 24); 0: the newest heart rate strap, else the newest
-    bool anyNet = true; int pushedAny = -1;
-    int wheelMm = 2096; int pushedWheel = -1;
+    bool anyNet = true; PerRx<int> pushedAny{-1};
+    int wheelMm = 2096; PerRx<int> pushedWheel{-1};
     float plotMin = 40, plotMax = 200;
     bool autoRange = true;
 };

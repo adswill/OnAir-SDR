@@ -19,6 +19,7 @@
 #include <map>
 #include "dect2/common/u8file.h"
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -33,10 +34,10 @@ struct State {
     std::deque<FixPoint> fixes;                  // the last fixes, one per report with a new fix (map trail and scatter)
     uint32_t lastFixCount = 0;
     uint64_t lastSeq = 0;
-    double pushedCenter = 0, pushedMask = -1;
+    PerRx<double> pushedCenter{0}, pushedMask{-1};
     double elMask = 5;
     std::deque<float> tracked, used;             // satellites per report, for the history plot
-    bool pushedHint = false;                     // the remembered frequency error of this radio has been given to the receiver
+    PerRx<bool> pushedHint{false};                     // the remembered frequency error of this radio has been given to the receiver
     double savedCfo = 0, savedAt = -1e9;         // the last value written to the settings, and the signal time of that
 };
 State S;

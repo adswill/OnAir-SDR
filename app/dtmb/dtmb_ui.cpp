@@ -6,6 +6,7 @@
 #include "app.h"
 #include "ui/ui_common.h"
 #include "dect2/dsp/gpu_ldpc.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <deque>
 #include <utility>
@@ -14,9 +15,9 @@ namespace {
 
 struct State {
     uint64_t lastSeq = 0;
-    bool wasRunning = false, loaded = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     int threads = 0;                                  // LDPC threads: 0 = automatic
-    int pushedThreads = -1;
+    PerRx<int> pushedThreads{-1};
     std::deque<float> cn, mer, loss;                  // a point per report (about 4 a second)
     std::deque<std::pair<uint64_t, uint64_t>> blocks; // cumulative good and bad codewords at the last reports
 };

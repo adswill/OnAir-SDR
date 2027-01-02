@@ -15,6 +15,7 @@
 #include "dect2/ssdv/ssdv_proto.h"
 #include "dect2/ssdv/ssdv_rx.h"
 #include "dect2/ssdv/ssdv_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,12 +27,12 @@
 namespace {
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     int view = 0;                        // 0 pictures, 1 packets
     int sel = 0;                         // picture shown: 0 is the newest
     int baudChoice = 0;                  // index into kBauds, 0 = automatic
-    int pushedBaud = -1;
-    std::string pushedDir;
+    PerRx<int> pushedBaud{-1};
+    PerRx<std::string> pushedDir;
     gfx::Image* tex = nullptr;
     int texW = 0, texH = 0;
     std::string texKey;

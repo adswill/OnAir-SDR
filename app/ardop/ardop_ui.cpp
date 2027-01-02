@@ -13,6 +13,7 @@
 #include "i18n/i18n.h"
 #include "dect2/ardop/ardop_rx.h"
 #include "dect2/ardop/ardop_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -23,8 +24,8 @@
 namespace {
 
 struct State {
-    bool wasRunning = false, loaded = false;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;   // "Listen": off until switched on
+    bool loaded = false; PerRx<bool> wasRunning{false};
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};   // "Listen": off until switched on
     int view = 0;                        // 0 frames, 1 stations, 2 text
     int demod = dect2::HfDemodAuto;
 };

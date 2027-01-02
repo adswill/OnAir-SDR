@@ -8,6 +8,7 @@
 #include "ui/ui_common.h"
 #include "../ui/typography.h"
 #include "dect2/dvbsh/dvbsh_engine.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <deque>
 
@@ -15,14 +16,14 @@ namespace {
 
 struct State {
     uint64_t lastSeq = 0;
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     int width = 0;          // 0 automatic, 1 8 MHz, 2 7, 3 6, 4 5, 5 1.7
     bool lp = false;
-    int pushedWidth = -1;
-    int pushedLp = -1;
+    PerRx<int> pushedWidth{-1};
+    PerRx<int> pushedLp{-1};
     int waveform = 0;       // 0 automatic, 1 OFDM (SH-A), 2 TDM (SH-B)
-    int pushedWaveform = -1;
-    int gold = 0, pushedGold = -1;
+    PerRx<int> pushedWaveform{-1};
+    int gold = 0; PerRx<int> pushedGold{-1};
     std::deque<float> snr;
 };
 State S;

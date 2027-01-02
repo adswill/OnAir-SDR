@@ -40,6 +40,7 @@
 #include "dect2/ease/ease.h"
 #include "dect2/general/general_rx.h"
 #include "dect2/geo/maidenhead.h"
+#include "state/per_rx.h"
 
 void marineFaxTexture();   // below: the texture of a picture loaded from the results file
 
@@ -67,13 +68,13 @@ struct State {
     int prevFaxState = 0;
     long long faxStartUtc = 0;       // when the picture under way began (for the autosave)
     std::string listMsg;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; int pushedMute = -1;   // weather fax: "Listen"
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<int> pushedMute{-1};   // weather fax: "Listen"
     float slant = 0;
     bool autoSlant = true;
-    int pushedService = -1, pushedLpm = -1, pushedIoc = -1;
-    double pushedFreq = -1;
-    float pushedSlant = 1e9f;
-    int pushedAuto = -1;
+    PerRx<int> pushedService{-1}, pushedLpm{-1}, pushedIoc{-1};
+    PerRx<double> pushedFreq{-1};
+    PerRx<float> pushedSlant{1e9f};
+    PerRx<int> pushedAuto{-1};
     std::string navSel;              // header + time of the selected NAVTEX message
     std::string dscSelKey;
     char dscFilter[64] = "";

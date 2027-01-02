@@ -11,6 +11,7 @@
 #include "ease/ease_ui.h"
 #include "dect2/ism/ism_rx.h"
 #include "dect2/ism/ism_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,7 @@ struct State {
     int kind = 0;                // filter: 0 all, then kKinds
     int sel = -1;                // the selected unknown signal (index in raws, newest first)
     double selSec = -1;          // its time, so the selection stays on it as new ones arrive
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     OokScatterState scatter;
 };
 State S;

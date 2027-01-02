@@ -23,6 +23,7 @@
 #include "dect2/vdl2/vdl2_gsname.h"
 #include <unordered_map>
 #include "../adsb/ac_card.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -59,8 +60,8 @@ struct State {
     int fKind = 0;                       // 0 all, 1 ACARS, 2 ATN (X.25 / CLNP), 3 link (XID, S, U)
     uint64_t selected = 0;
     char chans[400] = "";                // channel list in MHz, empty = the European set (any number of channels, #400)
-    char pushedChans[400] = "\x01";
-    bool wasRunning = false;
+    PerRx<std::string> pushedChans{"\x01"};
+    PerRx<bool> wasRunning{false};
     adsbmap::View map;
     bool mapFollow = true;
     uint32_t selAir = 0;
@@ -170,9 +171,9 @@ void tick(App& a) {
     loadState();
     gLog.feed(a.rx.vdl2);
     feedEstimates(a.rx.vdl2);
-    if (!a.engine.running()) { S.wasRunning = false; S.pushedChans[0] = '\x01'; S.pushedChans[1] = 0; return; }
+    if (!a.engine.running()) { S.wasRunning = false; S.pushedChans = "\x01"; return; }
     a.engine.vdl2().setWholeSpan(a.family == 27 && a.wideDecode && !onlyTunedHere(a));   // the Whole span switch (top right of the spectrum)
-    if (std::strcmp(S.pushedChans, S.chans) != 0) {
+    if (S.pushedChans != std::string(S.chans)) {
         std::vector<double> hz;
         const char* p = S.chans;
         while (*p) {
@@ -183,7 +184,7 @@ void tick(App& a) {
             p = e;
         }
         a.engine.vdl2().setChannels(hz);
-        std::snprintf(S.pushedChans, sizeof S.pushedChans, "%s", S.chans);
+        S.pushedChans = S.chans;
     }
     S.wasRunning = true;
 }

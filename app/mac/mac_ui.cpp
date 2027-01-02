@@ -9,6 +9,7 @@
 #include "dect2/mac/mac_rx.h"
 #include "dect2/mac/mac_tel.h"
 #include "dect2/tv/teletext.h"
+#include "state/per_rx.h"
 #include <ctime>
 #include <cmath>
 #include <cstring>
@@ -17,13 +18,13 @@
 namespace {
 
 struct State {
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     gfx::Image* img = nullptr;
     int imgW = 0, imgH = 0;
     uint64_t frameSeq = 0;
     std::shared_ptr<const AtvFrame> frame;
-    float pushedVol = -1.f;
-    bool pushedMute = false;
+    PerRx<float> pushedVol{-1.f};
+    PerRx<bool> pushedMute{false};
 };
 State S;
 

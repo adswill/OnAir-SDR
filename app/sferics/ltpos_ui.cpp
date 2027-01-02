@@ -15,6 +15,7 @@
 #include "ui/kit/mode_panel.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -27,7 +28,7 @@ namespace {
 using namespace dect2::ltpos;
 
 struct State {
-    bool loaded = false, wasRunning = false, advanced = false, mapInit = false;
+    bool loaded = false, advanced = false, mapInit = false; PerRx<bool> wasRunning{false};
     int role = 0, port = 47390, sysKind = 1, refSel = 0, minStations = 4;   // refSel: 0 automatic, -1 none, else a reference id
     char host[128] = "", key[128] = "", name[32] = "";
     float thrDb = 12.f, sysSigmaUs = 0.f, velocity = 0.9993f, hopKm = 80.f, keepMin = 60.f;
@@ -35,7 +36,7 @@ struct State {
     bool alarmOn = false;         // strike distance alarm (Settings in the receiver panel); off by default
     float alarmKm = 30.f;
     dect2::ltpos::StrikeAlarm alarm;
-    std::string applied;
+    PerRx<std::string> applied;
     adsbmap::View map;
 };
 State S;
@@ -393,7 +394,7 @@ void tick(App& a) {
     char sig[512];
     snprintf(sig, sizeof sig, "%d|%s|%d|%s|%s|%.7f|%.7f|%.0f|%d|%d|%d|%.0f|%d|%d|%.1f|%.5f|%d|%.0f|%d", s.role, s.host.c_str(), s.port, s.key.c_str(), s.name.c_str(), s.lat, s.lon, s.altM, s.posSet, s.serverIsStation, s.sysKind, s.sysSigmaUs, s.useHwTime, s.refId, s.thresholdDb, s.velocityFactor, s.hops, s.hopHeightKm, s.minStations);
     const bool run = a.engine.running();
-    if (run && !S.wasRunning) S.applied.clear();
+    if (run && !S.wasRunning) S.applied = "";
     S.wasRunning = run;
     if (S.applied != sig) { S.applied = sig; a.engine.ltpos().apply(s); }
     // every frame, on or off, so a strike is judged once; a fixed strike near the station raises the alarm

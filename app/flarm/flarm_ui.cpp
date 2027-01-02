@@ -22,6 +22,7 @@
 #include "dect2/flarm/flarm_rx.h"
 #include "dect2/flarm/flarm_tel.h"
 #include "dect2/geo/maidenhead.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -34,7 +35,7 @@ struct State {
     bool loaded = false;
     double lat = 25.25, lon = 55.36;       // the receiver's position, shared with the ADS-B screen's setting
     bool haveRef = false;
-    double pushedLat = 1e9, pushedLon = 1e9;
+    PerRx<double> pushedLat{1e9}, pushedLon{1e9};
     uint32_t sel = 0xFFFFFFFFu;
     int view = 0;                          // 0 map, 1 table
     adsbmap::View map;

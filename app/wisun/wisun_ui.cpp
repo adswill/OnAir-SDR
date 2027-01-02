@@ -11,6 +11,7 @@
 #include "dect2/wisun/wisun_proto.h"
 #include "dect2/wisun/wisun_rx.h"
 #include "dect2/wisun/wisun_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -24,7 +25,7 @@ namespace {
 
 struct State {
     int view = 0;                        // 0 networks, 1 nodes, 2 links, 3 frames, 4 hops
-    bool loaded = false, applied = false;   // applied: the receiver has the choice
+    bool loaded = false; PerRx<bool> applied{false};   // applied: the receiver has the choice
     std::string band;                    // the band plan's id (wisun::bandPlans()), "" automatic (by the frequency)
     char filter[64] = "";
     float minRssi = -120;
@@ -38,7 +39,7 @@ State S;
 void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
-    S.applied = false;
+    S.applied.reset();
     S.band = plat::prefs().getS("wsBand", "");
     if (S.band.empty()) {   // the earlier setting: 1 ANZ, 2 NA
         const int old = (int)plat::prefs().getI("wsRegion", 0);
@@ -68,7 +69,7 @@ std::string plansText(const dect2::wisun::BandPlan& b) {
     return s;
 }
 
-void applyBand(App& a) { a.engine.wisun().setRegion(S.band); }
+void applyBand(App& a) { S.applied.reset(); S.applied = true; a.engine.wisun().setRegion(S.band); }   // the other receivers get it in their next tick
 
 bool live(const App& a) { return a.rx.standard == 85; }   // the engine reports its standard code minus one
 
@@ -441,7 +442,7 @@ void tuner(App& a, bool& retune) {
 
 void tick(App& a) {
     loadState();
-    if (!S.applied) { S.applied = true; applyBand(a); }
+    if (!S.applied) S.applied = true, a.engine.wisun().setRegion(S.band);
 }
 
 void tab(App& a) {

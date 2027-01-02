@@ -14,6 +14,7 @@
 #include "ui/kit/mode_frame.h"
 #include "ui/kit/mode_export_ui.h"
 #include "dect2/export/mode_exports.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -21,7 +22,7 @@
 namespace {
 
 struct State {
-    bool scanning = false, wasRunning = false;
+    bool scanning = false; PerRx<bool> wasRunning{false};
     int step = 0, steps = 0;
     double stepStart = 0, stepMhz = 1.5, dwell = 7;
     double oldMhz = 0;

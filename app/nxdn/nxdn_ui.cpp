@@ -22,6 +22,7 @@
 #include "dect2/nxdn/nxdn_proto.h"
 #include "dect2/nxdn/nxdn_rx.h"
 #include "dect2/nxdn/nxdn_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -32,8 +33,8 @@ namespace {
 
 struct State {
     int view = 0;                        // 0 now, 1 calls, 2 messages, 3 site
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
 };
 State S;
 

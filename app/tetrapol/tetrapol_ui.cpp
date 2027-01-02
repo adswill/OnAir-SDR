@@ -15,6 +15,7 @@
 #include "dect2/tetrapol/tetrapol_rx.h"
 #include "dect2/tetrapol/tetrapol_tel.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -41,7 +42,7 @@ struct State {
     double followStart = 0, lastVoice = 0;
     int followedCh = -1;
     int64_t seenWall = 0;
-    int appliedPol = -1, appliedBand = -1, appliedListen = -1, appliedRec = -1;
+    PerRx<int> appliedPol{-1}, appliedBand{-1}, appliedListen{-1}, appliedRec{-1};
 };
 State S;
 

@@ -16,6 +16,7 @@
 #include "dect2/chanvoice/chv_tel.h"
 #include "dect2/common/timecompat.h"
 #include "i18n/i18n.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -49,10 +50,10 @@ struct SvcState {
 };
 struct State {
     SvcState s[chv::kServiceCount];
-    bool dirty = true, wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    bool dirty = true; PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     int view = 0;
-    int pushedSvc = -1;
+    PerRx<int> pushedSvc{-1};
     double lastTuneReq = 0;
     double lastDial = 0;      // the dial last seen, to notice that the user moved it
     int dialSvc = -1;

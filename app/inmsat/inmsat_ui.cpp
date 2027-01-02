@@ -21,6 +21,7 @@
 #include "dect2/inmsat/inmsat_rx.h"
 #include "dect2/inmsat/inmsat_tel.h"
 #include "dect2/inmsat/inmsat_voice.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -37,18 +38,18 @@ struct State {
     bool loaded = false;
     int view = 0;                        // 0 carriers, 1 messages, 2 aircraft, 3 voice
     int focusId = 0;
-    int pushedFocus = -1;
+    PerRx<int> pushedFocus{-1};
     double budget = 10;
-    double pushedBudget = -1;
+    PerRx<double> pushedBudget{-1};
     bool inmcOn = true;
-    int pushedInmc = -1;
+    PerRx<int> pushedInmc{-1};
     char satChoice[48] = "";             // manual satellite, "" = automatic
-    std::string pushedSat = "?";
-    double pushedLat = -999, pushedLon = -999;
+    PerRx<std::string> pushedSat{"?"};
+    PerRx<double> pushedLat{-999}, pushedLon{-999};
     bool record = false;
-    int pushedRecord = -1;
+    PerRx<int> pushedRecord{-1};
     bool voiceOn = true;
-    int pushedVoice = -1;
+    PerRx<int> pushedVoice{-1};
     char filter[24] = "";
     adsbmap::View map;
     bool mapFollow = true;

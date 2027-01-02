@@ -7,6 +7,7 @@
 #include "dect2/satmisc/feed_hunter.h"
 #include "dect2/dvbs/dvbs_s2.h"
 #include "dvbs_autoservice.h"
+#include "state/per_rx.h"
 #include <cfloat>
 #include <cmath>
 #include <deque>
@@ -14,12 +15,12 @@
 namespace {
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     double srMsym = 0;                  // manual symbol rate in Msym/s, 0 = find it from the spectrum
     int stdHint = 0;                    // 0 automatic, 1 DVB-S only, 2 DVB-S2 only
     int txPol = 0, lnbPol = 0;          // polarisation of the wanted transponder / of the LNB supply (0 not set, 1 vertical, 2 horizontal): only used for a warning
     double searchSince = -1;            // ImGui time when the receiver started looking without finding a carrier
-    double pushedSr = -1; int pushedStd = -1;
+    PerRx<double> pushedSr{-1}; PerRx<int> pushedStd{-1};
     uint64_t lastSeq = 0;
     bool autoSvc = true;                // start the only service of a signal by itself, and follow it when retuning (#322)
     dect2::AutoServiceState as;

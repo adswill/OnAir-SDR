@@ -15,6 +15,7 @@
 #include "dect2/goesdcs/goesdcs_proto.h"
 #include "dect2/goesdcs/goesdcs_tel.h"
 #include "dect2/goesdcs/dcs_names.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -31,10 +32,10 @@ struct State {
     int view = 0;                 // 0 reports, 1 platforms, 2 band
     uint32_t sel = 0;             // id of the report shown in detail
     int thr = 11;                 // carrier line over the noise, dB
-    int pushedThr = -1;
+    PerRx<int> pushedThr{-1};
     bool logOn = true;
-    int pushedLog = -1;
-    int plan = -1, pushedPlan = -2;   // channel plan (GOES DCS): -1 Auto, 0 GOES, 1 Meteosat, 2 Himawari
+    PerRx<int> pushedLog{-1};
+    int plan = -1; PerRx<int> pushedPlan{-2};   // channel plan (GOES DCS): -1 Auto, 0 GOES, 1 Meteosat, 2 Himawari
 };
 State gS[2];
 bool gHr = false;                 // the screens being drawn are the Meteosat HRDCP ones (the callbacks of kHrdcpUi set it)

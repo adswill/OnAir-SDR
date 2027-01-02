@@ -13,6 +13,7 @@
 #include "gfx/gfx.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/hfdig/hfdig_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,12 +36,12 @@ namespace {
 
 struct State {
     int view = 0;                        // 0 RTTY, 1 SSTV, 2 FreeDV, 3 FT8 / FT4 / FT2 / WSPR, 4 HamDRM
-    bool wasRunning = false;
-    float pushedVol = -1;
-    bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1};
+    PerRx<bool> pushedMute{false};
     bool tapSet = false;
     bool listen = false, listenLoaded = false;   // "Listen": off until switched on
-    int pushedListen = -1;
+    PerRx<int> pushedListen{-1};
     bool demodLoaded = false;
     std::string demodKey;                // the prefs key of the demodulator choice: one per protocol entry
     int demod = dect2::HfDemodAuto;

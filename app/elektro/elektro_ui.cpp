@@ -9,6 +9,7 @@
 #include "dect2/elektro/elektro_rx.h"
 #include "dect2/elektro/elektro_tel.h"
 #include "dect2/goes/goes_proto.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,7 @@ const char* const kLink[] = {"HRIT 665.4 ksym/s", "HRIT 1.0 Msym/s", "LRIT 128 k
 
 struct State {
     bool loaded = false;
-    int craft = 0, link = 0, appliedCraft = -1, appliedLink = -1;
+    int craft = 0, link = 0; PerRx<int> appliedCraft{-1}, appliedLink{-1};
 };
 State S;
 

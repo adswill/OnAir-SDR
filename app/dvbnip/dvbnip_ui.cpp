@@ -12,6 +12,7 @@
 #include "dect2/dvbnip/dvbnip_rx.h"
 #include "dect2/dvbnip/dvbnip_tel.h"
 #include "dect2/dvbs/dvbs_rx.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,9 +23,9 @@
 namespace {
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     double srMsym = 0;                  // manual symbol rate in Msym/s, 0 = find it from the spectrum
-    double pushedSr = -1;
+    PerRx<double> pushedSr{-1};
     int view = 0;
     std::string note;                   // result of the last Save
 };

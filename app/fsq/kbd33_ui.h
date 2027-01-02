@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace kbd33ui {
 
@@ -30,11 +31,11 @@ template <class Tr>
 struct Ui {
     struct State {
         int speed = -1;                          // -1 automatic
-        bool wasRunning = false;
-        int pushedSpeed = -2;
-        bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;
+        PerRx<bool> wasRunning{false};
+        PerRx<int> pushedSpeed{-2};
+        bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
         char call[24] = {};
-        bool callPushed = false;
+        PerRx<bool> callPushed{false};
         bool loaded = false;
         static constexpr int kRows = 160;
         int bins = 0;
@@ -95,7 +96,7 @@ struct Ui {
             ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("%s", tr("Callsign")); ImGui::SameLine(0, 5 * gUi);
             ImGui::SetNextItemWidth(90 * gUi);
             char cid[24]; snprintf(cid, sizeof cid, "##%scall", Tr::key());
-            if (ImGui::InputText(cid, S.call, sizeof S.call, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank)) { plat::prefs().setS(key("Call").c_str(), S.call); S.callPushed = false; }
+            if (ImGui::InputText(cid, S.call, sizeof S.call, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank)) { plat::prefs().setS(key("Call").c_str(), S.call); S.callPushed.reset(); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Your callsign: lines addressed to it, to allcall or to cqcqcq are marked"));
             flowNext(8 * gUi);
         }

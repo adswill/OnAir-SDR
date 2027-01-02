@@ -9,6 +9,7 @@
 #include "../panels/automation_internal.h"
 #include "dect2/thuraya/thuraya_rx.h"
 #include "dect2/thuraya/thuraya_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -638,7 +639,7 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 
 void tick(App& a) {
     loadState();
-    static int pushed = -1;
+    static PerRx<int> pushed{-1};
     if (pushed != S.maxCarriers) { pushed = S.maxCarriers; a.engine.thuraya().setMaxCarriers(S.maxCarriers); }
     // the band sweep (a radio only)
     if (S.sweep && a.engine.running() && a.devices[a.devIdx].isRadio()) {

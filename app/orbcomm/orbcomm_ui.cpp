@@ -11,6 +11,7 @@
 #include "../adsb/adsb_map.h"
 #include "dect2/orbcomm/orbcomm_rx.h"
 #include "state/results_export.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -29,7 +30,7 @@ struct State {
     adsbmap::View map;
     bool mapFollow = true;
     int maxCh = 2;
-    int pushedMaxCh = -1;
+    PerRx<int> pushedMaxCh{-1};
     bool show[oc::kTypeSlots] = {true, true, true, true, true, true, true, true, true};
     bool follow = true;
 };

@@ -13,6 +13,7 @@
 #include "dect2/gk2a/gk2a_rx.h"
 #include "dect2/gk2a/gk2a_tel.h"
 #include "dect2/goes/goes_proto.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -34,7 +35,7 @@ namespace goes = dect2::goes;
 const char* const kFilters[] = {"All products", "Pictures", "Text"};
 
 struct State {
-    bool loaded = false, autoSave = true, saveRaw = true, stretch = true, keysApplied = false, cbSet = false;
+    bool loaded = false, autoSave = true, saveRaw = true, stretch = true, cbSet = false; PerRx<bool> keysApplied{false};
     int filter = 0;
     bool follow = true;
     uint64_t selId = 0;

@@ -19,6 +19,7 @@
 #include "platform/platform.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -35,7 +36,7 @@ namespace {
 struct OpenRow { int64_t utc; bool started; float snrDb; };   // one opening start or end (NaN S/N at an end)
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     bool autoOn = true;
     float centreHz = 1000.f, dotSec = 3.f, sidRise = 1.5f, rioLon = 20.f, rioThr = 0.3f;
     int variant = 0;                 // Throb: 0 = automatic, then 1 .. 6; ISCAT: 0 = automatic, 1 = A, 2 = B
@@ -45,7 +46,7 @@ struct State {
     float psrFlux = 1.5f, psrTsys = 150.f, psrHours = 1.f, psrBwMHz = 2.4f, psrDuty = 3.f;
     float evtThr = 0.f;              // event monitors: detection threshold, 0 = automatic
     std::string saved;               // last CSV saved (path or error)
-    bool pushed = false;
+    PerRx<bool> pushed{false};
     uint64_t qdcSeen = 0;
     std::string qdcSaved;
     bool pngAuto = false;      // QRSS / DFCW: one PNG per UTC day (and on stop) into the qrss folder
@@ -518,7 +519,7 @@ void decoder(App& a, bool&, int K) {
     if (ImGui::Checkbox((std::string(tr("Auto")) + "##hsauto").c_str(), &s.autoOn)) {
         plat::prefs().setB(("hsAuto_" + std::string(hamsciId(K))).c_str(), s.autoOn); plat::prefs().flush();
         r.setAuto(s.autoOn);
-        if (!s.autoOn) s.pushed = false;
+        if (!s.autoOn) s.pushed.reset();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Automatic settings: the receiver finds the variant, the tone, the element length or the search range itself. Changing a manual value turns Auto off for this mode."));
     ImGui::TextDisabled("%s", tr("ADVANCED"));

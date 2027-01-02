@@ -14,6 +14,7 @@
 #include "dect2/fy3/fy3_rx.h"
 #include "dect2/fy3/fy3_tel.h"
 #include "dect2/geo/passes.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -38,9 +39,9 @@ constexpr float kNeedDb[2] = {5.0f, 2.2f};
 
 struct State {
     bool loaded = false;
-    int view = 0, preset = 0, pushedPreset = -1, instSel = 0;
+    int view = 0, preset = 0, instSel = 0; PerRx<int> pushedPreset{-1};
     double rsMsym = 0;                 // 0: automatic
-    double pushedRs = -1;
+    PerRx<double> pushedRs{-1};
     gfx::Image* tex = nullptr;
     int texRows = 0, texW = 0;
     uint64_t imgId = 0;

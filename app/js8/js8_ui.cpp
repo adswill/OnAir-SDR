@@ -13,6 +13,7 @@
 #include "dect2/js8/js8_proto.h"
 #include "dect2/js8/js8_rx.h"
 #include "dect2/js8/js8_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,9 +25,9 @@ namespace {
 
 struct State {
     bool en[3] = {true, true, true};
-    bool pushed[3] = {false, false, false};
-    bool wasRunning = false, loaded = false;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;   // "Listen": off until switched on
+    PerRx<bool> pushed[3];
+    bool loaded = false; PerRx<bool> wasRunning{false};
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};   // "Listen": off until switched on
     int view = 0;                        // 0 frames, 1 messages, 2 stations, 3 map
     static constexpr int kRows = 140;
     int bins = 0;

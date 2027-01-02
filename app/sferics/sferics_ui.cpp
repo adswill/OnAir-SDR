@@ -14,6 +14,7 @@
 #include "platform/platform.h"
 #include "ui/kit/kit.h"
 #include "ui/kit/mode_frame.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -21,7 +22,7 @@
 namespace {
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     float thrDb = 10.f, mergeMs = 0.5f;
     bool mains = true;
     float pThr = -1, pMerge = -1;

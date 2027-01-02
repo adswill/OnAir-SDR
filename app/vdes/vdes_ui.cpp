@@ -7,6 +7,7 @@
 #include "ui/ui_common.h"
 #include "dect2/vdes/vdes_rx.h"
 #include "dect2/vdes/vdes_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -50,7 +51,7 @@ void asmView(App& a) {
     ImGui::PopTextWrapPos();
     if (ImGui::SmallButton(tr("Clear"))) { a.engine.vdes().clearResults(); S.selKey = 0; }
     {   // positions of AIS-like frames: on the Map tab (AIS ships layer) and, as !AIVDM sentences, on the AIS data feed (UDP) for a chart program
-        static bool nmea = plat::prefs().getB("vdesNmea", true), pushed = false;
+        static bool nmea = plat::prefs().getB("vdesNmea", true); static PerRx<bool> pushed{false};
         ImGui::SameLine(0, 10 * gUi);
         const bool ch = ImGui::Checkbox(tr("Send as NMEA (UDP)"), &nmea);
         if (ch) plat::prefs().setB("vdesNmea", nmea);

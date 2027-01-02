@@ -17,17 +17,18 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
 struct State {
     int mode = 0;
     bool autoOn = true;
-    int pushedAuto = -1;
+    PerRx<int> pushedAuto{-1};
     float thrDb = 5;
-    bool wasRunning = false;
-    int pushedMode = -1; float pushedThr = -1;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;   // "Listen": off until switched on
+    PerRx<bool> wasRunning{false};
+    PerRx<int> pushedMode{-1}; PerRx<float> pushedThr{-1};
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};   // "Listen": off until switched on
     bool loaded = false;
     static constexpr int kRows = 160;
     int bins = 0;

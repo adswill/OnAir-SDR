@@ -13,6 +13,7 @@
 #include "ui/msglog_ui.h"
 #include "adsb/adsb_map.h"
 #include "dect2/inmc/inmc_egc.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cfloat>
@@ -29,7 +30,7 @@ struct State {
     int kindFilter = 0;                  // 0 all, 1 SafetyNET, 2 FleetNET
     uint64_t selected = 0;               // key of the message in the reading pane (0 = none)
     bool search = true;                  // look for more channels in the band
-    int pushedSearch = -1;
+    PerRx<int> pushedSearch{-1};
     int sat = 0;                         // 0 = not chosen, else 1 + index into kSats
     easeui::SatPick autoPick;            // the automatic choice, for its Undo
     double hintSince = -1;               // when the tuner started waiting for a first message with no satellite chosen

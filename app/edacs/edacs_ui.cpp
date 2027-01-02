@@ -13,6 +13,7 @@
 #include "platform/platform.h"
 #include "trunkpool/trunk1.h"
 #include "voice/tgdir_ui.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -29,11 +30,11 @@ bool live(const App& a) { return a.rx.standard == 131; }   // family 130, engine
 
 struct State {
     char table[2048] = "";               // the frequency table: one line per LCN, "freq" (LCN = line number) or "LCN freq", MHz
-    bool loaded = false, follow = false, followAct = false, wasRunning = false;
+    bool loaded = false, follow = false, followAct = false; PerRx<bool> wasRunning{false};
     char groups[128] = "";
     std::string status;
-    float pushedVol = -1; bool pushedMute = false;
-    int pushedTableHash = 0;
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
+    PerRx<int> pushedTableHash{0};
     bool ea = false, esk = false;
     bool dirty = true;
 };

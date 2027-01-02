@@ -13,6 +13,7 @@
 #include "dect2/p25/p25_proto.h"
 #include "dect2/p25p2/p25p2_rx.h"
 #include "dect2/p25p2/p25p2_tel.h"
+#include "state/per_rx.h"
 #include <cstdio>
 #include <ctime>
 #include <string>
@@ -22,8 +23,8 @@ namespace {
 struct State {
     int view = 0;                        // 0 slots, 1 calls, 2 trunking, 3 talkgroups, 4 messages
     int listen = 0;                      // 0 first heard, 1, 2
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false; int pushedListen = -1;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false}; PerRx<int> pushedListen{-1};
     uint32_t wacn = 0, sysId = 0, nac = 0;   // the descrambler seed typed in (all 0: not descrambled)
     bool seedDirty = false;
 };

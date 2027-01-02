@@ -10,6 +10,7 @@
 #include "dect2/fygeo/fygeo_rx.h"
 #include "dect2/fygeo/fygeo_tel.h"
 #include "dect2/goes/goes_proto.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -22,9 +23,9 @@ using dect2::FygeoTelemetry;
 
 struct State {
     bool loaded = false;
-    int appliedRate[3] = {-1, -1, -1};
+    PerRx<int> appliedRate[3] = {-1, -1, -1};
     int sat = 0;                               // the LRIT mode's satellite: 0 FY-4A, 1 FY-4B
-    bool satApplied = false;
+    PerRx<bool> satApplied{false};
     float symKsym[4] = {0, 0, 0, 0};          // custom symbol rate (ksym/s) a link; 0 = the link's own
 };
 State S;
@@ -39,7 +40,7 @@ productview::View gProducts({
 void loadState() {
     modeset::Load once(S.loaded);
     if (!once) return;
-    S.satApplied = false;
+    S.satApplied.reset();
     gProducts.loadSettings();
     S.sat = std::clamp((int)plat::prefs().getI("fygeoSat", 0), 0, 1);
     for (int l = 0; l < 4; l++) S.symKsym[l] = (float)plat::prefs().getD(("fygeoSym" + std::to_string(l)).c_str(), 0.0);

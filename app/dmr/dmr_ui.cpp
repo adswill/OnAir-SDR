@@ -28,6 +28,7 @@
 #include "dect2/dmr/dmr_proto.h"
 #include "dect2/dmr/dmr_tgfreq.h"
 #include "dect2/common/incognito.h"
+#include "state/per_rx.h"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -36,7 +37,7 @@
 namespace {
 
 struct State {
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     int listenSlot = 0;              // 0 first heard, 1, 2
     bool slotLoaded = false;
     int view = 0;                    // 0 calls, 1 map, 2 table

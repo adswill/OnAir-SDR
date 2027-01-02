@@ -14,6 +14,7 @@
 #include "ui/video_adjust.h"
 #include "dect2/atv/atv_std.h"
 #include "dect2/atv/atv_synth_follow.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -27,7 +28,7 @@ namespace {
 struct VEnhResult { std::vector<uint8_t> rgba; int w = 0, h = 0; std::shared_ptr<const AtvFrame> src; };
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     gfx::Image* img = nullptr;                  // the picture as a texture
     vadj::Control adjust;                       // display brightness and contrast (#239)
     enhui::LiveTex enh;                         // the Enhance control on the frame grab (worked on the newest frame when the last is done)
@@ -39,31 +40,31 @@ struct State {
     int aspect[4] = {0, 0, 0, 0};               // picture format per modulation (AM, FM video, NBTV on AM, NBTV on FM): 0 Auto, 1 4:3, 2 16:9 (atv_aspect.h)
     int sysHint = -1, colHint = -1;             // -1 automatic
     bool colourOn = true;
-    bool comb3d = false, pushedComb3d = false;
-    bool palplus = true, pushedPalplus = false;
+    bool comb3d = false; PerRx<bool> pushedComb3d{false};
+    bool palplus = true; PerRx<bool> pushedPalplus{false};
     float saturation = 1.f, hue = 0.f;
     int detector = 0;                           // 0 automatic, 1 envelope only
     bool snow = false;                          // show the noise of an empty channel instead of nothing (kept in the settings)
     int soundSys = 0;                           // 0 automatic (NICAM, A2), 1 FM / AM sound carrier only
     int dualCh = 0;                             // two-language sound: 0 first, 1 second
     bool sndGate = false;                       // FM sound noise gate (off: it can mute speech at weak signals)
-    int pushedSndGate = -1;
+    PerRx<int> pushedSndGate{-1};
     bool sndPll = false;                        // FM sound: phase-locked loop demodulator (off: the discriminator)
-    int pushedSndPll = -1;
-    int fmSnd = -1, pushedFmSnd = -9;           // FM video: the sound subcarrier in kHz, -1 found by itself, 0 off
-    int fmEmph = 0, pushedFmEmph = -1;          // FM video: pre-emphasis 0 automatic, 1 625 lines, 2 525 lines, 3 none
+    PerRx<int> pushedSndPll{-1};
+    int fmSnd = -1; PerRx<int> pushedFmSnd{-9};           // FM video: the sound subcarrier in kHz, -1 found by itself, 0 off
+    int fmEmph = 0; PerRx<int> pushedFmEmph{-1};          // FM video: pre-emphasis 0 automatic, 1 625 lines, 2 525 lines, 3 none
     int denoise = -1;                           // temporal noise reduction: -1 automatic (slows the drawing of a still picture), 0 off, 1 light, 2 medium, 3 strong
-    int pushedDenoise = -9;
-    int pushedSnow = -1, pushedSoundSys = -1, pushedDualCh = -1;
-    std::string pushedRasterSnd;                // its sound carrier
-    std::string pushedRaster;                   // any raster: the settings last sent (atvRasterFormat / Opts / Manual as text)
+    PerRx<int> pushedDenoise{-9};
+    PerRx<int> pushedSnow{-1}, pushedSoundSys{-1}, pushedDualCh{-1};
+    PerRx<std::string> pushedRasterSnd;                // its sound carrier
+    PerRx<std::string> pushedRaster;                   // any raster: the settings last sent (atvRasterFormat / Opts / Manual as text)
     bool rasterPopup = false;
-    int pushedDeint = -1, pushedSys = -2, pushedCol = -2, pushedDet = -1, pushedMod = -1, pushedLines = -1;
-    float pushedFps = -1.f;
-    bool pushedColourOn = true;
-    float pushedSat = -1.f, pushedHue = -999.f;
-    float pushedVol = -1.f;
-    bool pushedMute = false;
+    PerRx<int> pushedDeint{-1}, pushedSys{-2}, pushedCol{-2}, pushedDet{-1}, pushedMod{-1}, pushedLines{-1};
+    PerRx<float> pushedFps{-1.f};
+    PerRx<bool> pushedColourOn{true};
+    PerRx<float> pushedSat{-1.f}, pushedHue{-999.f};
+    PerRx<float> pushedVol{-1.f};
+    PerRx<bool> pushedMute{false};
     // the video enhancer (atv_enhance.h): runs on a worker so the picture thread never waits for it
     int vLevel = 1;                             // 0 off, 1 light, 2 full
     int vSize = 0;                              // 0 as received, 1 720p, 2 1080p
@@ -175,7 +176,7 @@ void tick(App& a) {
     if (run) {
         if (!S.wasRunning) {   // a new run: send everything again
             S.pushedDeint = -1; S.pushedSys = -2; S.pushedCol = -2; S.pushedDet = -1; S.pushedMod = -1; S.pushedSat = -1.f; S.pushedHue = -999.f; S.pushedVol = -1.f;
-            S.pushedLines = -1; S.pushedFps = -1.f; S.pushedRaster.clear(); S.pushedRasterSnd.clear(); S.pushedSnow = S.pushedSoundSys = S.pushedDualCh = S.pushedSndGate = S.pushedSndPll = S.pushedFmEmph = -1; S.pushedDenoise = S.pushedFmSnd = -9;
+            S.pushedLines = -1; S.pushedFps = -1.f; S.pushedRaster = ""; S.pushedRasterSnd = ""; S.pushedSnow = S.pushedSoundSys = S.pushedDualCh = S.pushedSndGate = S.pushedSndPll = S.pushedFmEmph = -1; S.pushedDenoise = S.pushedFmSnd = -9;
             S.pushedColourOn = !S.colourOn;
             S.pushedComb3d = !S.comb3d; S.pushedPalplus = !S.palplus;
         }

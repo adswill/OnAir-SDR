@@ -12,6 +12,7 @@
 #include "dect2/marinevhf/marinevhf_rx.h"
 #include "dect2/marinevhf/marinevhf_scan.h"
 #include "dect2/marinevhf/marinevhf_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -38,8 +39,8 @@ struct State {
     std::string listen;              // the label of the channel that plays ("" = automatic)
     std::string sel;                 // the label of the channel shown in the details
     bool dirty = true;
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     int pendNum = 0; char pendSuf = 0;                      // a jump from another screen (the DSC call names a channel)
     mv::ChannelScan single;                                 // a narrow radio: the scan steps the radio
     bool singleOn = false;

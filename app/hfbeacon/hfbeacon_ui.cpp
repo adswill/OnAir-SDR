@@ -21,6 +21,7 @@
 #include "dect2/hfbeacon/hfbeacon_rx.h"
 #include "dect2/hfbeacon/hfbeacon_tel.h"
 #include "dect2/geo/maidenhead.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -37,11 +38,11 @@ namespace {
 using namespace dect2;
 
 struct State {
-    bool loaded = false, pushed = false;
+    bool loaded = false; PerRx<bool> pushed{false};
     int view = 0;                          // 0 beacons, 1 bands, 2 map, 3 history, 4 settings
     std::vector<hfb::Beacon> list;
     std::string listPath, listErr;
-    int sel = -1, pushedSel = -2;
+    int sel = -1; PerRx<int> pushedSel{-2};
     char filter[64] = "";
     int kindFilter = 0;                    // 0 all, 1 heard or in span only, 2 NCDXF, 3 Long Dashes, 4 single letters, 5 other
     int sort = 0;                          // 0 list order, 1 heard first, 2 SNR, 3 distance
@@ -94,7 +95,7 @@ void loadList(App& a, bool restoreDefault) {
     S.list = std::move(v);
     S.sel = -1; S.pushedSel = -2;
     S.plan.clear(); S.planSig++;
-    S.pushed = false;
+    S.pushed.reset();
     (void)a;
 }
 
@@ -472,7 +473,7 @@ void settingsView(App& a) {
         const auto p = hfb::planCentres(sub, a.rx.hfb.rate);
         ImGui::TextDisabled(tr("With %.2f Msps: %zu stop%s cover the %zu beacons watched."), a.rx.hfb.rate / 1e6, p.size(), p.size() == 1 ? "" : "s", sub.size());
     }
-    if (ch) { saveSettings(); S.pushed = false; }
+    if (ch) { saveSettings(); S.pushed.reset(); }
 }
 
 void hop(App& a) {
@@ -573,7 +574,7 @@ void decoder(App& a, bool&) {
     ImGui::SameLine(0, 5 * gUi); ImGui::SetNextItemWidth(70 * gUi);
     if (ImGui::InputDouble("##hfbppm2", &S.ppm, 0, 0, "%.1f")) { S.ppm = std::max(-100.0, std::min(100.0, S.ppm)); ch = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("The radio's frequency error: signals are looked for at f * (1 + ppm * 1e-6)"));
-    if (ch) { saveSettings(); S.pushed = false; tick(a); }
+    if (ch) { saveSettings(); S.pushed.reset(); tick(a); }
 }
 
 void status(App& a) {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // Several receivers at once: see receivers.h and docs/multi-sdr.md.
+#include "state/per_rx.h"
 #include "receivers.h"
 #include "rxbar.h"
 #include "tune_worker.h"
@@ -67,6 +68,7 @@ App* create(int id) {
     auto up = std::make_unique<App>();
     App& a = *up;
     a.rxId = id;
+    perRxRenew(id);   // a new engine: the panels give it every setting again
     a.engine.setReceiverId(id);
     a.ui = first.ui; a.mono = first.mono;
     a.wf.init(gGfx);

@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include "dect2/common/u8file.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -106,11 +107,11 @@ struct State {
     uint64_t lastSeq = 0;
     WfImage wf;
     Sweep sw;
-    int pushedFft = -1, pushedAvg = -1;
-    bool wasRunning = false;
+    PerRx<int> pushedFft{-1}, pushedAvg{-1};
+    PerRx<bool> wasRunning{false};
     bool upWatch = false;   // cellular uplink activity meter
-    bool upPushed = false;
-    double upPushedC = -1;
+    PerRx<bool> upPushed{false};
+    PerRx<double> upPushedC{-1};
     dect2::dispem::Result disp, dispPano;   // a local display's HDMI emission in view / in the last sweep's panorama
     double dispT = 0;
 };

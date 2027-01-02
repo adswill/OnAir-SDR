@@ -19,6 +19,7 @@
 #include "dect2/packet/afsk_advice.h"
 #include <cmath>
 #include "dect2/packet/packet_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -34,13 +35,13 @@ struct State {
     adsbmap::View map;
     bool mapFollow = true;           // the map fits the stations until the user drags it
     bool logScroll = true;
-    int pushedNarrow = -1;
-    int tableScale = 1, pushedScale = -1;   // list sizes times 1 / 5 / 20 (pref packetTableScale)
+    PerRx<int> pushedNarrow{-1};
+    int tableScale = 1; PerRx<int> pushedScale{-1};   // list sizes times 1 / 5 / 20 (pref packetTableScale)
     int fixBits = 0, emphasis = 0; bool audioIn = false;   // saved as packetFixBits, packetEmphasis, packetAudioIn (docs/PACKET.md)
-    int pushedFix = -1, pushedEmph = -1, pushedAudioIn = -1;
-    bool vote = true, pushedVote = true, pushedVoteInit = false;   // multi-demodulator vote, saved as packetVote
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; int pushedMute = -1;
-    std::string pushedCall = "\x01";   // the callsign for "to me" (packet_board_ui.h)
+    PerRx<int> pushedFix{-1}, pushedEmph{-1}, pushedAudioIn{-1};
+    bool vote = true; PerRx<bool> pushedVote{true}, pushedVoteInit{false};   // multi-demodulator vote, saved as packetVote
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<int> pushedMute{-1};
+    PerRx<std::string> pushedCall{"\x01"};   // the callsign for "to me" (packet_board_ui.h)
 };
 State S;
 

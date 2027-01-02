@@ -12,6 +12,7 @@
 #include "dect2/cubesat/cubesat_tel.h"
 #include "dect2/net/feeds.h"
 #include "state/results_export.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -28,7 +29,7 @@ namespace {
 using namespace dect2::cubesat;
 
 struct State {
-    bool loaded = false, pushed = false;
+    bool loaded = false; PerRx<bool> pushed{false};
     int view = 0;                        // 0 frames, 1 satellites
     std::vector<SatDef> sats;
     bool forwardKiss = true;
@@ -43,7 +44,7 @@ void saveState() {
     plat::prefs().setS("cubesatSats", satsToText(S.sats));
     plat::prefs().setB("cubesatKiss", S.forwardKiss);
     plat::prefs().setI("cubesatCcsdsLen", S.ccsdsLen);
-    S.pushed = false;
+    S.pushed.reset();
 }
 
 void loadState() {

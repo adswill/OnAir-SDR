@@ -13,6 +13,7 @@
 #include "../state/rx_width.h"
 #include "dect2/pskdsp/pskdsp_rx.h"
 #include "dect2/pskdsp/pskdsp_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -24,7 +25,7 @@
 namespace {
 
 struct State {
-    bool loaded = false, wasRunning = false, dirty = true;
+    bool loaded = false, dirty = true; PerRx<bool> wasRunning{false};
     dect2::PskdSettings cfg;
     bool spanCustom = false;      // the Custom tick of the channel bandwidth (3.2): off = the standard 200 kHz (cfg.spanHz 0)
     double customSpan = 0;        // the custom width, kept while the tick is off

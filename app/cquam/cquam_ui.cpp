@@ -15,6 +15,7 @@
 #include <deque>
 #include <string>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
@@ -22,8 +23,8 @@ struct State {
     int mode = 0;                 // 0 automatic, 1 mono, 2 stereo
     int widthHz = 5000;
     bool squelch = true;
-    bool loaded = false, wasRunning = false;
-    int pushedMode = -1, pushedWidth = -1, pushedSq = -1; float pushedVol = -1; bool pushedMute = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
+    PerRx<int> pushedMode{-1}, pushedWidth{-1}, pushedSq{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     uint64_t lastSeq = 0;
     std::deque<float> hl, hr, hp;   // level history, 10 per second
 };

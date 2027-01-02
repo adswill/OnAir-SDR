@@ -11,6 +11,7 @@
 #include "i18n/i18n.h"
 #include "dect2/roshf/roshf_rx.h"
 #include "dect2/roshf/roshf_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,7 @@ struct State {
     int demod = dect2::HfDemodAuto;
     gfx::Image* tex = nullptr;
     uint64_t texSeq = ~0ull;
-    int pushedDemod = -1;
+    PerRx<int> pushedDemod{-1};
 };
 State S;
 

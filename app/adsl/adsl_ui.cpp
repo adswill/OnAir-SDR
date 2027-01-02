@@ -19,6 +19,7 @@
 #include <deque>
 #include <unordered_map>
 #include "dect2/geo/maidenhead.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -31,7 +32,7 @@ struct State {
     bool loaded = false;
     double lat = 0, lon = 0;
     bool haveRef = false, flarmRefSet = false;
-    double pushedLat = 1e9, pushedLon = 1e9;
+    PerRx<double> pushedLat{1e9}, pushedLon{1e9};
     uint64_t sel = ~0ull;
     int view = 0;
     adsbmap::View map;

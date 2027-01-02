@@ -21,15 +21,16 @@
 #include <string>
 #include <vector>
 #include "../ui/font_size.h"
+#include "state/per_rx.h"
 
 namespace {
 
 struct State {
-    bool sidetone = false; float pitch = 700, pushedPitch = -1;
+    bool sidetone = false; float pitch = 700; PerRx<float> pushedPitch{-1};
     float thrDb = 10;
-    bool single = false; int pushedSingle = -1;
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false; int pushedTone = -1; float pushedThr = -1;
+    bool single = false; PerRx<int> pushedSingle{-1};
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false}; PerRx<int> pushedTone{-1}; PerRx<float> pushedThr{-1};
     bool loaded = false;
     // the waterfall (UI thread): one row per spectrum report, newest at the top
     static constexpr int kRows = 160;

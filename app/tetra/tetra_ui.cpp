@@ -36,6 +36,7 @@
 #include "dect2/tetra/tetra_rx.h"
 #include "dect2/tetra/tetra_slots.h"
 #include "dect2/tetra/tetra_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -76,7 +77,7 @@ struct VoicePlayout {
     std::vector<float> out;
 } gPlayout;
 std::string gVoiceAccess;   // "MCC 234 MNC 10 CC 5" of the cell whose voice is played (under gPlayout.mu)
-struct Listen { int tn = 0; double carrierHz = 0; bool pushed = false; } gListen;   // issue #267: timeslot, carrier (whole span / one channel is App::tetraSingle)
+struct Listen { int tn = 0; double carrierHz = 0; PerRx<bool> pushed{false}; } gListen;   // issue #267: timeslot, carrier (whole span / one channel is App::tetraSingle)
 
 // the capture is decoded (or, from the UI, its end never came): the held audio goes to the speaker with its lead of silence. gPlayout.mu held.
 void voiceRelease() {
@@ -216,7 +217,7 @@ void voiceStrip(App& a) {
         if (ch) {
             a.engine.tetra().setVoiceTimeslot(gListen.tn);
             a.engine.tetra().setVoiceCarrier(gListen.carrierHz);
-            gListen.pushed = true;
+            gListen.pushed.reset(); gListen.pushed = true;
         }
     }
     ImGui::AlignTextToFramePadding();

@@ -8,6 +8,7 @@
 #include "../d40/d40_ui.h"
 #include "ease/ease_ui.h"
 #include "dect2/dvbc/dvbc_rx.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <deque>
 #include <utility>
@@ -16,11 +17,11 @@ namespace {
 
 struct State {
     uint64_t lastSeq = 0;
-    bool wasRunning = false, loaded = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     double srMsym = 0;                                // 0 = measured
     int qam = -1;                                     // -1 automatic, 0..4
     bool annexC = false, annexB = false;
-    double pushedSr = -1; int pushedQam = -2; int pushedAnnex = -1;
+    PerRx<double> pushedSr{-1}; PerRx<int> pushedQam{-2}; PerRx<int> pushedAnnex{-1};
     std::deque<float> mer, loss;
     std::deque<std::pair<uint64_t, uint64_t>> blocks;
 };

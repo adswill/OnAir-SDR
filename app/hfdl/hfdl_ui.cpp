@@ -33,6 +33,7 @@
 #include "dect2/hfdl/hfdl_live.h"
 #include "hfdl_stations.h"
 #include "platform/platform.h"
+#include "state/per_rx.h"
 #include <fstream>
 #include <sstream>
 
@@ -46,7 +47,7 @@ struct State {
     int fKind = 0;                       // 0 all, 1 ACARS, 2 squitters, 3 positions, 4 logon / link
     uint64_t selected = 0;
     char chans[200] = "";                // channel list in kHz, empty = every table frequency in the band
-    char pushedChans[200] = "\x01";
+    PerRx<std::string> pushedChans{"\x01"};
     adsbmap::View map;
     bool mapFollow = true;
     uint32_t selAir = 0;
@@ -61,8 +62,8 @@ struct State {
     std::unordered_map<uint32_t, double> rangeFedT;   // per aircraft: the position report already counted in it
 };
 State S;
-dect2::BasebandFilterCfg gBbfPushed;
-bool gBbfInit = false;
+PerRx<dect2::BasebandFilterCfg> gBbfPushed;
+PerRx<bool> gBbfInit{false};
 
 bool live(const App& a) { return a.rx.standard == 36; }
 
@@ -244,11 +245,11 @@ void tick(App& a) {
         hfdlexpire::update(S.expire, seen, a.rx.hfdl.nowSec, S.expireMin);
         if (hfdlexpire::isHidden(S.expire, S.selAir)) S.selAir = 0;
     }
-    if (!a.engine.running()) { S.pushedChans[0] = '\x01'; S.pushedChans[1] = 0; return; }
+    if (!a.engine.running()) { S.pushedChans = "\x01"; return; }
     a.engine.hfdl().setWholeSpan(a.family == 35 && a.wideDecode && !onlyTunedHere(a));   // the Whole span switch (top right of the spectrum)
     hopTick(a);
     hfdlst::tick(a, S.hopMode != 0 && live(a));   // the opt-in live station list, when the band choice uses it
-    if (std::strcmp(S.pushedChans, S.chans) != 0) {
+    if (S.pushedChans != std::string(S.chans)) {
         std::vector<double> hz;
         const char* p = S.chans;
         while (*p) {
@@ -259,7 +260,7 @@ void tick(App& a) {
             p = e;
         }
         a.engine.hfdl().setChannels(hz);
-        std::snprintf(S.pushedChans, sizeof S.pushedChans, "%s", S.chans);
+        S.pushedChans = S.chans;
     }
     { const dect2::BasebandFilterCfg c = dect2::bbf::get("hfdl"); if (!gBbfInit || c != gBbfPushed) { a.engine.hfdl().setBasebandFilter(c); gBbfPushed = c; gBbfInit = true; } }
 }

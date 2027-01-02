@@ -11,6 +11,7 @@
 #include "dect2/hfdig/hfdig_multiband.h"
 #include "dect2/hfdig/hfdig_rx.h"
 #include "dect2/hfdig/hfdig_tel.h"
+#include "state/per_rx.h"
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -22,8 +23,8 @@ struct MbUi {
     bool loaded = false;
     bool on = false;
     uint64_t mask = 0;
-    uint64_t appliedMask = ~0ull;
-    bool appliedOn = false;
+    PerRx<uint64_t> appliedMask{~0ull};
+    PerRx<bool> appliedOn{false};
     int bandFilter = 0;          // 0 all bands, else band + 1
 };
 MbUi M;

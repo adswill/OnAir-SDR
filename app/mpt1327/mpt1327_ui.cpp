@@ -8,6 +8,7 @@
 #include "dect2/mpt1327/mpt1327_engine.h"
 #include "i18n/i18n.h"
 #include "trunkpool/trunk1.h"
+#include "state/per_rx.h"
 #include <cstdio>
 #include <string>
 
@@ -149,8 +150,8 @@ void list(App& a) {
 }
 
 void tick(App& a) {   // the channel plan of the table goes to the receiver, which places and follows the calls with it
-    static int pushedCh = -2;
-    static float pushedSp = -1;
+    static PerRx<int> pushedCh{-2};
+    static PerRx<float> pushedSp{-1};
     if (!live(a)) { pushedCh = -2; return; }
     if (gCtrlCh != pushedCh || gSpacingKhz != pushedSp) {
         a.engine.mpt1327().setChannelPlan(gCtrlCh, (double)gSpacingKhz * 1000.0);

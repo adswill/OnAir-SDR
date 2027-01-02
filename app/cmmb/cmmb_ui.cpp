@@ -8,6 +8,7 @@
 #include "ui/kit/kit.h"
 #include "dect2/cmmb/cmmb_rx.h"
 #include "dect2/cmmb/cmmb_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -19,11 +20,11 @@ namespace {
 
 struct State {
     uint64_t lastSeq = 0;
-    bool wasRunning = false;
+    PerRx<bool> wasRunning{false};
     bool defaultsOk = false;                         // TEMPORARY: seed modeOpt for the verified IQ once
-    int lastMod = -1, lastRate = -1, lastRs = -1;    // last values pushed to the receiver
+    PerRx<int> lastMod{-1}, lastRate{-1}, lastRs{-1};    // last values pushed to the receiver
     int threads = 0;                                 // LDPC workers: 0 = automatic
-    int pushedThreads = -1;
+    PerRx<int> pushedThreads{-1};
     std::deque<float> cn, mer, loss;                 // a point per report (about 4 a second)
     std::deque<std::pair<uint64_t, uint64_t>> blocks; // cumulative good and bad codewords at the last reports
     // status-bar display snapshot (~4 Hz) so C/N / MER / CFO / counters do not rewrite every ImGui frame

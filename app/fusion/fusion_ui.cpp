@@ -14,6 +14,7 @@
 #include "../adsb/adsb_map.h"
 #include "ui/kit/theme_tokens.h"
 #include "ui/ui_common.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -26,9 +27,9 @@ namespace {
 bool live(const App& a) { return a.rx.standard == 129; }   // the engine reports its standard code (130) minus one
 
 struct State {
-    bool wasRunning = false;
-    float pushedVol = -1;
-    bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1};
+    PerRx<bool> pushedMute{false};
     bool codecGiven = false;                          // the plug-in was handed to the receiver
     std::unique_ptr<dect2::codec::SpeechCodec> codec;
     adsbmap::View map; bool mapFollow = true, mapLoaded = false;

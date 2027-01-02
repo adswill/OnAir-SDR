@@ -20,6 +20,7 @@
 #include "dect2/dstar/dstar_ambe.h"
 #include "dect2/dstar/dstar_rx.h"
 #include "dect2/dstar/dstar_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -32,8 +33,8 @@ namespace {
 
 struct State {
     int view = 0;                        // 0 now, 1 calls, 2 messages, 3 map
-    bool wasRunning = false;
-    float pushedVol = -1; bool pushedMute = false;
+    PerRx<bool> wasRunning{false};
+    PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     adsbmap::View map;
     bool mapFollow = true;
     bool loaded = false;

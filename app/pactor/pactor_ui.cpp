@@ -10,6 +10,7 @@
 #include "dect2/pactor/pactor_rx.h"
 #include "dect2/pactor/pactor_tel.h"
 #include "dect2/pactor/pactor_proto.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -19,8 +20,8 @@
 namespace {
 
 struct State {
-    bool wasRunning = false, loaded = false;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; bool pushedMute = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     int view = 0;                        // 0 packets, 1 text, 2 stations
     int demod = dect2::HfDemodAuto;
     char huffPath[512] = {};

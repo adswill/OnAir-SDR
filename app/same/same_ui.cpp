@@ -13,6 +13,7 @@
 #include "dect2/same/same_proto.h"
 #include "dect2/same/same_rx.h"
 #include "dect2/same/same_tel.h"
+#include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,13 +27,13 @@ namespace {
 using dect2::SameAlert;
 
 struct State {
-    bool loaded = false, wasRunning = false;
+    bool loaded = false; PerRx<bool> wasRunning{false};
     int view = 0;                          // 0 alerts, 1 map, 2 raw messages
     int country = 0;
     int64_t selWall = 0; double selSec = -1;   // the selected alert (decode time and signal time); none: the newest
     adsbmap::View map;
     bool mapFollow = true;
-    bool listen = false; int pushedListen = -1; float pushedVol = -1; int pushedMute = -1, pushedCountry = -1;
+    bool listen = false; PerRx<int> pushedListen{-1}; PerRx<float> pushedVol{-1}; PerRx<int> pushedMute{-1}, pushedCountry{-1};
     char countyPath[400] = "";
     std::string countyMsg;
     bool countyTried = false;
