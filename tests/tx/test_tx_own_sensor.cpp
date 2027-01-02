@@ -19,7 +19,9 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 using namespace dect2;
 static int fails = 0;
@@ -41,6 +43,7 @@ static T receive(const TxRequest& r, double rate, double tuneOffsetHz, double se
     for (size_t n = 0; n < (size_t)(secs * rate); n += x.size()) {
         g->generate(x.data(), x.size());
         rx.feed(x.data(), x.size());
+        if constexpr (requires { rx.busy(); }) while (rx.busy()) std::this_thread::sleep_for(std::chrono::milliseconds(2));   // it decodes on a thread of its own, and skips what comes faster
         if (n < until) continue;
         until = n + (size_t)(rate / 2);
         T t;
