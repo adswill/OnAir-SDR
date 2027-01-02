@@ -6,6 +6,8 @@
 #include "dect2/dsp/rrc.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/resampler.h"
+#include "dect2/dsp/strobe_bank.h"
+#include "../dsp/decim_fir.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/dvbs/dvbs_tel.h"
 #include "dect2/fygeo/fygeo_proto.h"
@@ -33,21 +35,6 @@ constexpr double kRolloff = 0.5;
 constexpr int kAcqFft = 4096, kAcqBlocks = 8;
 constexpr size_t kSaveBytes = 48u << 20;
 
-struct Fir {
-    std::vector<float> h;
-    std::vector<cf32> buf;
-    size_t pos = 0;
-    void set(std::vector<float> taps) { h = std::move(taps); buf.assign(2 * h.size(), cf32(0, 0)); pos = 0; }
-    void push(cf32 x) { buf[pos] = x; buf[pos + h.size()] = x; pos = (pos + 1) % h.size(); }
-    cf32 out() const {
-        const cf32* b = buf.data() + pos;
-        float re = 0, im = 0;
-        const size_t n = h.size();
-        for (size_t i = 0; i < n; i++) { re += h[n - 1 - i] * b[i].real(); im += h[n - 1 - i] * b[i].imag(); }
-        return cf32(re, im);
-    }
-    void clear() { std::fill(buf.begin(), buf.end(), cf32(0, 0)); pos = 0; }
-};
 inline cf32 cubic(const cf32* y, double t) {
     const int i = (int)std::floor(t);
     const float f = (float)(t - i);
@@ -133,11 +120,10 @@ struct FygeoReceiver::Impl {
     // ---- S-VISSR chain
     double symbolRate = 660e3;
     double fs2 = 0, sps = 0;
-    int D = 1, decPhase = 0;
-    Fir lpf, mf;
+    int D = 1;
+    dsp::DecimFir lpf, mf;
     double appliedOffset = 0, cfo = 0;
-    std::complex<double> nco{1, 0}, rot{1, 0};
-    int ncoCount = 0;
+    dsp::BlockMixer nco;
     std::vector<cf32> y;
     double pos = 0, spsEst = 0;
     cf32 yprev{0, 0};
@@ -420,7 +406,7 @@ struct FygeoReceiver::Impl {
     // ------------------------------------------------------------ S-VISSR front end
     double minInputRate() const { return std::max(200000.0, 1.4 * symbolRate); }
     double carrierHz() const { return cfo + cFreq / (2 * kPi) * symbolRate; }
-    void setRot() { const double w = -2 * kPi * (appliedOffset + cfo) / rate; rot = std::complex<double>(std::cos(w), std::sin(w)); }
+    void setRot() { nco.set(-2 * kPi * (appliedOffset + cfo) / rate); }
     void resetCarrier() { cPhase = 0; cFreq = 0; lockM = 0; double a, b; loopGains(0.01, 0.707, a, b); cAlpha = a; cBeta = b; }
     void resetBits() {
         soft.clear();
@@ -441,9 +427,11 @@ struct FygeoReceiver::Impl {
         D = std::max(1, (int)std::floor(r / (2.3 * symbolRate)));
         fs2 = r / D;
         sps = fs2 / symbolRate;
+        std::vector<float> lp(1, 1.f);
         if (D > 1) {
             const int n = 8 * D + 1;
-            std::vector<float> h((size_t)n);
+            std::vector<float>& h = lp;
+            h.resize((size_t)n);
             const double fc = 0.85 * symbolRate / r;
             double sum = 0;
             for (int i = 0; i < n; i++) {
@@ -452,21 +440,21 @@ struct FygeoReceiver::Impl {
                 sum += h[(size_t)i];
             }
             for (auto& v : h) v = (float)(v / sum);
-            lpf.set(h);
         }
+        lpf.configure(std::move(lp), D);
         const int half = (int)std::ceil(6 * sps);
         std::vector<float> h((size_t)(2 * half + 1));
         double e = 0;
         for (int i = -half; i <= half; i++) { h[(size_t)(i + half)] = (float)rrc(i / sps, kRolloff); e += h[(size_t)(i + half)] * h[(size_t)(i + half)]; }
         for (auto& v : h) v = (float)(v / std::sqrt(e));
-        mf.set(h);
+        mf.configure(std::move(h), 1);
         fft = std::make_unique<Fft>(kAcqFft);
         loopGains(0.004, 0.707, tAlpha, tBeta);
         svReset();
     }
     void svReset() {
-        cfo = 0; appliedOffset = offset.load(); setRot(); nco = 1;
-        lpf.clear(); mf.clear(); decPhase = 0;
+        cfo = 0; appliedOffset = offset.load(); nco.ph = 0; setRot();
+        lpf.reset(); mf.reset();
         y.clear(); pos = 2 + sps; spsEst = sps; yprev = 0; agc = 1;
         resetCarrier();
         rejected.clear();
@@ -752,22 +740,16 @@ struct FygeoReceiver::Impl {
         y.reserve(y.size() + n / D + 8);
         const double off = offset.load();
         if (off != appliedOffset) { appliedOffset = off; setRot(); }
-        for (size_t i = 0; i < n; i++) {
-            nco *= rot;
-            if (++ncoCount >= 1024) { nco /= std::abs(nco); ncoCount = 0; }
-            const cf32 v = x[i] * cf32((float)nco.real(), (float)nco.imag());
-            levelAcc += std::norm(x[i]); levelN++;
-            cf32 d = v;
-            if (D > 1) {
-                lpf.push(v);
-                if (++decPhase < D) continue;
-                decPhase = 0;
-                d = lpf.out();
+        cf32 v[dsp::kPiece];
+        for (size_t k; n > 0; x += k, n -= k) {
+            k = std::min(n, dsp::kPiece);
+            levelAcc += dsp::cleanPower(x, k, v, 16.f); levelN += (int64_t)k;
+            nco.mix(v, k, v);
+            const auto& d = lpf.process(v, k);
+            for (const cf32 o : mf.process(d.data(), d.size())) {
+                y.push_back(o);
+                if (acq) acquire(o * (1.f / std::sqrt(std::max(1e-12f, agc))));
             }
-            mf.push(d);
-            const cf32 o = mf.out();
-            y.push_back(o);
-            if (acq) acquire(o * (1.f / std::sqrt(std::max(1e-12f, agc))));
         }
         timing();
         svProcess();
