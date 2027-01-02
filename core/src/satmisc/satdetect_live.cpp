@@ -10,6 +10,7 @@
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <mutex>
@@ -266,16 +267,41 @@ struct SatDetectReceiver::Impl {
 
     void repeatSeq(const cf32* x, size_t n) {
         const size_t D = dlyLen + 1;   // the ring holds the last D samples: from its oldest slot on, lags dlyLen + 1, dlyLen, dlyLen - 1
-        for (size_t i = 0; i < n; i++) {
-            const cf32 p0 = dly[dlyPos], p1 = dly[dlyPos + 1 < D ? dlyPos + 1 : 0], p2 = dly[dlyPos + 2 < D ? dlyPos + 2 : dlyPos + 2 - D];
-            dly[dlyPos] = x[i];
-            if (++dlyPos == D) dlyPos = 0;
-            foldAcc[0] += x[i] * std::conj(p0);
-            foldAcc[1] += x[i] * std::conj(p1);
-            foldAcc[2] += x[i] * std::conj(p2);
-            foldPow += std::norm(x[i]);
-            const int pos = (int)(foldN % dlyLen * (uint64_t)foldBins / dlyLen);
-            foldN++;
+        cf32* const ring = dly.data();
+        for (size_t i = 0; i < n;) {
+            // the samples up to and with the first one of the next fold bin (which still counts to this one)
+            const size_t r = (size_t)(foldN % dlyLen), edge = (((size_t)foldPos + 1) * dlyLen + (size_t)foldBins - 1) / (size_t)foldBins;
+            const size_t left = (int)(r * (size_t)foldBins / dlyLen) == foldPos ? edge - r + 1 : 1;   // 1: the frame wrapped as the last block ended
+            const size_t m = std::min(left, n - i);
+            // the sums in locals, so that they stay in registers over the run
+            cf32 a0 = foldAcc[0], a1 = foldAcc[1], a2 = foldAcc[2];
+            float pw = foldPow;
+            for (size_t done = 0; done < m;) {
+                const size_t pos = dlyPos;
+                const size_t plain = pos + 2 < D ? std::min(m - done, D - 2 - pos) : 0;   // no slot wraps in these
+                const cf32* in = x + i + done;
+                cf32* slot = ring + pos;
+                for (size_t k = 0; k < plain; k++) {
+                    const cf32 v = in[k], p0 = slot[k], p1 = slot[k + 1], p2 = slot[k + 2];
+                    slot[k] = v;
+                    a0 += v * std::conj(p0); a1 += v * std::conj(p1); a2 += v * std::conj(p2);
+                    pw += std::norm(v);
+                }
+                size_t step = plain;
+                if (!step) {
+                    const cf32 v = in[0], p0 = ring[pos], p1 = ring[pos + 1 < D ? pos + 1 : 0], p2 = ring[pos + 2 < D ? pos + 2 : pos + 2 - D];
+                    ring[pos] = v;
+                    a0 += v * std::conj(p0); a1 += v * std::conj(p1); a2 += v * std::conj(p2);
+                    pw += std::norm(v);
+                    step = 1;
+                }
+                done += step;
+                dlyPos = pos + step == D ? 0 : pos + step;
+            }
+            foldAcc[0] = a0; foldAcc[1] = a1; foldAcc[2] = a2; foldPow = pw;
+            i += m; foldN += m;
+            if (m < left) break;   // the bin goes on in the next block
+            const int pos = (int)((foldN - 1) % dlyLen * (uint64_t)foldBins / dlyLen);
             if (pos != foldPos) {   // a fold bin ended: one bin per position of the frame, however the frame divides
                 for (int k = 0; k < kLags; k++) { fold[k][(size_t)foldPos] += std::abs(foldAcc[k]) / std::max(foldPow, 1e-20f); foldAcc[k] = cf32(0, 0); }
                 foldPow = 0;
@@ -389,13 +415,14 @@ void SatDetectReceiver::feed(const cf32* x, size_t n) {
     if (m.resetReq.exchange(false) || m.clearReq.exchange(false)) { std::lock_guard<std::mutex> lk(m.mu); m.setup(); }
     if (!m.sys || m.rate <= 0 || n == 0) return;
     static thread_local std::vector<cf32> clean;
-    for (size_t i = 0; i < n; i++)
-        if (!std::isfinite(x[i].real()) || !std::isfinite(x[i].imag())) {
-            clean.assign(x, x + n);
-            for (auto& v : clean) if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-            x = clean.data();
-            break;
-        }
+    const float* f = reinterpret_cast<const float*>(x);
+    unsigned notFinite = 0;   // the whole block without a branch a sample
+    for (size_t i = 0; i < 2 * n; i++) notFinite |= (unsigned)!(std::fabs(f[i]) <= FLT_MAX);
+    if (notFinite) {
+        clean.assign(x, x + n);
+        for (auto& v : clean) if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
+        x = clean.data();
+    }
     m.nIn += n;
     if (m.sys->method == SdMethod::Carrier) m.carrier(x, n);
     else if (m.sys->method == SdMethod::Channel) m.channels_(x, n);
