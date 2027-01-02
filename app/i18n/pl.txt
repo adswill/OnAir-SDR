@@ -5902,3 +5902,6 @@ Intermediate amplifier	Wzmacniacz pośredni
 Gain stage	Stopień wzmocnienia
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Jeden element wzmocnienia nadawania sterownika radia (%s), w dB. Ustawiony ręcznie jest zapisywany po wzmocnieniu całkowitym i zastępuje to, co wzmocnienie całkowite daje temu stopniowi; pozostałe stopnie nadal podążają za wzmocnieniem całkowitym. Wysyłany do sterownika przy uruchomieniu i przestrojeniu.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	Wyjście anteny nadawczej radia, zgodnie z listą sterownika SoapySDR. Wysyłane do sterownika przy starcie i przy dostrajaniu.
+Teletext only (page over the whole screen)	Tylko teletekst (strona na całym ekranie)
+Teletext only	Tylko teletekst
+Teletext fills the screen (press T or Esc to leave)	Teletekst napełnia ekran (naciśnij T lub Esc, aby wyjść)

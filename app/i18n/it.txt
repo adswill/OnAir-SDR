@@ -8276,3 +8276,6 @@ delays	ritardi
 long delays	lunghi ritardi
 delays expected	ritardi previsti
 car park full	parcheggio pieno
+Teletext only (page over the whole screen)	Solo teletexto (pagina a schermo intero)
+Teletext only	Solo teletexto
+Teletext fills the screen (press T or Esc to leave)	Il teletexto riempie lo schermo (premi T o Esc per uscire)

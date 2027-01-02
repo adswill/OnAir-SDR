@@ -234,6 +234,9 @@ void teletextTab(App& a) {
     ImGui::SameLine();
     ImGui::Checkbox(tr("reveal"), &a.ttxReveal);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Show concealed text (quiz answers)"));
+    ImGui::SameLine();
+    if (ImGui::Button(tr("Full screen##ttxfull"))) { a.teletextOnly = true; if (!glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Teletext fills the screen (press T or Esc to leave)"));
     if (a.ttxEntry) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.95f, 0.85f, 0.4f, 1), "P%d%s", a.ttxEntryVal, a.ttxEntry == 1 ? "--" : "-"); }
     else { ImGui::SameLine(); ImGui::TextDisabled(tr("type a page number")); }
     {

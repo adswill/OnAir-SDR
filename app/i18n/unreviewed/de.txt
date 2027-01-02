@@ -989,6 +989,8 @@ Radio clips
 Keyboard and mouse settings
 Docking on or off
 Video only (picture over the whole screen)
+Teletext only (page over the whole screen)
+Teletext fills the screen (press T or Esc to leave)
 Identify tool (click a signal to identify it)
 Unified layout: side column
 Larger text

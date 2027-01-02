@@ -7309,3 +7309,6 @@ Intermediate amplifier	Промежуточный усилитель
 Gain stage	Ступень усиления
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Один элемент усиления передачи драйвера радио (%s), в дБ. При ручной установке записывается после общего усиления, переопределяя то, что общее усиление даёт этой ступени; остальные ступени по-прежнему следуют общему усилению. Отправляется драйверу при запуске и перестройке.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	Выход передающей антенны радио, как его перечисляет драйвер SoapySDR. Передаётся драйверу при запуске и при перенастройке.
+Teletext only (page over the whole screen)	Только телетекст (страница на весь экран)
+Teletext only	Только телетекст
+Teletext fills the screen (press T or Esc to leave)	Телетекст заполняет экран (нажмите T или Esc для выхода)

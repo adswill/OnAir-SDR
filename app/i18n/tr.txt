@@ -7791,3 +7791,6 @@ Intermediate amplifier	Ara yükselteç
 Gain stage	Kazanç aşaması
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Radyo sürücüsünün bir gönderim kazanç öğesi (%s), dB cinsinden. Elle ayarlandığında genel kazançtan sonra yazılır ve genel kazancın bu aşamaya verdiğini geçersiz kılar; diğer aşamalar genel kazancı izlemeye devam eder. Başlatma ve yeniden ayarlamada sürücüye gönderilir.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	Radyonun SoapySDR sürücüsünün listelediği verici anten çıkışı. Başlatmada ve yeniden ayarlamada sürücüye gönderilir.
+Teletext only (page over the whole screen)	Sadece teletext (sayfa tüm ekranda)
+Teletext only	Sadece teletext
+Teletext fills the screen (press T or Esc to leave)	Teletext ekranı doldurur (Çıkmak için T veya Esc tuşuna basın)

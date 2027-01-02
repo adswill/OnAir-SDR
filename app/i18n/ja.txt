@@ -7076,3 +7076,6 @@ Intermediate amplifier	中間増幅器
 Gain stage	ゲイン段
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	無線機のドライバーの送信ゲイン要素 (%s)、単位は dB。手動で設定すると総合ゲインの後に書き込まれ、総合ゲインがこの段に与える値を上書きします。他の段は引き続き総合ゲインに従います。開始時と再同調時にドライバーへ送信されます。
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	送信アンテナ出力（ラジオの SoapySDR ドライバーが列挙するもの）。開始時と再同調時にドライバーへ送信されます。
+Teletext only (page over the whole screen)	テレテキストのみ（ページを画面全体に表示）
+Teletext only	テレテキストのみ
+Teletext fills the screen (press T or Esc to leave)	テレテキストが画面を埋める（T または Esc で終了）

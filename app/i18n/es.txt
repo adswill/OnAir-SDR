@@ -6685,3 +6685,6 @@ Intermediate amplifier	Amplificador intermedio
 Gain stage	Etapa de ganancia
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Un elemento de ganancia de transmisión del controlador de la radio (%s), en dB. Si se fija a mano, se escribe después de la ganancia general, anulando lo que la ganancia general da a esta etapa; las demás etapas siguen siguiendo la ganancia general. Se envía al controlador al Iniciar y al resintonizar.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	La salida de antena de transmisión de la radio, tal como la enumera su controlador SoapySDR. Se envía al controlador al iniciar y al resintonizar.
+Teletext only (page over the whole screen)	Solo teletexto (página a pantalla completa)
+Teletext only	Solo teletexto
+Teletext fills the screen (press T or Esc to leave)	El teletexto llena la pantalla (pulse T o Esc para salir)
