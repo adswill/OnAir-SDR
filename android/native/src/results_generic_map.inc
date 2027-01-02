@@ -3209,3 +3209,35 @@ case 916: {
     { Table tb({"When", "Time Sec", "Length Sec", "Keying", "Symbol Rate", "Shift", "Code", "Text"}); int n = 0; for (auto it = t.results.rbegin(); it != t.results.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.when), cell(e.timeSec), cell(e.lengthSec), cell(e.keying), cell(e.symbolRate), cell(hzText(e.shiftHz)), cell(e.code), cell(e.text)}); } if (n) addTable(o, "Results", tb); }
     break;
 }
+case 917: {
+    const auto& t = rx.rail; (void)t;
+    cardIf(o, "Cfo", hzText(t.cfoHz));
+    cardIf(o, "Snr dB", t.snrDb);
+    cardIf(o, "Blocks OK", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Syncs", t.syncs);
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Center", hzText(t.centerHz));
+    cardIf(o, "Time Sec", t.timeSec);
+    { Table tb({"Freq", "Cfo", "Last Sec", "Number", "Direction", "Level dB", "Snr dB", "Bursts"}); int n = 0; for (auto it = t.channels.rbegin(); it != t.channels.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(e.lastSec), cell(e.number), cell(e.direction), cell(e.levelDb), cell(e.snrDb), cell(e.bursts)}); } if (n) addTable(o, "Channels", tb); }
+    { Table tb({"Id", "Time Sec", "Freq", "Cfo", "Deviation", "Wall Time", "Channel", "Direction"}); int n = 0; for (auto it = t.atcs.rbegin(); it != t.atcs.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.timeSec), cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(hzText(e.deviationHz)), cell(e.wallTime), cell(e.channel), cell(e.direction)}); } if (n) addTable(o, "Atcs", tb); }
+    { Table tb({"Freq", "Last Sec", "Last Wall", "Packets", "Indications", "Controls", "Recalls"}); int n = 0; for (auto it = t.atcsWaysides.rbegin(); it != t.atcsWaysides.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(hzText(e.freqHz)), cell(e.lastSec), cell(e.lastWall), cell(e.packets), cell(e.indications), cell(e.controls), cell(e.recalls)}); } if (n) addTable(o, "Atcs Waysides", tb); }
+    { Table tb({"Id", "Time Sec", "Interval Sec", "Freq", "Cfo", "Wall Time", "Channel", "Wayside"}); int n = 0; for (auto it = t.ptc.rbegin(); it != t.ptc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.timeSec), cell(e.intervalSec), cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(e.wallTime), cell(e.channel), cell(e.wayside)}); } if (n) addTable(o, "Ptc", tb); }
+    break;
+}
+case 918: {
+    const auto& t = rx.rail; (void)t;
+    cardIf(o, "Cfo", hzText(t.cfoHz));
+    cardIf(o, "Snr dB", t.snrDb);
+    cardIf(o, "Blocks OK", t.blocksOk);
+    cardIf(o, "Blocks Bad", t.blocksBad);
+    cardIf(o, "Syncs", t.syncs);
+    cardIf(o, "Input Rate", t.inputRate);
+    cardIf(o, "Center", hzText(t.centerHz));
+    cardIf(o, "Time Sec", t.timeSec);
+    { Table tb({"Freq", "Cfo", "Last Sec", "Number", "Direction", "Level dB", "Snr dB", "Bursts"}); int n = 0; for (auto it = t.channels.rbegin(); it != t.channels.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(e.lastSec), cell(e.number), cell(e.direction), cell(e.levelDb), cell(e.snrDb), cell(e.bursts)}); } if (n) addTable(o, "Channels", tb); }
+    { Table tb({"Id", "Time Sec", "Freq", "Cfo", "Deviation", "Wall Time", "Channel", "Direction"}); int n = 0; for (auto it = t.atcs.rbegin(); it != t.atcs.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.timeSec), cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(hzText(e.deviationHz)), cell(e.wallTime), cell(e.channel), cell(e.direction)}); } if (n) addTable(o, "Atcs", tb); }
+    { Table tb({"Freq", "Last Sec", "Last Wall", "Packets", "Indications", "Controls", "Recalls"}); int n = 0; for (auto it = t.atcsWaysides.rbegin(); it != t.atcsWaysides.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(hzText(e.freqHz)), cell(e.lastSec), cell(e.lastWall), cell(e.packets), cell(e.indications), cell(e.controls), cell(e.recalls)}); } if (n) addTable(o, "Atcs Waysides", tb); }
+    { Table tb({"Id", "Time Sec", "Interval Sec", "Freq", "Cfo", "Wall Time", "Channel", "Wayside"}); int n = 0; for (auto it = t.ptc.rbegin(); it != t.ptc.rend() && n < 80; ++it, ++n) { const auto& e = *it; tb.row({cell(e.id), cell(e.timeSec), cell(e.intervalSec), cell(hzText(e.freqHz)), cell(hzText(e.cfoHz)), cell(e.wallTime), cell(e.channel), cell(e.wayside)}); } if (n) addTable(o, "Ptc", tb); }
+    break;
+}

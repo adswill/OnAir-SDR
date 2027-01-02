@@ -111,6 +111,7 @@ const std::set<std::string>& restrictedKnownKinds() {
     "thuraya",      // 5.1: Thuraya GMR-1 satellite phone downlink; blocked until the owner approves it for web listeners
     "dtr",          // 5.2: Motorola DTR 900 MHz hop follower (simulated signals only); blocked until the owner approves it for web listeners
     "hdzero",       // 5.9: HDZero digital FPV video; blocked until the owner approves it for web listeners
+    "rail",         // 6.0: US railway data radio (ATCS, PTC); blocked until the owner approves it for web listeners
     "sigreader",    // 5.9: unknown signal reader (any frequency, shows text it reads); blocked until the owner approves it for web listeners
     "auracast",     // 4.8: Auracast (LE Audio broadcast); blocked until the owner approves it for web listeners
     "lrfhss",   // 4.8: LR-FHSS (LoRa satellite uplink); blocked until the owner approves it for web listeners

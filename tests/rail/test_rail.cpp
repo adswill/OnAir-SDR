@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// ATCS and PTC receivers on signals made here (the product has no transmitter for them): noise, frequency and clock errors, polarity, several
+// ATCS and PTC receivers on the demo signals of rail_gen.h (the product has no transmitter for them): noise, frequency and clock errors, polarity, several
 // stations, noise alone, block sizes, packets that are cut off. The signals follow the same description as the receiver, no recording is used.
+#include "dect2/rail/rail_gen.h"
 #include "dect2/rail/rail_rx.h"
 #include "dect2/common/crc.h"
-#include "dect2/dsp/rrc.h"
 #include "../common/test_util.h"
 #include <algorithm>
 #include <cmath>
@@ -13,20 +13,8 @@
 #include <random>
 using namespace dect2;
 using namespace dect2::rail;
-using Bytes = std::vector<uint8_t>;
-static const double kTau = 6.283185307179586;
+using namespace dect2::rail::gen;
 
-static unsigned gfMul(unsigned a, unsigned b, int bits, unsigned poly) {
-    unsigned r = 0;
-    for (; b; b >>= 1) { if (b & 1) r ^= a; a <<= 1; if (a >> bits) a ^= poly; }
-    return r;
-}
-// four check symbols by long division; gen: the generator without its leading 1
-static Bytes check4(const Bytes& d, const unsigned (&gen)[4], int bits, unsigned poly) {
-    Bytes r(4, 0);
-    for (uint8_t v : d) { const unsigned f = v ^ r[0]; for (int i = 0; i < 4; i++) r[i] = uint8_t((i < 3 ? r[i + 1] : 0) ^ gfMul(f, gen[i], bits, poly)); }
-    return r;
-}
 static void add(std::vector<cf32>& x, const std::vector<cf32>& s, size_t at) { for (size_t i = 0; i < s.size() && at + i < x.size(); i++) x[at + i] += s[i]; }
 static std::vector<cf32> noise(size_t n, double power, unsigned seed) {
     std::mt19937 g(seed); std::normal_distribution<float> d(0, float(std::sqrt(power / 2)));
@@ -34,68 +22,6 @@ static std::vector<cf32> noise(size_t n, double power, unsigned seed) {
     return x;
 }
 
-static Bytes atcsDatagram(const std::string& to, const std::string& from, int label, const Bytes& data) {
-    Bytes g{0xA9, 1, 2, 4, 0, uint8_t(from.size() << 4 | to.size())};
-    std::string d = to + from; if (d.size() & 1) d += ':';
-    for (size_t i = 0; i < d.size(); i += 2) { auto n = [](char c) { return c == '0' ? 10 : c == ':' ? 0 : c - '0'; }; g.push_back(uint8_t(n(d[i]) << 4 | n(d[i + 1]))); }
-    for (int v : {0, 14, 2, 2, label >> 8, label & 255, 1}) g.push_back(uint8_t(v));
-    g.insert(g.end(), data.begin(), data.end());
-    return g;
-}
-static Bytes atcsBits(const Bytes& g) {
-    const size_t bits = (g.size() + 7) * 8, blocks = (bits + 59) / 60;
-    Bytes o{5, uint8_t(blocks * 60 - bits), uint8_t(blocks)};
-    const auto seal = [&](size_t from) { const unsigned c = crc::crc16X25(&o[from], o.size() - from); o.push_back(uint8_t(c)); o.push_back(uint8_t(c >> 8)); };
-    seal(0); o.insert(o.end(), g.begin(), g.end()); seal(5);
-    o.resize(o.size() + 8, 0);
-    static const int off[16] = {0x1C, 0x12, 0x13, 0x0E, 0x1F, 0x06, 0x16, 0x1C, 0x16, 0x1C, 0x16, 0x1C, 0x01, 0x06, 0x1C, 0x0C};
-    Bytes air; for (int i = 0; i < 40; i++) air.push_back(!(i & 1));
-    for (int i = 39; i >= 0; i--) air.push_back(0x07092A446FULL >> i & 1);
-    for (size_t b = 0; b < blocks; b++) {
-        Bytes c(12, 0);
-        for (size_t i = 0; i < 60; i++) { const size_t k = b * 60 + i; c[i / 5] = uint8_t(c[i / 5] | (o[k / 8] >> k % 8 & 1) << i % 5); }
-        const Bytes r = check4(c, {0x0A, 0x1D, 0x0A, 0x01}, 5, 0x25);
-        c.insert(c.end(), r.begin(), r.end());
-        for (int i = 0, n = 0; i < 85; i++) { if (i % 16 == 15) { air.push_back(1); continue; } air.push_back((c[n / 5] ^ off[15 - n / 5]) >> n % 5 & 1); n++; }
-    }
-    return air;
-}
-static std::vector<cf32> fsk(const Bytes& bits, double rate, double hz, double dev, double ppm = 0) {
-    const double spb = rate / (4800 * (1 + ppm * 1e-6)); double ph = 0;
-    std::vector<cf32> x(size_t(double(bits.size()) * spb));
-    for (size_t i = 0; i < x.size(); i++) { ph += kTau * (hz + (bits[std::min(bits.size() - 1, size_t(double(i) / spb))] ? -dev : dev)) / rate; x[i] = std::polar(1.f, float(std::remainder(ph, kTau))); }
-    return x;
-}
-
-static Bytes ptcBits(int type, Bytes d, bool inverted) {
-    const unsigned c = crc::lsbBytes<0xA001>(d.data(), d.size(), 0); d.push_back(uint8_t(c)); d.push_back(uint8_t(c >> 8));
-    uint32_t h = uint32_t(d.size()) << 15 | 1u << 11 | uint32_t(type) << 3, r = h;
-    for (int b = 23; b >= 3; b--) if (r >> b & 1) r ^= 0xBu << (b - 3);
-    h |= r;
-    Bytes bits; for (int i = 63; i >= 0; i--) bits.push_back(0xF337EEB637660672ULL >> i & 1);
-    unsigned s = h & 63;
-    for (int i = 23; i >= 0; i--) { s = (s << 1 | (h >> i & 1)) & 127; bits.push_back(__builtin_parity(s & 0x6D)); bits.push_back(__builtin_parity(s & 0x4F)); }
-    std::vector<Bytes> blocks;
-    for (size_t b = 0; b <= d.size() / 12; b++) {
-        Bytes k(d.begin() + long(12 * b), d.begin() + long(std::min(d.size(), 12 * b + 12)));
-        const Bytes p = check4(k, {15, 54, 120, 64}, 8, 0x11D); k.insert(k.end(), p.begin(), p.end()); blocks.push_back(k);
-    }
-    for (size_t i = 0; i < 16; i++) for (auto& b : blocks) if (i < b.size()) for (int k = 7; k >= 0; k--) bits.push_back(b[i] >> k & 1);
-    if (inverted) for (size_t i = 0; i < bits.size(); i += 2) bits[i] ^= 1;
-    return bits;
-}
-static std::vector<cf32> psk(const Bytes& bits, double rate, double hz, int baud, double ppm = 0) {
-    const double sps = rate / (baud * (1 + ppm * 1e-6)), lead = 5 * sps;
-    std::vector<cf32> x(size_t(double(bits.size() / 2) * sps + 2 * lead));
-    double ph = 0;
-    for (size_t k = 0; k < bits.size() / 2; k++) {
-        ph += (bits[2 * k + 1] ? 3 : 1) * (bits[2 * k] ? -1 : 1) * kTau / 8;
-        const cf32 a = std::polar(1.f, float(ph)); const double c = lead + double(k) * sps;
-        for (size_t i = size_t(c - 5 * sps + 1); double(i) < c + 5 * sps && i < x.size(); i++) x[i] += a * float(dsp::rrc((double(i) - c) / sps, 0.5));
-    }
-    for (size_t i = 0; i < x.size(); i++) x[i] *= std::polar(1.f, float(std::remainder(kTau * hz * double(i) / rate, kTau)));
-    return x;
-}
 static RailTelemetry run(System sys, double rate, double centre, std::vector<cf32> x, size_t chunk = 5000) {
     RailReceiver rx(sys); rx.setCenterHz(centre); rx.configure(rate);
     x.resize(x.size() + size_t(rate * 0.03));
@@ -108,8 +34,7 @@ int main() {
     CHECK(crc::crc16X25((const uint8_t*)"123456789", 9) == 0x906E && crc::lsbBytes<0xA001>((const uint8_t*)"123456789", 9, 0) == 0xBB3D, "crc");
     const std::string way = "78020120340102", office = "2802010001";
     const Bytes ind{3, 5, 0x81, 0x02, 0x13}, ga = atcsDatagram(office, way, kAtcsIndication, ind), gc = atcsDatagram(way, office, kAtcsControl, {7, 1, 8, 0x55});
-    Bytes status{0xBA, 0xC0, 0, 0, 1, 0x86, 0x23, 0x42, 0xAA, 0x5A, 1, 2, 3, 4};
-    { uint64_t u = 802012345678ULL; for (int i = 4; i >= 0; i--, u >>= 8) status[size_t(i)] = uint8_t(u); }
+    const Bytes status = ptcWayside(802012345678ULL, 0x42, {0xAA, 0x5A});
     const auto okA = [&](const RailTelemetry& t, const Bytes& g) { return std::any_of(t.atcs.begin(), t.atcs.end(), [&](auto& p) { return p.datagram == g; }); };
     const auto okP = [&](const RailTelemetry& t, int type) { return std::any_of(t.ptc.begin(), t.ptc.end(), [&](auto& p) { return p.crcOk && p.type == type; }); };
     for (double dev : {1200.0, 2000.0, 3000.0}) for (double err : {-2000.0, 0.0, 2000.0}) {   // the sign of the deviation: the polarity
@@ -168,6 +93,38 @@ int main() {
         RailTelemetry t; rx.telemetry(t, 0);
         printf("%s noise, %zu channels: %.4f CPU s per signal s\n", s == System::Atcs ? "ATCS" : "PTC", t.channels.size(), double(clock() - c) / CLOCKS_PER_SEC / 10);
         CHECK(t.atcs.empty() && t.ptc.empty() && t.channels.size() >= 6, "packets out of noise: %zu %zu", t.atcs.size(), t.ptc.size());
+    }
+    for (System sys : {System::Atcs, System::Ptc}) for (double rate : {2.4e6, 1.024e6, 250e3, 96e3}) {   // the demo signal at the rates of several radios
+        const bool atcs = sys == System::Atcs;
+        const ModeTuning m = railTuning(sys);
+        SynthConfig sc; sc.cfoHz = 300;
+        const auto demo = makeRailSynth(sys, sc, rate);
+        RailReceiver rx(sys);
+        rx.setSignalOffset(-tuneOffsetAt(m, rate)); rx.setCenterHz(m.defMhz * 1e6 + tuneOffsetAt(m, rate)); rx.configure(rate);
+        std::vector<cf32> x(size_t(rate / 10));
+        float peak = 0;
+        const auto play = [&](int tenths) { for (int i = 0; i < tenths; i++) { demo->generate(x.data(), x.size()); for (auto& v : x) peak = std::max(peak, std::abs(v)); rx.feed(x.data(), x.size()); } };
+        play(80);
+        RailTelemetry t; rx.telemetry(t, 0);
+        const size_t packets = atcs ? t.atcs.size() : t.ptc.size(), units = atcs ? t.atcsWaysides.size() : t.ptcWaysides.size();
+        printf("demo %s at %.0f: %zu packets, %zu units\n", m.id, rate, packets, units);
+        CHECK(peak < 0.9f && t.state == 2 && t.dataValid && t.blocksBad == 0 && std::fabs(t.cfoHz - 300) < 300, "demo %s at %.0f: peak %.2f state %d bad %llu", m.id, rate, peak, t.state, (unsigned long long)t.blocksBad);
+        if (rate > 2e6) CHECK(packets == (atcs ? 16u : 14u) && units == (atcs ? 3u : 2u) && (atcs || t.ptcRadios.size() == 1), "demo %s: %zu packets, %zu units", m.id, packets, units);
+        else CHECK(packets >= 2 && units >= 1, "demo %s at %.0f: %zu packets, %zu units", m.id, rate, packets, units);
+        // a retune keeps the lists, and the times and numbers go on; saving and loading gives the same lists
+        const double last = atcs ? t.atcs[0].timeSec : t.ptc[0].timeSec;
+        rx.reset(); rx.setCenterHz(m.defMhz * 1e6 + tuneOffsetAt(m, rate) + 200);
+        rx.telemetry(t, 0);
+        CHECK((atcs ? t.atcs.size() : t.ptc.size()) == packets && !t.dataValid, "the lists are gone after a retune");
+        RailReceiver other(sys);
+        CHECK(other.loadResults(rx.saveResults()), "load");
+        RailTelemetry o; other.telemetry(o, 0);
+        CHECK(o.atcs.size() == t.atcs.size() && o.ptc.size() == t.ptc.size() && o.ptcWaysides.size() == t.ptcWaysides.size() && (atcs ? o.atcs[0].datagram == t.atcs[0].datagram : o.ptc[0].payload == t.ptc[0].payload), "saved lists");
+        play(40);
+        rx.telemetry(t, 0);
+        CHECK((atcs ? t.atcs.size() : t.ptc.size()) > packets && (atcs ? t.atcs[0].timeSec : t.ptc[0].timeSec) > last && (atcs ? t.atcs[0].id > t.atcs[1].id : t.ptc[0].id > t.ptc[1].id), "%s at %.0f: %zu packets after a retune, had %zu, times %.3f and %.3f", m.id, rate, atcs ? t.atcs.size() : t.ptc.size(), packets, last, atcs ? t.atcs[0].timeSec : t.ptc[0].timeSec);
+        rx.clearResults(); rx.telemetry(t, 0);
+        CHECK(t.atcs.empty() && t.ptc.empty() && rx.saveResults().empty(), "Clear");
     }
     for (int snr = 6; snr <= 14; snr++) {   // ATCS: SNR in 12.5 kHz; PTC: Es/N0
         int a = 0, h = 0, f = 0; const double q = std::pow(10, -snr / 10.0);

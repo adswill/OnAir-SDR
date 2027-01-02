@@ -2972,6 +2972,10 @@ if(DECT2_BUILD_TESTS)
     target_link_libraries(test_sigreader_mode PRIVATE dect2core)
     target_compile_definitions(test_sigreader_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
     add_test(NAME sigreader_mode COMMAND test_sigreader_mode)
+    add_executable(test_rail_mode tests/app/test_rail_mode.cpp)   # ATCS and PTC: the engine on the test signals, tuning, engine wiring
+    target_link_libraries(test_rail_mode PRIVATE dect2core)
+    target_compile_definitions(test_rail_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
+    add_test(NAME rail_mode COMMAND test_rail_mode)
     add_executable(test_dtr_mode tests/app/test_dtr_mode.cpp)   # Motorola DTR: tuning, engine wiring
     target_link_libraries(test_dtr_mode PRIVATE dect2core)
     target_compile_definitions(test_dtr_mode PRIVATE DECT2_SOURCE_DIR="${ONAIR_ROOT}")
