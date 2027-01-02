@@ -3,6 +3,7 @@
 
 // DRM AAC encoder (see drm_aacenc.h): MDCT with the 960 transform, one flat quantiser step for the whole frame, the Huffman codebooks
 // of drm_aactab.cpp, section data, and the spectral data in the order of the codeword reordering (HCR) of clause 5.4.1.
+#include "dect2/dsp/tap_line.h"
 #include "dect2/drm/drm_aacenc.h"
 #include "dect2/drm/drm_fec.h"
 #include "dect2/drm/drm_fft.h"
@@ -497,7 +498,7 @@ public:
             taps_[(size_t)i] = (float)(sinc * w); sum += sinc * w;
         }
         for (float& t : taps_) t = (float)(t / sum);
-        for (auto& h : hist_) h.assign(taps_.size(), 0.f);
+        for (auto& h : hist_) h.assign(taps_.size());
     }
     void nextSuperFrame(int numFrames, int payload, std::vector<std::vector<uint8_t>>& frames, std::vector<uint8_t>& crc) override {
         frames.assign((size_t)numFrames, {});
@@ -512,12 +513,10 @@ public:
             std::fill(st.begin() + 2 * (size_t)got, st.end(), 0.f);
             for (int i = 0; i < want; i++) {
                 const float l = st[2 * (size_t)i] * level_, r = st[2 * (size_t)i + 1] * level_;
-                if (nc == 2) { hist_[0][hp_] = l; hist_[1][hp_] = r; } else hist_[0][hp_] = 0.5f * (l + r);
-                hp_ = (hp_ + 1) % taps_.size();
+                if (nc == 2) { hist_[0].push(l); hist_[1].push(r); } else hist_[0].push(0.5f * (l + r));
                 if (i % d_ != d_ - 1) continue;
                 for (int ch = 0; ch < nc; ch++) {
-                    float acc = 0;   // the filter over the last taps (hp_ is the oldest now)
-                    for (size_t k = 0; k < taps_.size(); k++) acc += taps_[k] * hist_[ch][(hp_ + k) % taps_.size()];
+                    const float acc = hist_[ch].sum(taps_.data());
                     pcm[i / d_ * nc + ch] = 0.95f * std::tanh(acc / 0.95f);   // a soft limit below full scale: the encoder must not clip
                 }
             }
@@ -534,8 +533,8 @@ private:
     int rate_, d_;
     std::function<int(float*, int)> pull_;
     float level_;
-    std::vector<float> taps_, hist_[2];
-    size_t hp_ = 0;
+    std::vector<float> taps_;
+    dsp::TapLine hist_[2];
 };
 
 std::unique_ptr<DrmAudioSource> makeDrmAacSource(const DrmTxConfig& cfg, int kind) {

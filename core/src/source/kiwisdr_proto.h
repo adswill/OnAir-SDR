@@ -14,6 +14,7 @@
 //    I first, Q second (ASSUMED; a setting swaps them)
 //  - W/F: [3] skipped, [4..7] x_bin_server u32 LE, [8..11] flags_x_zoom u32 LE, [12..15] sequence u32 LE, then one byte per pixel (VERIFIED)
 #pragma once
+#include "dect2/dsp/tap_line.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -224,7 +225,7 @@ public:
     void configure(int L, double shiftHz) {
         L_ = L;
         const int N = kTaps * L;
-        h_.assign((size_t)N, 0.f);
+        h_.assign((size_t)N, 0.f);   // phase by phase, the tap of the oldest sample first
         const double fs = kIqRate * L, fc = 6000.0 / fs;   // cut-off in cycles per output sample
         const double beta = 4.5;
         auto i0 = [](double x) { double s = 1, t = 1; for (int k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
@@ -235,10 +236,9 @@ public:
             const double sinc = std::fabs(m) < 1e-9 ? 2 * fc : std::sin(x) / (kPi * m);
             const double r = 2.0 * n / (N - 1) - 1.0;
             const double w = i0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / ib;
-            h_[(size_t)n] = (float)(sinc * w * L);   // gain L: zero-stuffing divides the amplitude by L
+            h_[(size_t)((n % L) * kTaps + kTaps - 1 - n / L)] = (float)(sinc * w * L);   // gain L: zero-stuffing divides the amplitude by L
         }
-        hist_.assign(kTaps, std::complex<float>(0, 0));
-        pos_ = 0;
+        hist_.assign((size_t)kTaps);
         shiftHz_ = shiftHz;
         step_ = std::polar(1.0, -2 * kPi * shiftHz / fs);   // the dial moves to -shift
         rot_ = std::complex<double>(1, 0);
@@ -251,11 +251,9 @@ public:
         if (L_ <= 0) return;
         out.reserve(out.size() + n * (size_t)L_);
         for (size_t i = 0; i < n; i++) {
-            pos_ = (pos_ + 1) % kTaps;
-            hist_[(size_t)pos_] = in[i];
+            hist_.push(in[i]);
             for (int p = 0; p < L_; p++) {
-                std::complex<float> acc(0, 0);
-                for (int j = 0; j < kTaps; j++) acc += hist_[(size_t)((pos_ - j + kTaps) % kTaps)] * h_[(size_t)(j * L_ + p)];
+                std::complex<float> acc = hist_.sum(&h_[(size_t)p * kTaps]);
                 if (shiftHz_ != 0) {
                     acc *= std::complex<float>((float)rot_.real(), (float)rot_.imag());
                     rot_ *= step_;
@@ -268,8 +266,7 @@ public:
 private:
     int L_ = 0;
     std::vector<float> h_;
-    std::vector<std::complex<float>> hist_;
-    int pos_ = 0;
+    dsp::TapLineC hist_;
     double shiftHz_ = 0;
     std::complex<double> step_{1, 0}, rot_{1, 0};
 };

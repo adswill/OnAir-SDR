@@ -3,6 +3,8 @@
 
 // Loran-C detector: matched filter on the envelope, comb over the 8 pulses, fold over the GRI, peel the stations.
 #include "dect2/eloran/eloran_rx.h"
+#include "dect2/dsp/dsp_compat.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cmath>
 
@@ -24,10 +26,19 @@ double medianOf(std::vector<float> v) {
     return v[k];
 }
 
-struct Fold {
-    std::vector<float> a;
-    double z = 0;
-};
+// f[j] += the sum of src[r step][j] over the rows r, j < len; four rows a pass, so that f is read and written a quarter as often
+struct FoldRun { const float* src; double step; long rows; size_t len; float* f; };
+DECT2_SIMD_BODY void foldRowsBody(const FoldRun& q) {
+    const auto row = [&](long r) { return q.src + (size_t)std::lround((double)r * q.step); };
+    float* f = q.f;
+    long r = 0;
+    for (; r + 4 <= q.rows; r += 4) {
+        const float *a = row(r), *b = row(r + 1), *c = row(r + 2), *d = row(r + 3);
+        for (size_t j = 0; j < q.len; j++) f[j] += (a[j] + b[j]) + (c[j] + d[j]);
+    }
+    for (; r < q.rows; r++) { const float* a = row(r); for (size_t j = 0; j < q.len; j++) f[j] += a[j]; }
+}
+DECT2_AVX2_DISPATCH(void, foldRows, (const FoldRun& q), (q))
 }  // namespace
 
 const char* phasePattern(bool master, char code) {
@@ -91,11 +102,13 @@ Result Detector::analyze(const cf* x, size_t n, int hintGriUs) const {
     std::vector<float> m(nm);
     std::vector<cf> mc(nm);
     double mmean = 0, npow = 0;
+    std::vector<float> part(n), sr(nm), si(nm);
+    for (size_t i = 0; i < n; i++) part[i] = x[i].real();
+    desamp(part.data(), 1, h.data(), sr.data(), (int)nm, Lh);
+    for (size_t i = 0; i < n; i++) part[i] = x[i].imag();
+    desamp(part.data(), 1, h.data(), si.data(), (int)nm, Lh);
     for (size_t i = 0; i < nm; i++) {
-        float sr = 0, si = 0;
-        const cf* e = &x[i];
-        for (int t = 0; t < Lh; t++) { sr += h[(size_t)t] * e[t].real(); si += h[(size_t)t] * e[t].imag(); }
-        mc[i] = cf((float)(sr / sumh), (float)(si / sumh));
+        mc[i] = cf((float)(sr[i] / sumh), (float)(si[i] / sumh));
         m[i] = std::abs(mc[i]);
         mmean += m[i];
         npow += (double)m[i] * m[i];
@@ -134,10 +147,7 @@ Result Detector::analyze(const cf* x, size_t n, int hintGriUs) const {
         while (M > 0 && (size_t)std::lround((double)(M - 1) * step) + Lb > np) M--;
         if (M < 4) return 0;
         F.assign(Lb, 0.f);
-        for (long i = 0; i < M; i++) {
-            const float* src = &cp[(size_t)std::lround((double)i * step)];
-            for (size_t j = 0; j < Lb; j++) F[j] += src[j];
-        }
+        foldRows({cp.data(), step, M, Lb, F.data()});
         double s1 = 0, s2 = 0, mx = -1e30;
         for (size_t j = 0; j < Lb; j++) { s1 += F[j]; s2 += (double)F[j] * F[j]; mx = std::max(mx, (double)F[j]); }
         const double mu = s1 / (double)Lb;

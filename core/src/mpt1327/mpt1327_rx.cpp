@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // MPT 1327 control channel decoder: MSK-style differential FFSK demodulator, per-phase sync search, codeword framing.
+#include "dect2/dsp/tap_line.h"
 #include "dect2/mpt1327/mpt1327_rx.h"
 #include <cmath>
 #include <cstdio>
@@ -28,8 +29,7 @@ struct Decoder::Impl {
     // demodulator
     double oscPhase = 0;
     float taps[kTaps];
-    std::complex<float> zin[kTaps];
-    int zpos = 0;
+    dsp::TapLineC zin;
     std::complex<float> zring[kSpb];
     int zr = 0;
     double dc = 0;
@@ -68,8 +68,8 @@ struct Decoder::Impl {
         st = Stats();
         events.clear();
         srcPos = 0; prev = 0; havePrev = false;
-        oscPhase = 0; zpos = 0; zr = 0; dc = 0;
-        for (auto& v : zin) v = {0, 0};
+        oscPhase = 0; zr = 0; dc = 0;
+        zin.assign(kTaps);
         for (auto& v : zring) v = {0, 0};
         sample = 0;
         for (auto& v : hist) v = 0;
@@ -184,10 +184,8 @@ struct Decoder::Impl {
         const double ph = oscPhase;
         oscPhase += 2 * kPi * 1500.0 / kFs;
         if (oscPhase > 2 * kPi) oscPhase -= 2 * kPi;
-        zin[zpos] = std::complex<float>(x * (float)std::cos(ph), -x * (float)std::sin(ph));
-        std::complex<float> z(0, 0);
-        for (int k = 0; k < kTaps; k++) z += zin[(zpos - k + kTaps) % kTaps] * taps[k];
-        zpos = (zpos + 1) % kTaps;
+        zin.push(std::complex<float>(x * (float)std::cos(ph), -x * (float)std::sin(ph)));
+        const std::complex<float> z = zin.sum(taps);
         const std::complex<float> old = zring[zr];
         zring[zr] = z;
         zr = (zr + 1) % kSpb;

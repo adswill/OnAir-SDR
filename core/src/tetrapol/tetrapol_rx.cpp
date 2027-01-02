@@ -3,6 +3,7 @@
 
 // TETRAPOL receiver (tetrapol_rx.h): GMSK 8 kbit/s discriminator, symbol timing, frame sync with automatic polarity, scrambling
 // constant and band detection, data blocks and signalling, and clear voice frames to the user's codec plug-in.
+#include "dect2/dsp/tap_line.h"
 #include "dect2/audio/clip_min.h"
 #include "dect2/common/incognito.h"
 #include <filesystem>
@@ -98,8 +99,7 @@ struct TetrapolReceiver::Impl {
     int boxN = 0;
     double hold = 0;
     std::vector<float> fir;    // channel filter at kWork: the mode's own (31 taps, about +-6.5 kHz) or the user's (Baseband filter "tetrapol")
-    std::vector<cf32> firBuf;
-    int firPos = 0;
+    dsp::TapLineC firBuf;
     cf32 prevZ{0.f, 0.f};
     double dc = 0;
     uint32_t dcN = 0;          // samples in the frequency-offset average so far (a running mean until it is a slow average)
@@ -155,8 +155,7 @@ struct TetrapolReceiver::Impl {
         double g = 0;
         for (float v : fir) g += v;
         if (g > 1e-6) for (float& v : fir) v = (float)(v / g);
-        firBuf.assign(fir.size(), cf32(0.f, 0.f));
-        firPos = 0;
+        firBuf.assign(fir.size());
     }
 
     void event(const std::string& text) {
@@ -693,11 +692,8 @@ struct TetrapolReceiver::Impl {
             const cf32 z0 = boxSum / (float)boxN;
             boxSum = cf32(0.f, 0.f);
             boxN = 0;
-            const int nt = (int)fir.size();
-            firBuf[(size_t)firPos] = z0;
-            firPos = (firPos + 1) % nt;
-            cf32 z(0.f, 0.f);
-            for (int k = 0; k < nt; k++) z += firBuf[(size_t)((firPos + k) % nt)] * fir[(size_t)k];
+            firBuf.push(z0);
+            const cf32 z = firBuf.sum(fir.data());
             const bool first = prevZ == cf32(0.f, 0.f);
             const float d = first ? 0.f : std::arg(z * std::conj(prevZ));
             prevZ = z;

@@ -4,6 +4,7 @@
 // TETRA Direct Mode receiver. Mix and resample to 72 kHz (4 samples per symbol), root raised cosine filter, differential symbol at every sample. The DSB is found by the coherent
 // differential correlation against its 38 bit training sequence, which needs no carrier recovery; the rotation of that correlator gives the frequency error. A found DSB is demodulated
 // and its SCH/S and SCH/H decoded. With the slot clock of a good DSB, the slots are read as they come for normal bursts (22 bit training sequence).
+#include "dect2/dsp/tap_line.h"
 #include "dect2/tetradmo/tetradmo_rx.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/tetra/tetra_voice.h"
@@ -68,8 +69,7 @@ struct TetraDmoReceiver::Impl {
     std::vector<cf32> mix, rsb;
     double phRe = 1, phIm = 0, stepW = 0, stRe = 1, stIm = 0;
     std::vector<float> rrc;
-    std::vector<cf32> hist;
-    size_t hpos = 0;
+    dsp::TapLineC hist;
     std::vector<cf32> y, d;                     // 72 kHz filtered, differential; ring buffers
     uint64_t n = 0;
     Corr cy, cn, cp;
@@ -96,7 +96,7 @@ struct TetraDmoReceiver::Impl {
     double timeSec() const { return (double)n / kWork; }
 
     void clearState() {
-        n = 0; hpos = 0; std::fill(hist.begin(), hist.end(), cf32(0, 0));
+        n = 0; hist.clear();
         std::fill(y.begin(), y.end(), cf32(0, 0)); std::fill(d.begin(), d.end(), cf32(0, 0));
         rs.reset(); phRe = 1; phIm = 0; timed = false; misses = 0; dccValid = false; setupKnown = false; clearKnown = false; e2e = false; callIdx = -1; lastDsbSec = -1e9; lastPub = 0; power = 0;
         const uint64_t s = tel.seq;
@@ -276,10 +276,8 @@ struct TetraDmoReceiver::Impl {
 
     void sampleOut(cf32 v) {
         // RRC
-        hist[hpos] = v; hpos = (hpos + 1) % hist.size();
-        cf32 s(0, 0);
-        const size_t L = rrc.size();
-        for (size_t i = 0; i < L; i++) s += hist[(hpos + i) % L] * rrc[i];
+        hist.push(v);
+        const cf32 s = hist.sum(rrc.data());
         y[n % y.size()] = s;
         const cf32 dv = s * std::conj(y[(n + y.size() - kSps) % y.size()]);
         d[n % d.size()] = dv;
@@ -319,7 +317,7 @@ struct TetraDmoReceiver::Impl {
 TetraDmoReceiver::TetraDmoReceiver() : p_(std::make_unique<Impl>()) {
     p_->cy.init(kTrainY, 38); p_->cn.init(kTrainN, 22); p_->cp.init(kTrainP, 22);
     p_->rrc = rrcTaps(kSps, 6);
-    p_->hist.assign(p_->rrc.size(), cf32(0, 0));
+    p_->hist.assign(p_->rrc.size());
     p_->y.assign((size_t)kBufSamples, cf32(0, 0)); p_->d.assign((size_t)kBufSamples, cf32(0, 0));
 }
 TetraDmoReceiver::~TetraDmoReceiver() = default;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 // M17 receiver (see m17_rx.h).
+#include "dect2/dsp/tap_line.h"
 #include "../voice/call_audio.h"
 #include "../voice/channel_front.h"
 #include "dect2/m17/m17_rx.h"
@@ -72,8 +73,8 @@ struct M17Receiver::Impl : voice::CallAudio {
         voice::ChannelFront front;
         std::vector<float> fir;          // the channel filter
         cf32 prevZ{0, 0};
-        std::vector<float> rrc, rrcHist;
-        int rrcPos = 0;
+        std::vector<float> rrc;
+        dsp::TapLine rrcHist;
         std::vector<float> ybuf = std::vector<float>(kYMask + 1, 0.f);
         int64_t yN = 0;
 
@@ -94,7 +95,7 @@ struct M17Receiver::Impl : voice::CallAudio {
             rrc = m17::rrcTaps(kSps, 8);
             double s = 0; for (float v : rrc) s += v;
             for (auto& v : rrc) v = (float)(v / s);   // unit gain at DC: the output is in Hz
-            rrcHist.assign(rrc.size(), 0.f); rrcPos = 0;
+            rrcHist.assign(rrc.size());
             std::fill(ybuf.begin(), ybuf.end(), 0.f); yN = 0;
             cands.clear(); locked = false; fails = 0; polarity = 0;
             lastFrameSec = -10;
@@ -109,12 +110,8 @@ struct M17Receiver::Impl : voice::CallAudio {
             const cf32 d = z * std::conj(prevZ);
             prevZ = z;
             const float f = (float)(std::atan2(d.imag(), d.real()) * kFs / (2 * kPi));
-            rrcHist[(size_t)rrcPos] = f;
-            rrcPos = (rrcPos + 1) % (int)rrc.size();
-            float y = 0;
-            const int L = (int)rrc.size();
-            for (int k = 0; k < L; k++) y += rrc[(size_t)k] * rrcHist[(size_t)((rrcPos + k) % L)];
-            ybuf[(size_t)(yN & kYMask)] = y;
+            rrcHist.push(f);
+            ybuf[(size_t)(yN & kYMask)] = rrcHist.sum(rrc.data());
             yN++;
             onSample();
         }

@@ -1,5 +1,6 @@
 // HD Radio test signal (see hdr_gen.h): the station's Layer 2 content, the FM MP1 or AM MA1 Layer 1 frames, the analog host, resampling
 // to the radio's rate, carrier offset and noise.
+#include "dect2/dsp/tap_line.h"
 #include "dect2/hdr/hdr_gen.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/dsp/gen_util.h"
@@ -304,8 +305,8 @@ struct LiveSound {
     std::vector<cf32> a, b;
     std::deque<float> host;             // stereo, 48 kHz
     // the AM host: mono, 5 kHz, interpolated to the baseband rate
-    std::vector<float> taps, line;
-    size_t at = 0;
+    std::vector<float> taps;
+    dsp::TapLine line;
     float h[4] = {};
     double frac = 1;
     std::unique_ptr<FmGenerator> fm;
@@ -314,7 +315,7 @@ struct LiveSound {
         to44.configure(48000, 44100);
         if (am) {
             constexpr int n = 95;
-            taps.resize(n); line.assign(n, 0.f);
+            taps.resize(n); line.assign((size_t)n);
             double sum = 0;
             for (int i = 0; i < n; i++) {
                 const double x = i - (n - 1) / 2.0, w = 0.42 - 0.5 * std::cos(2 * M_PI * (i + 0.5) / n) + 0.08 * std::cos(4 * M_PI * (i + 0.5) / n);
@@ -357,10 +358,8 @@ struct LiveSound {
     float amSample() {
         for (; frac >= 1; frac -= 1) {
             const float l = next(), r = next();
-            line[at] = std::max(-1.f, std::min(1.f, 0.5f * (l + r)));
-            at = (at + 1) % line.size();
-            float y = 0;
-            for (size_t i = 0; i < taps.size(); i++) y += taps[i] * line[(at + i) % line.size()];
+            line.push(std::max(-1.f, std::min(1.f, 0.5f * (l + r))));
+            const float y = line.sum(taps.data());
             h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = y;
         }
         const float x = (float)frac;

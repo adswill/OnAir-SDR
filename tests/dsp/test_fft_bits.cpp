@@ -12,6 +12,7 @@
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/dsp/simd.h"
+#include "dect2/dsp/tap_line.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -235,6 +236,27 @@ int main() {
         for (size_t i = 0; i < nc; i++) { d += std::norm(outC[0][i] - outB[i]); pw += std::norm(outB[i]); }
         std::snprintf(what, sizeof what, "resampler %.4g -> %.4g: within -120 dB of the split path", cs.in, cs.out);
         check(d <= 1e-12 * pw, what);
+    }
+    // the filter memory: the sum with the taps, the oldest value first, as a ring read with a remainder a tap gives it
+    for (size_t n : {1, 7, 8, 31, 36, 129}) {
+        dsp::TapLine line; dsp::TapLineC linec;
+        line.assign(n); linec.assign(n);
+        std::vector<float> taps(n), ring(n, 0.f);
+        for (float& v : taps) v = (float)((double)rng() / 4294967296.0 - 0.5);
+        double worst = 0;
+        bool oldest = true;
+        for (size_t i = 0; i < 3 * n + 5; i++) {
+            const float v = (float)((double)rng() / 4294967296.0 - 0.5);
+            ring[i % n] = v;
+            line.push(v); linec.push({v, -2 * v});
+            double want = 0;
+            for (size_t k = 0; k < n; k++) want += (double)taps[k] * ring[(i + 1 + k) % n];
+            const auto c = linec.sum(taps.data());
+            worst = std::max({worst, std::fabs(line.sum(taps.data()) - want), std::fabs(c.real() - want), std::fabs(c.imag() + 2 * want)});
+            oldest &= line.data()[0] == ring[(i + 1) % n] && line.data()[n - 1] == v;
+        }
+        std::snprintf(what, sizeof what, "filter memory of %zu values", n);
+        check(worst < 1e-5 && oldest, what);
     }
     if (failures) return 1;
     std::printf("fft and resampler kernels: same bits as the plain loops\n");

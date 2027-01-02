@@ -8,6 +8,7 @@
 //             mean frequency of N samples (8, 4 or 2) across the signal's bandwidth (lowest tone 0, highest tone 255); colour pictures send the red, green and blue
 //             plane of each row one after the other. The transmitter sends the same (flush, 352 samples of the lowest tone, pixels, flush).
 // Not here: the CWI avoidance of fldigi (the steady tones of interference are not punctured).
+#include "dect2/dsp/tap_line.h"
 #include "hfdig_kbd_dsp.h"
 #include <cstdio>
 #include <ctime>
@@ -448,14 +449,14 @@ private:
     }
     // analytic signal: the sample from kHilbert/2 samples ago and its Hilbert transform
     void buildHilbert() {
-        hil_.assign(kHilbert, 0.0);
+        hil_.assign(kHilbert, 0.f);   // the oldest sample's first
         const int D = kHilbert / 2;
         for (int k = 0; k < kHilbert; k++) {
             const int m = k - D;
-            hil_[k] = (m % 2 == 0) ? 0.0 : 2.0 / (kPi * m) * (0.54 + 0.46 * std::cos(kPi * m / (D + 1)));
+            hil_[kHilbert - 1 - k] = (float)((m % 2 == 0) ? 0.0 : 2.0 / (kPi * m) * (0.54 + 0.46 * std::cos(kPi * m / (D + 1))));
         }
-        hbuf_.assign(kHilbert, 0.f);
-        bpBuf_.assign(kBp, 0.f);
+        hbuf_.assign(kHilbert);
+        bpBuf_.assign(kBp);
         designBp(centre_);
     }
     // band-pass filter around the picture's band (fldigi filters the signal to its bandwidth before reading the pixels): out of band noise does not
@@ -473,35 +474,27 @@ private:
         }
     }
     float prefilter(float v) {
-        bpBuf_[bpPos_] = v;
-        float acc = 0;
-        for (int k = 0; k < kBp; k++) acc += bpTaps_[k] * bpBuf_[(bpPos_ + kBp - k) % kBp];
-        bpPos_ = (bpPos_ + 1) % kBp;
-        return acc;
+        bpBuf_.push(v);
+        return bpBuf_.sum(bpTaps_.data());   // the taps are symmetric
     }
     void analytic(float v0) {
         const float v = prefilter(v0);
         pzr_ = zr_; pzi_ = zi_;
-        hbuf_[hpos_] = v;
-        double im = 0;
-        for (int k = 0; k < kHilbert; k++) im += hil_[k] * hbuf_[(hpos_ + kHilbert - k) % kHilbert];
-        const int D = kHilbert / 2;
-        zr_ = hbuf_[(hpos_ + kHilbert - D) % kHilbert];
-        zi_ = im;
-        hpos_ = (hpos_ + 1) % kHilbert;
+        hbuf_.push(v);
+        zr_ = hbuf_.data()[kHilbert - 1 - kHilbert / 2];
+        zi_ = hbuf_.sum(hil_.data());
     }
     // samples from the end of the header to the first pixel, by variant and by which half of a tone the last bit came from (calibrated with the
     // transmitter: flush, prologue, decoder delay)
     static constexpr int kPicDelay[kMfskVariants][2] = {{0, 0}, {0, 0}, {0, 0}, {352, 864}, {0, 0}, {0, 0}, {352, 608}, {5088, 5088}, {1888, 1888}, {0, 0}, {0, 0}};
     bool picCapable_ = false, replay_ = false;
-    int variant_ = 0, picState_ = 0, emitHalf_ = 0, picW_ = 0, picH_ = 0, pspp_ = 8, picCnt_ = 0, picN_ = 0, picSkip_ = 0, hpos_ = 0;
+    int variant_ = 0, picState_ = 0, emitHalf_ = 0, picW_ = 0, picH_ = 0, pspp_ = 8, picCnt_ = 0, picN_ = 0, picSkip_ = 0;
     bool pcol_ = false;
     uint64_t nSamp_ = 0, picStartAt_ = 0, picCount_ = 0;
     double picAcc_ = 0, zr_ = 0, zi_ = 0, pzr_ = 0, pzi_ = 0;
     std::string hdr_ = std::string(63, ' ');
-    std::vector<double> hil_;
-    std::vector<float> hbuf_, bpTaps_, bpBuf_;
-    int bpPos_ = 0;
+    std::vector<float> hil_, bpTaps_;
+    dsp::TapLine hbuf_, bpBuf_;
     static constexpr size_t kBack = 64;
     std::vector<uint8_t> hist_;
     bool wasLocked_ = false;

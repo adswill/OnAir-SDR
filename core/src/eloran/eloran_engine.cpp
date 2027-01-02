@@ -3,6 +3,7 @@
 
 // eLoran / Loran-C in the engine: mixes the carrier to 0 Hz, decimates to 250 kHz or more, low-pass filters to +-11 kHz,
 // keeps the last 2 s and runs the detector once a second.
+#include "dect2/dsp/tap_line.h"
 #include "dect2/eloran/eloran_engine.h"
 #include "dect2/dsp/strobe_bank.h"
 #include <cmath>
@@ -31,8 +32,7 @@ struct ElLoranReceiver::Impl {
     std::complex<float> acc{0, 0};
     int accN = 0;
     std::vector<float> taps;
-    std::vector<std::complex<float>> hist;   // circular, kTaps
-    int hpos = 0;
+    dsp::TapLineC hist;
     std::vector<std::complex<float>> ring;   // the last 2 s
     size_t wr = 0, filled = 0, sinceRun = 0;
     int lastGri = 0, consec = 0;
@@ -46,8 +46,7 @@ struct ElLoranReceiver::Impl {
         acc = {0, 0};
         accN = 0;
         phase = 0;
-        hist.assign(kTaps, std::complex<float>(0, 0));
-        hpos = 0;
+        hist.assign((size_t)kTaps);
         ring.assign((size_t)std::llround(fs * kWindowS), std::complex<float>(0, 0));
         wr = filled = 0;
         sinceRun = (size_t)std::llround(fs);   // the first analysis comes as soon as 2 s are in
@@ -159,10 +158,8 @@ void ElLoranReceiver::feed(const std::complex<float>* x, size_t n) {
         const std::complex<float> d = s.acc / (float)s.decim;
         s.acc = {0, 0};
         s.accN = 0;
-        s.hist[(size_t)s.hpos] = d;
-        std::complex<float> y(0, 0);
-        for (int t = 0; t < kTaps; t++) y += s.taps[(size_t)t] * s.hist[(size_t)((s.hpos - t + kTaps) % kTaps)];
-        s.hpos = (s.hpos + 1) % kTaps;
+        s.hist.push(d);
+        const std::complex<float> y = s.hist.sum(s.taps.data());
         s.ring[s.wr] = y;
         s.wr = (s.wr + 1) % s.ring.size();
         if (s.filled < s.ring.size()) s.filled++;
