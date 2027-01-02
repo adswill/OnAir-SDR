@@ -31,14 +31,14 @@ bool smooth(int d) { int r = d; for (int p : {2, 3, 5, 7, 11, 13}) while (r % p 
 }
 
 void DecimFir::design(double passHz, double stopHz, double inRate, int d, double attenDb) {
-    d_ = std::max(1, d);
+    d = std::max(1, d);
     stopHz = std::min(stopHz, inRate * 0.5 * 0.999);
     const double fc = 0.5 * (passHz + stopHz) / inRate;
     const double df = std::max((stopHz - passHz) / inRate, 1e-5);
     int n = (int)std::ceil((attenDb - 7.95) / (14.36 * df)) + 1;
     n = std::min(4001, std::max(5, n)) | 1;
     const double beta = attenDb > 50 ? 0.1102 * (attenDb - 8.7) : 0.5842 * std::pow(attenDb - 21, 0.4) + 0.07886 * (attenDb - 21);
-    h_.assign((size_t)n, 0.f);
+    std::vector<float> h((size_t)n, 0.f);
     const int m = n / 2;
     double sum = 0;
     for (int i = 0; i < n; i++) {
@@ -46,28 +46,11 @@ void DecimFir::design(double passHz, double stopHz, double inRate, int d, double
         const double sinc = x == 0 ? 2 * fc : std::sin(2 * M_PI * fc * x) / (M_PI * x);
         const double r = x / (m + 0.5);
         const double w = besselI0(beta * std::sqrt(std::max(0.0, 1 - r * r))) / besselI0(beta);
-        h_[(size_t)i] = (float)(sinc * w);
-        sum += h_[(size_t)i];
+        h[(size_t)i] = (float)(sinc * w);
+        sum += h[(size_t)i];
     }
-    for (auto& v : h_) v = (float)(v / sum);
-    reset();
-}
-
-void DecimFir::reset() { hist_.assign(h_.size() - 1, cf32(0, 0)); cnt_ = 0; }
-
-void DecimFir::process(const cf32* in, size_t n, std::vector<cf32>& out) {
-    const size_t nt = h_.size();
-    x_.assign(hist_.begin(), hist_.end());
-    x_.insert(x_.end(), in, in + n);
-    const size_t base = nt - 1;
-    for (size_t j = (size_t)(d_ - cnt_ - 1); j < n; j += (size_t)d_) {
-        const cf32* p = x_.data() + base + j;
-        float ar = 0, ai = 0;
-        for (size_t k = 0; k < nt; k++) { const cf32 v = p[-(ptrdiff_t)k]; ar += v.real() * h_[k]; ai += v.imag() * h_[k]; }
-        out.push_back(cf32(ar, ai));
-    }
-    cnt_ = (int)((cnt_ + n) % (size_t)d_);
-    hist_.assign(x_.end() - (ptrdiff_t)base, x_.end());
+    for (auto& v : h) v = (float)(v / sum);
+    fir_.configure(std::move(h), d);
 }
 
 SroCorrector::SroCorrector() {
@@ -195,24 +178,22 @@ void DrmFront::process(const cf32* in, size_t n, std::vector<cf32>& out) {
     } else {
         const cf32* cur = in; size_t cn = n;
         for (size_t s = 0; s < stages_.size(); s++) {
-            std::vector<cf32>& dst = (s & 1) ? b_ : a_;
-            dst.clear();
-            stages_[s].process(cur, cn, dst);
+            const std::vector<cf32>& dst = stages_[s].process(cur, cn);
             cur = dst.data(); cn = dst.size();
         }
         rs_.process(cur, cn, out);
     }
     if (chPass_ > 0 && out.size() > start) {   // the channel filter (always through it once on: a constant delay)
         const size_t m = out.size() - start, N = chH_.size();
-        chTmp_.assign(chHist_.begin(), chHist_.end());
-        chTmp_.insert(chTmp_.end(), out.begin() + (ptrdiff_t)start, out.end());
-        for (size_t i = 0; i < m; i++) {
-            float re = 0, im = 0;
-            const cf32* x = &chTmp_[i];
-            for (size_t j = 0; j < N; j++) { re += x[j].real() * chH_[N - 1 - j]; im += x[j].imag() * chH_[N - 1 - j]; }
-            out[start + i] = cf32(re, im);
-        }
-        std::copy(chTmp_.end() - (ptrdiff_t)(N - 1), chTmp_.end(), chHist_.begin());
+        const size_t H = N - 1;
+        chRe_.resize(H + m); chIm_.resize(H + m); chOut_.resize(2 * m);
+        for (size_t i = 0; i < H; i++) { chRe_[i] = chHist_[i].real(); chIm_[i] = chHist_[i].imag(); }
+        const cf32* x = out.data() + start;
+        for (size_t i = 0; i < m; i++) { chRe_[H + i] = x[i].real(); chIm_[H + i] = x[i].imag(); }
+        desamp(chRe_.data(), 1, chH_.data(), chOut_.data(), (int)m, (int)N);   // the taps are the same from both ends
+        desamp(chIm_.data(), 1, chH_.data(), chOut_.data() + m, (int)m, (int)N);
+        for (size_t i = 0; i < m; i++) out[start + i] = cf32(chOut_[i], chOut_[m + i]);
+        for (size_t i = 0; i < H; i++) chHist_[i] = cf32(chRe_[m + i], chIm_[m + i]);
         if (chSkip_ > 0) {
             const size_t k = std::min(chSkip_, m);
             out.erase(out.begin() + (ptrdiff_t)start, out.begin() + (ptrdiff_t)(start + k));

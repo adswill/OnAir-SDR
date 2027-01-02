@@ -4,6 +4,7 @@
 // DRM channel coding: CRC, energy dispersal, interleavers, constellations, multilevel coding with the punctured convolutional code.
 #include "dect2/drm/drm_fec.h"
 #include "drm_internal.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -95,7 +96,10 @@ const uint32_t kGen[3] = {genMask(0133), genMask(0171), genMask(0145)};   // out
 
 inline int parity(uint32_t v) { return __builtin_parity(v); }
 
+// A butterfly goes from the states j and j + 32 to 2 j and 2 j + 1. Every polynomial has its first and its last tap set, so its four branches are
+// one value with two signs: these are the signs of s0, s1 and s2 for j -> 2 j (the one from j + 32, and the one to 2 j + 1, have the other sign).
 struct Trellis {
+    alignas(32) float sg[3][32];
     uint8_t br[64][2];       // for next state ns and predecessor choice b: index 0..7 of the three output bits (o0 | o1 << 1 | o2 << 2)
     Trellis() {
         for (int ns = 0; ns < 64; ns++)
@@ -104,9 +108,59 @@ struct Trellis {
                 const uint32_t w = (uint32_t)u | ((uint32_t)s << 1);
                 br[ns][b] = (uint8_t)(parity(w & kGen[0]) | (parity(w & kGen[1]) << 1) | (parity(w & kGen[2]) << 2));
             }
+        for (int j = 0; j < 32; j++) for (int o = 0; o < 3; o++) sg[o][j] = parity(((uint32_t)j << 1) & kGen[o]) ? -1.f : 1.f;
     }
 };
 const Trellis& trellis() { static const Trellis t; return t; }
+
+typedef int32_t Vec8i __attribute__((vector_size(32)));
+typedef int8_t Vec8b __attribute__((vector_size(8)));
+
+DECT2_SIMD_BODY Vec8f pick(const Vec8i& up, const Vec8f& a, const Vec8f& b) {   // up: a, else b
+    Vec8i x, y; std::memcpy(&x, &a, sizeof x); std::memcpy(&y, &b, sizeof y);
+    x = (x & up) | (y & ~up);
+    Vec8f r; std::memcpy(&r, &x, sizeof r);
+    return r;
+}
+
+// dec: 32 bytes a step; byte j has bit 0 for the state 2 j and bit 1 for 2 j + 1 (1: it came from j + 32)
+DECT2_SIMD_BODY void forwardPassBody(const Trellis& T, const float* soft, int steps, int8_t* dec) {
+    float pm[64];
+    for (int i = 0; i < 64; i++) pm[i] = -1e30f;
+    pm[0] = 0;
+    for (int i = 0; i < steps; i++, dec += 32) {
+        const float* sf = soft + (size_t)i * 6;
+        const float s0 = sf[0] + sf[3], s1 = sf[1] + sf[4], s2 = sf[2] + sf[5];
+        Vec8f e[4], o[4], best;
+        for (int g = 0; g < 4; g++) {
+            Vec8f lo, hi, g0, g1, g2;
+            DECT2_VEC_LOAD(lo, pm + 8 * g); DECT2_VEC_LOAD(hi, pm + 32 + 8 * g);
+            DECT2_VEC_LOAD(g0, T.sg[0] + 8 * g); DECT2_VEC_LOAD(g1, T.sg[1] + 8 * g); DECT2_VEC_LOAD(g2, T.sg[2] + 8 * g);
+            const Vec8f p0 = g0 * s0, p1 = g1 * s1, p2 = g2 * s2, x = p0 + p1 + p2;
+            const Vec8f c0 = lo + x, c1 = hi - x, c2 = lo - x, c3 = hi + x;
+            const Vec8i m0 = c1 > c0, m1 = c3 > c2;   // the upper branch wins only when it is greater
+            e[g] = pick(m0, c1, c0); o[g] = pick(m1, c3, c2);
+            const Vec8b d = __builtin_convertvector((m0 & 1) | (m1 & 2), Vec8b);
+            std::memcpy(dec + 8 * g, &d, 8);
+            const Vec8i w = e[g] > o[g];
+            const Vec8f top = pick(w, e[g], o[g]);
+            if (g == 0) best = top;
+            else { const Vec8i v = top > best; best = pick(v, top, best); }
+        }
+        float top = best[0];
+        for (int l = 1; l < 8; l++) top = std::max(top, best[l]);
+        for (int g = 0; g < 4; g++) {   // keeps the metrics near zero
+            const Vec8f a = e[g] - top, b = o[g] - top;
+#if defined(__clang__) || __GNUC__ >= 12
+            const Vec8f z0 = __builtin_shufflevector(a, b, 0, 8, 1, 9, 2, 10, 3, 11), z1 = __builtin_shufflevector(a, b, 4, 12, 5, 13, 6, 14, 7, 15);
+            DECT2_VEC_STORE(pm + 16 * g, z0); DECT2_VEC_STORE(pm + 16 * g + 8, z1);
+#else
+            for (int l = 0; l < 8; l++) { pm[16 * g + 2 * l] = a[l]; pm[16 * g + 2 * l + 1] = b[l]; }
+#endif
+        }
+    }
+}
+DECT2_AVX2_DISPATCH(static void, forwardPass, (const Trellis& T, const float* soft, int steps, int8_t* dec), (T, soft, steps, dec))
 }
 
 void convEncode(const uint8_t* in, int n, uint8_t* out) {
@@ -120,32 +174,14 @@ void convEncode(const uint8_t* in, int n, uint8_t* out) {
 }
 
 void viterbiDecode(const float* soft, int n, uint8_t* out) {
-    const Trellis& T = trellis();
     const int steps = n + 6;
-    std::vector<uint64_t> dec((size_t)steps);
-    float pm[64], npm[64];
-    for (int i = 0; i < 64; i++) pm[i] = -1e30f;
-    pm[0] = 0;
-    for (int i = 0; i < steps; i++) {
-        const float* sf = soft + (size_t)i * 6;
-        const float s0 = sf[0] + sf[3], s1 = sf[1] + sf[4], s2 = sf[2] + sf[5];
-        float bm[8];
-        for (int o = 0; o < 8; o++) bm[o] = ((o & 1) ? -s0 : s0) + ((o & 2) ? -s1 : s1) + ((o & 4) ? -s2 : s2);
-        uint64_t d = 0;
-        float top = -1e30f;
-        for (int ns = 0; ns < 64; ns++) {
-            const float c0 = pm[ns >> 1] + bm[T.br[ns][0]];
-            const float c1 = pm[(ns >> 1) | 32] + bm[T.br[ns][1]];
-            if (c1 > c0) { npm[ns] = c1; d |= (uint64_t)1 << ns; } else npm[ns] = c0;
-            top = std::max(top, npm[ns]);
-        }
-        dec[(size_t)i] = d;
-        for (int ns = 0; ns < 64; ns++) pm[ns] = npm[ns] - top;   // keeps the metrics near zero
-    }
+    static thread_local std::vector<int8_t> dec;
+    dec.resize((size_t)steps * 32);
+    forwardPass(trellis(), soft, steps, dec.data());
     uint32_t st = 0;
     for (int i = steps - 1; i >= 0; i--) {
         if (i < n) out[i] = (uint8_t)(st & 1u);
-        const uint32_t b = (uint32_t)((dec[(size_t)i] >> st) & 1u);
+        const uint32_t b = ((uint32_t)dec[(size_t)i * 32 + (st >> 1)] >> (st & 1u)) & 1u;
         st = (st >> 1) | (b << 5);
     }
 }

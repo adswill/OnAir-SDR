@@ -3,6 +3,7 @@
 
 // DRM receiver front end: any input rate to the 48 kHz complex baseband the OFDM receiver works on (DRM+, mode E: 192 kHz). Private to the DRM receiver.
 #pragma once
+#include "dect2/dsp/decim_fir.h"
 #include "dect2/dsp/exact_resampler.h"
 #include "dect2/common/ring.h"
 #include <vector>
@@ -13,13 +14,10 @@ namespace dect2 { namespace drm {
 class DecimFir {
 public:
     void design(double passHz, double stopHz, double inRate, int d, double attenDb = 70);
-    void reset();
-    void process(const cf32* in, size_t n, std::vector<cf32>& out);
-    int decim() const { return d_; }
+    void reset() { fir_.reset(); }
+    const std::vector<cf32>& process(const cf32* in, size_t n) { return fir_.process(in, n); }   // valid until the next call
 private:
-    std::vector<float> h_;
-    std::vector<cf32> hist_, x_;
-    int d_ = 1, cnt_ = 0;
+    dsp::DecimFir fir_;
 };
 
 // Fractional resampler of the 48 kHz stream that takes out a sample clock offset: the output consumes (1 + ppm * 1e-6) input samples per output sample.
@@ -60,14 +58,15 @@ public:
 private:
     double chPass_ = 0;
     std::vector<float> chH_;
-    std::vector<cf32> chHist_, chTmp_, rawTail_;   // rawTail_: the last kChTaps - 1 samples before the channel filter while it is off
+    std::vector<float> chRe_, chIm_, chOut_;       // the history and the new samples, and the filtered ones
+    std::vector<cf32> chHist_, rawTail_;   // rawTail_: the last kChTaps - 1 samples before the channel filter while it is off
     size_t chSkip_ = 0;
     double inRate_ = 0, outRate_ = kOutRate;
     bool ready_ = false, pass_ = false;
     std::vector<DecimFir> stages_;
     ExactResampler rs_;
     bool useRs_ = false;
-    std::vector<cf32> a_, b_, c_, clean_;
+    std::vector<cf32> clean_;
     cf32 dc_ = cf32(0, 0);
     float dcA_ = 0;
     double pw_ = 0; uint64_t pn_ = 0;
