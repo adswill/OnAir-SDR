@@ -104,7 +104,7 @@ swbands::Span bandAt(double khz) {
 
 dect2::ShortwaveReceiver& rx(App& a) { return a.engine.shortwave(); }
 const dect2::ShortwaveTelemetry& T(const App& a) { return a.rx.shortwave; }
-bool live(const App& a) { return a.rx.standard == 212; }
+bool live(const App& a) { return a.rx.standard == 213; }
 
 const dect2::SwDecoderStatus* statusOf(const App& a, Dec d) {
     if (!live(a)) return nullptr;

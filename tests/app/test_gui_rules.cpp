@@ -11,6 +11,7 @@
 //  4. no two widgets with the same literal label (the same ImGui ID) in one function without PushID, except in branches that never run together
 //  5. every modal popup that is begun with a literal name is opened somewhere with that name
 //  6. the translations of short labels stay within a length budget (they sit in buttons, pills and table headers)
+//  9. a screen's live() waits for the number its own receiver reports
 //  7. the logic of app/ui/window_fit.h: windows moved back on screen, first-use sizes fitted to the display
 #include "ui/window_fit.h"
 #include <algorithm>
@@ -267,6 +268,32 @@ static void ruleFontSizeOnce(const std::vector<Src>& srcs) {
             CHECK(false, "%s:%d: PushFont size scaled twice (use fontBase() * k or a bare pixel size, ui/font_size.h): %s", s.rel.c_str(), lineOf(s.text, (size_t)it->position()), it->str().c_str());
 }
 
+// ---------------------------------------------------------------- 9
+// a screen's live() compares the number its own receiver reports with (core/src/engine/engine_telemetry.cpp): with another one the screen says
+// "starting" for ever, whatever is received (Shortwave waited for the number of ATIS, #1055)
+static void ruleLiveNumber(const std::vector<Src>& srcs, const fs::path& root) {
+    std::map<std::string, std::set<int>> codes;
+    const std::string tel = readFile(root / "core/src/engine/engine_telemetry.cpp");
+    static const std::regex poll(R"(pollStd\(\w+, (\d+), t, seqs\[\d+\], &RxTelemetry::(\w+)\))");
+    for (std::sregex_iterator it(tel.begin(), tel.end(), poll), end; it != end; ++it) codes[(*it)[2]].insert(std::stoi((*it)[1]));
+    static const std::regex live(R"(\blive\(const App& a\) \{ return a\.rx\.standard == (?:\(\w+(?:\(a\))? \? (\d+) : (\d+)\)|(\d+)))");
+    static const std::regex field(R"(\ba\.rx\.(\w+))");
+    int n = 0;
+    for (const Src& f : srcs) {
+        std::smatch m;
+        if (!std::regex_search(f.text, m, live)) continue;
+        std::set<int> want;
+        for (std::sregex_iterator it(f.text.begin(), f.text.end(), field), end; it != end; ++it)
+            if (const auto c = codes.find((*it)[1]); c != codes.end()) want.insert(c->second.begin(), c->second.end());
+        if (want.empty()) continue;
+        n++;
+        for (int g = 1; g <= 3; g++)
+            if (m[g].matched) CHECK(want.count(std::stoi(m[g])), "%s:%d: live() waits for standard %s, its receiver reports %d", f.rel.c_str(), lineOf(f.text, (size_t)m.position(0)), m[g].str().c_str(), *want.begin());
+    }
+    CHECK(codes.size() > 150 && n > 80, "only %zu receivers and %d screens compared: the pattern no longer fits", codes.size(), n);
+    std::printf("rule 9: %d screens wait for the number of their receiver\n", n);
+}
+
 static void windowFit() {
     using winfit::V2;
     const V2 disp{1280, 720};
@@ -308,6 +335,7 @@ int main() {
     ruleTranslationBudget(root);
     ruleMenuBarCentre(srcs);
     ruleFontSizeOnce(srcs);
+    ruleLiveNumber(srcs, root);
     windowFit();
     if (!failures) std::printf("ok: %zu sources\n", srcs.size());
     return failures ? 1 : 0;
