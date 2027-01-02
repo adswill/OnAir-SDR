@@ -65,6 +65,7 @@ static Result run(std::vector<voicekeys::VoiceKey> keys, const std::function<voi
     for (size_t i = 0; i < got.size(); i++) {
         const bool ok = truth.count(got[i]) > 0;
         r.frames++; r.right += ok;
+        if (!ok && r.frames - r.right <= 3) std::printf("   frame %zu is wrong\n", i);
         if (i >= got.size() / 2) { r.tail++; r.tailRight += ok; }
     }
     r.skipped = rx.encryptedBurstsSkipped();
@@ -96,6 +97,8 @@ int main() {
     CHECK(good(run({uiKey(kKeyHex, "7")}, rasCall), 120), "restricted access: no header can be read, no scrambled start");
     CHECK(run({}, rasCall).frames == 0, "the same without a key: nothing is played");
     // a clear call whose headers cannot be read is played from its first voice burst on
+    const Result plainCall = run({}, [&](DmrGenConfig& c) { c.testPi = false; c.encrypted = false; c.testKey.clear(); c.testBasic = 0; });
+    CHECK(plainCall.frames >= 235, "a clear call with readable headers");
     const Result plainRas = run({}, [&](DmrGenConfig& c) { rasCall(c); c.encrypted = false; c.testKey.clear(); c.testBasic = 0; });
     CHECK(good(plainRas, 235), "a clear call with unreadable headers loses nothing");
     CHECK(good(run({uiKey(kKeyHex, "")}, noPi), 60), "PI header missed, key without ID");
