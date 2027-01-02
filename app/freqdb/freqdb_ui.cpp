@@ -7,6 +7,7 @@
 #include "dect2/common/incognito.h"
 #include "../ui/window_groups.h"
 #include "airband/airport_ui.h"
+#include "../shortwave/sw_lists.h"
 #include "dect2/common/diag.h"
 #include "../memory/memory_options.h"
 #include "../ui/ui_common.h"
@@ -34,6 +35,13 @@ struct U {
     std::vector<FreqEntry> all;          // built in, then the user's
     size_t nBuiltin = 0;
     std::vector<FreqEntry> user;
+    // what the table shows: `all`, then the downloaded shortwave schedules. Those stay out of the user's file, the labels and the drop-downs.
+    std::vector<FreqEntry> view;
+    uint32_t swGen = 0, rev = 0;         // rev: the view or the favourites changed
+    std::vector<size_t> found;           // the table's rows, searched and sorted again only when foundFor changes
+    std::string foundFor;
+    std::vector<std::string> values[3];  // the filter drop-downs' choices
+    uint32_t valuesRev = ~0u;
     std::set<std::string> fav;
     std::string sel;                     // freqKey of the selected row
     std::string pendingDel;              // a delete asked for inside a row waits until the table is done
@@ -50,10 +58,22 @@ void say(const std::string& s, bool bad = false) { u.msg = s; u.msgBad = bad; u.
 
 std::string userFile() { return plat::dataDir() + "/frequencies.json"; }
 
+// one row's own key: a schedule has many rows on the same frequency and mode
+std::string selKey(const FreqEntry& e) { return dect2::freqKey(e) + "\n" + e.name + "\n" + e.notes; }
+
+void rebuildView() {
+    u.swGen = swlists::store().generation();
+    const auto sw = swlists::store().snapshot();
+    u.view = u.all;
+    u.view.insert(u.view.end(), sw->rows.begin(), sw->rows.end());
+    u.rev++;
+}
+
 void rebuild() {
     u.all = dect2::builtinFrequencies();
     u.nBuiltin = u.all.size();
     for (const FreqEntry& e : u.user) u.all.push_back(e);
+    rebuildView();
 }
 
 void saveUser() {
@@ -143,6 +163,7 @@ void addToMemory(const FreqEntry& e) {
 void toggleFav(const FreqEntry& e) {
     const std::string k = dect2::freqKey(e);
     if (!u.fav.erase(k)) u.fav.insert(k);
+    u.rev++;
     saveFav();
 }
 
@@ -185,7 +206,7 @@ void filterCombo(const char* id, const char* allLabel, std::string& cur, const s
 
 void row(App& a, const FreqEntry& e) {
     const std::string key = dect2::freqKey(e);
-    ImGui::PushID(key.c_str());
+    ImGui::PushID((const void*)&e);
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
     {
@@ -194,15 +215,15 @@ void row(App& a, const FreqEntry& e) {
     }
     ImGui::TableNextColumn();
     ImGui::PushFont(a.mono, 0);
-    const bool sel = u.sel == key;
+    const bool sel = !u.sel.empty() && u.sel == selKey(e);
     if (ImGui::Selectable(readout(e.hz).c_str(), sel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick)) {
-        u.sel = key;
+        u.sel = selKey(e);
         if (ImGui::IsMouseDoubleClicked(0)) tuneTo(a, e, true);
     }
     ImGui::PopFont();
     if (ImGui::IsItemHovered() && !e.notes.empty()) wrapTooltip(380 * gUi, e.notes.c_str());
     if (ImGui::BeginPopupContextItem("##ctx")) {
-        u.sel = key;
+        u.sel = selKey(e);
         if (ImGui::MenuItem(tr("Tune"))) tuneTo(a, e, true);
         if (ImGui::MenuItem(tr("Frequency only"))) tuneTo(a, e, false);
         if (ImGui::MenuItem(tr("Add to Memory"))) addToMemory(e);
@@ -251,22 +272,32 @@ std::vector<FreqEntry> resultsNow() {
     q.text = u.query; q.mode = u.mode; q.region = u.region; q.category = u.category; q.favouritesOnly = u.favOnly; q.userOnly = u.userOnly;
     std::vector<FreqEntry> out;
     if ((u.mode.empty() || u.mode == "airband") && !u.favOnly && !u.userOnly) for (const FreqEntry& e : airportRows()) out.push_back(e);
-    for (size_t i : dect2::freqSearch(u.all, q, &u.fav)) out.push_back(u.all[i]);
+    for (size_t i : dect2::freqSearch(u.view, q, &u.fav)) out.push_back(u.view[i]);
     return out;
 }
 
-void table(App& a, float h) {
-    FreqQuery q;
-    q.text = u.query; q.mode = u.mode; q.region = u.region; q.category = u.category; q.favouritesOnly = u.favOnly; q.userOnly = u.userOnly;
-    std::vector<size_t> v = dect2::freqSearch(u.all, q, &u.fav);
+// the rows that match, searched and sorted only when something changed: with the schedules there are tens of thousands
+const std::vector<size_t>& found(const App& a) {
     // the favourites first, and the mode on screen before the rest when no mode is chosen
     const std::string cur = u.mode.empty() ? currentModeKey(a) : std::string();
-    std::stable_sort(v.begin(), v.end(), [&](size_t x, size_t y) {
-        const int fx = u.fav.count(dect2::freqKey(u.all[x])) > 0, fy = u.fav.count(dect2::freqKey(u.all[y])) > 0;
-        if (fx != fy) return fx > fy;
-        const int cx = !cur.empty() && u.all[x].mode == cur, cy = !cur.empty() && u.all[y].mode == cur;
-        return cx > cy;
-    });
+    const std::string key = std::string(u.query) + "\n" + u.mode + "\n" + u.region + "\n" + u.category + "\n" + cur + "\n" + std::to_string(u.favOnly * 2 + u.userOnly) + "\n" + std::to_string(u.rev);
+    if (key == u.foundFor) return u.found;
+    u.foundFor = key;
+    FreqQuery q;
+    q.text = u.query; q.mode = u.mode; q.region = u.region; q.category = u.category; q.favouritesOnly = u.favOnly; q.userOnly = u.userOnly;
+    std::vector<std::pair<int, size_t>> ranked;
+    for (size_t i : dect2::freqSearch(u.view, q, &u.fav)) {
+        const int fav = !u.fav.empty() && u.fav.count(dect2::freqKey(u.view[i])) > 0;
+        ranked.push_back({fav * 2 + (!cur.empty() && u.view[i].mode == cur), i});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    u.found.clear();
+    for (const auto& r : ranked) u.found.push_back(r.second);
+    return u.found;
+}
+
+void table(App& a, float h) {
+    const std::vector<size_t>& v = found(a);
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Hideable;
     if (ImGui::BeginTable("##freqtable", 7, tf, ImVec2(0, h))) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -281,7 +312,7 @@ void table(App& a, float h) {
         if ((u.mode.empty() || u.mode == "airband") && !u.favOnly && !u.userOnly) for (const FreqEntry& e : airportRows()) row(a, e);
         ImGuiListClipper clip;
         clip.Begin((int)v.size());
-        while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) row(a, u.all[v[(size_t)i]]);
+        while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) row(a, u.view[v[(size_t)i]]);
         ImGui::EndTable();
     }
     if (v.empty() && airportRows().empty()) ImGui::TextDisabled("%s", tr("Nothing matches. Clear the search or the filters."));
@@ -289,8 +320,14 @@ void table(App& a, float h) {
 
 const FreqEntry* selected() {
     if (u.sel.empty()) return nullptr;
-    for (const FreqEntry& e : u.all) if (dect2::freqKey(e) == u.sel) return &e;
-    return nullptr;
+    static std::string last;
+    static uint32_t rev = ~0u;
+    static size_t at = 0;
+    if (last != u.sel || rev != u.rev) {
+        last = u.sel; rev = u.rev; at = u.view.size();
+        for (size_t i = 0; i < u.view.size() && at == u.view.size(); i++) if (selKey(u.view[i]) == u.sel) at = i;
+    }
+    return at < u.view.size() ? &u.view[at] : nullptr;
 }
 
 std::string slurp(const std::string& p) {
@@ -336,7 +373,7 @@ void addDialog() {
             bool dup = false;
             for (const FreqEntry& x : u.all) dup |= dect2::freqKey(x) == k;
             if (dup) u.aErr = tr("An entry with this frequency and mode exists already.");
-            else { u.user.push_back(e); saveUser(); rebuild(); u.sel = k; ImGui::CloseCurrentPopup(); }
+            else { u.user.push_back(e); saveUser(); rebuild(); u.sel = selKey(e); ImGui::CloseCurrentPopup(); }
         }
     }
     ImGui::SameLine(0, 8 * gUi);
@@ -346,15 +383,18 @@ void addDialog() {
 
 void panelBody(App& a) {
     load();
+    if (u.swGen != swlists::store().generation()) rebuildView();
+    if (u.valuesRev != u.rev) { u.valuesRev = u.rev; for (int i = 0; i < 3; i++) u.values[i] = dect2::freqDistinct(u.view, i); }
     // search and filters
     ImGui::SetNextItemWidth(std::max(120.f * gUi, ImGui::GetContentRegionAvail().x - 540 * gUi));
     ImGui::InputTextWithHint("##freqq", tr("Search name, notes, mode, frequency (162.4)"), u.query, sizeof u.query);
-    ImGui::SameLine(); filterCombo("##fmode", "All modes", u.mode, dect2::freqDistinct(u.all, 0), true, 130 * gUi);
-    ImGui::SameLine(); filterCombo("##freg", "All regions", u.region, dect2::freqDistinct(u.all, 1), false, 100 * gUi);
-    ImGui::SameLine(); filterCombo("##fcat", "All categories", u.category, dect2::freqDistinct(u.all, 2), false, 120 * gUi);
+    ImGui::SameLine(); filterCombo("##fmode", "All modes", u.mode, u.values[0], true, 130 * gUi);
+    ImGui::SameLine(); filterCombo("##freg", "All regions", u.region, u.values[1], false, 100 * gUi);
+    ImGui::SameLine(); filterCombo("##fcat", "All categories", u.category, u.values[2], false, 120 * gUi);
     ImGui::SameLine(); ImGui::Checkbox(tr("Stars only"), &u.favOnly);
     ImGui::SameLine(); ImGui::Checkbox(tr("Mine"), &u.userOnly);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Only the entries you added or imported"));
+    swlists::panel();
     const float footer = ImGui::GetFrameHeightWithSpacing() * 3 + 6 * gUi;
     table(a, std::max(80.f * gUi, ImGui::GetContentRegionAvail().y - footer));
     // buttons
@@ -427,6 +467,7 @@ void freqdbWindow(App& a) {
     ImGuiIO& io = ImGui::GetIO();
     if (inputmap::pressed(inputmap::Action::FreqDbWin)) a.freqOpen = !a.freqOpen;   // Ctrl+Shift+F by default
     (void)io;
+    swlists::ensureLoaded();   // the saved schedules are read in the background from the start
     if (!a.freqOpen || frequenciesInOwnWindow()) return;   // (in its own OS window: ui/own_window.cpp draws it)
     if (!toolTabBegin(a, &App::freqOpen)) { ImGui::End(); return; }
     panelBody(a);

@@ -4,11 +4,15 @@
 // AM on shortwave and medium wave: the census of the capture, what is this station (an estimate), and playing the better of two frequencies. docs/SMART-fmam-3.7.md
 #include "dect2/common/incognito.h"
 #include "app.h"
+#include "sw_lists.h"
+#include "../ui/ui_common.h"
 #include "../ui/typography.h"
 #include "transcribe/transcribe_app.h"
 #include <mutex>
 #include "dect2/general/am_diversity.h"
 #include "dect2/general/sw_ident.h"
+#include "dect2/common/u8file.h"
+#include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <fstream>
@@ -22,6 +26,29 @@ std::mutex gIntervalMu;
 bool gIdInit = false;
 std::map<int, dect2::FadeTracker> gFade;   // per listened kHz
 double gLastFade = 0;
+std::vector<dect2::SwSchedEntry> gMine;   // the user's own schedule file
+uint32_t gSwGen = 0, gRev = 0;            // the downloaded lists taken in; the identifier's content changed
+bool gDirty = false;
+
+bool readMine(const std::string& path, std::vector<dect2::SwSchedEntry>& out) {
+    std::ifstream f(dect2::u8file(path), std::ios::binary);
+    if (!f) return false;
+    std::stringstream b; b << f.rdbuf();
+    out = swlists::parseUserFile(b.str(), swlists::currentSeason());
+    for (auto& e : out) e.source.clear();   // "" marks the user's own file in the list
+    return true;
+}
+
+// the user's own file and the downloaded lists, again
+void refill() {
+    const uint32_t gen = swlists::store().generation();
+    if (gen == gSwGen && !gDirty) return;
+    gSwGen = gen; gDirty = false; gRev++;
+    gId.clearSchedule();
+    gId.addSchedule(gMine);
+    const auto snap = swlists::store().snapshot();
+    for (const auto& l : snap->list) if (l) gId.addSchedule(l->entries);
+}
 
 void installTap(App& a) { a.engine.general().setAudioTap([](const float* x, size_t n) { std::lock_guard<std::mutex> lk(gIntervalMu); gInterval.push(x, n); }); }
 
@@ -29,9 +56,10 @@ void idInit(App& a) {
     if (gIdInit) return;
     gIdInit = true;
     gInterval.configure(48000);
-    // the user's own schedule file (EiBi or HFCC style), never one shipped with the program
-    std::string path = plat::prefs().getS("swSchedPath", "");
-    if (!path.empty()) { std::ifstream f(path); if (f) { std::stringstream b; b << f.rdbuf(); gId.addSchedule(dect2::parseEibi(b.str())); } }
+    // the user's own schedule file (EiBi, HFCC or AOKI) and the downloaded lists; none is shipped with the program
+    swlists::ensureLoaded();
+    const std::string path = plat::prefs().getS("swSchedPath", "");
+    if (!path.empty() && readMine(path, gMine)) gDirty = true;
     // the taught interval signals
     std::ifstream t(plat::dataDir() + "/sw_interval_signals.tsv");
     std::string line;
@@ -123,29 +151,69 @@ void amSmartPanel(App& a) {
         const std::time_t now = std::time(nullptr);
         std::tm u = *std::gmtime(&now);
         in.utcMinute = u.tm_hour * 60 + u.tm_min; in.weekdayMon0 = (u.tm_wday + 6) % 7;
+        in.date = (u.tm_year + 1900) * 10000 + (u.tm_mon + 1) * 100 + u.tm_mday;
         in.language = lang; in.languageProb = prob; in.intervalSignal = rep; in.intervalPrint = print;
-        const auto g = gId.guess(in);
+        // the schedules have tens of thousands of rows: look again only when the frequency, the minute or what is heard changes
+        refill();
+        static std::string cachedFor;
+        static std::vector<dect2::SwGuess> g;
+        static std::vector<const dect2::SwSchedEntry*> air;   // into gId: refilled whenever gRev changes
+        char key[128];
+        snprintf(key, sizeof key, "%.1f %d %d %s %.1f %d %u", in.khz, in.date, in.utcMinute, lang.c_str(), prob, rep ? 1 + (int)(ImGui::GetTime() / 2) : 0, gRev);
+        if (cachedFor != key) {
+            cachedFor = key;
+            g = gId.guess(in);
+            air = gId.onAirNow(in.khz, in.utcMinute, in.weekdayMon0, in.date);
+        }
         if (!g.empty()) ImGui::Text("%s: %s  (%s, %s)", tr("Probably"), g[0].station.c_str(), g[0].why.c_str(), tr("estimated"));
         if (rep) { ImGui::SameLine(); ImGui::TextDisabled("%s %.0f%%", tr("interval signal"), 100 * strength); }
+        swlists::panel();
+        if (gId.scheduleSize()) {
+            ImGui::Text("%s, %.1f kHz:", tr("On air now"), in.khz);
+            if (air.empty()) ImGui::TextDisabled("%s", tr("No broadcast in the schedules on this frequency now."));
+            else if (ImGui::BeginTable("##onair", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
+                                       ImVec2(0, std::min(160 * gUi, ImGui::GetFrameHeightWithSpacing() * (float)(air.size() + 1))))) {
+                ImGui::TableSetupScrollFreeze(0, 1);
+                ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("Language")); ImGui::TableSetupColumn(tr("Target area"));
+                ImGui::TableSetupColumn(tr("Time (UTC)")); ImGui::TableSetupColumn(tr("Source"));
+                tablew::headersRow();
+                ImGuiListClipper clip;
+                clip.Begin((int)air.size());
+                while (clip.Step()) for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
+                    const dect2::SwSchedEntry& e = *air[(size_t)i];
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(e.station.c_str());
+                    if (ImGui::IsItemHovered() && !(e.site.empty() && e.power.empty() && e.notes.empty())) {
+                        std::string tip = e.site;
+                        if (!e.power.empty()) tip += (tip.empty() ? "" : ", ") + e.power + " kW";
+                        if (!e.notes.empty()) tip += (tip.empty() ? "" : "\n") + e.notes;
+                        wrapTooltip(380 * gUi, tip.c_str());
+                    }
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted((e.langName.empty() ? e.lang : e.langName).c_str());
+                    ImGui::TableNextColumn(); ImGui::TextUnformatted(e.target.c_str());
+                    ImGui::TableNextColumn(); ImGui::Text("%02d%02d-%02d%02d", e.startMin / 60, e.startMin % 60, e.endMin / 60, e.endMin % 60);
+                    ImGui::TableNextColumn();
+                    if (e.source.empty()) ImGui::TextDisabled("%s", tr("your file"));
+                    else { ImGui::TextDisabled("%s", e.source.substr(0, e.source.find_first_of(",(")).c_str()); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.source.c_str()); }
+                }
+                ImGui::EndTable();
+            }
+        }
         if (ImGui::TreeNode(trw("Identify: settings"))) {
             static char path[512]; static bool loaded = false;
             if (!loaded) { loaded = true; snprintf(path, sizeof path, "%s", plat::prefs().getS("swSchedPath", "").c_str()); }
             ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", tr("No station list ships with the program. Give your own schedule file (EiBi or HFCC style). The language comes from your installed speech model."));
+            ImGui::TextDisabled("%s", tr("No station list ships with the program. Get the published schedules with the button above, or give your own schedule file (EiBi, HFCC or AOKI). The language comes from your installed speech model."));
             ImGui::PopTextWrapPos();
             ImGui::InputText(tr("Schedule file"), path, sizeof path);
             static const char* loadMsg = nullptr;
             if (ImGui::SmallButton(tr("Load"))) {
                 plat::prefs().setS("swSchedPath", path);
                 loadMsg = nullptr;
-                std::ifstream f(path);
-                if (!f) loadMsg = N_("Could not read the file");
-                else {
-                    std::stringstream b; b << f.rdbuf();
-                    auto e = dect2::parseEibi(b.str());
-                    if (e.empty()) loadMsg = N_("No entries read from the file.");
-                    else gId.addSchedule(std::move(e));
-                }
+                std::vector<dect2::SwSchedEntry> e;
+                if (!readMine(path, e)) loadMsg = N_("Could not read the file");
+                else if (e.empty()) loadMsg = N_("No entries read from the file.");
+                else { gMine = std::move(e); gDirty = true; }
             }
             ImGui::SameLine(); ImGui::TextDisabled("%zu %s", gId.scheduleSize(), tr("entries"));
             if (loadMsg) ImGui::TextColored(pal::warnAmber(), "%s", tr(loadMsg));
@@ -154,6 +222,7 @@ void amSmartPanel(App& a) {
             ImGui::BeginDisabled(!rep || !name[0]);
             if (ImGui::SmallButton(tr("Learn"))) {
                 gId.teachInterval(name, print);
+                gRev++;
                 dect2::SaveStream f(plat::dataDir() + "/sw_interval_signals.tsv", std::ios::app);
                 if (f) { f << name << "\t"; for (float v : print) f << v << " "; f << "\n"; }
                 name[0] = 0;

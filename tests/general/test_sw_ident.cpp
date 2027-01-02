@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <random>
 #include <vector>
+#include "dect2/channels/sw_schedules.h"
+#include <cstdlib>
+#include <cstring>
 
 using namespace dect2;
 static int fails = 0;
@@ -91,5 +94,29 @@ int main() {
         CHECK(g.size() == 1 && g[0].score < 0.5f, "language alone");
     }
     printf(fails ? "FAILED %d\n" : "ok\n", fails);
+    {   // the published lists: season, addresses, parsers (made-up lines in the real layouts) and "on the air now"
+        auto need = [](bool ok, const char* what) { if (!ok) { std::fprintf(stderr, "FAIL schedules: %s\n", what); std::exit(1); } };
+        need(swSeason(2026, 3, 28) == "b25" && swSeason(2026, 3, 29) == "a26" && swSeason(2026, 10, 24) == "a26" && swSeason(2026, 10, 25) == "b26" && swSeason(2027, 1, 2) == "b26", "season");
+        need(swListUrl(SwList::Eibi, "b26") == "http://www.eibispace.de/dx/sked-b26.csv" && swListUrl(SwList::Hfcc, "b26") == "https://new.hfcc.org/data/b26/b26allx2.zip", "url");
+        need(swAokiLink("<a href=\"https://www1.m2.mediacat.ne.jp/x/xzb26.zip\">", "b26") == "https://www1.m2.mediacat.ne.jp/x/xzb26.zip" && swAokiLink("<a href=\"https://example.org/xzb26.zip\">", "b26").empty(), "aoki link");
+        const auto e = parseSwList(SwList::Eibi, "kHz:75;Time\n9999;2300-0100;Mo;XX;Radio Invent\xe9;E;Eu;note;6;0101;0201;\n", "b26");
+        need(e.size() == 1 && e[0].station == "Radio Invent\xc3\xa9" && e[0].fromDate == 20270101 && e[0].toDate == 20270102, "eibi");
+        std::string date;
+        std::string h = "; B26 ALL 02-jan-2027\n";
+        std::string row(150, ' ');
+        auto put = [&](size_t at, const char* x) { row.replace(at, std::strlen(x), x); };
+        put(1, "9999"); put(6, "1000"); put(11, "1100"); put(16, "27,28"); put(72, "1"); put(80, "251026"); put(87, "270327"); put(102, "Eng"); put(117, "ZZZ");
+        const auto hf = parseSwList(SwList::Hfcc, h + row + "\n", "b26", &date);
+        need(hf.size() == 1 && date == "02-jan-2027" && hf[0].days == 0x40 && hf[0].lang == "en" && hf[0].station == "ZZZ" && hf[0].fromDate == 20261025, "hfcc");
+        std::string a(140, ' ');
+        auto pa = [&](size_t at, const char* x) { a.replace(at, std::strlen(x), x); };
+        pa(1, "9999"); pa(6, "Radio Invented"); pa(38, "2300-0100"); pa(48, " 2"); pa(56, "English"); pa(77, "100");
+        const auto ao = parseSwList(SwList::Aoki, a + "\n      Daily changes\n" + a + "\n", "b26");
+        need(ao.size() == 1 && ao[0].days == 0x01 && ao[0].lang == "en" && ao[0].power == "100", "aoki");
+        SwIdent id; id.addSchedule(ao);
+        need(id.onAirNow(9999, 30, 1, 0).size() == 1 && id.onAirNow(9999, 30, 0, 0).empty() && id.onAirNow(9999, 23 * 60 + 30, 0, 0).size() == 1, "past midnight keeps the starting day");
+        const auto q = swToFreqEntries(ao);
+        need(q.size() == 1 && q[0].hz == 9999000 && q[0].notes.find("lang English") != std::string::npos, "rows");
+    }
     return fails ? 1 : 0;
 }
