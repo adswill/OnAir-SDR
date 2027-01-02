@@ -19,6 +19,7 @@ int main() {
     check(rcaps::isSoftwareRenderer("Mesa X11 swrast"), "swrast");
     check(rcaps::isSoftwareRenderer("Software Rasterizer"), "classic swrast name");
     check(rcaps::isSoftwareRenderer("GDI Generic"), "Windows without a driver");
+    check(rcaps::isSoftwareRenderer("Microsoft Basic Render Driver"), "Direct3D without a GPU (#783)");
     check(rcaps::isSoftwareRenderer("LLVMPIPE (LLVM 15)"), "case");
     check(!rcaps::isSoftwareRenderer("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"), "Intel");
     check(!rcaps::isSoftwareRenderer("AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6, DRM 3.54)"), "radeonsi (mentions LLVM)");

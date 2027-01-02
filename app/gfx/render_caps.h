@@ -17,7 +17,7 @@ namespace rcaps {
 // true for a renderer string of a CPU rasterizer: every pixel of every frame is drawn by the processor, beside the receiver's DSP
 inline bool isSoftwareRenderer(const char* renderer) {
     if (!renderer || !*renderer) return false;
-    static const char* const kSoft[] = {"llvmpipe", "softpipe", "swrast", "Software Rasterizer", "GDI Generic", "lavapipe", "SwiftShader"};
+    static const char* const kSoft[] = {"llvmpipe", "softpipe", "swrast", "Software Rasterizer", "GDI Generic", "lavapipe", "SwiftShader", "Basic Render"};
     for (const char* k : kSoft) {
         const size_t n = std::strlen(k);
         for (const char* p = renderer; *p; p++) {   // case-insensitive search
