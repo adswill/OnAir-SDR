@@ -660,7 +660,12 @@ int runChild(const Entry& en, double rate, double secs, const std::string& path,
     // JS8 takes its 15 s slots from UTC: a file's start time, as a recording's metadata gives it (the generator and the transmitter put their
     // frames on the wall clock's slots when they made the file); without it the slots of the file and of the receiver fall anywhere
     if (en.stdMode == 39 && !direct && getenv("QA_T0")) e.js8().setStartTime(atof(getenv("QA_T0")));
-    if (en.stdMode == 27 && !direct && getenv("QA_T0") && !getenv("QA_PACE")) e.hfdig().ftx().setStartTime(atof(getenv("QA_T0")));   // FT4 / FT2: the same
+    // FT8 and its family: the test signal starts with a slot (midnight is a slot's start in all of them), the transmitter's file is on the wall
+    // clock's slots. At the radio's speed (FT8, kRealTime) the receiver follows the computer's clock instead
+    if (en.stdMode == 27 && !direct && !getenv("QA_PACE")) {
+        const bool tx = path.find("tx.ci16") != std::string::npos && getenv("QA_T0");
+        e.hfdig().ftx().setStartTime(tx ? atof(getenv("QA_T0")) : 1767225600.0);
+    }
     DeviceInfo dev; dev.kind = direct ? DeviceInfo::Synthetic : DeviceInfo::File; dev.name = direct ? "synthetic" : path;
     FileOptions fo; fo.path = path; fo.format = FileFormat::CI16; fo.sampleRate = rate; fo.loop = false;
     struct TapStat { std::atomic<uint64_t> n{0}, nz{0}; std::atomic<double> p{0}; std::vector<double> psd; int segs = 0; std::vector<cf32> pend; } tap;   // QA_SWEEP_VERBOSE: what the engine took in, before any processing
@@ -1579,7 +1584,8 @@ int main(int argc, char** argv) {
             // (a lock with a few blocks is not enough either: PMR446's calls end after its 3 s, so +-2 kHz was judged on calls cut by the file end)
             // or one whose first block came late (in the last quarter of the signal): an offset or noise delays the lock and the other conditions
             // fail by time, not by the condition (Inmarsat: the first SU at 7.6 s of 8 s clean, 9.4 s with the offset)
-            const bool few = !r.byRes && r.c[0].good > 0 && (r.c[0].good < 8 || r.c[0].first > 0.75 * s) && li + 2 < lens.size();
+            // (a wideband file that is already as long as it may be: no longer one comes, and the real-time try would read the same samples again)
+            const bool few = !r.byRes && r.c[0].good > 0 && (r.c[0].good < 8 || r.c[0].first > 0.75 * s) && li + 2 < lens.size() && maxSamples / rr > s + 0.5;
             // a lock without a block in a 3 s file may only be a track that has not reached its minimum length (the satellite carrier trackers want 2.5 s of line): the 8 s try
             const bool lockShort = !r.byRes && r.c[0].good == 0 && r.c[0].locked && r.secs < 7.5 && li + 2 < lens.size() && maxSamples / rr >= 7.5;
             // a mode that must decode: a lock without a checked block does not end the tries while a longer one is left
