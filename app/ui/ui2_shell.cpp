@@ -30,6 +30,7 @@
 #include "dect2/common/time_fmt.h"
 #include "dect2/net/netradio.h"
 #include "../platform/proc_cpu.h"
+#include <ctime>
 #include <thread>
 #include "../state/workspace.h"
 #include "../state/layout.h"
@@ -265,7 +266,10 @@ void statusLine(App& a) {
     static double cpuPct = 0, lastCpu = 0, lastWall = 0, memMb = 0;   // this process's CPU (100 = one core), measured once a second
     {
         const double wall = ImGui::GetTime();
-        if (wall - lastWall >= 1.0) {
+        static std::time_t tick = 0;   // together with the seconds of the clock beside it: one redraw a second while nothing else moves, not two
+        const std::time_t sec = std::time(nullptr);
+        if (sec != tick && wall - lastWall >= 0.5) {
+            tick = sec;
             const double cpu = plat::processCpuSeconds();
             if (lastWall > 0) cpuPct = (cpu - lastCpu) / (wall - lastWall) * 100;
             lastCpu = cpu; lastWall = wall;
