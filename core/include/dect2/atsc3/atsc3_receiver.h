@@ -27,7 +27,7 @@ namespace atsc3 {
 
 struct ReceiverStats {
     long frames = 0, framesFailed = 0;
-    long bbPackets = 0, bbBad = 0;
+    long bbPackets = 0, bbBad = 0;   // the good ones, and those that failed (not among the good)
     long alpPackets = 0, alpIp = 0, alpSignaling = 0, alpTs = 0, alpCompressedIp = 0, alpOther = 0;
     long udp = 0, llsTables = 0, routeObjects = 0, objectsDelivered = 0;
     long llsSigned = 0;                    // LLS datagrams that were a SignedMultiTable (A/331 6.7)

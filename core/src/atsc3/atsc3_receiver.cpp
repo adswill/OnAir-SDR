@@ -336,7 +336,6 @@ void Atsc3Receiver::pushBbPackets(int plpId, const std::vector<std::vector<uint8
         AlpReassembler& r = reasm_[plpId];
         if (gap) r.reset();
         for (auto& pk : packets) {
-            st_.bbPackets++;
             BbHeader h;
             if (!parseBbHeader(pk.data(), (int)pk.size(), h)) {
                 DIAG_DEBUG_EVERY(442689, 5.0, "An ATSC 3.0 baseband packet of %zu bytes on PLP %d has an invalid header, so it is dropped and ALP reassembly restarts.", pk.size(), plpId);
@@ -344,6 +343,7 @@ void Atsc3Receiver::pushBbPackets(int plpId, const std::vector<std::vector<uint8
                 r.reset();
                 continue;
             }
+            st_.bbPackets++;
             r.push(pk.data() + h.headerBytes, (int)pk.size() - h.headerBytes, h.pointer, out);
         }
     }
