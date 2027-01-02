@@ -49,6 +49,7 @@ struct Assumptions {
     bool blocksAcrossBits = false;        // 16-QAM and 64-QAM: every code block gets its own bit pair of each cell instead of its own part of the frame
     bool pilotsDescending = false;        // the printed pilot signs start at the highest carrier
     bool dataFillsStandardFrame = false;  // frames without MIS and TIS: data starts in the first cell after symbol 1, signalling places included (else the places of a head frame)
+    bool syncInEveryFrame = false;        // symbol 1 of a frame without MIS and TIS: the synchronisation symbol again (else nothing is sent in it)
     float syncAmplitude = 1.0f;           // of the synchronisation cells (the modulator; the receiver does not need it)
     bool packetIdFromZero = true;         // the packet ID starts at 0 with each file (else it runs on)
     enum class Text : uint8_t { Auto, Utf8, Latin1 };

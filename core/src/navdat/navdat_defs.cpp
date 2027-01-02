@@ -39,6 +39,7 @@ std::string Assumptions::describe() const {
     if (blocksAcrossBits != d.blocksAcrossBits) add("blocks across bits");
     if (pilotsDescending != d.pilotsDescending) add("pilots descending");
     if (dataFillsStandardFrame != d.dataFillsStandardFrame) add("data fills standard frames");
+    if (syncInEveryFrame != d.syncInEveryFrame) add("synchronisation symbol in every frame");
     if (packetIdFromZero != d.packetIdFromZero) add("packet ID runs on");
     return s;
 }
