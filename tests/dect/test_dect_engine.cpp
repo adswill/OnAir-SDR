@@ -28,8 +28,8 @@ static bool run(double carrierMhz, double seconds, DectTelemetry& out) {
     if (!e.start(dev, t, fo)) return false;
     RxTelemetry rx;
     uint64_t seq = 0;
-    const auto t0 = std::chrono::steady_clock::now();
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < seconds) {
+    enginetest::SignalClock clock(e, seconds, 21, 20.0);   // seconds of signal, however long a busy machine takes for them
+    while (clock.on(seq)) {
         if (e.latestRx(rx, seq)) seq = rx.seq;
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -45,7 +45,7 @@ int main() {
         printf("  us: band %d carrier %d %.3f MHz, %zu bases\n", d.band, d.carrier, d.channelMhz, d.bases.size());
         CHECK(d.band == 1 && d.carrier == 0 && std::fabs(d.channelMhz - 1921.536) < 0.01, "us band %d carrier %d at %.3f", d.band, d.carrier, d.channelMhz);
         CHECK(d.bases.size() == 2 && d.blocksOk >= 50, "us: %zu bases, %llu frames", d.bases.size(), (unsigned long long)d.blocksOk);
-        CHECK(run(1928.448, 3.0, d) && d.band == 1 && d.carrier == 4, "us carrier 4");
+        CHECK(run(1928.448, 3.0, d) && d.band == 1 && d.carrier == 4, "us carrier 4: band %d carrier %d %.3f MHz, %zu bases", d.band, d.carrier, d.channelMhz, d.bases.size());
     }
     const ModeTuning mt = dectTuning();
     CHECK(mt.stdMode == 80 && modeTuningById("dect") && modeTuningById("dect")->stdMode == 80, "tuning table");

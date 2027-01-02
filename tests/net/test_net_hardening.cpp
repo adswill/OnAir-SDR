@@ -106,7 +106,9 @@ static void testTunerFlood() {
     sleepMs(100);
     const double t1 = nowS();
     t.stop();
-    CHECK(nowS() - t1 < 2.0, "stop() wakes silent connections (%.1f s)", nowS() - t1);
+    const double took = nowS() - t1;
+    printf("  stop() with %zu silent connections: %.3f s\n", again.size(), took);
+    CHECK(took < 2.0, "stop() wakes silent connections (%.1f s)", took);
     for (sock_t s : idle) sockClose(s);
     for (sock_t s : again) sockClose(s);
 }
