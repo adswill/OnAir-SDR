@@ -5090,6 +5090,7 @@ WAV (decoded)	WAV (dekoduota)
 As broadcast (m4a / mp2)	kaip transliuojama (m4a / mp2)
 signal lost: looking on other frequencies	signalas prarastas: ieškoma kitais dažniais
 Played (DL Plus songs)##dabpl	Groti (DL Plus dainos)##dabpl
+Played (HD Radio songs)##hdrpl	Groti (HD Radio dainos)##hdrpl
 Every ensemble in the capture	Visi ansambliai įraše
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Su keliais MHz įrašu: vienu metu nuskaito visus III juostos ansamblius, be skenavimo. Spustelėkite kanalą, kad klausytumėte.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Įraše dar nėra ansamblio (reikia bent 3 MHz III juostos).
@@ -5100,7 +5101,7 @@ also	taip pat
 Search artist, title, station	Ieškoti atlikėjo, pavadinimo, stoties
 %zu songs (kept in %s)	%zu dainų (saugoma %s)
 Artist	Atlikėjas
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Kol kas nieko: stotys, kurios žymi savo dainas (RadioText+ FM, DL Plus DAB), užpildo šį sąrašą.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Kol kas nieko: stotys, kurios žymi savo dainas (RadioText+ FM, DL Plus DAB, HD Radio), užpildo šį sąrašą.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	KrakenSDR / KerberosSDR nerasta (siųstuvai su serijiniais numeriais nuo 1000 iki 1004), arba trūksta RTL-SDR bibliotekos.
 : press Calibrate before measuring.	: prieš matuojant paspauskite Kalibruoti.
 Dual AD9361: 	Dvigubas AD9361: 

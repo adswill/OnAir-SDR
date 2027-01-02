@@ -1152,3 +1152,5 @@ delays
 long delays
 delays expected
 car park full
+Played (HD Radio songs)##hdrpl
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.

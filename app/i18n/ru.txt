@@ -5067,6 +5067,7 @@ WAV (decoded)	WAV (декодировано)
 As broadcast (m4a / mp2)	как вещается (m4a / mp2)
 signal lost: looking on other frequencies	сигнал пропал: ищу на других частотах
 Played (DL Plus songs)##dabpl	Проигрывается (песни DL Plus)##dabpl
+Played (HD Radio songs)##hdrpl	Проигрывается (песни HD Radio)##hdrpl
 Every ensemble in the capture	Каждый ансамбль в захвате
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	С захватом шириной в несколько МГц: читает сразу все ансамбли Band III в нём, без сканирования. Нажмите канал, чтобы послушать.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	В захвате пока нет ансамблей (нужно не менее 3 МГц Band III).
@@ -5077,7 +5078,7 @@ also	также
 Search artist, title, station	Поиск по исполнителю, названию, станции
 %zu songs (kept in %s)	песен: %zu (хранятся в %s)
 Artist	Исполнитель
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Пока ничего: станции, которые помечают свои песни (RadioText+ на FM, DL Plus на DAB), заполняют этот список.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Пока ничего: станции, которые помечают свои песни (RadioText+ на FM, DL Plus на DAB, HD Radio), заполняют этот список.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	KrakenSDR / KerberosSDR не найден (свистки с серийными номерами 1000-1004) или отсутствует библиотека RTL-SDR.
 : press Calibrate before measuring.	: нажмите «Калибровать» перед измерением.
 Dual AD9361: 	Двойной AD9361: 

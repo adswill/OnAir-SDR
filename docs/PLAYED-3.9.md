@@ -1,9 +1,9 @@
-# FM and DAB played list, artist and word alerts (3.9)
+# FM, DAB and HD Radio played list, artist and word alerts (3.9)
 
 Round-4 items 12 and 32 (scratchpad r4-per-mode list). Branch feat39-r4.
 
 ## Played list (item 12)
-- Every song a station tags (RadioText+ artist and title on FM, DL Plus on DAB) is kept with the time and the station: **FM > Radio > Played** and **DAB > Radio > Played**. Both lists are one log, so a search finds songs from either.
+- Every song a station tags (RadioText+ artist and title on FM, DL Plus on DAB) is kept with the time and the station: **FM > Radio > Played** and **DAB > Radio > Played**. HD Radio has it in **HD Radio > Radio > Station > Played**: the title and artist of every program of the station (HD1, HD2, ...), advertisements included. All lists are one log, so a search finds songs from any of them.
 - One entry per song:
   - The same tags again within 20 minutes are the same song.
   - A title that comes before the artist (or the other way) within a minute completes the entry.

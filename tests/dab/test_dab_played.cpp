@@ -4,6 +4,7 @@
 // Played list (round 4 #12): tags repeated every few seconds for the whole song are one entry; title before artist (and the other way) merge;
 // two stations at once; the same song an hour later is a new entry; empty tags; search; the CSV round trip with commas and quotes.
 #include "dect2/dab/played_log.h"
+#include "dect2/hdr/hdr_tel.h"
 #include "dect2/automation/engine.h"
 #include "dect2/automation/recipes.h"
 #include "../common/test_util.h"
@@ -79,6 +80,22 @@ int main() {
     PlayedItem p; p.utc = t0; p.source = "FM"; p.station = "A, B"; p.freqMhz = 100.1; p.artist = "Sly \"Stone\""; p.title = "Title, Part 2";
     const auto back = playedFromCsv(playedCsv({p}) + "garbage\n");
     CHECK(back.size() == 1 && back[0].station == "A, B" && back[0].artist == "Sly \"Stone\"" && back[0].title == "Title, Part 2" && back[0].utc == t0 && back[0].freqMhz == 100.1, "CSV round trip");
+    // HD Radio: the programs of one station are stations of their own; the name waits for the call sign, or 20 s where there is none
+    {
+        HdrTelemetry t; HdrProgram p1, p2; p2.number = 1;
+        t.stationName = "WONR-FM"; t.timeSec = 5;
+        CHECK(hdrPlayedStation(t, p1).empty(), "no call sign yet: wait");
+        t.timeSec = 21;
+        CHECK(hdrPlayedStation(t, p1) == "WONR-FM HD1", "no call sign sent");
+        t.callSign = "WONR"; t.timeSec = 5;
+        PlayedLog h;
+        int n = 0;
+        for (int s = 0; s < 60; s += 2) {
+            n += h.note("HD", hdrPlayedStation(t, p1), 98.5, "Queen", "Innuendo", t0 + s);
+            n += h.note("HD", hdrPlayedStation(t, p2), 98.5, "Queen", "Innuendo", t0 + s);
+        }
+        CHECK(n == 2 && h.find("wonr hd2").size() == 1, "one entry per program (%d)", n);
+    }
     // the cap
     PlayedLog big;
     for (size_t i = 0; i < PlayedLog::kKeep + 10; i++) big.note("FM", "S", 1, "A", std::to_string(i), t0 + (int64_t)i * 100);

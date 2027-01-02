@@ -11,9 +11,11 @@
 #include <map>
 #include "app.h"
 #include "ui/ui_common.h"
+#include "ui/typography.h"
 #include "../d40/d40_ui.h"
 #include "codec/speech_codec_ui.h"
 #include "../panels/picsave_ui.h"
+#include "dab/played_ui.h"
 #include "dect2/hdr/hdr_l2.h"
 #include "dect2/hdr/hdr_rx.h"
 #include "dect2/hdr/hdr_hdc.h"
@@ -226,6 +228,21 @@ void savePictures(App& a) {
     }
 }
 
+// The played list and the broadcast.* events (dab/played_ui.h): every program of the station, not only the one playing. Advertisements
+// come in the same tags and are kept too.
+void notePlayed(App& a) {
+    const HdrTelemetry& t = a.rx.hdr;
+    if (t.state < 2) return;
+    double mhz = a.freqMhz;
+    for (const auto& c : a.rx.wide) if (c.selected) mhz = radioCenterMhz(a) + c.hz * 1e-6;
+    for (const auto& p : t.programs) {
+        const std::string station = hdrPlayedStation(t, p);
+        if (station.empty() || !p.psdCount) continue;
+        const std::string text = p.artist.empty() || p.title.empty() ? p.artist + p.title : p.artist + " - " + p.title;
+        playedNote("HD", station, mhz, p.artist, p.title, text, p.genre.empty() ? hdrProgramTypeName(p.type) : p.genre, false);
+    }
+}
+
 // ---------------------------------------------------------------- tick
 
 void tick(App& a) {
@@ -254,6 +271,7 @@ void tick(App& a) {
     count(t.pidsOk, S.prevPidsOk, S.pidsOkAt); count(t.pidsBad, S.prevPidsBad, S.pidsBadAt);
     if (t.state >= 2) { S.mer.push_back(t.snrDb); if (S.mer.size() > 600) S.mer.pop_front(); }
     savePictures(a);
+    notePlayed(a);
 }
 
 // ---------------------------------------------------------------- program rows (the Station tab and the list on the right)
@@ -417,6 +435,7 @@ void bandBar(App& a) {
 void stationTab(App& a) {
     const HdrTelemetry& t = a.rx.hdr;
     bandBar(a);
+    if (typo::collapsingHeader(trw("Played (HD Radio songs)##hdrpl"))) { ImGui::BeginChild("##hdrplc", ImVec2(0, 240 * gUi)); playedPanel(a, "hdrpl"); ImGui::EndChild(); }
     ImGui::Spacing();
     if (!locked(a)) {
         ImGui::PushFont(a.ui, 22.f);

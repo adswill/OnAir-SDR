@@ -2189,3 +2189,5 @@ Intermediate amplifier
 Gain stage
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.
+Played (HD Radio songs)##hdrpl
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.

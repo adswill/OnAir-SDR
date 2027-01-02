@@ -5091,6 +5091,7 @@ WAV (decoded)	WAV (decodificado)
 As broadcast (m4a / mp2)	Tal como se emitió (m4a / mp2)
 signal lost: looking on other frequencies	señal perdida: buscando en otras frecuencias
 Played (DL Plus songs)##dabpl	Reproducidas (canciones DL Plus)##dabpl
+Played (HD Radio songs)##hdrpl	Reproducidas (canciones HD Radio)##hdrpl
 Every ensemble in the capture	Todos los conjuntos de la captura
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Con una captura de varios MHz: lee a la vez todos los conjuntos de la banda III, sin barrido. Haga clic en un canal para escucharlo.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Aún no hay ningún conjunto en la captura (necesita al menos 3 MHz de la banda III).
@@ -5101,7 +5102,7 @@ also	también
 Search artist, title, station	Buscar artista, título, emisora
 %zu songs (kept in %s)	%zu canciones (guardadas en %s)
 Artist	Artista
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Aún nada: las emisoras que etiquetan sus canciones (RadioText+ en FM, DL Plus en DAB) llenan esta lista.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Aún nada: las emisoras que etiquetan sus canciones (RadioText+ en FM, DL Plus en DAB, HD Radio) llenan esta lista.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	No se encontró KrakenSDR / KerberosSDR (dongles con números de serie 1000 a 1004), o falta la biblioteca RTL-SDR.
 : press Calibrate before measuring.	: pulse Calibrar antes de medir.
 Dual AD9361: 	AD9361 doble: 

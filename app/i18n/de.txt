@@ -6100,6 +6100,7 @@ WAV (decoded)	WAV (dekodiert)
 As broadcast (m4a / mp2)	Wie gesendet (m4a / mp2)
 signal lost: looking on other frequencies	Signal verloren: suche auf anderen Frequenzen
 Played (DL Plus songs)##dabpl	Gespielt (DL-Plus-Titel)##dabpl
+Played (HD Radio songs)##hdrpl	Gespielt (HD-Radio-Titel)##hdrpl
 Every ensemble in the capture	Jedes Ensemble in der Aufnahme
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Bei einer Aufnahme von mehreren MHz: liest jedes Band-III-Ensemble darin gleichzeitig, ohne Suchlauf. Einen Kanal anklicken, um ihn zu hören.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Noch kein Ensemble in der Aufnahme (braucht mindestens 3 MHz Band III).
@@ -6108,7 +6109,7 @@ All services	Alle Dienste
 also	auch
 Search artist, title, station	Interpret, Titel, Sender suchen
 Artist	Interpret
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Noch nichts: Sender, die ihre Titel kennzeichnen (RadioText+ bei UKW, DL Plus bei DAB), füllen diese Liste.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Noch nichts: Sender, die ihre Titel kennzeichnen (RadioText+ bei UKW, DL Plus bei DAB, HD Radio), füllen diese Liste.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	Kein KrakenSDR / KerberosSDR gefunden (Dongles mit den Seriennummern 1000 bis 1004), oder die RTL-SDR-Bibliothek fehlt.
 Dual AD9361: 	Dual AD9361: 
 Two channels: the direction finder needs the antenna array's geometry for them (a pair: use the interferometer) and a calibration.	Zwei Kanäle: die Peilung braucht dafür die Geometrie des Antennen-Arrays (ein Paar: das Interferometer nutzen) und eine Kalibrierung.

@@ -5056,6 +5056,7 @@ WAV (decoded)	WAV (decodificato)
 As broadcast (m4a / mp2)	Come trasmesso (m4a / mp2)
 signal lost: looking on other frequencies	segnale perso: cerco su altre frequenze
 Played (DL Plus songs)##dabpl	Riprodotti (brani DL Plus)##dabpl
+Played (HD Radio songs)##hdrpl	Riprodotti (brani HD Radio)##hdrpl
 Every ensemble in the capture	Ogni ensemble nella cattura
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Con una cattura di diversi MHz: legge in una volta ogni ensemble della Banda III presente, senza scansione. Clic su un canale per ascoltarlo.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Nessun ensemble nella cattura per ora (servono almeno 3 MHz di Banda III).
@@ -5066,7 +5067,7 @@ also	anche
 Search artist, title, station	Cerca artista, titolo, stazione
 %zu songs (kept in %s)	%zu brani (conservati in %s)
 Artist	Artista
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Niente per ora: le stazioni che marcano i brani (RadioText+ su FM, DL Plus su DAB) riempiono questo elenco.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Niente per ora: le stazioni che marcano i brani (RadioText+ su FM, DL Plus su DAB, HD Radio) riempiono questo elenco.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	Nessun KrakenSDR / KerberosSDR trovato (chiavette con seriali da 1000 a 1004), oppure manca la libreria RTL-SDR.
 : press Calibrate before measuring.	: premi Calibra prima di misurare.
 Two channels: the direction finder needs the antenna array's geometry for them (a pair: use the interferometer) and a calibration.	Due canali: il radiogoniometro richiede la geometria dell'array di antenne per essi (una coppia: usa l'interferometro) e una calibrazione.

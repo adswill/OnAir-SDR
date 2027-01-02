@@ -5378,6 +5378,7 @@ WAV (decoded)	WAV (çözülmüş)
 As broadcast (m4a / mp2)	Yayınlandığı gibi (m4a / mp2)
 signal lost: looking on other frequencies	sinyal kayboldu: diğer frekanslarda aranıyor
 Played (DL Plus songs)##dabpl	Çalınan (DL Plus şarkıları)##dabpl
+Played (HD Radio songs)##hdrpl	Çalınan (HD Radio şarkıları)##hdrpl
 Every ensemble in the capture	Yakalamadaki her topluluk
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Birkaç MHz'lik bir yakalamayla: içindeki her Band III topluluğunu tarama yapmadan aynı anda okur. Dinlemek için bir kanala tıklayın.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Yakalamada henüz topluluk yok (en az 3 MHz Band III gerekir).
@@ -5387,7 +5388,7 @@ All services	Tüm hizmetler
 also	ayrıca
 Search artist, title, station	Sanatçı, başlık, istasyon ara
 Artist	Sanatçı
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Henüz yok: şarkılarını etiketleyen istasyonlar (FM'de RadioText+, DAB'de DL Plus) bu listeyi doldurur.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Henüz yok: şarkılarını etiketleyen istasyonlar (FM'de RadioText+, DAB'de DL Plus, HD Radio) bu listeyi doldurur.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	KrakenSDR / KerberosSDR bulunamadı (seri numaraları 1000 ile 1004 arasındaki donanımlar) ya da RTL-SDR kütüphanesi eksik.
 Dual AD9361: 	Çift AD9361:
 Two channels: the direction finder needs the antenna array's geometry for them (a pair: use the interferometer) and a calibration.	İki kanal: yön bulucu için anten dizisinin geometrisi (bir çift: interferometreyi kullanın) ve bir kalibrasyon gerekir.

@@ -5040,6 +5040,7 @@ WAV (decoded)	WAV (dekódolva)
 As broadcast (m4a / mp2)	ahogy adták (m4a / mp2)
 signal lost: looking on other frequencies	a jel elveszett: keresés más frekvenciákon
 Played (DL Plus songs)##dabpl	Lejátszva (DL Plus dalok)##dabpl
+Played (HD Radio songs)##hdrpl	Lejátszva (HD Radio dalok)##hdrpl
 Every ensemble in the capture	Minden együttes a befogásban
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	Több MHz-es befogásnál egyszerre beolvassa az összes III. sávbeli együttest, pásztázás nélkül. Kattintson egy csatornára a hallgatáshoz.
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	Még nincs együttes a befogásban (legalább 3 MHz III. sáv kell).
@@ -5050,7 +5051,7 @@ also	is
 Search artist, title, station	Előadó, cím, állomás keresése
 %zu songs (kept in %s)	%zu dal (mentve ide: %s)
 Artist	Előadó
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	Még semmi: a dalaikat címkéző állomások (FM-en RadioText+, DAB-on DL Plus) töltik meg ezt a listát.
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	Még semmi: a dalaikat címkéző állomások (FM-en RadioText+, DAB-on DL Plus, HD Radio) töltik meg ezt a listát.
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	Nem található KrakenSDR / KerberosSDR (1000–1004 sorozatszámú kulcstartók), vagy hiányzik az RTL-SDR könyvtár.
 : press Calibrate before measuring.	: nyomja meg a Kalibrálás gombot a mérés előtt.
 Dual AD9361: 	Kettős AD9361: 

@@ -7123,7 +7123,7 @@ Nothing to import	没有可导入的内容
 Nothing to play there: choose a file, or a folder with pictures / videos.	那里没有可播放内容：选择文件，或含图片 / 视频的文件夹。
 Nothing to type: this generator sends its built-in test signal.	无需键入：此发生器发送内置测试信号。
 Nothing was changed. You can try again, or take the package from the release page.	未做任何更改。可以重试，或从发布页面下载软件包。
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	尚无内容：为歌曲打标签的电台（FM 的 RadioText+、DAB 的 DL Plus）会填充此列表。
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	尚无内容：为歌曲打标签的电台（FM 的 RadioText+、DAB 的 DL Plus、HD Radio）会填充此列表。
 Now %d columns: the FFT has %zu bins. A bigger FFT size (Spectrum menu) gives more.	当前 %d 列：FFT 有 %zu 个频点。更大的 FFT 尺寸（频谱菜单）可得更多。
 Now playing	正在播放
 Now:	现在：
@@ -7436,6 +7436,7 @@ Play this frequency together with the listened one: the same programme on two fr
 Play##tvplay	播放##tvplay
 Played (DL Plus songs)	已播放（DL Plus 歌曲）
 Played (DL Plus songs)##dabpl	已播放（DL Plus 歌曲）##dabpl
+Played (HD Radio songs)##hdrpl	已播放（HD Radio 歌曲）##hdrpl
 Played (RadioText+ songs)	已播放（RadioText+ 歌曲）
 Played (RadioText+ songs)##fmpl	已播放（RadioText+ 歌曲）##fmpl
 Playing 	正在播放 

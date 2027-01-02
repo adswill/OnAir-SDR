@@ -4767,3 +4767,5 @@ Type above to search everything the decoders have heard so far.
 Save this table...
 Demod: the radio's own sound
 The sound card brings audio the radio has already demodulated, so it goes to the decoder as it is.
+Played (HD Radio songs)##hdrpl
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.

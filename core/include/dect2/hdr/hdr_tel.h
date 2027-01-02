@@ -127,6 +127,13 @@ struct HdrTelemetry {
     uint64_t hdcDecoded = 0, hdcErrors = 0, hdcLost = 0, hdcResets = 0;   // packets decoded / failed, empty slots (silence), decoder restarts
 };
 
+// The name of a program in the played list, "WONR HD1": the call sign, which comes within seconds; a station that sends none goes by its
+// short name after 20 s of signal. "" until then.
+inline std::string hdrPlayedStation(const HdrTelemetry& t, const HdrProgram& p) {
+    const std::string& s = !t.callSign.empty() || t.timeSec < 20 ? t.callSign : t.stationName;
+    return s.empty() ? s : s + " HD" + std::to_string(p.number + 1);
+}
+
 const char* hdrProgramTypeName(int type);   // "Rock", "News", ... or "" for an unknown code
 const char* hdrDataTypeName(int type);
 const char* hdrAlertCategoryName(int category);   // "Weather", "Fire", ... or "" for an unknown code      // data service types: "Traffic", "Weather", ... or ""

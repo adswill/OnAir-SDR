@@ -113,6 +113,6 @@ void playedPanel(App& a, const char* id) {
             }
         ImGui::EndTable();
     }
-    if (rows.empty()) ImGui::TextDisabled("%s", tr("Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list."));
+    if (rows.empty()) ImGui::TextDisabled("%s", tr("Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list."));
     ImGui::PopID();
 }

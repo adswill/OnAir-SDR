@@ -5079,6 +5079,7 @@ WAV (decoded)	WAV (デコード済み)
 As broadcast (m4a / mp2)	放送のまま (m4a / mp2)
 signal lost: looking on other frequencies	信号が途絶えました: 他の周波数を探しています
 Played (DL Plus songs)##dabpl	再生済み (DL Plus の曲)##dabpl
+Played (HD Radio songs)##hdrpl	再生済み (HD Radio の曲)##hdrpl
 Every ensemble in the capture	録音内のすべてのアンサンブル
 With a capture of several MHz: reads every Band III ensemble in it at once, no scanning. Click a channel to listen.	数 MHz の録音では、中の Band III アンサンブルをすべて一度に読み取ります。スキャンは不要です。チャンネルをクリックして聴取します。
 No ensemble in the capture yet (needs at least 3 MHz of Band III).	録音内にアンサンブルはまだありません (Band III が 3 MHz 以上必要)。
@@ -5089,7 +5090,7 @@ also	同様に
 Search artist, title, station	アーティスト、タイトル、局で検索
 %zu songs (kept in %s)	%zu 曲 (保存先: %s)
 Artist	アーティスト
-Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB) fill this list.	まだありません: 曲情報を付加する局 (FM の RadioText+、DAB の DL Plus) がこのリストを埋めます。
+Nothing yet: stations that tag their songs (RadioText+ on FM, DL Plus on DAB, HD Radio) fill this list.	まだありません: 曲情報を付加する局 (FM の RadioText+、DAB の DL Plus、HD Radio) がこのリストを埋めます。
 No KrakenSDR / KerberosSDR found (dongles with serials 1000 to 1004), or the RTL-SDR library is missing.	KrakenSDR / KerberosSDR が見つかりません (シリアル 1000~1004 のドングル)。または RTL-SDR ライブラリがありません。
 : press Calibrate before measuring.	: 測定の前にキャリブレーションを押してください。
 Dual AD9361: 	デュアル AD9361:
