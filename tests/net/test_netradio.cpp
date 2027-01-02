@@ -6,6 +6,7 @@
 #include "dect2/engine/engine.h"
 #include "dect2/net/netradio.h"
 #include "dect2/net/share.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -445,6 +446,8 @@ struct FakeSpy {
     int port = 0;
     std::thread th;
     std::atomic<bool> run{true}, dropNow{false}, canControl{true};
+    std::atomic<uint32_t> forcedFormat{0};
+    std::atomic<bool> gapBefore8Bit{false};
     bool hfPlus = false;
     bool longWave = false;   // #1036: a radio whose IQ centre goes no lower than 600 kHz (300 kHz from decimation 4 on); it says where it stopped
     std::atomic<int> skipEvery{0}, syncEvery{0};   // #435: leave out every n-th IQ message (its sequence number is used up); a CLIENT_SYNC after every n-th
@@ -525,7 +528,7 @@ struct FakeSpy {
                             if (hfPlus) {
                                 for (uint32_t v : {2u, 1u, 768000u, 660000u, 8u, 0u, 8u, 0u, 260000000u, 16u, 1u, 0u}) put(di, v);
                             } else {
-                                for (uint32_t v : {1u, 0x1234abcdu, 10000000u, 8000000u, 9u, 1u, 21u, 24000000u, 1800000000u, 12u, 0u, 0u}) put(di, v);
+                                for (uint32_t v : {1u, 0x1234abcdu, 10000000u, 8000000u, 9u, 1u, 21u, 24000000u, 1800000000u, 12u, 0u, forcedFormat.load()}) put(di, v);
                             }
                             for (uint32_t v : {canControl ? 1u : 0u, 8u, 100000000u, 100000000u, 100000000u, 99000000u, 101000000u, 99000000u, 101000000u}) put(cs, v);
                             if (longWave) cs = centreAt(7000000, 0);
@@ -548,16 +551,19 @@ struct FakeSpy {
                     }
                 }
                 if (streaming) {
+                    const bool one8Bit = gapBefore8Bit.exchange(false);
+                    if (one8Bit) ++seq;   // lose the last 16-bit message just before a single 8-bit one
+                    const bool send16 = fmt == 2 && !one8Bit;
                     std::vector<unsigned char> body;
                     for (int i = 0; i < 1024; i++) {
-                        if (fmt == 2) { const int16_t re = 16384, im = -8192; body.push_back((unsigned char)re); body.push_back((unsigned char)(re >> 8)); body.push_back((unsigned char)im); body.push_back((unsigned char)((uint16_t)im >> 8)); }
+                        if (send16) { const int16_t re = 16384, im = -8192; body.push_back((unsigned char)re); body.push_back((unsigned char)(re >> 8)); body.push_back((unsigned char)im); body.push_back((unsigned char)((uint16_t)im >> 8)); }
                         else { body.push_back(200); body.push_back(50); }
                     }
                     iqCount++;
                     const int se = syncEvery.load(), ke = skipEvery.load();
                     if (se > 0 && iqCount % (uint64_t)se == 0 && !syncBody.empty()) message(c, 1, seq++, syncBody);   // shares the counter, not IQ
                     if (ke > 0 && iqCount % (uint64_t)ke == 0) { seq++; skipped++; }   // a server that could not send it in time: the number is gone
-                    else if (!message(c, (fmt == 2 ? 101u : 100u) | (gainDb << 16), seq++, body)) break;
+                    else if (!message(c, (send16 ? 101u : 100u) | (gainDb << 16), seq++, body)) break;
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
@@ -822,6 +828,15 @@ static void testSpyServer() {
         CHECK(countZeros(64 * 1024, zeros, bad));
         CHECK(zeros == 0);                              // a sync between IQ messages is not a drop
         CHECK(ring.lostAtSource() == lost0);
+        // Restarting throughput measurement must not suppress a gap at a format change.
+        ring.clear();
+        srv.gapBefore8Bit = true;
+        std::vector<cf32> transition(64 * 1024);
+        CHECK(readIq(ring, transition));
+        CHECK(std::count(transition.begin(), transition.end(), cf32(0, 0)) == 1024);
+        CHECK(ring.lostAtSource() == lost0 + 1024);
+        for (int i = 0; i < 300 && !spyServerStatus(d).missingMessages; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        CHECK(spyServerStatus(d).missingMessages == 1);
         srv.skipEvery = 5;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         const uint64_t sk0 = srv.skipped;
@@ -832,6 +847,16 @@ static void testSpyServer() {
         printf("  SpyServer: %llu IQ messages left out by the server, %zu samples of silence in their place in the read window\n",
                (unsigned long long)(srv.skipped - sk0), zeros);
         srv.skipEvery = 0; srv.syncEvery = 0;
+        // The fake server paces 1024 samples per 2 ms or slower, well below the selected 10 Msps.
+        SpyServerStatus measured;
+        for (int i = 0; i < 300; i++) {
+            measured = spyServerStatus(d);
+            if (measured.bits == 16 && measured.missingMessages) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(measured.bits == 16 && measured.streamHz == 10e6 && measured.missingMessages > 0);
+        CHECK(measured.receivedHz > 0 && measured.receivedHz < 1e6);
+        CHECK(std::fabs(measured.mbitPerSec - measured.receivedHz * 32e-6) < 1e-6);
     }
     s.centerHz = 3e9;   // beyond the radio's specified range: sent as asked
     CHECK(src->retune(s, err));
@@ -850,6 +875,7 @@ static void testSpyServer() {
     CHECK(src->retune(s, err));
     CHECK(srv.waitFor(103, UINT32_MAX));
     src->stop();
+    CHECK(spyServerStatus(d).bits == 0);
 
     // read only: the frequency stays within the band the server's radio receives, the gain is left alone, and the app is told
     srv.canControl = false;
@@ -871,6 +897,19 @@ static void testSpyServer() {
     CHECK(ro->retune(s, err) && err.empty());
     CHECK(srv.waitFor(101, 99500000));
     ro->stop();
+
+    // This server insists on 16-bit even though the client requested 8-bit at 150 ksps.
+    srv.forcedFormat = 2;
+    { std::lock_guard<std::mutex> lk(srv.mu); srv.sets.clear(); }
+    s.sampleRate = 150000;
+    ring.clear();
+    auto forced = makeSource(d);
+    CHECK(forced->start(s, ring, err));
+    CHECK(srv.waitFor(100, 2) && srv.waitFor(102, 6));
+    for (int i = 0; i < 300 && !spyServerStatus(d).bits; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const auto actual = spyServerStatus(d);
+    CHECK(actual.bits == 16 && actual.streamHz == 156250 && !actual.missingMessages);
+    forced->stop();
     srv.stop();
 
     // an rtl_tcp server is not a SpyServer

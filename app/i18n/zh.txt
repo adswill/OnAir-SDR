@@ -10125,6 +10125,9 @@ rotation	旋转
 route: 	路由： 
 row from 	行来自 
 rows skipped	已跳过行
+SpyServer: %d-bit IQ, %.2f Mbit/s, %.3f of %.3f Msps	SpyServer：%d 位 IQ，%.2f Mbit/s，实收 %.3f / %.3f Msps
+Missing IQ messages: %llu	缺失的 IQ 消息数：%llu
+IQ arrives too slowly. Try a lower sample rate or 8-bit IQ if the server allows it.	IQ 数据到达过慢。请尝试降低采样率，或在服务器允许时选择 8 位 IQ。
 rtl_tcp: %.1f Mbit/s, %.2f of %.2f Msps	rtl_tcp：%.1f Mbit/s，%.2f / %.2f Msps
 rules	规则
 safe start	安全启动

@@ -58,6 +58,7 @@ struct SpyInfo {
 // the servers seen, per address (nativeArgs), for the rate list and tuning range the app shows
 std::mutex gInfoMu;
 std::map<std::string, SpyInfo> gInfo;
+std::map<std::string, SpyServerStatus> gTraffic;   // same lock as gInfo, only active streams
 SpyInfo infoFor(const std::string& addr) { std::lock_guard<std::mutex> lk(gInfoMu); auto it = gInfo.find(addr); return it == gInfo.end() ? SpyInfo{} : it->second; }
 
 
@@ -236,6 +237,7 @@ protected:
         if (fmt != sentFmt_) ok = setting(kSetIqFormat, fmt);
         if (dec != sentDec_) { ok = ok && setting(kSetIqDecimation, dec); sentDec_ = dec; }
         rate_ = (double)i.maxRate / (double)(1u << dec);
+        streamHz_.store(rate_, std::memory_order_relaxed);
         requested_ = s.sampleRate;
         // the frequency as asked (outside the server radio's specified range with a note); a read-only client is told what the server gives
         double f = std::max(s.centerHz, 0.0);
@@ -284,6 +286,9 @@ protected:
         bool haveSeq = false;
         uint32_t lastIqSeq = 0, otherSince = 0;
         size_t lastIqSamples = 0;
+        SpyServerStatus traffic;
+        auto start = std::chrono::steady_clock::now();
+        uint64_t bytes = 0;
         while (run_) {
             uint32_t t = 0, fl = 0, seq = 0;
             if (!readMessage(sock_, t, fl, body, &seq)) break;   // closed, failed or stalled
@@ -292,6 +297,19 @@ protected:
             const unsigned char* b = body.data();
             const size_t bytesPer = t == kMsgIqUint8 ? 2 : t == kMsgIqInt16 ? 4 : t == kMsgIqFloat ? 8 : 0;
             if (bytesPer) {
+                const double rate = streamHz_.load(std::memory_order_relaxed);
+                const int bits = (int)bytesPer * 4;
+                const auto now = std::chrono::steady_clock::now();
+                const bool newWindow = traffic.bits != bits || traffic.streamHz != rate;
+                if (newWindow) {
+                    traffic.bits = bits;
+                    traffic.streamHz = rate;
+                    start = now;
+                    bytes = 0;
+                    // Only the measurement window restarts. Sequence gaps still advance the sample clock.
+                    std::lock_guard<std::mutex> lk(gInfoMu);
+                    gTraffic.erase(addr_);
+                }
                 // #435: a server whose client cannot keep up (a phone on Wi-Fi at 10 Msps) drops whole IQ messages, and the sequence numbers show
                 // it. The lost messages are put back as silence of their length, so the receivers keep their time line (a fixed-phase DTMB header
                 // cannot count the frames a gap took; every frame counter, symbol clock and interleaver after the gap depends on it) and the
@@ -300,11 +318,22 @@ protected:
                     const uint32_t gap = seq - lastIqSeq - 1;
                     const uint64_t lostMsgs = gap > otherSince ? gap - otherSince : 0;
                     const uint64_t fill = lostMsgs * lastIqSamples;
-                    if (lostMsgs && fill <= (uint64_t)std::max(1.0, rate_)) {      // at most a second: anything larger is a restart, not a drop
+                    if (lostMsgs && fill <= (uint64_t)std::max(1.0, rate)) {      // at most a second: anything larger is a restart, not a drop
+                        traffic.missingMessages += lostMsgs;
                         zeros_.assign((size_t)fill, cf32(0, 0));
                         push(zeros_.data(), zeros_.size());
                         if (ring_) ring_->noteLost(fill);
                     }
+                }
+                if (!newWindow) bytes += n;   // the first packet sets the start time
+                const double elapsed = std::chrono::duration<double>(now - start).count();
+                if (elapsed >= 1.0) {
+                    traffic.mbitPerSec = bytes * 8.0 / elapsed / 1e6;
+                    traffic.receivedHz = (double)bytes / bytesPer / elapsed;
+                    std::lock_guard<std::mutex> lk(gInfoMu);
+                    gTraffic[addr_] = traffic;
+                    bytes = 0;
+                    start = now;
                 }
                 haveSeq = true; lastIqSeq = seq; otherSince = 0; lastIqSamples = n / bytesPer;
             } else otherSince++;
@@ -341,6 +370,7 @@ protected:
                 placeBand();
             }
         }
+        { std::lock_guard<std::mutex> lk(gInfoMu); gTraffic.erase(addr_); }
         if (run_) {
             DIAG(921122, "The connection to the SpyServer %s was lost, so the source tries to reconnect.", addr_.c_str()); fprintf(stderr, "SpyServer: lost the connection to %s\n", addr_.c_str());
             fflush(stderr);
@@ -398,6 +428,7 @@ private:
     SpyInfo info_;
     uint32_t want_ = 0, sentLimit_ = 0;   // under infoMu_: the centre asked for; the server's own limit sent in its place (0: not)
     double bandHz_ = 0;                   // under infoMu_: the rate of the stream
+    std::atomic<double> streamHz_{0};   // live decimation changes while the stream thread is reading
     std::atomic<double> shiftStep_{0};    // the server's centre minus the one asked for, in radians a sample (placeBand)
     std::complex<double> osc_{1, 0};      // the stream thread's oscillator for it
     uint32_t sentDec_ = UINT32_MAX, sentFreq_ = UINT32_MAX, sentFmt_ = UINT32_MAX;
@@ -431,8 +462,17 @@ std::unique_ptr<IqSource> makeSpyServer(const DeviceInfo& d) { return std::make_
 
 SpyServerStatus spyServerStatus(const DeviceInfo& d) {
     if (d.board != "spyserver") return {};
-    const auto i = native::infoFor(d.nativeArgs);
-    return {i.known && i.synced, i.canControl, i.gain, i.maxGainIndex};
+    std::lock_guard<std::mutex> lk(native::gInfoMu);
+    const auto device = native::gInfo.find(d.nativeArgs);
+    if (device == native::gInfo.end()) return {};
+    const auto& i = device->second;
+    const auto it = native::gTraffic.find(d.nativeArgs);
+    SpyServerStatus s = it == native::gTraffic.end() ? SpyServerStatus{} : it->second;
+    s.known = i.known && i.synced;
+    s.canControl = i.canControl;
+    s.gainIndex = i.gain;
+    s.maxGainIndex = i.maxGainIndex;
+    return s;
 }
 
 } // namespace dect2

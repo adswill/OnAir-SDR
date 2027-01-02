@@ -24,6 +24,10 @@ struct NetRadio {
 struct SpyServerStatus {
     bool known = false, canControl = false;
     uint32_t gainIndex = 0, maxGainIndex = 0;
+    // One completed measurement window of actual IQ payload, excluding synthetic gap fill.
+    double streamHz = 0, receivedHz = 0, mbitPerSec = 0;
+    int bits = 0;
+    uint64_t missingMessages = 0;   // cumulative for this connection, including across format changes
 };
 SpyServerStatus spyServerStatus(const DeviceInfo& d);
 

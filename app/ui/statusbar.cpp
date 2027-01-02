@@ -225,6 +225,23 @@ void statusBar(App& a) {
             det.push_back(b);
             if (iq.lostSamples) { warn = true; snprintf(b, sizeof b, tr("%llu samples of the stream lost"), (unsigned long long)iq.lostSamples); det.push_back(b); }
         }
+        if (a.devices[a.devIdx].board == "spyserver") {
+            const auto spy = spyServerStatus(a.devices[a.devIdx]);
+            if (spy.bits) {
+                ImGuiTextBuffer rate;
+                rate.appendf(tr("SpyServer: %d-bit IQ, %.2f Mbit/s, %.3f of %.3f Msps"), spy.bits, spy.mbitPerSec, spy.receivedHz / 1e6, spy.streamHz / 1e6);
+                det.emplace_back(rate.c_str());
+                if (spy.missingMessages) {
+                    ImGuiTextBuffer loss;
+                    loss.appendf(tr("Missing IQ messages: %llu"), (unsigned long long)spy.missingMessages);
+                    det.emplace_back(loss.c_str());
+                }
+                if (spy.receivedHz < spy.streamHz * 0.95) {
+                    warn = true;
+                    det.push_back(tr("IQ arrives too slowly. Try a lower sample rate or 8-bit IQ if the server allows it."));
+                }
+            }
+        }
         RtlTcpThroughput tp;
         if (a.devices[a.devIdx].board == "rtltcp" && rtlTcpThroughput(a.devices[a.devIdx].nativeArgs, tp)) {
             const bool slow = tp.askedHz > 0 && tp.achievedHz < tp.askedHz * 0.95;
