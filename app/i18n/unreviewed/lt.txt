@@ -4507,6 +4507,7 @@ Stretch
 Letterbox
 Crop
 Video only
+Teletext only
 Video + audio
 Video + multiple audio tracks
 CBR

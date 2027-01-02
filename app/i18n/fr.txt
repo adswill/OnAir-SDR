@@ -8002,6 +8002,7 @@ On top##tvtop	Au premier plan##tvtop
 Keep the pop-out video window above other windows	Garder la fenêtre vidéo détachée au-dessus des autres fenêtres
 Full screen##tvfull	Plein écran##tvfull
 Video fills the screen (press F or Esc to leave)	La vidéo remplit l'écran (appuyez sur F ou Échap pour quitter)
+Teletext fills the screen (press T or Esc to leave)	Le teletexte remplit l'écran (appuyez sur T ou Échap pour quitter)
 Deinterlace##tvdeint	Désentrelacer##tvdeint
 Removes the comb lines of an interlaced picture (576i, 1080i); a progressive picture is shown as it is	Supprime les lignes en peigne d'une image entrelacée (576i, 1080i) ; une image progressive s'affiche telle quelle
 Picture shape: Fit keeps the shape, Stretch widens a 4:3 picture to 16:9, Zoom fills the window and crops the edges, Fill stretches to the window	Forme de l'image : Ajuster garde la forme, Étirer élargit une image 4:3 en 16:9, Zoom remplit la fenêtre et rogne les bords, Remplir étire à la fenêtre
@@ -8167,3 +8168,5 @@ Intermediate amplifier	Amplificateur intermédiaire
 Gain stage	Étage de gain
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Un élément de gain d'émission du pilote de la radio (%s), en dB. Réglé à la main, il est appliqué après le gain global et remplace ce que le gain global donne à cet étage ; les autres étages suivent toujours le gain global. Envoyé au pilote au démarrage et lors d'un réaccord.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	La sortie d'antenne d'émission de la radio, telle que la liste son pilote SoapySDR. Envoyée au pilote au démarrage et lors d'un réaccord.
+Teletext only (page over the whole screen)	Seul le teletexte (page sur tout l'écran)
+Teletext only	Seul le teletexte

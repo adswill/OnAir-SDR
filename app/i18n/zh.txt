@@ -3983,6 +3983,7 @@ Radio clips	无线电片段
 Keyboard and mouse settings	键盘和鼠标设置
 Docking on or off	开关停靠
 Video only (picture over the whole screen)	仅视频（画面铺满屏幕）
+Teletext only (page over the whole screen)	仅电文（页面铺满屏幕）
 Identify tool (click a signal to identify it)	识别工具（点击信号进行识别）
 Unified layout: side column	统一布局：侧栏
 Larger text	增大文字
@@ -9080,10 +9081,12 @@ Video codec	视频编解码器
 Video file	视频文件
 Video file or folder	视频文件或文件夹
 Video fills the screen (press F or Esc to leave)	视频铺满屏幕（按 F 或 Esc 退出）
+Teletext fills the screen (press T or Esc to leave)	电文铺满屏幕（按 T 或 Esc 退出）
 Video generator	视频生成器
 Video generator:	视频生成器：
 Video link, structure only	视频链路，仅结构
 Video only	仅视频
+Teletext only	仅电文
 Video peak	视频峰值
 Video pop-out stays on top	视频弹出窗口保持置顶
 Video set: 	视频集: 

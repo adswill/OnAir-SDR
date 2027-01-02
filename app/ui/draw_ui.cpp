@@ -22,6 +22,8 @@
 #include "dect2/engine/crash_report.h"
 #include "platform/discord_rpc.h"
 #include "dect2/power/power.h"
+#include "dect2/tv/teletext.h"
+#include "dect2/ui/layout.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -124,6 +126,79 @@ static void videoOnlyWindow(App& a, ImVec2 disp) {
     ImGui::Begin("##vonly", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     if (a.video.has()) { a.video.draw(disp); hbbtv::pictureShown(a, disp); } else if (analogFullPicture(a, disp)) {} else { ImGui::PushTextWrapPos(0); ImGui::TextDisabled("%s", tr("no picture - press Esc")); ImGui::PopTextWrapPos(); }
     if (ImGui::IsWindowHovered() && ImGui::IsMouseDoubleClicked(0)) { a.videoOnly = false; if (glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+    ImGui::End();
+    ImGui::PopStyleColor();
+}
+
+// T toggles the teletext-only view; Escape leaves it
+static void teletextOnlyKeys(App& a) {
+    ImGuiIO& io = ImGui::GetIO();
+    if (inputmap::pressed(inputmap::Action::TeletextOnly)) {
+        if (a.teletextOnly) { a.teletextOnly = false; if (glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+        else if (a.engine.teletext().pid() >= 0) { a.teletextOnly = true; if (!glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+    }
+    if (a.teletextOnly && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { a.teletextOnly = false; if (glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
+    if (a.teletextOnly && !io.WantTextInput) {
+        TeletextDecoder& tx = a.engine.teletext();
+        TtxPage pg;
+        // 3-digit page entry (like the regular teletext tab): first digit 1..8, then two more
+        for (int d = 0; d < 10; d++) {
+            if (ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + d), false) || ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_Keypad0 + d), false)) {
+                if (a.ttxEntry == 0) { if (d < 1 || d > 8) continue; a.ttxEntryVal = d; a.ttxEntry = 1; }
+                else { a.ttxEntryVal = a.ttxEntryVal * 10 + d; if (++a.ttxEntry == 3) { a.ttxPage = std::max(100, std::min(899, a.ttxEntryVal)); a.ttxEntry = 0; } }
+            }
+        }
+        if (a.ttxEntry && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) a.ttxEntry = 0;
+
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)) {
+            int p = std::max(100, a.ttxPage - 1);
+            while (p >= 100 && !tx.page(p, pg, a.ttxSub) && p > 100) p--;
+            if (tx.page(p, pg, a.ttxSub)) a.ttxPage = p;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, false)) {
+            int p = std::min(899, a.ttxPage + 1);
+            while (p <= 899 && !tx.page(p, pg, a.ttxSub) && p < 899) p++;
+            if (tx.page(p, pg, a.ttxSub)) a.ttxPage = p;
+        }
+    }
+}
+
+// the teletext page over the whole window (teletext-only view)
+static void teletextOnlyWindow(App& a, ImVec2 disp) {
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(disp);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));
+    ImGui::Begin("##ttonly", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+    // Use actual content region (handles any padding/margins)
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+
+    TeletextDecoder& tx = a.engine.teletext();
+    TtxPage pg;
+    if (a.ttxHold) pg = a.ttxHeld;
+    else if (!tx.page(a.ttxPage, pg, a.ttxSub)) {
+        // Center the "page not received" message
+        ImGui::SetCursorPos(ImVec2(avail.x * 0.5f, avail.y * 0.5f));
+        ImGui::PushTextWrapPos(avail.x * 0.8f);
+        ImGui::TextDisabled("%s", tr("page %d has not been received yet (pages repeat every few seconds)"), a.ttxPage);
+        ImGui::PopTextWrapPos();
+    } else {
+        TtxGrid grid;
+        ttxRender(pg, grid);
+
+        // Compute layout using shared function (tested in test_teletext_fullscreen.cpp)
+        dect2::GridLayout layout = dect2::computeTeletextLayout(avail.x, avail.y);
+        ImVec2 o(layout.ox, layout.oy);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(o, ImVec2(o.x + layout.gridW, o.y + layout.gridH), IM_COL32(0, 0, 0, 255));
+        drawTtxGrid(dl, a.mono, o, layout.cw, layout.ch, grid, false, a.ttxReveal);
+        char title[64];
+        snprintf(title, sizeof title, "P%d%s%s", pg.number, pg.subtitle ? "  (subtitle page)" : "", a.ttxHold ? "  HOLD" : "");
+        dl->AddText(ImVec2(o.x + 2, o.y + 1), IM_COL32(255, 255, 255, 255), title);
+    }
+
+    if (ImGui::IsWindowHovered() && ImGui::IsMouseDoubleClicked(0)) { a.teletextOnly = false; if (glfwGetWindowMonitor(gWindow)) toggleFullscreen(); }
     ImGui::End();
     ImGui::PopStyleColor();
 }
@@ -270,6 +345,8 @@ void drawUI(App& a, ImVec2 disp, bool draw) {
     dockFrameBegin(a);   // View > Docking: the placement hook (ui2_dock.cpp)
     videoOnlyKeys(a);
     if (a.videoOnly) { videoOnlyWindow(a, disp); return; }
+    teletextOnlyKeys(a);
+    if (a.teletextOnly) { teletextOnlyWindow(a, disp); return; }
     fmTmcWindow(a);   // #838: the full-size traffic messages window, when opened
     applyUiTheme(a);
     if (modeacFullMap(a, disp) || adsbFullMap(a, disp)) return;   // the ADS-B map popped out over the whole window (in Mode A/C too, #235)

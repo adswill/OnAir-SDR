@@ -39,7 +39,7 @@ enum class Action : uint8_t {
     WfPause, Mute,
     // 4.0: the shortcuts that were written into the code, now one registry (Settings > Keyboard and mouse)
     OpenSettings, CommandPalette, ModePicker, MemoryWin, FreqDbWin, ClipsWin, ControlsWin,
-    RestoreView, DockToggle, Fullscreen, VideoOnly, IdentifyTool, UnifiedColumn,
+    RestoreView, DockToggle, Fullscreen, VideoOnly, TeletextOnly, IdentifyTool, UnifiedColumn,
     TextBigger, TextSmaller, TextReset, RecordIq,
     TvPause, TvRecord,
     HamGuide, HamWizard, HamLog, HamClearDx, HamMap, HamCq, HamAnswer, HamSpots, HamAddLog, HamFindLog,
@@ -141,6 +141,7 @@ inline const Def* defs() {
         {Action::DockToggle, "dock", N_("Docking on or off"), N_("View"), key(ImGuiKey_D, M_Ctrl | M_Alt)},
         {Action::Fullscreen, "fullscreen", N_("Full screen"), N_("View"), key(ImGuiKey_F11), S::Global, key(ImGuiKey_Enter, M_Alt)},
         {Action::VideoOnly, "videoonly", N_("Video only (picture over the whole screen)"), N_("View"), key(ImGuiKey_F)},
+        {Action::TeletextOnly, "teletextonly", N_("Teletext only (page over the whole screen)"), N_("View"), key(ImGuiKey_T)},
         {Action::IdentifyTool, "identify", N_("Identify tool (click a signal to identify it)"), N_("View"), key(ImGuiKey_I)},
         {Action::UnifiedColumn, "unicol", N_("Unified layout: side column"), N_("View"), key(ImGuiKey_F6)},
         {Action::TextBigger, "textbigger", N_("Larger text"), N_("View"), key(ImGuiKey_Equal, M_Ctrl), S::Global, key(ImGuiKey_KeypadAdd, M_Ctrl), F_Cmd | F_ShiftOk | F_Repeat},

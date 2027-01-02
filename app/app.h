@@ -608,7 +608,7 @@ struct App {
     bool gpuGlobal = true;     // Settings > Decoding > Use GPU where available (app/ui/gpu_logic.h)
     std::string gpuModes;      // per-mode overrides "DVB=0;DTMB=1"
     int stdMode = 0;     // 0 auto, 1 DVB-T2, 2 DVB-T
-    bool popOut = false, videoOnly = false;
+    bool popOut = false, videoOnly = false, teletextOnly = false;
     bool popTop = true;      // the pop-out video window stays above other windows
     int histWindow = 60;
     int ttxPage = 100;

@@ -7185,3 +7185,6 @@ Intermediate amplifier	Tussenversterker
 Gain stage	Versterkingstrap
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	Een zendversterkingselement van het stuurprogramma van de radio (%s), in dB. Handmatig ingesteld wordt het na de totale versterking geschreven en overschrijft het wat de totale versterking aan deze trap geeft; de andere trappen blijven de totale versterking volgen. Verzonden naar het stuurprogramma bij Starten en bij het omstemmen.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	De zendantenne-uitgang van de radio, zoals de SoapySDR-driver die weergeeft. Wordt bij Start en bij een herstemming naar de driver gestuurd.
+Teletext only (page over the whole screen)	Alleen teletext (pagina over het hele scherm)
+Teletext only	Alleen teletext
+Teletext fills the screen (press T or Esc to leave)	Teletext vult het scherm (druk op T of Esc om te verlaten)

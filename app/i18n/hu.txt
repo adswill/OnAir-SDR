@@ -7867,3 +7867,6 @@ Intermediate amplifier	Közbenső erősítő
 Gain stage	Erősítési fokozat
 One transmit gain element of the radio's driver (%s), in dB. Set by hand it is written after the overall gain, overriding what the overall gain gives this stage; the other stages still follow the overall gain. Sent to the driver on Start and on a retune.	A rádió illesztőprogramjának egy adási erősítőeleme (%s), dB-ben. Kézi beállításnál a teljes erősítés után íródik be, felülírva, mit ad ehhez a fokozathoz a teljes erősítés; a többi fokozat továbbra is követi a teljes erősítést. Indításkor és áthangoláskor kerül az illesztőprogramhoz.
 The transmit antenna output of the radio, as its SoapySDR driver lists it. Sent to the driver on Start and on a retune.	Az adó antenna kimenet, ahogy a SoapySDR illesztőprogram felsorolja. Az indításkor és az újrahangoláskor kerül elküldésre az illesztőprogramnak.
+Teletext only (page over the whole screen)	Kizárólag videotext (oldal teljes képernyőn)
+Teletext only	Kizárólag videotext
+Teletext fills the screen (press T or Esc to leave)	A videotext kitölti a képernyőt (T vagy Esc a kilépéshez)

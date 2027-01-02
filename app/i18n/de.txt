@@ -4047,6 +4047,8 @@ Radio clips	Funkclips
 Keyboard and mouse settings	Tastatur- und Mauseinstellungen
 Docking on or off	Andocken an oder aus
 Video only (picture over the whole screen)	Nur Video (Bild über den ganzen Bildschirm)
+Teletext only (page over the whole screen)	Nur Teletext (Seite über den ganzen Bildschirm)
+Teletext fills the screen (press T or Esc to leave)	Teletext füllt den Bildschirm (T oder Esc zum Verlassen)
 Identify tool (click a signal to identify it)	Erkennungswerkzeug (ein Signal anklicken, um es zu erkennen)
 Unified layout: side column	Einheitliches Layout: Seitenspalte
 Larger text	Größerer Text
