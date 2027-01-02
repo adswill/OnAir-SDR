@@ -13,6 +13,7 @@
 #include "dect2/p25/p25_proto.h"
 #include "dect2/p25p2/p25p2_rx.h"
 #include "dect2/p25p2/p25p2_tel.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <cstdio>
 #include <ctime>
@@ -49,6 +50,8 @@ std::string dstOf(const dect2::P25p2Call& c) { return (c.group ? "TG " : "") + d
 std::string mhz(double hz) { if (hz <= 0) return "-"; char b[32]; snprintf(b, sizeof b, "%.5f MHz", hz / 1e6); return b; }
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"p25p2Slot", &S.listen, 0, 2}});
     if (live(a)) appcodec::voiceCodecTick("ambe2");   // the user's codec plug-in (docs/CODECS.md), loaded whichever tab is shown
     if (!a.engine.running()) { S.wasRunning = false; return; }
     dect2::P25p2Receiver& r = a.engine.p25p2();

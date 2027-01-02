@@ -10,6 +10,7 @@
 #include "i18n/i18n.h"
 #include "dect2/lrfhss/lrfhss_rx.h"
 #include "dect2/lrfhss/lrfhss_tel.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
@@ -18,11 +19,17 @@
 
 namespace {
 
-struct State { int view = 0; int width = 0; PerRx<bool> applied{false}; } S;   // width: 0 Auto, 1 137, 2 336, 3 1523 kHz
+struct State { int view = 0; int width = 0; PerRx<int> pushed{-1}; } S;   // width: 0 Auto, 1 137, 2 336, 3 1523 kHz
 
 const int kWidthKhz[4] = {0, 137, 336, 1523};
 
 bool live(const App& a) { return a.rx.standard == 904; }   // the engine reports its standard code minus one
+
+void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"lrfhssWidth", &S.width, 0, 3}});
+    if (S.pushed != S.width) { a.engine.lrfhss().setOcwKhz(kWidthKhz[S.width]); S.pushed = S.width; }
+}
 
 void presets(App& a) {
     ImGui::AlignTextToFramePadding();
@@ -30,12 +37,10 @@ void presets(App& a) {
     ImGui::SameLine();
     const char* names[4] = {tr("Auto"), "137 kHz", "336 kHz", "1523 kHz"};
     ImGui::SetNextItemWidth(110 * gUi);
-    bool changed = !S.applied;
     if (ImGui::BeginCombo("##lrfw", names[S.width])) {
-        for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], i == S.width)) { S.width = i; changed = true; }
+        for (int i = 0; i < 4; i++) if (ImGui::Selectable(names[i], i == S.width)) S.width = i;
         ImGui::EndCombo();
     }
-    if (changed) { a.engine.lrfhss().setOcwKhz(kWidthKhz[S.width]); S.applied = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Auto tries every channel width. The 1523 kHz width needs a sample rate of 2 Msps or more."));
     flowNext(8 * gUi);
     char cl[40]; snprintf(cl, sizeof cl, "%s##lrfclr", tr("Clear"));
@@ -124,4 +129,4 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 } // namespace
 
 extern const ModeUi kLrfhssUi;
-const ModeUi kLrfhssUi = {.sideTitle = "PACKETS", .tabName = "LR-FHSS", .tabIcon = Ic::Radio, .tab = tab, .receiver = receiver, .list = list, .status = status, .summary = summary};
+const ModeUi kLrfhssUi = {.sideTitle = "PACKETS", .tabName = "LR-FHSS", .tabIcon = Ic::Radio, .tab = tab, .receiver = receiver, .list = list, .status = status, .summary = summary, .tick = tick};

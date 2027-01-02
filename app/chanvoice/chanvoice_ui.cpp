@@ -50,7 +50,7 @@ struct SvcState {
 };
 struct State {
     SvcState s[chv::kServiceCount];
-    bool dirty = true; PerRx<bool> wasRunning{false};
+    PerRx<bool> dirty{true}, wasRunning{false};
     PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     int view = 0;
     PerRx<int> pushedSvc{-1};
@@ -83,7 +83,7 @@ void save(chv::Service sv) {
     d.setI(pk(sv, "micband").c_str(), x.micBand); d.setS(pk(sv, "scanList").c_str(), x.scanList); d.setS(pk(sv, "recDir").c_str(), x.recDir); d.setS(pk(sv, "listen").c_str(), x.listen);
     d.setS(pk(sv, "ignored").c_str(), x.ignored);
     d.flush();
-    S.dirty = true;
+    S.dirty.reset();
 }
 void load(chv::Service sv) {   // each service has its own settings (a bookmark of one leaves the others alone)
     SvcState& x = S.s[(int)sv];

@@ -10,6 +10,8 @@
 #include "rc_chart.h"
 #include "dect2/common/time_fmt.h"
 #include "dect2/rclink/rc_rx.h"
+#include "state/kept.h"
+#include "state/per_rx.h"
 #include "dect2/rclink/rc_tel.h"
 #include <cfloat>
 #include <cmath>
@@ -25,6 +27,7 @@ struct State {
     char phrase[64] = {};
     int domain = 2;              // EU868
     int air = 0;
+    PerRx<int> pushedDomain{-1}, pushedAir{-1};
     adsbmap::View map;
     bool mapFit = true;
     dect2::TrendSeries volt, alt, link;   // the Trends view: MAVLink battery and altitude, link state (sampled while the tab is open)
@@ -33,6 +36,13 @@ struct State {
 State S;
 
 bool live(const App& a) { return a.rx.standard == 361; }   // the engine reports its standard code minus one
+
+void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"rcElrsDomain", &S.domain, 0, (int)dect2::rcElrsDomains().size() - 1}, {"rcSikAir", &S.air, 0, 250}});
+    if (S.pushedDomain != S.domain) { a.engine.rclink().setElrsDomain(S.domain); S.pushedDomain = S.domain; }
+    if (S.pushedAir != S.air) { a.engine.rclink().setSikAirRate(S.air); S.pushedAir = S.air; }
+}
 
 void banner(App& a) {
     const int mask = a.rx.rclink.protocols;
@@ -48,7 +58,7 @@ void banner(App& a) {
             const auto& doms = dect2::rcElrsDomains();
             ImGui::SetNextItemWidth(120 * gUi);
             if (ImGui::BeginCombo(tr("Domain"), doms[S.domain].name)) {
-                for (int i = 0; i < (int)doms.size(); i++) if (ImGui::Selectable(doms[i].name, i == S.domain)) { S.domain = i; a.engine.rclink().setElrsDomain(i); if (doms[i].startHz > 0 && doms[i].stopHz > doms[i].startHz) tuneFreq(a, (doms[i].startHz + doms[i].stopHz) / 2e6); }   // a new domain retunes to the middle of its band
+                for (int i = 0; i < (int)doms.size(); i++) if (ImGui::Selectable(doms[i].name, i == S.domain)) { S.domain = i; if (doms[i].startHz > 0 && doms[i].stopHz > doms[i].startHz) tuneFreq(a, (doms[i].startHz + doms[i].stopHz) / 2e6); }   // a new domain retunes to the middle of its band
                 ImGui::EndCombo();
             }
         }
@@ -59,7 +69,7 @@ void banner(App& a) {
             if (ImGui::BeginCombo(tr("Air speed"), lb)) {
                 for (int r : rates) {
                     char t[32]; if (r) snprintf(t, sizeof t, "%d kbit/s", r); else snprintf(t, sizeof t, "%s", tr("Auto"));
-                    if (ImGui::Selectable(t, r == S.air)) { S.air = r; a.engine.rclink().setSikAirRate(r); }
+                    if (ImGui::Selectable(t, r == S.air)) { S.air = r; }
                 }
                 ImGui::EndCombo();
             }
@@ -209,5 +219,5 @@ const ModeUi kRcLinkUi = {
     .list = list,
     .status = status,
     .summary = summary,
-    .tick = nullptr,
+    .tick = tick,
 };

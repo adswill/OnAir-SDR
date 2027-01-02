@@ -9,6 +9,7 @@
 #include "dect2/mscatter/mscatter_live.h"
 #include "dect2/mscatter/mscatter_dsp.h"
 #include "dect2/mscatter/mscatter_tel.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <cmath>
@@ -74,6 +75,8 @@ void pushSettings(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"mscatterThr", &S.thr, 8, 24}, {"mscatterFft", &S.fftSel, 0, 3}, {"mscatterBw", &S.bwSel, 0, 4}, {"mscatterLog", &S.logOn}});
     pushSettings(a);
     satui::elementsTick(S.tles, S.seen);
     if (S.seen != S.pushed && a.engine.running()) {

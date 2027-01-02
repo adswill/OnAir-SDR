@@ -25,7 +25,7 @@
 namespace {
 
 struct State {
-    bool loaded = false, dirty = true; PerRx<bool> wasRunning{false};
+    bool loaded = false; PerRx<bool> dirty{true}, wasRunning{false};
     dect2::PskdSettings cfg;
     bool spanCustom = false;      // the Custom tick of the channel bandwidth (3.2): off = the standard 200 kHz (cfg.spanHz 0)
     double customSpan = 0;        // the custom width, kept while the tick is off
@@ -60,7 +60,7 @@ void store() {
     p.setI("pskdOrder", S.cfg.order); p.setD("pskdBaud", S.cfg.baud); p.setD("pskdAlpha", S.cfg.alpha); p.setD("pskdSpan", S.customSpan); p.setI("pskdSpanCustom", S.spanCustom ? 1 : 0);
     p.setB("pskdSnap", S.cfg.snapStandard); p.setB("pskdFollow", S.cfg.followDoppler); p.setI("pskdDiff", S.cfg.diff); p.setI("pskdScr", S.cfg.scrambler);
     p.setS("pskdSync", S.cfg.sync); p.setB("pskdInvert", S.cfg.invert);
-    S.dirty = true;
+    S.dirty.reset();
 }
 
 std::string newSavePath() {
@@ -156,7 +156,7 @@ void topRow(App& a) {
     if (ImGui::Checkbox(b, &save)) {
         S.cfg.saveBits = save;
         if (save) S.cfg.savePath = newSavePath();
-        S.dirty = true;
+        S.dirty.reset();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Write the decoded bits, packed into bytes (first bit in the top bit), to a new file in the psk-bits folder of the OnAir SDR data folder"));
     if (S.cfg.saveBits && live(a) && !a.rx.pskd.savingTo.empty()) {

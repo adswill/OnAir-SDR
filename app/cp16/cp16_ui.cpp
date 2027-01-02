@@ -7,6 +7,8 @@
 #include "../ui/cjk_fonts.h"
 #include "dect2/cp16/cp16_proto.h"
 #include "dect2/cp16/cp16_tel.h"
+#include "state/kept.h"
+#include "state/per_rx.h"
 #include "platform/platform.h"
 #include <algorithm>
 #include <cstdio>
@@ -21,6 +23,7 @@ struct State {
     float manBase = 1000, manSpacing = 15, manChar = 2;
     int manSide = 0;
     bool read = true;
+    PerRx<bool> pushed{false};
     int scale = 3;
 };
 State S;
@@ -107,8 +110,8 @@ void receiver(App& a) {
             const char* sides[] = {tr("Automatic"), tr("Upper sideband"), tr("Lower sideband")};
             changed |= ImGui::Combo(tr("Sideband"), &S.manSide, sides, 3);
         }
-        if (changed) a.engine.cp16().setManual(S.manual ? S.manBase : 0, S.manual ? S.manSpacing : 0, S.manual ? S.manChar : 0, S.manual ? S.manSide : 0);
-        if (ImGui::Checkbox(tr("Read characters"), &S.read)) a.engine.cp16().setRead(S.read);
+        changed |= ImGui::Checkbox(tr("Read characters"), &S.read);
+        if (changed) S.pushed.reset();
         ImGui::Separator();
         ImGui::TextWrapped("%s", tr("Font: CP16 stations send 16 x 16 dot characters, usually from an HZK16 font. The characters are read best with the sender's font: choose an HZK16 file or a .ttf / .otf here. Empty: the bundled Noto Sans CJK SC, drawn at 16 dots."));
         ImGui::SetNextItemWidth(320 * gUi);
@@ -134,7 +137,15 @@ void summary(const App& a, std::string& l1, std::string& l2) {
 }
 void tuner(App&, bool&) {}
 void synth(App&, bool&) {}
-void tick(App&) { ensureFont(); }
+void tick(App& a) {
+    ensureFont();
+    static Kept kept;
+    if (kept.sync({{"cp16Manual", &S.manual}, {"cp16Base", &S.manBase, 0, 1e6}, {"cp16Spacing", &S.manSpacing, 0, 1e5}, {"cp16Char", &S.manChar, 0, 1e3}, {"cp16Side", &S.manSide, 0, 2}, {"cp16Read", &S.read}})) S.pushed.reset();
+    if (S.pushed) return;
+    a.engine.cp16().setManual(S.manual ? S.manBase : 0, S.manual ? S.manSpacing : 0, S.manual ? S.manChar : 0, S.manual ? S.manSide : 0);
+    a.engine.cp16().setRead(S.read);
+    S.pushed = true;
+}
 void meters(const App& a, std::vector<ModeMeter>& out) {
     const auto& t = a.rx.cp16;
     out.push_back({"CHARS", "%.0f", (double)t.blocksOk, 0, 200, t.blocksOk ? 1 : 0});

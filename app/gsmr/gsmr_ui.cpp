@@ -10,6 +10,7 @@
 #include "dect2/gsmr/gsmr_cbch.h"
 #include "dect2/gsmr/gsmr_rx.h"
 #include "dect2/gsmr/gsmr_si.h"
+#include "state/kept.h"
 #include "dect2/gsmr/gsmr_tel.h"
 #include <algorithm>
 #include <cmath>
@@ -343,6 +344,8 @@ void logView(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"gsmrRailway", &S.railway}, {"gsmrPublic", &S.publicBand}, {"gsmrDcs", &S.dcsBand}});
     if (!S.scanning) return;
     if (!a.engine.running()) { S.scanning = false; return; }
     const double now = ImGui::GetTime();

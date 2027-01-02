@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "state/kept.h"
 #include "dect2/common/version.h"
 
 namespace {
@@ -589,6 +590,8 @@ void warnView(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"cellMbms", &S.mbms}, {"cellMinRsrp", &S.minRsrp, -120, -20}, {"cellConfirmed", &S.confirmedOnly}, {"cellIdentified", &S.identifiedOnly}, {"cellNotBarred", &S.hideBarred}, {"cellOnePer", &S.collapse}});
     if (live(a)) {   // ask the database about every identified cell (cached and queued ones are not asked again)
         dect2::OcidLookup& L = ocid();
         if (S.key[0]) for (const auto& c : a.rx.cell.cells) if (c.hasSib1 && c.mcc >= 0) L.request(ocidKey(c));

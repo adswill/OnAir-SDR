@@ -8,6 +8,7 @@
 #include "ui/ui_common.h"
 #include "../ui/typography.h"
 #include "dect2/dvbsh/dvbsh_engine.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <cmath>
 #include <deque>
@@ -35,6 +36,8 @@ const char* kNote = N_("DVB-SH (satellite and terrestrial mobile TV, S band 2170
                        "with the 3GPP2 turbo code and the long time interleaver. Written from ETSI EN 302 583 and tried only on generated test signals.");
 
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"dvbshWidth", &S.width, 0, 5}, {"dvbshLowPriority", &S.lp}, {"dvbshWaveform", &S.waveform, 0, 2}, {"dvbshGold", &S.gold, 0, 262142}});
     const bool run = a.engine.running();
     static const double widths[6] = {0, 8, 7, 6, 5, 1.7};
     if (run && (!S.wasRunning || S.pushedWidth != S.width)) { a.engine.dvbsh().setBandwidth(widths[S.width]); S.pushedWidth = S.width; }

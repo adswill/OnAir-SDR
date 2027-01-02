@@ -15,6 +15,7 @@
 #include "dect2/tetrapol/tetrapol_rx.h"
 #include "dect2/tetrapol/tetrapol_tel.h"
 #include "dect2/tetrapol/tetrapol_voice.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <cmath>
 #include <cstdio>
@@ -395,6 +396,8 @@ void followControls(App& a) {
 void receiver(App& a) { a.engine.tetrapol().setSpacingHz(spacingHz()); followControls(a); }
 void list(App&) {}
 void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"tpolListen", &S.listen}, {"tpolRecord", &S.record}, {"tpolPolarity", &S.polarity, 0, 2}, {"tpolBand", &S.band, 0, 2}});
     // the codec loads (and is handed to the receiver) whatever tab is shown
     apply(a);
     if (!live(a)) return;

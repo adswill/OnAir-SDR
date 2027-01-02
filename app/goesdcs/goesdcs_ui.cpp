@@ -15,6 +15,7 @@
 #include "dect2/goesdcs/goesdcs_proto.h"
 #include "dect2/goesdcs/goesdcs_tel.h"
 #include "dect2/goesdcs/dcs_names.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <filesystem>
@@ -37,7 +38,7 @@ struct State {
     PerRx<int> pushedLog{-1};
     int plan = -1; PerRx<int> pushedPlan{-2};   // channel plan (GOES DCS): -1 Auto, 0 GOES, 1 Meteosat, 2 Himawari
 };
-State gS[2];
+State gS[2] = {{}, {.thr = 12}};
 bool gHr = false;                 // the screens being drawn are the Meteosat HRDCP ones (the callbacks of kHrdcpUi set it)
 #define S (gS[gHr ? 1 : 0])
 
@@ -124,8 +125,11 @@ void pushSettings(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept[2];
+    kept[0].sync({{"goesdcsThr", &gS[0].thr, 6, 20}, {"goesdcsLog", &gS[0].logOn}, {"goesdcsPlan", &gS[0].plan, -1, 2}});
+    kept[1].sync({{"hrdcpThr", &gS[1].thr, 6, 20}, {"hrdcpLog", &gS[1].logOn}});
     gHr = false; pushSettings(a);
-    gHr = true; if (gS[1].thr == 11) gS[1].thr = 12; pushSettings(a);
+    gHr = true; pushSettings(a);
     gHr = false;
 }
 

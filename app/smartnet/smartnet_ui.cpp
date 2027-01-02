@@ -10,6 +10,7 @@
 #include "platform/platform.h"
 #include "trunkpool/trunk1.h"
 #include "voice/tgdir_ui.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
@@ -34,7 +35,7 @@ struct State {
     char groups[160] = "";
     bool follow = true, followPrivate = false, record = false;
     int listen = -1;
-    bool dirty = true; PerRx<bool> wasRunning{false};
+    PerRx<bool> dirty{true}, wasRunning{false};
     PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
 };
 State S;
@@ -75,6 +76,8 @@ std::string idOf(int v) { return v < 0 ? std::string("-") : std::to_string(v); }
 
 void tick(App& a) {
     loadPrefs();
+    static Kept kept;
+    if (kept.sync({{"snFollow", &S.follow}, {"snFollowPrivate", &S.followPrivate}, {"snRecord", &S.record}, {"snGroups", S.groups, sizeof S.groups}})) S.dirty.reset();
     if (!a.engine.running()) { S.wasRunning = false; return; }
     dect2::SmartnetReceiver& r = a.engine.smartnet();
     if (!S.wasRunning) { S.dirty = true; S.pushedVol = -1; }
@@ -96,7 +99,7 @@ void advanced() {
     if (!typo::collapsingHeader(trw("Advanced"))) return;
     const char* names[] = {tr("Automatic (from the frequency and the control channel)"), "800 MHz domestic", "800 MHz rebanded", "800 MHz domestic splinter", "800 MHz international", "800 MHz international splinter", "900 MHz", tr("Custom (OBT, VHF / UHF)")};
     ImGui::SetNextItemWidth(320 * gUi);
-    if (ImGui::Combo(tr("Band plan"), &S.band, names, IM_ARRAYSIZE(names))) { S.dirty = true; savePrefs(); }
+    if (ImGui::Combo(tr("Band plan"), &S.band, names, IM_ARRAYSIZE(names))) { S.dirty.reset(); savePrefs(); }
     if (S.band == 7) {
         struct Row { const char* label; double* mhz; double* khz; int* off; } rows[3] = {
             {"Range 1", &S.baseMhz, &S.spacingKhz, &S.baseOffset}, {"Range 2", &S.midMhz, &S.midSpacingKhz, &S.midOffset}, {"Range 3", &S.highMhz, &S.highSpacingKhz, &S.highOffset}};
@@ -113,15 +116,15 @@ void advanced() {
             ImGui::PopID();
         }
         ImGui::TextDisabled("%s", tr("Ranges 2 and 3 are optional: leave the frequency at 0 to follow the range before. Channels below range 1's start are transmit channels."));
-        if (ch) { S.dirty = true; savePrefs(); }
+        if (ch) { S.dirty.reset(); savePrefs(); }
     }
-    if (ImGui::Checkbox(tr("Follow calls"), &S.follow)) S.dirty = true;
+    if (ImGui::Checkbox(tr("Follow calls"), &S.follow)) S.dirty.reset();
     ImGui::SameLine();
-    if (ImGui::Checkbox(tr("Also follow unit-to-unit calls"), &S.followPrivate)) S.dirty = true;
+    if (ImGui::Checkbox(tr("Also follow unit-to-unit calls"), &S.followPrivate)) S.dirty.reset();
     ImGui::SameLine();
-    if (ImGui::Checkbox(tr("Record each call"), &S.record)) S.dirty = true;
+    if (ImGui::Checkbox(tr("Record each call"), &S.record)) S.dirty.reset();
     ImGui::SetNextItemWidth(240 * gUi);
-    if (ImGui::InputText(tr("Only talkgroups"), S.groups, sizeof S.groups)) S.dirty = true;
+    if (ImGui::InputText(tr("Only talkgroups"), S.groups, sizeof S.groups)) S.dirty.reset();
     ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(empty: all; numbers separated by commas)"));
 }
 
@@ -143,7 +146,7 @@ void tab(App& a) {
     ImGui::Spacing();
     ImGui::SeparatorText(tr("Calls"));
     ImGui::TextDisabled("%s", tr("Analog calls as FM; digital calls through the P25 receiver and the user-installed IMBE plug-in (without it they are logged, without sound). Encrypted calls are logged and not followed."));
-    if (ImGui::Button(S.listen < 0 ? tr("Listening: newest call") : tr("Listening: one talkgroup (click for newest)"))) { S.listen = -1; S.dirty = true; }
+    if (ImGui::Button(S.listen < 0 ? tr("Listening: newest call") : tr("Listening: one talkgroup (click for newest)"))) { S.listen = -1; S.dirty.reset(); }
     if (ImGui::BeginTable("sncall", 8, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit, ImVec2(0, 170 * gUi))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(tr("State")); ImGui::TableSetupColumn(tr("Talkgroup")); ImGui::TableSetupColumn(tr("From")); ImGui::TableSetupColumn(tr("Frequency"));
@@ -155,7 +158,7 @@ void tab(App& a) {
             ImGui::TableNextColumn();
             const std::string tgTxt = c.group ? tgdirui::withName(dect2::TgKind::SmartNet, std::to_string(c.tg), (uint32_t)c.tg) : std::to_string(c.tg);   // the directory's name beside a group
             const std::string lbl = std::string(c.group ? "" : "unit ") + tgTxt + "##sncl" + std::to_string(c.id);
-            if (ImGui::Selectable(lbl.c_str()) && c.group) { S.listen = c.tg; S.dirty = true; }
+            if (ImGui::Selectable(lbl.c_str()) && c.group) { S.listen = c.tg; S.dirty.reset(); }
             ImGui::TableNextColumn(); ImGui::TextUnformatted(idOf(c.src).c_str());
             ImGui::TableNextColumn(); ImGui::TextUnformatted(mhz(c.freqHz).c_str());
             ImGui::TableNextColumn(); ImGui::Text("%s%s%s", c.digital ? tr("digital") : tr("analog"), c.emergency ? tr(" emergency") : "", c.encrypted ? tr(" encrypted") : "");

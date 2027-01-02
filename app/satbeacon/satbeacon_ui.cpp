@@ -6,6 +6,7 @@
 #include "ui/ui_common.h"
 #include "dect2/satbeacon/satbeacon_live.h"
 #include "dect2/satbeacon/satbeacon_tel.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <fstream>
 #include <algorithm>
@@ -33,7 +34,11 @@ void pushSettings(App& a) {
     if (want != S.pushedLog) { a.engine.satbeacon().setLogFile(S.logOn ? logFile() : std::string()); S.pushedLog = want; }
 }
 
-void tick(App& a) { pushSettings(a); }
+void tick(App& a) {
+    static Kept kept;
+    kept.sync({{"satbeaconLog", &S.logOn}});
+    pushSettings(a);
+}
 
 std::string hex(const std::vector<uint8_t>& v) {
     std::string s;

@@ -13,6 +13,7 @@
 #include "platform/platform.h"
 #include "trunkpool/trunk1.h"
 #include "voice/tgdir_ui.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <cstdio>
@@ -36,7 +37,7 @@ struct State {
     PerRx<float> pushedVol{-1}; PerRx<bool> pushedMute{false};
     PerRx<int> pushedTableHash{0};
     bool ea = false, esk = false;
-    bool dirty = true;
+    PerRx<bool> dirty{true};
 };
 State S;
 
@@ -99,6 +100,8 @@ void applyTable(App& a) {
 }
 
 void tick(App& a) {
+    static Kept kept;
+    if (kept.sync({{"edacsEa", &S.ea}, {"edacsEsk", &S.esk}, {"edacsFollow", &S.follow}, {"edacsFollowAct", &S.followAct}, {"edacsGroups", S.groups, sizeof S.groups}})) S.dirty.reset();
     if (!a.engine.running()) { S.wasRunning = false; return; }
     loadTable();
     dect2::EdacsReceiver& r = a.engine.edacs();
@@ -123,12 +126,12 @@ void voiceSection(App& a, const dect2::EdacsTelemetry& t) {
     ImGui::SeparatorText(tr("Voice channels"));
     ImGui::TextDisabled(tr("Analog FM calls, and ProVoice calls through the user-installed IMBE plug-in (onair-codec-imbe). Nothing encrypted is handled. Needs a capture wide enough to hold the channels."));
     ImGui::TextUnformatted(tr("Frequency table (MHz): one line per channel, the first line is LCN 1, or \"LCN frequency\""));
-    if (ImGui::InputTextMultiline("##edtable", S.table, sizeof S.table, ImVec2(-1, 90 * gUi))) S.dirty = true;
-    if (ImGui::Checkbox(tr("Follow calls"), &S.follow)) S.dirty = true;
+    if (ImGui::InputTextMultiline("##edtable", S.table, sizeof S.table, ImVec2(-1, 90 * gUi))) S.dirty.reset();
+    if (ImGui::Checkbox(tr("Follow calls"), &S.follow)) S.dirty.reset();
     ImGui::SameLine();
-    if (ImGui::Checkbox(tr("Also follow carriers no message announced"), &S.followAct)) S.dirty = true;
+    if (ImGui::Checkbox(tr("Also follow carriers no message announced"), &S.followAct)) S.dirty.reset();
     ImGui::SetNextItemWidth(220 * gUi);
-    if (ImGui::InputText(tr("Only groups"), S.groups, sizeof S.groups)) S.dirty = true;
+    if (ImGui::InputText(tr("Only groups"), S.groups, sizeof S.groups)) S.dirty.reset();
     ImGui::SameLine();
     ImGui::TextDisabled(tr("(empty: every call; numbers separated by commas)"));
     if (!S.status.empty()) ImGui::TextDisabled(tr("table: %s"), S.status.c_str());
@@ -208,9 +211,9 @@ void tab(App& a) {
     ImGui::TextDisabled(tr("Data polarity: %s (found from the sync word and the check bits)"), t.inverted ? "inverted" : "normal");
     if (t.follow) ImGui::TextDisabled(tr("%d of %d voice slots in use. %s"), t.slotsInUse, t.voiceSlots, t.slotsStatus.c_str());
     trunk1::section(a);
-    if (ImGui::Checkbox(tr("Extended Addressing"), &S.ea)) S.dirty = true;
+    if (ImGui::Checkbox(tr("Extended Addressing"), &S.ea)) S.dirty.reset();
     ImGui::SameLine();
-    if (ImGui::Checkbox(tr("ESK mask (0xA0)"), &S.esk)) S.dirty = true;
+    if (ImGui::Checkbox(tr("ESK mask (0xA0)"), &S.esk)) S.dirty.reset();
     ImGui::SameLine();
     ImGui::TextDisabled(tr("(Standard / Networked is the default; EA and ESK only when the system uses them)"));
     messageSection(a, t);

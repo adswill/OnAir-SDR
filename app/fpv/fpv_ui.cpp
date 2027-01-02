@@ -13,6 +13,7 @@
 #include "dect2/fpv/fpv_chan.h"
 #include "dect2/fpv/fpv_live.h"
 #include "dect2/fpv/fpv_tel.h"
+#include "state/kept.h"
 #include "state/per_rx.h"
 #include <algorithm>
 #include <chrono>
@@ -458,6 +459,8 @@ void tab(App& a) {
 
 void tick(App& a) {
     loadState();
+    static Kept kept;
+    kept.sync({{"fpvSystem", &S.sysHint, -1, 1}, {"fpvColour", &S.colourOn}, {"fpvSaturation", &S.saturation, 0, 2}, {"fpvTuneBest", &S.scanBest}});
     const bool run = a.engine.running();
     if (run) {
         if (!S.wasRunning) { S.pushedDeint = -1; S.pushedSys = -2; S.pushedSub = -1; S.pushedColour = !S.colourOn; S.pushedSat = -1.f; S.pushedVol = -1.f; S.pushedAudio = false; }
