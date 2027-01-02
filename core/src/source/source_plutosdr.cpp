@@ -14,6 +14,7 @@
 #include "native_common.h"
 #include "dect2/source/atten_map.h"
 #include <cerrno>
+#include <chrono>
 #include <utility>
 #include <functional>
 #include <map>
@@ -764,8 +765,14 @@ private:
             if (block * count == before) continue;
             before = block * count;
             if (iio().device_set_kernel_buffers_count) iio().device_set_kernel_buffers_count(rx_, count);
-            errno = 0;
-            buf_ = iio().device_create_buffer(rx_, block_ = block, false);
+            // The Pluto's server closes a stream a moment after its client let go of it, also one that was just refused: busy is asked again for a while
+            for (int tries = 0; tries < 20; tries++) {
+                errno = 0;
+                buf_ = iio().device_create_buffer(rx_, block_ = block, false);
+                if (buf_ || errno != EBUSY) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                errno = EBUSY;
+            }
             if (buf_) {
                 if (bufErrno_) DIAG(133415, "The PlutoSDR had no memory for the receive buffers wanted, so it runs with %u of %zu samples: gaps are likelier at high rates.", count, block);
                 return;
