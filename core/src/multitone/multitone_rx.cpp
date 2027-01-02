@@ -372,7 +372,7 @@ struct MultitoneReceiver::Impl {
             const double wm = -2 * kPi * off / curRate;
             const cf32 stp((float)std::cos(wm), (float)std::sin(wm));
             cf32 ph((float)std::cos(offPhase), (float)std::sin(offPhase));
-            for (size_t i = 0; i < n; i++) { mixBuf[i] = in[i] * ph; ph *= stp; if ((i & 1023) == 1023) ph /= std::abs(ph); }
+            for (size_t i = 0; i < n; i++) { mixBuf[i] = in[i] * ph; ph *= stp; if ((i & 1023) == 1023) ph /= math::mag(ph); }
             offPhase = std::fmod(offPhase + wm * (double)n, 2 * kPi);
             c = mixBuf.data();
         }

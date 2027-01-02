@@ -3,6 +3,7 @@
 
 // Loran-C detector: matched filter on the envelope, comb over the 8 pulses, fold over the GRI, peel the stations.
 #include "dect2/eloran/eloran_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/simd.h"
 #include <algorithm>
@@ -109,7 +110,7 @@ Result Detector::analyze(const cf* x, size_t n, int hintGriUs) const {
     desamp(part.data(), 1, h.data(), si.data(), (int)nm, Lh);
     for (size_t i = 0; i < nm; i++) {
         mc[i] = cf((float)(sr[i] / sumh), (float)(si[i] / sumh));
-        m[i] = std::abs(mc[i]);
+        m[i] = math::mag(mc[i]);
         mmean += m[i];
         npow += (double)m[i] * m[i];
     }

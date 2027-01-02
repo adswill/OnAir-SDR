@@ -6,6 +6,8 @@
 // 3.1415926535898) keep their own constant.
 #pragma once
 #include <cmath>
+#include <complex>
+#include <type_traits>
 
 namespace dect2 {
 namespace math {
@@ -20,6 +22,12 @@ inline constexpr double kSpeedOfLight = 299792458.0;
 // A running phase brought back into 0 .. 2 pi. For loops over samples: std::fmod there is a library call that clang makes for every sample,
 // also where the code asks for it only once the phase has grown large.
 inline double wrapPhase(double ph) { return ph - 2 * kPi * std::floor(ph / (2 * kPi)); }
+
+// The size of a complex sample. std::abs() is a call of hypotf there, which guards against values a radio never delivers (beyond 1e19, below 1e-19)
+// and keeps the loop around it from running on vectors.
+// A template so that only a complex sample fits: a plain number would otherwise turn into one without a word, an integer would come back as a float.
+template <class T> requires std::is_same_v<T, std::complex<float>>
+inline float mag(const T& z) { return std::sqrt(z.real() * z.real() + z.imag() * z.imag()); }
 
 } // namespace math
 } // namespace dect2

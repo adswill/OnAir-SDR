@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/stage_prof.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/thread_name.h"
 #include "dect2/t2/t2plp.h"
 #include "dect2/dsp/gpu_ldpc.h"
@@ -52,7 +53,7 @@ PlpResult PlpDecoder::decodeNow(const PlpJob& job, int threads, bool useGpu, con
     }
     if (getenv("DECT2_PLPDUMP")) {
         double m = 0, nn = 0; size_t cnt = job.cells.size();
-        for (auto& c : job.cells) m += std::abs(c);
+        for (auto& c : job.cells) m += math::mag(c);
         for (float v : job.n0) nn += v;
         fprintf(stderr, "[plp] frame %d cells %zu mean|c| %.3f mean n0 %.4f blocks %d ti %d mod %d rate %d rot %d\n", job.t2Frame, cnt, m / std::max<size_t>(1, cnt), nn / std::max<size_t>(1, job.n0.size()), nb, job.tiBlocks, job.fec.mod, job.fec.rate, (int)job.fec.rotation);
     }

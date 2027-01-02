@@ -713,7 +713,7 @@ struct TetrapolReceiver::Impl {
                 retune();
             }
         }
-        rot /= std::abs(rot);
+        rot /= math::mag(rot);
         if (n) {
             const double p = pow / (double)n;
             tel.levelDb = p > 1e-20 ? (float)(10.0 * std::log10(p)) : -200.f;

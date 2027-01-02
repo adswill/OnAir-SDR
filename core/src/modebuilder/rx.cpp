@@ -7,6 +7,7 @@
 // searched for the sync word, and the frame after it is decoded (frames.cpp). Streams: feed() any number of samples, frames come out
 // of take(); flush() at the end of a recording.
 #include "dect2/dsp/decim_fir.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/strobe_bank.h"
 #include "dect2/modebuilder/modebuilder.h"
 #include "dect2/dsp/scalar_math.h"
@@ -350,7 +351,7 @@ struct Receiver::Impl {
             prevZ = z;
             const double f = (p.real() == 0 && p.imag() == 0) ? 0.0 : std::atan2(p.imag(), p.real()) * fs1 / (2 * kPi);
             v = cf((float)(f / dev), 0);
-        } else if (envelope) v = cf(std::abs(z), 0);
+        } else if (envelope) v = cf(math::mag(z), 0);
         else v = z;
         // matched filter
         cf y;
@@ -530,7 +531,7 @@ struct Receiver::Impl {
                 sigLo = lo; sigHi = hi;
             }
         } else {
-            const double a = std::abs(y);
+            const double a = math::mag(y);
             if (open) agc += 0.05 * (a - agc);
             const float g = (float)(1.0 / std::max(agc, 1e-12));
             const cf rotc((float)std::cos(-cph), (float)std::sin(-cph));

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/tx/tx_dpd_obs.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/engine/device_claims.h"
 #include <algorithm>
 #include <cmath>
@@ -102,7 +103,7 @@ public:
         out_.resize(n);
         for (size_t i = 0; i < n; i++) {
             const std::complex<float> u = v[i];
-            const double r = std::abs(u);
+            const double r = math::mag(u);
             std::complex<float> a(0.f, 0.f);
             if (r > 0) {
                 const double m = r / std::pow(1.0 + std::pow(r / asat, 2 * p), 1.0 / (2 * p));

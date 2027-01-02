@@ -4,6 +4,7 @@
 // HD Radio AM physical layer (NRSC-5 layer 1, AM: sections 11 to 14). The standard's up-converter keeps the spectrum the right way
 // round, so subcarrier k is k spacings above the carrier. The analog carrier is on the real axis.
 #include "dect2/hdr/hdr_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
@@ -273,7 +274,7 @@ struct AmRx::Impl {
         std::vector<cf32> x((size_t)kAcqFft);
         for (int i = 0; i < kAcqFft; i++) x[(size_t)i] = raw[(size_t)i] * (float)(0.5 - 0.5 * std::cos(2 * kPi * i / kAcqFft));
         big.forward(x.data());
-        auto mag = [&](int k) { return std::abs(x[(size_t)((k + kAcqFft) % kAcqFft)]); };
+        auto mag = [&](int k) { return math::mag(x[(size_t)((k + kAcqFft) % kAcqFft)]); };
         const int range = (int)(1000.0 / kRateAm * kAcqFft);
         int best = 0;
         for (int k = -range; k <= range; k++)
@@ -284,7 +285,7 @@ struct AmRx::Impl {
         cf32 sum(0, 0);
         for (int i = 0; i < 2048; i++) sum += raw[(size_t)i] * cf32((float)std::cos(w * i), -(float)std::sin(w * i));
         ph = std::arg(sum);
-        carrier = cf32(std::abs(sum) / 2048.f, 0);
+        carrier = cf32(math::mag(sum) / 2048.f, 0);
         locked = true;
         for (cf32 v : raw) track(v);
         raw.clear();
@@ -296,7 +297,7 @@ struct AmRx::Impl {
         const cf32 y = v * cf32((float)std::cos(ph), -(float)std::sin(ph));
         buf.push_back(y);
         carrier += (y - carrier) * 0.01f;
-        const float level = std::abs(carrier);
+        const float level = math::mag(carrier);
         const double err = level > 0 ? std::atan2(carrier.imag(), carrier.real()) : 0.0;
         w += 4e-7 * err;
         ph = std::remainder(ph + w + 1.8e-3 * err, 2 * kPi);

@@ -12,6 +12,7 @@
 // (de-interleaving, Viterbi, descrambling, control multiplex frame) and the service data (de-interleaving of 5.7, LDPC, descrambling,
 // service multiplex frame).
 #include "dect2/cdr/cdr_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/cdr/cdr_defs.h"
 #include "cdr_audio.h"
 #include "dect2/cdr/cdr_dra.h"
@@ -175,7 +176,7 @@ SyncFit syncCorrelate(const std::vector<cf32>& Y, const std::vector<cf32>* Y2, i
             if (L.syncCarrier[n + 1] != L.syncCarrier[n] + 1) continue;
             const cf32 y1 = y[(size_t)(((L.syncCarrier[n] + shift) % nb + nb) % nb)], y2 = y[(size_t)(((L.syncCarrier[n + 1] + shift) % nb + nb) % nb)];
             d += cd(y2 * std::conj(y1) * std::conj(L.beaconSeq[n + 1] * std::conj(L.beaconSeq[n])));
-            nrm += std::abs(y1) * std::abs(y2);
+            nrm += math::mag(y1) * math::mag(y2);
         }
     }
     SyncFit f;
@@ -403,7 +404,7 @@ struct CdrReceiver::Impl {
                     const cf32 y1 = x[(size_t)((L.carrier[(size_t)prevC] + tp.ns) % tp.ns)], y2 = x[(size_t)((L.carrier[(size_t)c] + tp.ns) % tp.ns)];
                     const cf32 p1 = L.pilot[(size_t)(a * L.cols + prevC)], p2 = L.pilot[(size_t)(a * L.cols + c)];
                     d += cd(y2 * std::conj(y1) * std::conj(p2 * std::conj(p1)));
-                    nrm += std::abs(y1) * std::abs(y2) * std::abs(p1) * std::abs(p2);
+                    nrm += math::mag(y1) * math::mag(y2) * math::mag(p1) * math::mag(p2);
                 }
                 prevC = c;
             }

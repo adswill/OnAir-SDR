@@ -179,7 +179,7 @@ struct AptDecoder::Impl {
             const std::complex<float> m = x[i] * std::complex<float>((float)std::cos(phase), (float)-std::sin(phase));
             phase += dphase; if (phase > 2 * math::kPi) phase -= 2 * math::kPi;
             boxSum += m - ring[rpos]; ring[rpos] = m; rpos = (rpos + 1) % ring.size();
-            const float v = std::abs(boxSum) * 2.f / (float)boxN;
+            const float v = math::mag(boxSum) * 2.f / (float)boxN;
             level += 0.002f * (v - level);
             take += 1.0;
             if (take >= ratio) {

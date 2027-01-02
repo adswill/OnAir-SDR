@@ -301,7 +301,7 @@ private:
                     const cf c = cs[(size_t)(g + m)][(size_t)kGray[is]];
                     acc += c;
                 }
-                mag[(size_t)v] = std::abs(acc);
+                mag[(size_t)v] = math::mag(acc);
             }
             for (int ib = 0; ib < 2 * ns; ib++) {
                 float m1 = -1e30f, m0 = -1e30f;

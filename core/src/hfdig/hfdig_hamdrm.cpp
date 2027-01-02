@@ -179,7 +179,7 @@ struct HfdigHamdrm::Impl {
                     en += e[(size_t)(a + gg.tg)] - e[(size_t)a];
                 }
                 if (en <= 1e-12f) continue;
-                const float c = std::abs(s) / en;
+                const float c = math::mag(s) / en;
                 if (c > best) { best = c; bm = m; bd = d; bs = s; }
             }
         }
@@ -239,10 +239,10 @@ struct HfdigHamdrm::Impl {
             if (k1 - k0 > 4) continue;
             const cf32 d = car(s, k0 + q) * std::conj(car(s, k1 + q));
             const cf32 r = L.pilotAt(0, k0) * std::conj(L.pilotAt(0, k1));
-            sum += d * std::conj(r) / std::abs(r);
-            e += std::abs(d);
+            sum += d * std::conj(r) / math::mag(r);
+            e += math::mag(d);
         }
-        return e > 1e-20f ? std::abs(sum) / e : 0.f;
+        return e > 1e-20f ? math::mag(sum) / e : 0.f;
     }
 
     // frame sync: the symbol position and carrier offset whose time references show twice, one frame apart
@@ -417,14 +417,14 @@ struct HfdigHamdrm::Impl {
             if (!a || !b) continue;
             for (int k : Lc.freqRef) acc += car(*b, k) / Lc.pilotAt(s, k) * std::conj(car(*a, k) / Lc.pilotAt(s - 1, k));
         }
-        if (std::abs(acc) > 0) cfo += 0.3 * std::arg(acc) * kRate / (2 * hfdig::kPi * g.len());
+        if (math::mag(acc) > 0) cfo += 0.3 * std::arg(acc) * kRate / (2 * hfdig::kPi * g.len());
     }
 
     // the delay of the channel against the FFT window, from its phase slope; the window moves when it nears the end of the guard interval
     void trackTiming(const Layout& Lc, const std::vector<std::vector<cf32>>& H) {
         cf32 acc(0, 0);
         for (const auto& row : H) for (size_t c = 0; c + 1 < row.size(); c++) acc += row[c + 1] * std::conj(row[c]);
-        if (!(std::abs(acc) > 0)) return;
+        if (!(math::mag(acc) > 0)) return;
         const int d = (int)std::lround(-std::arg(acc) * Lc.g.tu / (2 * hfdig::kPi));
         if (std::abs(d) <= Lc.g.tg / 8) return;
         symStart += d;

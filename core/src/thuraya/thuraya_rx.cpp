@@ -3,6 +3,7 @@
 
 // Thuraya (GMR-1) downlink receiver. See thuraya_rx.h.
 #include "dect2/dsp/strobe_bank.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/thuraya/thuraya_rx.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/thuraya/gmr1_l1.h"
@@ -133,7 +134,7 @@ FcchHit fcchSearchFast(const std::vector<cf>& x, int periods) {
         for (size_t j = 0; j < W; j++) {
             const size_t s = j + (size_t)p * T;
             if (s >= n) break;
-            fu[j] += (float)(std::abs(cu[s]) * sc); fd[j] += (float)(std::abs(cd[s]) * sc);
+            fu[j] += (float)(math::mag(cu[s]) * sc); fd[j] += (float)(math::mag(cd[s]) * sc);
         }
     // pair: the up peak at j with the strongest down peak within +-kPair samples (sliding maximum): +-6.2 kHz of frequency error
     std::vector<float> score(T, 0.f);
@@ -210,14 +211,14 @@ float fcch3Search(const std::vector<cf>& x) {
     // 1.5 kHz of frequency error moves each peak by 1.5e3 / chirp rate (0.749 MHz/s) = 2 ms = 187 samples
     const size_t kPair = (size_t)std::ceil(1500.0 / (0.64 / 468.0 * kSymRate * kSymRate) * kChanRate);
     std::vector<float> fd(n), score(n);
-    for (size_t j = 0; j < n; j++) fd[j] = (float)std::abs(cd[j]);
+    for (size_t j = 0; j < n; j++) fd[j] = (float)math::mag(cd[j]);
     std::deque<size_t> dq;
     size_t hi = 0;
     for (size_t j = 0; j < n; j++) {
         const size_t lo = j >= kPair ? j - kPair : 0;
         while (hi < n && hi <= j + kPair) { while (!dq.empty() && fd[dq.back()] <= fd[hi]) dq.pop_back(); dq.push_back(hi); hi++; }
         while (!dq.empty() && dq.front() < lo) dq.pop_front();
-        score[j] = (float)std::abs(cu[j]) + fd[dq.front()];
+        score[j] = (float)math::mag(cu[j]) + fd[dq.front()];
     }
     std::vector<float> tmp(score);
     std::nth_element(tmp.begin(), tmp.begin() + (long)tmp.size() / 2, tmp.end());

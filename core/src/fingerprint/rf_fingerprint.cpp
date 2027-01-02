@@ -3,6 +3,7 @@
 
 // RF fingerprint of an NFM / WFM / AM transmitter: see core/include/dect2/fingerprint/rf_fingerprint.h and docs/RF-FINGERPRINT.md.
 #include "dect2/common/incognito.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/fingerprint/rf_fingerprint.h"
 #include <algorithm>
 #include <cmath>
@@ -304,9 +305,9 @@ Features analyse(const cf32* z, size_t n, double fs, const Options& o) {
         for (size_t i = 0; i + 1 < N; i++) dem[i] = (float)(std::arg(z[s0 + i + 1] * std::conj(z[s0 + i]) * unrot) * fs / (2 * kPi));
     } else {
         double mean = 0;
-        for (size_t i = 0; i < N; i++) mean += std::abs(z[s0 + i]);
+        for (size_t i = 0; i < N; i++) mean += math::mag(z[s0 + i]);
         mean /= (double)N;
-        for (size_t i = 0; i + 1 < N; i++) dem[i] = (float)(100.0 * (std::abs(z[s0 + i]) / mean - 1.0));   // percent depth
+        for (size_t i = 0; i + 1 < N; i++) dem[i] = (float)(100.0 * (math::mag(z[s0 + i]) / mean - 1.0));   // percent depth
     }
     const double audioHi = o.kind == Kind::WFM ? 15000.0 : 3000.0;
     std::vector<float> aud = fs > 2.4 * audioHi ? lowpass(dem, fs, audioHi) : std::vector<float>();
@@ -397,12 +398,12 @@ Features analyse(const cf32* z, size_t n, double fs, const Options& o) {
         {
             double acc = 0;
             std::vector<double> ab(to - from + sw, 0.0);
-            for (size_t i = 0; i < to - from + sw && from + i < n; i++) ab[i] = std::abs(z[from + i]);
+            for (size_t i = 0; i < to - from + sw && from + i < n; i++) ab[i] = math::mag(z[from + i]);
             for (size_t i = 0; i < sw; i++) acc += ab[i];
             for (size_t i = 0; i < amp.size(); i++) { amp[i] = acc / (double)sw; acc += ab[i + sw] - ab[i]; }
         }
         std::vector<double> sa;
-        for (size_t i = s0; i < e1; i++) sa.push_back(std::abs(z[i]));
+        for (size_t i = s0; i < e1; i++) sa.push_back(math::mag(z[i]));
         const double A = pct(sa, 50);
         double var = 0;
         for (double v : sa) var += (v - A) * (v - A);
@@ -422,7 +423,7 @@ Features analyse(const cf32* z, size_t n, double fs, const Options& o) {
                 for (size_t i = i50; i < amp.size(); i++) pk = std::max(pk, amp[i]);
                 for (size_t i = to; i < from + pe && i + sw < n; i++) {
                     double a = 0;
-                    for (size_t k = 0; k < sw; k++) a += std::abs(z[i + k]);
+                    for (size_t k = 0; k < sw; k++) a += math::mag(z[i + k]);
                     pk = std::max(pk, a / (double)sw);
                 }
                 f.overshootPct = std::max(0.0, (pk - A) / A * 100.0 - 3 * sigA / A * 100.0);

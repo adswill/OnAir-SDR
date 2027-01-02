@@ -284,7 +284,7 @@ ProbeResult classifyCarrier(const std::vector<cf32>& y, int forceMod, int forceB
     // ---- envelope statistics
     std::vector<float> env(n);
     double em = 0;
-    for (size_t i = 0; i < n; i++) { env[i] = std::abs(y[i]); em += env[i]; }
+    for (size_t i = 0; i < n; i++) { env[i] = math::mag(y[i]); em += env[i]; }
     em /= (double)n;
     double ev = 0;
     for (size_t i = 0; i < n; i++) ev += (env[i] - em) * (env[i] - em);

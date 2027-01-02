@@ -1,5 +1,6 @@
 // HF utility FSK / MFSK decoders and test generators, see hfu_fsk.h.
 #include "dect2/hfutil/hfu_fsk.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
@@ -369,7 +370,7 @@ struct FskRx::Impl {
             cf r0(1, 0), r1(1, 0);
             for (size_t i = 0; i < n; i++) {
                 m0[i] = y[st0 + i] * r0; m1[i] = y[st0 + i] * r1; r0 *= w0; r1 *= w1;
-                if ((i & 255) == 0) { r0 /= std::abs(r0); r1 /= std::abs(r1); }
+                if ((i & 255) == 0) { r0 /= math::mag(r0); r1 /= math::mag(r1); }
             }
         }
         std::vector<double> eye(cand.size(), 0), d(n);
@@ -417,7 +418,7 @@ struct FskRx::Impl {
             const cf s = y[st0 + i];
             const cf m0 = s * r0, m1 = s * r1;
             r0 *= w0; r1 *= w1;
-            if ((i & 255) == 0) { r0 /= std::abs(r0); r1 /= std::abs(r1); }
+            if ((i & 255) == 0) { r0 /= math::mag(r0); r1 /= math::mag(r1); }
             a0 += m0 - la0[i % win]; la0[i % win] = m0;
             a1 += m1 - la1[i % win]; la1[i % win] = m1;
             disc[i] = std::norm(a1) - std::norm(a0);
@@ -434,7 +435,7 @@ struct FskRx::Impl {
         for (double b : cand) {
             cf s(0, 0);
             for (size_t i = 0; i < n; i++) if (trans[i] != 0) { const double a = -2 * kPi * b * (double)i / kFs; s += cf((float)std::cos(a), (float)std::sin(a)); }
-            const double v = std::abs(s);
+            const double v = math::mag(s);
             vals.push_back({b, v});
             if (v > bestV) bestV = v;
         }

@@ -697,7 +697,7 @@ struct GeneralReceiver::Impl {
             // 4.1: a second-order phase-locked loop (natural frequency 4 kHz, damping 0.707) on the limited signal: its frequency is the audio
             const bool pllUse = cfg.demod == GenNfm && (cfg.fmPll == 1 || (cfg.fmPll == 2 && pllWeak));
             if (cfg.demod == GenNfm && cfg.fmPll) {
-                const double m = std::abs(z);
+                const double m = math::mag(z);
                 const double wn = 2 * kPi * 4000.0 / demodRate, kp = 2 * 0.707 * wn, ki = wn * wn;
                 double e = 0;
                 if (m > 0) { const cf32 r = z * cf32((float)std::cos(pllPh), (float)-std::sin(pllPh)); e = std::atan2((double)r.imag(), (double)r.real()); }
@@ -725,7 +725,7 @@ struct GeneralReceiver::Impl {
         }
         case GenAm: {
             if (useAmp()) { have = false; break; }   // the processor makes the sound (feed)
-            const double e = std::abs(z);
+            const double e = math::mag(z);
             if (!carInit) { car = e; carInit = true; }
             car += carK * (e - car);
             a = (float)(cfg.agc ? (e - car) / std::max(car, 1e-9) * kOutLevel : (e - car) * g);
@@ -738,7 +738,7 @@ struct GeneralReceiver::Impl {
                 bfoPh += 2 * kPi * cfg.pitch / demodRate;
                 if (bfoPh > 2 * kPi) bfoPh -= 2 * kPi;
             }
-            const double m = std::abs(z);
+            const double m = math::mag(z);
             env += (m > env ? 0.05 : relEnv) * (m - env);
             a = (float)(cfg.agc ? v.real() * kOutLevel / (env + 1e-9) : v.real() * g);
             break;

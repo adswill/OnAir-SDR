@@ -5,6 +5,7 @@
 #include "dvbs_s2hunt.h"
 #include "dvbs_vlsnr.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -116,7 +117,7 @@ bool vlHunt(const cf32* z, size_t n, S2HuntResult& out) {
         const cf32* y = &x[(size_t)f * (size_t)kKnown];
         const cf32 stp = std::polar(1.0f, (float)(-w));
         cf32 rot(1.f, 0.f), a(0, 0);
-        for (int k = 0; k < kKnown; k++) { a += y[k] * rot; rot *= stp; if ((k & 127) == 127) rot /= std::abs(rot); }
+        for (int k = 0; k < kKnown; k++) { a += y[k] * rot; rot *= stp; if ((k & 127) == 127) rot /= math::mag(rot); }
         return a;
     };
     auto powerAt = [&](double w) { double p = 0; for (int f = 0; f < bestJ; f++) p += std::norm(sumAt(f, w)); return p; };
@@ -132,17 +133,17 @@ bool vlHunt(const cf32* z, size_t n, S2HuntResult& out) {
     int start = 0, whole = 1;
     while (whole < bestJ && bestP + (size_t)(whole + 1) * (size_t)L + 4 <= n) whole++;
     double strongest = 0;
-    for (int f = 0; f < whole; f++) strongest = std::max(strongest, (double)std::abs(sumAt(f, bw)));
-    while (start + 1 < whole && std::abs(sumAt(start, bw)) < 0.6 * strongest) start++;
+    for (int f = 0; f < whole; f++) strongest = std::max(strongest, (double)math::mag(sumAt(f, bw)));
+    while (start + 1 < whole && math::mag(sumAt(start, bw)) < 0.6 * strongest) start++;
     const cf32* first = &x[(size_t)start * (size_t)kKnown];
     const cf32 acc = sumAt(start, bw);
-    const double amp = std::abs(acc) / kKnown;
+    const double amp = math::mag(acc) / kKnown;
     // Es/N0 from the residual of the known symbols
     double res = 0;
     {
         const cf32 stp = std::polar(1.0f, (float)(-bw));
         cf32 rot = std::polar(1.0f, (float)(-std::arg(acc)));
-        for (int k = 0; k < kKnown; k++) { res += std::norm(first[k] * rot - (float)amp); rot *= stp; if ((k & 127) == 127) rot /= std::abs(rot); }
+        for (int k = 0; k < kKnown; k++) { res += std::norm(first[k] * rot - (float)amp); rot *= stp; if ((k & 127) == 127) rot /= math::mag(rot); }
     }
     res /= kKnown;
     out = S2HuntResult();

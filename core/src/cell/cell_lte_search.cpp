@@ -6,6 +6,7 @@
 // The state of one search lives in LteSearch; lteSearchDecode() at the end is the public entry point.
 #include "cell_lte_sync.h"
 #include "dect2/cell/cell_dsp.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <array>
@@ -145,7 +146,7 @@ struct LteSearch {
                 for (int pi = 0; pi < 3; pi++) txdRes(g, ch, pres, portsOf[pi], L[(size_t)pi]);
                 llr.push_back(std::move(L));
             }
-            if (pass == 0 && std::abs(rot) > 0) {
+            if (pass == 0 && math::mag(rot) > 0) {
                 const double d = std::arg(rot) / (2 * M_PI * 0.5e-3);
                 mixDown(ys.data(), ys.size(), d, kSyncRate);
                 tr.cfo += d;

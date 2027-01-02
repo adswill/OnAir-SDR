@@ -5,6 +5,7 @@
 // estimates the rate and recovers symbols, and stages 4-5 try the line codes, descramblers and (PSK) phase rotations, keeping the
 // combination whose frames carry a checksum, or failing that the most consistent sync word. Stage 6 describes the fields.
 #include "dect2/signallab/signallab.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/exit_stop.h"
 #include <algorithm>
 #include <cmath>
@@ -299,7 +300,7 @@ Attempt attempt(const std::vector<cf>& xc, double fs, const ChannelInfo& ch, con
     // PSK has one ring, 16-QAM three (radii 1 : 2.2 : 3 for sqrt(2), sqrt(10), sqrt(18)): the spread of |z| tells them apart
     if (linear) {
         double m1 = 0, m2 = 0; size_t n = 0;
-        for (const Symbols& s : at.sym) for (size_t i = s.points.size() / 10; i < s.points.size(); i++) { const double a = std::abs(s.points[i]); m1 += a; m2 += a * a; n++; }
+        for (const Symbols& s : at.sym) for (size_t i = s.points.size() / 10; i < s.points.size(); i++) { const double a = math::mag(s.points[i]); m1 += a; m2 += a * a; n++; }
         if (n > 32) {
             m1 /= (double)n; m2 /= (double)n;
             const double cv = m1 > 0 ? std::sqrt(std::max(0.0, m2 - m1 * m1)) / m1 : 0;

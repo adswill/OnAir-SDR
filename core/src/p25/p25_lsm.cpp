@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/p25/p25_lsm.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/p25/p25_cqpsk.h"
 #include "dect2/p25/p25_proto.h"
 #include <algorithm>
@@ -86,7 +87,7 @@ void P25LsmDemod::lms(const cf* x, cf err) {
 // data-aided training on the frame sync: the 24 known dibits give the target phase of each symbol, and a few LMS passes fit the taps
 void P25LsmDemod::train() {
     cf t[kSyncLen];
-    t[0] = hist_[0].y / std::abs(hist_[0].y);
+    t[0] = hist_[0].y / math::mag(hist_[0].y);
     for (int j = 1; j < kSyncLen; j++) {
         const int known = p25::symToDibit(p25::kSync[j]);
         t[j] = t[j - 1] * std::polar(1.f, (float)kStep[known]);
@@ -158,7 +159,7 @@ void P25LsmDemod::pump(std::vector<uint8_t>& out) {
                 if ((int)hist_.size() > kSyncLen) hist_.erase(hist_.begin());
             } else {
                 s.d = 0;
-                prevTarget_ = s.y / std::abs(s.y);
+                prevTarget_ = s.y / math::mag(s.y);
             }
             prevY_ = s.y;
             havePrev_ = true;

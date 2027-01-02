@@ -486,7 +486,7 @@ struct GoesDcsReceiver::Impl {
             if (--s.acqLeft == 0) {
                 s.integ = std::arg(s.acqSum) / 16.0;
                 s.theta = std::arg(z);
-                s.mavg = cf32(std::abs(z), 0);
+                s.mavg = cf32(math::mag(z), 0);
             }
             s.ns++;
             s.cs[(size_t)(s.ns) & (s.cs.size() - 1)] = s.cs[(size_t)(s.ns - 1) & (s.cs.size() - 1)];
@@ -504,7 +504,7 @@ struct GoesDcsReceiver::Impl {
         s.integ += ki * err;
         s.theta += s.integ + kp * err;
         if (s.theta > math::kPi) s.theta -= 2 * math::kPi; else if (s.theta < -math::kPi) s.theta += 2 * math::kPi;
-        const float mag = std::abs(s.mavg);
+        const float mag = math::mag(s.mavg);
         s.ref = std::max(mag, s.ref * 0.99999f);
         const double dd = (double)u.imag() / (double)(mag + 1e-6f);
         const double dcl = std::max(-4.0, std::min(4.0, dd));
@@ -557,7 +557,7 @@ struct GoesDcsReceiver::Impl {
             for (size_t i = 0; i < n; i++) {
                 cf32 y = x[i] * s.ph;
                 s.ph *= s.rot;
-                if (++s.renorm >= 2048) { s.renorm = 0; s.ph /= std::abs(s.ph); }
+                if (++s.renorm >= 2048) { s.renorm = 0; s.ph /= math::mag(s.ph); }
                 cf32 z;
                 if (s.cic.push(y, z)) baseband(s, z);
             }

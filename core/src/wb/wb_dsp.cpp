@@ -178,7 +178,7 @@ void BandExtractor::push(const cf32* in, size_t n, std::vector<cf32>& out) {
             m.a_re[i] = r * m.osc.real() - q * m.osc.imag();
             m.a_im[i] = r * m.osc.imag() + q * m.osc.real();
             m.osc *= m.rot;
-            if (++m.renorm >= 2048) { m.renorm = 0; m.osc /= std::abs(m.osc); }
+            if (++m.renorm >= 2048) { m.renorm = 0; m.osc /= math::mag(m.osc); }
         }
     }
     const float* cr = m.a_re.data();

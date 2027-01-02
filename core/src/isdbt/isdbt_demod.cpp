@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/dsp/gpu_viterbi.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/gpu_policy.h"
 #include <cstdlib>
 #include "dect2/common/stage_prof.h"
@@ -902,7 +903,7 @@ struct Demod::Impl {
                 if (!prevOutValid) continue;
                 const cf32 u = Y[k] * std::conj(prevOut[k]);
                 const float pw = std::max(1e-9f, 0.5f * (std::norm(Y[k]) + std::norm(prevOut[k])) - (float)sigma2);
-                const float mag = std::abs(u);
+                const float mag = math::mag(u);
                 if (mag > 1e-12f) { val[k] = u / mag; nv[k] = (float)(2.0 * sigma2 / pw + sigma2 * sigma2 / (pw * pw)); }
             }
         }

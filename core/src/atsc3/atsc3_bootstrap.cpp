@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/diag.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/stage_prof.h"
 #include "dect2/atsc3/atsc3_bootstrap.h"
 #include "dect2/dsp/fftutil.h"
@@ -218,7 +219,7 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
                     if (m2 > bestM2) { bestM2 = m2; bestPos = (long)(p0 + i); bestSeed = s; }
                     continue;
                 }
-                double met = std::abs(prod[i]) / F / std::sqrt(Et * ew);
+                double met = math::mag(prod[i]) / F / std::sqrt(Et * ew);
                 if (met > bestM) { bestM = met; bestPos = (long)(p0 + i); bestSeed = s; }
             }
         }
@@ -250,7 +251,7 @@ Detection detectBootstrap(const cf32* x, size_t n, int seedOnly) {
         for (int i = 0; i < kN; i++) Z[i] = Y[i] * std::conj(X[i]);
         fft.forward(Z.data());
         int pk = 0; float pv = 0;
-        for (int t = 0; t < kN; t++) { float a = std::abs(Z[t]); if (a > pv) { pv = a; pk = t; } }
+        for (int t = 0; t < kN; t++) { float a = math::mag(Z[t]); if (a > pv) { pv = a; pk = t; } }
         cf32 peak = Z[pk];
         if (s > 0) {
             rel[s] = ((pk - prevShift) % kN + kN) % kN;

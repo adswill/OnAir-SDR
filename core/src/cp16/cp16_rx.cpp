@@ -3,6 +3,7 @@
 
 // CP16 receiver (see cp16_rx.h).
 #include "dect2/cp16/cp16_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/cp16/cp16_proto.h"
 #include "dect2/marine/marine_dsp.h"
 #include "dect2/dsp/fftutil.h"
@@ -300,12 +301,12 @@ struct Cp16Receiver::Impl {
             const cf32 st = std::polar(1.f, (float)(-2 * kPi * f / kFs));
             cf32 ph = std::polar(1.f, (float)std::fmod(-2 * kPi * f * (double)w0 / kFs, 2 * kPi));
             const cf32* x = at(w0);
-            for (int64_t i = 0; i < n; i++) { mixed[(size_t)i] = x[i] * ph; ph *= st; if ((i & 1023) == 1023) ph /= std::abs(ph); }
+            for (int64_t i = 0; i < n; i++) { mixed[(size_t)i] = x[i] * ph; ph *= st; if ((i & 1023) == 1023) ph /= math::mag(ph); }
             cf32 acc(0, 0);
             for (int64_t i = 0; i < n; i++) {
                 acc += mixed[(size_t)i];
                 if (i >= L) acc -= mixed[(size_t)(i - L)];
-                if (i % kStep == kStep - 1) e[(size_t)(i / kStep)] = std::abs(acc) / (float)L;
+                if (i % kStep == kStep - 1) e[(size_t)(i / kStep)] = math::mag(acc) / (float)L;
             }
             { double* c = &cum[(size_t)(j * (ks + 1))]; for (int64_t k = 0; k < ks; k++) c[k + 1] = c[k] + e[(size_t)k]; }
             for (int64_t k = kBinSteps; k < ks; k++) {
@@ -335,7 +336,7 @@ struct Cp16Receiver::Impl {
         // the level of the slope spectrum: its median over the whole range of row rates, also when only part of it is searched
         const int w0i = std::max(2, (int)(1.0 / cp16::kMaxRowSec / res)), w1i = std::min(kM / 2 - 2, (int)(1.0 / cp16::kMinRowSec / res) + 1);
         std::vector<float> mag((size_t)(std::max(i1, w1i) + 2), 0.f);
-        for (int i = 1; i <= std::max(i1, w1i) + 1; i++) mag[(size_t)i] = std::abs(G[(size_t)i]);
+        for (int i = 1; i <= std::max(i1, w1i) + 1; i++) mag[(size_t)i] = math::mag(G[(size_t)i]);
         std::vector<float> band(mag.begin() + w0i, mag.begin() + w1i);
         std::nth_element(band.begin(), band.begin() + (long)band.size() / 2, band.end());
         const float med = std::max(1e-20f, band[band.size() / 2]);
@@ -500,13 +501,13 @@ struct Cp16Receiver::Impl {
                 for (int64_t i = 0; i < n; i++) {
                     acc += mixed[(size_t)i];
                     if (i >= L) acc -= mixed[(size_t)(i - L)];
-                    if (i >= L - 1 && (i - L + 1) % kStep == 0) { sum += std::abs(acc) / (float)L; cnt++; }
+                    if (i >= L - 1 && (i - L + 1) % kStep == 0) { sum += math::mag(acc) / (float)L; cnt++; }
                 }
             } else {
                 const int64_t a = n / 10, b = n - n / 10;
                 cf32 acc(0, 0);
                 for (int64_t i = 0; i < n; i++) { if (i >= a && i < b) acc += x[i] * ph; ph *= st; }
-                sum = std::abs(acc) / (float)std::max<int64_t>(1, b - a); cnt = 1;
+                sum = math::mag(acc) / (float)std::max<int64_t>(1, b - a); cnt = 1;
             }
             r.v[p] = cnt ? sum / (float)cnt : 0.f;
         }

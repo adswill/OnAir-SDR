@@ -3,6 +3,7 @@
 
 // RF painting: see tx_paint.h.
 #include "dect2/tx/tx_paint.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/u8file.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/ham/ham_sstv.h"
@@ -88,7 +89,7 @@ public:
         double top = 0, pw = 0;
         for (int i = 0; i < img_.h; i++) {
             symbol(i, cur_);
-            for (const cf32& v : cur_) { top = std::max(top, (double)std::abs(v)); pw += std::norm(v); }
+            for (const cf32& v : cur_) { top = std::max(top, (double)math::mag(v)); pw += std::norm(v); }
         }
         scale_ = top > 0 ? (float)(s_.peak / top) : 0.f;
         meanPower_ = img_.h > 0 ? pw / ((double)g_.n * img_.h) * scale_ * scale_ : 0;

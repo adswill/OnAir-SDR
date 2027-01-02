@@ -834,7 +834,7 @@ struct Core {
         }
         ph = cf32(phr, phi);
         pf = cf32(pfr, pfi);
-        if (dbg && (++dbgCnt % 1200) == 0) fprintf(stderr, "[atsc] pll cfo=%.0f Hz |pf|=%.3f re=%.3f im=%.3f pw=%.3f dc=%.3f\n", (omega - omega0) * fs2 / (2 * kPi), std::abs(pf), pfr, pfi, pw, dc);
+        if (dbg && (++dbgCnt % 1200) == 0) fprintf(stderr, "[atsc] pll cfo=%.0f Hz |pf|=%.3f re=%.3f im=%.3f pw=%.3f dc=%.3f\n", (omega - omega0) * fs2 / (2 * kPi), math::mag(pf), pfr, pfi, pw, dc);
     }
 
     // DC (the pilot) out of the real part, and the gain; both move by a few parts in 10^5 over 32 symbols and are updated once per block of those

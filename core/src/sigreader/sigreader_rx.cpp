@@ -419,7 +419,7 @@ struct SigReaderRx::Impl {
                     while (j < syms.size() && syms[j].first < at - 0.4 / rs) j++;
                     if (j < syms.size() && syms[j].first < at + 0.4 / rs) sum += b.symbols[i] * std::conj(syms[j].second);
                 }
-                if (std::abs(sum) > 0) {
+                if (math::mag(sum) > 0) {
                     const double turn = std::round(std::arg(sum) * M / (2 * math::kPi)) * 2 * math::kPi / M;
                     const cf32 back((float)std::cos(turn), (float)-std::sin(turn));
                     for (cf32& z : b.symbols) z *= back;

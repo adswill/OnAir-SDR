@@ -3,6 +3,7 @@
 
 // Orbcomm receiver (orbcomm_rx.h).
 #include "dect2/session/mode_adapters.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/orbcomm/orbcomm_rx.h"
 #include "dect2/results/results_io.h"
 #include "dect2/dsp/fftutil.h"
@@ -497,7 +498,7 @@ struct OrbcommReceiver::Impl {
         d.spsAvg += 0.002 * (d.spsAdj - d.spsAvg);   // the raw integrator wanders with the noise by tens of ppm
         const cf32 z = y * std::conj(d.yPrev);
         d.yPrev = y;
-        const float az = std::abs(z);
+        const float az = math::mag(z);
         if (az < 1e-12f) return;
         const cf32 zu = z / az;
         const double th = 0.5 * std::arg(-(zu * zu));

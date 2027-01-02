@@ -6,6 +6,7 @@
 // (Eric Reuter, GPL-3, DEF CON 26). Which tone is which, and the field positions, follow PyEOT; demo3eot.wav from that project is the real-signal test.
 #include "avroad_int.h"
 #include "dect2/avroad/avroad_proto.h"
+#include "dect2/common/mathconst.h"
 #include <cstring>
 #include <deque>
 #include <unordered_map>
@@ -120,7 +121,7 @@ public:
         n_++;
         if (n_ % kHop == 0) {
             const int p = (int)((n_ / kHop) % kPhases);
-            bit(ph_[p], std::abs(m12_) > std::abs(m18_) ? 1 : 0);
+            bit(ph_[p], math::mag(m12_) > math::mag(m18_) ? 1 : 0);
         }
     }
 private:

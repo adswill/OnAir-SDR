@@ -166,7 +166,7 @@ void lteChanEst(const LteGrid& y, const LteCellCfg& c, int sf, int nRbGrid, int,
             for (size_t i = 0; i + 1 < fr.size(); i++) {
                 cf32 a(0, 0);
                 for (int k = 0; k < nsc; k++) a += fr[i + 1][(size_t)k] * std::conj(fr[i][(size_t)k]);
-                sw += std::abs(a); sp += std::abs(a) * std::arg(a) / (syms[i + 1] - syms[i]);
+                sw += math::mag(a); sp += math::mag(a) * std::arg(a) / (syms[i + 1] - syms[i]);
             }
             const float ps = sw > 0 ? (float)(sp / sw) : 0.f;   // per symbol
             for (int k = 0; k < nsc; k++) {

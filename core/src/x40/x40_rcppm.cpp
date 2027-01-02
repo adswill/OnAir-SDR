@@ -6,6 +6,7 @@
 // at centre), and one long gap (the sync, more than 3.5 ms) closes a frame of 18 to 25 ms. The pulse is taken as the state the carrier spends
 // less time in, so inverted-polarity sets work too. Receive only: the stick values are shown, nothing is sent.
 #include "x40_int.h"
+#include "dect2/common/mathconst.h"
 #include <deque>
 
 namespace dect2::x40 {
@@ -28,7 +29,7 @@ public:
         timeIn_[0] = timeIn_[1] = 0; lastN_ = 0; stable_ = 0; lastRowT_ = -1e9; pulseState_ = 1; inited_ = false;
     }
     void feed(const cf32* x, size_t n) override {
-        dec_.process(x, n, [&](cf32 a) { step(std::abs(a)); });
+        dec_.process(x, n, [&](cf32 a) { step(math::mag(a)); });
     }
     void fill(X40Telemetry& t) const override {
         t.headline = frames_ ? fmt("%d channel%s, frame %.1f ms", lastN_, lastN_ == 1 ? "" : "s", lastFrameMs_) : "no PPM frame yet";

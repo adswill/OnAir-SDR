@@ -4,6 +4,7 @@
 // Road: 802.11p / ITS-G5 safety messages (J2735 BSM, ETSI CAM; SPATEM, MAPEM, IVIM, CPM, VAM in avroad_its.cpp) with the Wi-Fi OFDM receiver at 10 MHz; EN 12253 / EN 12795 DSRC tolling (the HDLC framing only, never any content); and GBAS (see below).
 #include "avroad_int.h"
 #include "dect2/avroad/avroad_proto.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/wifi/wifi_ofdm.h"
 #include <cstring>
 #include <deque>
@@ -158,7 +159,7 @@ public:
     void reset() override { avg_ = 0; last_ = 0; since_ = 0; shift_ = 0; inFrame_ = false; frameBits_.clear(); ones_ = 0; have_ = false; }
     void feed(const cf32* x, size_t n) override {
         for (size_t i = 0; i < n; i++) {
-            const float e = std::abs(x[i]);
+            const float e = math::mag(x[i]);
             avg_ += (e - avg_) * (e > 2 * avg_ ? 0.05f : 0.002f);      // quick attack: a beacon starts from silence
             const int lvl = e > avg_ * 1.0f ? 1 : 0;
             since_++;
@@ -249,7 +250,7 @@ private:
         if (dur < 0.005 || dur > 0.08) return;
         total_++;
         const double t = (double)startAt_ / 100e3;
-        const bool sym = std::abs(line_) > 3 * std::abs(ref_);
+        const bool sym = math::mag(line_) > 3 * math::mag(ref_);
         if (sym) symOk_ = true;
         bursts_.push_back(t);
         while (!bursts_.empty() && t - bursts_.front() > 2.0) bursts_.pop_front();

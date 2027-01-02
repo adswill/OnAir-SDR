@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/sigreader/sigreader_measure.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/fir_dot.h"
 #include "dect2/engine/sig_ident.h"
@@ -205,7 +206,7 @@ Psk pskCheck(const Base& b, std::pair<size_t, size_t> run, double rs) {
     double m1 = 0, m2 = 0;
     for (size_t k = 0; k < count; k++) {
         const cf32 s = at(from + ((double)k + phase) * sps);
-        const float a = std::abs(s);
+        const float a = math::mag(s);
         m1 += a; m2 += (double)a * a;
         u[k] = a > 0 ? s / a : cf32(0, 0);
     }

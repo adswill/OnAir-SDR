@@ -1,6 +1,7 @@
 // DVB-S2 frame synchronisation, see dvbs_s2hunt.h.
 #include "dvbs_s2hunt.h"
 #include "dect2/dvbs/dvbs_s2.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -96,7 +97,7 @@ HdrFit fitHeader(const cf32* v, double gCenter, double gSpan, double gStep, bool
                     if (!R.valid[c]) continue;
                     if (bestS[c] >= 0 && (sr[c] * sr[c] + si[c] * si[c]) * n2 < bestS[c] * bestS[c] * 0.9999f) continue;   // cannot win (rounding margin 1e-4)
                     const cf32 sc(sr[c], si[c]);
-                    const float rho = std::abs(sc) * norm;
+                    const float rho = math::mag(sc) * norm;
                     if (rho > bestS[c]) { bestS[c] = rho; bestC[c] = sc; bestG[c] = g; bestI[c] = inv != 0; }
                 }
                 continue;
@@ -106,7 +107,7 @@ HdrFit fitHeader(const cf32* v, double gCenter, double gSpan, double gStep, bool
                 cf32 s = sSof;
                 const cf32* h = R.hdr[c];
                 for (int k = 26; k < 90; k++) s += w[k] * std::conj(h[k]);
-                const float rho = std::abs(s) * norm;
+                const float rho = math::mag(s) * norm;
                 if (rho > bestS[c]) { bestS[c] = rho; bestC[c] = s; bestG[c] = g; bestI[c] = inv != 0; }
             }
         }
@@ -118,7 +119,7 @@ HdrFit fitHeader(const cf32* v, double gCenter, double gSpan, double gStep, bool
     for (int c = 0; c < 256; c++) if (c != b1 && bestS[c] >= 0 && (b2 < 0 || bestS[c] > bestS[b2])) b2 = c;
     f.code = b1; f.rho = bestS[b1]; f.g = bestG[b1]; f.inv = bestI[b1];
     f.theta = std::arg(bestC[b1]);
-    f.amp = std::abs(bestC[b1]) / 90.f;
+    f.amp = math::mag(bestC[b1]) / 90.f;
     if (b2 >= 0) { f.code2 = b2; f.rho2 = bestS[b2]; }
     // Es/N0 from what the fit leaves: signal energy |S|^2 / 90 against the rest of the 90 symbols
     {

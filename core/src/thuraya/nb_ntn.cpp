@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/thuraya/nb_ntn.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/viterbi27_float.h"
 #include "dect2/dsp/fftutil.h"
 
@@ -684,7 +685,7 @@ bool sib1NbRead(const std::vector<cf>& x, int sub5, double fHz, int cellId, cons
                 int i = 0;
                 float mag = 0;
                 const std::vector<std::complex<float>> d = equalise(g, h, ports, res);
-                for (const auto& v : d) mag += std::abs(v);
+                for (const auto& v : d) mag += math::mag(v);
                 const float sc = (float)d.size() * 1.41f / std::max(mag, 1e-30f);
                 for (const auto& v : d) {
                     const size_t q = (size_t)(sfi * 2 * nRe + 2 * i);

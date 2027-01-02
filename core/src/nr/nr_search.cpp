@@ -10,6 +10,7 @@
 // and carrier offset from the PSS, N_ID1 from the SSS (equalised by the PSS), the SSB index from the PBCH DMRS, the channel from the DMRS,
 // and the PBCH polar decoded (CRC24C) into the MIB. SS-RSRP, SS-RSRQ and SS-SINR come from the SSS and the DMRS.
 #include "dect2/cell/cell_dsp.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/stage_prof.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/simd.h"
@@ -386,7 +387,7 @@ float dmrsMetric(const Ssb& s, int pci, int issb) {
             const cf32 a = s.Y[l][re[(size_t)j].k] * std::conj(r[j]), b = s.Y[l][re[(size_t)(j + 1)].k] * std::conj(r[j + 1]);
             acc += b * std::conj(a);
         }
-        m += std::abs(acc);
+        m += math::mag(acc);
     }
     return m;
 }
@@ -440,7 +441,7 @@ std::vector<CellResult> SearchBlock::search(double offsetHz, const SearchOpts& o
                 const cf32 c1 = dotConj(&w[(size_t)best], tS.data(), kNs / 2), c2 = dotConj(&w[(size_t)best + kNs / 2], tS.data() + kNs / 2, kNs / 2);
                 split += c2 * std::conj(c1);
             }
-            if (std::abs(split) > 0) cfo += std::arg(split) / (2 * M_PI * (kNs / 2) / fsS);
+            if (math::mag(split) > 0) cfo += std::arg(split) / (2 * M_PI * (kNs / 2) / fsS);
         }
         // the SSBs, and the SSS
         std::vector<Ssb> ss;
@@ -456,7 +457,7 @@ std::vector<CellResult> SearchBlock::search(double offsetHz, const SearchOpts& o
                 const float* d = &sssTable()[((size_t)pk.nid2 * 336 + (size_t)n1) * 127];
                 cf32 a(0, 0);
                 for (int i = 0; i < 127; i++) a += e[i] * d[i];
-                score[(size_t)n1] += std::abs(a);
+                score[(size_t)n1] += math::mag(a);
             }
         }
         const int nid1 = (int)(std::max_element(score.begin(), score.end()) - score.begin());
@@ -493,7 +494,7 @@ std::vector<CellResult> SearchBlock::search(double offsetHz, const SearchOpts& o
                     acc += z3 * std::conj(z1);
                 }
             }
-            if (std::abs(acc) > 0) r.cfoHz += std::arg(acc) / (2 * M_PI * 2 * (kNs + 18) / fsS);
+            if (math::mag(acc) > 0) r.cfoHz += std::arg(acc) / (2 * M_PI * 2 * (kNs + 18) / fsS);
         }
         double rsrp = 0, rssi = 0, noise = 0;
         const std::vector<Re> dre = pbchDataRes(pci);

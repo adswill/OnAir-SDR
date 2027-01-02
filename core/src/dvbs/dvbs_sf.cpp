@@ -4,6 +4,7 @@
 // DVB-S2X super-frames, ETSI EN 302 307-2 annex E: sequences (E.2.2, E.2.3, E.3.1.1), two-way scrambling (E.2.4) and the receiver step that finds the super-frame
 // grid in the timing-recovered symbols and takes SOSF, SFFI and SF-pilots out (formats 0 and 1; anything else is passed on unchanged).
 #include "dvbs_sf.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -189,7 +190,7 @@ float SfStripper::sosfMatch(uint64_t p) const {
     float norm = 0;
     for (int k = 0; k < kSosfLen; k++) {
         z[(size_t)k] = at(p + (uint64_t)k) * std::conj(sosf_[(size_t)k]);
-        norm += std::abs(z[(size_t)k]);
+        norm += math::mag(z[(size_t)k]);
     }
     fine.forward(z.data());
     float best = 0;
@@ -206,14 +207,14 @@ void SfStripper::readSuperframe(uint64_t p) {
     int peak = 0;
     for (int k = 1; k < kFineFft; k++)
         if (std::norm(z[(size_t)k]) > std::norm(z[(size_t)peak])) peak = k;
-    const double a = std::abs(z[(size_t)((peak + kFineFft - 1) % kFineFft)]), b = std::abs(z[(size_t)peak]), c = std::abs(z[(size_t)((peak + 1) % kFineFft)]);
+    const double a = math::mag(z[(size_t)((peak + kFineFft - 1) % kFineFft)]), b = math::mag(z[(size_t)peak]), c = math::mag(z[(size_t)((peak + 1) % kFineFft)]);
     const double d = a - 2 * b + c;
     const double bin = peak + (d < 0 ? 0.5 * (a - c) / d : 0.0);
     w_ = 6.283185307179586 * (bin > kFineFft / 2 ? bin - kFineFft : bin) / kFineFft;
     auto turn = [&](int k) { return std::polar(1.0f, (float)(-w_ * k)); };
     cf32 head(0, 0);
     for (int k = 0; k < kSosfLen; k++) head += at(p + (uint64_t)k) * std::conj(sosf_[(size_t)k]) * turn(k);
-    const cf32 phase = std::abs(head) > 0 ? std::conj(head) / std::abs(head) : cf32(1, 0);
+    const cf32 phase = math::mag(head) > 0 ? std::conj(head) / math::mag(head) : cf32(1, 0);
 
     float soft[15] = {};
     for (int k = 0; k < kSffiLen; k++) {
@@ -230,9 +231,9 @@ void SfStripper::readSuperframe(uint64_t p) {
         for (int k = 0; k < kSfPilotLen; k++) {
             const cf32 v = at(p + (uint64_t)(first + k));
             acc += v * std::conj(pilot_[(size_t)k] * kDiagonal * reference_.factor((size_t)(first + k))) * turn(k);
-            norm += std::abs(v);
+            norm += math::mag(v);
         }
-        if (norm > 0) sum += std::abs(acc) / norm;
+        if (norm > 0) sum += math::mag(acc) / norm;
     }
     view_.pilots = sum / kPilotFields > 0.45f;
     view_.superframes++;
@@ -257,14 +258,14 @@ bool SfStripper::search() {
         work_.resize(kSearchFft);
         float mag[kSearchFft - 1];
         for (int k = 0; k < kSearchFft; k++) work_[(size_t)k] = at(scan_ + (uint64_t)k + 1) * std::conj(at(scan_ + (uint64_t)k));
-        for (int k = 0; k < kSearchFft - 1; k++) mag[k] = std::abs(work_[(size_t)k]);
+        for (int k = 0; k < kSearchFft - 1; k++) mag[k] = math::mag(work_[(size_t)k]);
         fft_->forward(work_.data());
         for (int k = 0; k < kSearchFft; k++) work_[(size_t)k] *= kernel_[(size_t)k];
         fft_->inverse(work_.data());
         float norm = 0;
         for (int k = 0; k < kDiffLen; k++) norm += mag[k];
         for (int i = 0; i < kSearchStep; i++) {
-            if (norm > 0 && std::abs(work_[(size_t)i]) / (float)kSearchFft > 0.27f * norm) {
+            if (norm > 0 && math::mag(work_[(size_t)i]) / (float)kSearchFft > 0.27f * norm) {
                 const uint64_t p = scan_ + (uint64_t)i;
                 const float m = sosfMatch(p);
                 if (m > 0.4f) {

@@ -3,6 +3,7 @@
 
 // HD Radio blend alignment meter (see blend_align.h).
 #include "dect2/smart5/blend_align.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -57,7 +58,7 @@ bool BlendAlign::analyse() {
     f.forward(A.data()); f.forward(B.data());
     for (int k = 0; k < L; k++) {   // PHAT: keep the phase of the cross spectrum only
         std::complex<float> c = B[k] * std::conj(A[k]);
-        const float m = std::abs(c);
+        const float m = math::mag(c);
         A[k] = m > 1e-20f ? c / m : cf32(0, 0);
     }
     f.inverse(A.data());

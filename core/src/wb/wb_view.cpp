@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/common/thread_name.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/wb/wb_view.h"
 #include <algorithm>
 #include <chrono>
@@ -111,7 +112,7 @@ void waveformColumns(const Source& s, const Overview* ov, uint64_t t0, uint64_t 
             for (size_t i = a; i < b; i++) {
                 mn = std::min(mn, buf[i].real()); mx = std::max(mx, buf[i].real());
                 qn = std::min(qn, buf[i].imag()); qx = std::max(qx, buf[i].imag());
-                mg = std::max(mg, std::abs(buf[i]));
+                mg = std::max(mg, math::mag(buf[i]));
             }
             if (mn > mx) { mn = mx = qn = qx = 0; }
             o.minI[(size_t)c] = mn; o.maxI[(size_t)c] = mx; o.minQ[(size_t)c] = qn; o.maxQ[(size_t)c] = qx; o.mag[(size_t)c] = mg;

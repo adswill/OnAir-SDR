@@ -1,5 +1,6 @@
 // 3G-ALE BW0 receiver, PDU reader and test generator; see hfu_ale3g.h. Clean-room from the text of MIL-STD-188-141B Appendix C.
 #include "dect2/hfutil/hfu_ale3g.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/bits.h"
 #include "dect2/hfutil/hfu_ale3gbw.h"
 #include "dect2/hfutil/hfu_serial.h"
@@ -328,7 +329,7 @@ struct Ale3gRx::Impl {
     bool burst(int64_t t, double f0) {
         double bestT = (double)t, bestE = -1;
         for (double dt = -3.0; dt <= 3.0001; dt += 0.25) {
-            const double e = std::abs(fit((double)t + dt, f0, 0, kNPre));
+            const double e = math::mag(fit((double)t + dt, f0, 0, kNPre));
             if (e > bestE) { bestE = e; bestT = (double)t + dt; }
         }
         double f = f0;

@@ -264,11 +264,11 @@ struct VdesReceiver::Impl {
         }
         if (s.size() < 24) return;
         double mean = 0;
-        for (auto& v : s) mean += std::abs(v);
+        for (auto& v : s) mean += math::mag(v);
         mean /= (double)s.size();
         if (mean <= 0) return;
         double var = 0;
-        for (auto& v : s) { const double d = std::abs(v) / mean - 1.0; var += d * d; }
+        for (auto& v : s) { const double d = math::mag(v) / mean - 1.0; var += d * d; }
         const double cv = std::sqrt(var / (double)s.size());
         double psi = 0;
         for (size_t k = 1; k < s.size(); k++) psi += std::cos(4 * std::arg(s[k] * std::conj(s[k - 1])));

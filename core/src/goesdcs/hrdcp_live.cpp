@@ -286,7 +286,7 @@ struct HrdcpReceiver::Impl {
         s.drot = std::polar(1.f, (float)(-2 * math::kPi * s.f0 / s.rs));
         s.dph = cf32(1, 0);
         for (auto& v : s.z) { v *= s.dph; s.dph *= s.drot; }
-        s.dph /= std::abs(s.dph);
+        s.dph /= math::mag(s.dph);
     }
 
     void filterTo(Slot& s) {   // matched filter output up to what z allows
@@ -319,7 +319,7 @@ struct HrdcpReceiver::Impl {
             for (int k = 0; k < K; k++) {
                 const cf32 v = x[i] * ph[k];
                 ph[k] *= rot[k];
-                if (++renorm[k] >= 2048) { renorm[k] = 0; ph[k] /= std::abs(ph[k]); sl[k]->dph /= std::abs(sl[k]->dph); }
+                if (++renorm[k] >= 2048) { renorm[k] = 0; ph[k] /= math::mag(ph[k]); sl[k]->dph /= math::mag(sl[k]->dph); }
                 const V2u q = {(uint64_t)(int64_t)quantized(v.real(), lim), (uint64_t)(int64_t)quantized(v.imag(), lim)};
                 in[k][0] += q; in[k][1] += in[k][0]; in[k][2] += in[k][1]; in[k][3] += in[k][2];
                 if (++cnt[k] < cicD) continue;
@@ -358,7 +358,7 @@ struct HrdcpReceiver::Impl {
             const size_t len = (size_t)(last - first) + (size_t)off[kRef - 1] + 3;   // 3: the last group of four may run past the end
             std::vector<float> yr(len, 0.f), yi(len, 0.f), ym(len, 0.f);
             const size_t have = std::min(len, s.y.size() - (size_t)first);
-            for (size_t j = 0; j < have; j++) { const cf32 v = s.y[(size_t)first + j]; yr[j] = v.real(); yi[j] = v.imag(); ym[j] = std::abs(v); }
+            for (size_t j = 0; j < have; j++) { const cf32 v = s.y[(size_t)first + j]; yr[j] = v.real(); yi[j] = v.imag(); ym[j] = math::mag(v); }
             // four positions at a time
             for (int64_t i = first; i < last; i += 4) {
                 const size_t o = (size_t)(i - first);
@@ -377,7 +377,7 @@ struct HrdcpReceiver::Impl {
                 }
                 for (int j = 0; j < 4 && i + j < last; j++) {
                     double m = 0;
-                    for (int c = 0; c < kChunks; c++) m += std::abs(cf32(ar[c][j], ai[c][j]));
+                    for (int c = 0; c < kChunks; c++) m += math::mag(cf32(ar[c][j], ai[c][j]));
                     const double rho = m / ((j < 2 ? magLo[j] : magHi[j - 2]) + 1e-20);
                     if (rho > best) { best = rho; bi = i + j; for (int c = 0; c < kChunks; c++) bc[c] = cf32(ar[c][j], ai[c][j]); }
                 }
@@ -391,7 +391,7 @@ struct HrdcpReceiver::Impl {
         double ph[kChunks], xs[kChunks];
         double sumMag = 0;
         for (int c = 0; c < kChunks; c++) {
-            ph[c] = std::arg(bc[c]); xs[c] = c * kChunk + 0.5 * (kChunk - 1); sumMag += std::abs(bc[c]);
+            ph[c] = std::arg(bc[c]); xs[c] = c * kChunk + 0.5 * (kChunk - 1); sumMag += math::mag(bc[c]);
             if (c > 0) { while (ph[c] - ph[c - 1] > math::kPi) ph[c] -= 2 * math::kPi; while (ph[c] - ph[c - 1] < -math::kPi) ph[c] += 2 * math::kPi; }
         }
         double mx = 0, my = 0;

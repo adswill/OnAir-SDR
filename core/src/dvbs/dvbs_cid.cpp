@@ -4,6 +4,7 @@
 // DVB carrier identification, ETSI TS 103 129: identifier and content fields (clause 4), frame coding (5.1, 5.2), repetition, differential coding and spreading
 // (5.3 to 5.6), and the receiver for the spread signal under the host carrier.
 #include "dect2/dvbs/dvbs_cid.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cctype>
@@ -578,14 +579,14 @@ struct Rx::Impl {
     void bit(std::vector<Frame>& out) {
         const double bitSecs = period / fs;
         const cf32 p = despread(y, tau, period, freq, fs, theta);
-        const double early = std::abs(despread(y, tau - 1, period, freq, fs, theta)), late = std::abs(despread(y, tau + 1, period, freq, fs, theta));
+        const double early = math::mag(despread(y, tau - 1, period, freq, fs, theta)), late = math::mag(despread(y, tau + 1, period, freq, fs, theta));
         const cf32 d = p * std::conj(prev);
         prev = p;
         theta = std::fmod(theta - 2 * kPi * freq * bitSecs, 2 * kPi);
         const double e = early + late > 0 ? (late - early) / (early + late) : 0.0;
         period = std::clamp(period + 0.02 * e, kPeriod - 1.0, kPeriod + 1.0);
         tau += period + 0.4 * e;
-        if (nBits > 0 && std::abs(d) > 0) {
+        if (nBits > 0 && math::mag(d) > 0) {
             const double turn = 0.5 * std::arg(d * d) / (2 * kPi * bitSecs);
             freq += std::max(0.04, 1.0 / (double)(nBits + 8)) * turn;
         }

@@ -136,7 +136,7 @@ void FmNeighbourCancel::process(const cf32* x, size_t n, cf32* out) {
         g_ += e * std::conj(s) * 0.015f;
         out[i] = dIn - g_ * s;
         rot_ *= rotStep_;
-        if ((pos_ & 4095) == 0) rot_ /= std::abs(rot_);
+        if ((pos_ & 4095) == 0) rot_ /= math::mag(rot_);
         pos_++;
     }
 }

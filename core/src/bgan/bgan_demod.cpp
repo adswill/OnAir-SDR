@@ -4,6 +4,7 @@
 // BGAN forward-bearer demodulator (bgan_demod.h). ETSI TS 102 744-2-1 frame structure; the method: comb correlation of the pilots finds timing and the
 // fine frequency, the unique word gives the frame start and subtype, then every frame is demodulated with a pilot-based channel estimate.
 #include "dect2/bgan/bgan_demod.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/bgan/bgan_data.h"
 #include "dect2/dsp/strobe_bank.h"
 #include <algorithm>
@@ -322,7 +323,7 @@ struct BearerDemod::Impl {
                 const double ph = -2 * kPi * (fCyc + d) * pp[i];
                 c += frameSyms[pp[i]] * cf32(float(std::cos(ph)), float(std::sin(ph)));
             }
-            return double(std::abs(c));
+            return double(math::mag(c));
         };
         for (int pass = 0; pass < 3; pass++, step *= 0.5) {
             const double m0 = cohAt(-step), m1 = cohAt(0), m2 = cohAt(step);
@@ -361,7 +362,7 @@ struct BearerDemod::Impl {
         if (bestZp != B0.uwZeroIsPlus) { for (int c : cand) if (bearer(c).ds == B0.ds && bearer(c).ps == B0.ps && bearer(c).uwZeroIsPlus == bestZp) { bearerIdx = c; break; } }
         const Bearer& Bp = bearer(bearerIdx);
         // signal amplitude from pilots; a real frame has a good UW score
-        const double ampl = std::abs(pC) / K;
+        const double ampl = math::mag(pC) / K;
         const double pilotPower = ampl * ampl;
         const double uwScore = bestC / (40 * ampl + 1e-12);
         double pilotPwr = 0;
@@ -526,7 +527,7 @@ struct BearerDemod::Impl {
                     const double ph = -2 * kPi * fCyc * pp[i];
                     c += at(frameStart + spsEst * (pp[i] + dts[t])) * cf32(float(std::cos(ph)), float(std::sin(ph)));
                 }
-                e[t] = std::abs(c);
+                e[t] = math::mag(c);
             }
             const double denom = e[0] - 2 * e[1] + e[2];
             return std::fabs(denom) > 1e-12 ? std::clamp(0.5 * sp * (e[0] - e[2]) / denom, -sp, sp) : 0.0;

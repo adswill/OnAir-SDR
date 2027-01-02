@@ -10,6 +10,7 @@
 // A passage starts at the first keyed block and ends after 1.5 s without one. The marker is named from its tone (within 10 %), the keying (elements per second, dot / dash mix) is measured and compared with the standard:
 // a tone with the wrong keying is listed as "tone only, keying does not fit". Receive only; it names the marker, it is not a position fix (the marker is a few hundred metres wide on the ground).
 #include "x40_dsp.h"
+#include "dect2/common/mathconst.h"
 #include <map>
 
 namespace dect2::x40 {
@@ -36,7 +37,7 @@ public:
     }
     void feed(const cf32* x, size_t n) override {
         dec_.process(x, n, [&](cf32 a) {
-            const float e = std::abs(a);
+            const float e = math::mag(a);
             if (skip_) { skip_--; mean_ = e; return; }
             mean_ += 0.0005f * (e - mean_);                             // the carrier level: 0.2 s time constant
             const double v = e - mean_;

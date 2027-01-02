@@ -313,10 +313,10 @@ static float zcCoherence(const std::vector<cf32>& Y, const std::vector<cf32>& Z,
     cf32 prev = Y[(size_t)((carrierBin(0) + shift + kFft) % kFft)] * std::conj(Z[0]);
     for (int k = 1; k < kCarriers; k++) {
         const cf32 h = Y[(size_t)((carrierBin(k) + shift + kFft) % kFft)] * std::conj(Z[(size_t)k]);
-        if (k != 300) { acc += h * std::conj(prev); den += (double)std::abs(h) * std::abs(prev); }
+        if (k != 300) { acc += h * std::conj(prev); den += (double)math::mag(h) * math::mag(prev); }
         prev = h;
     }
-    return (float)(std::abs(acc) / (den + 1e-12));
+    return (float)(math::mag(acc) / (den + 1e-12));
 }
 
 // The same measure for a symbol already in carrier order (600 values, as the Zadoff-Chu sequence): index k is carrier k, not an FFT bin.
@@ -326,10 +326,10 @@ static float zcCoherenceCarriers(const std::vector<cf32>& Y, const std::vector<c
     cf32 prev = Y[0] * std::conj(Z[0]);
     for (int k = 1; k < kCarriers; k++) {
         const cf32 h = Y[(size_t)k] * std::conj(Z[(size_t)k]);
-        if (k != 300) { acc += h * std::conj(prev); den += (double)std::abs(h) * std::abs(prev); }
+        if (k != 300) { acc += h * std::conj(prev); den += (double)math::mag(h) * math::mag(prev); }
         prev = h;
     }
-    return (float)(std::abs(acc) / (den + 1e-12));
+    return (float)(math::mag(acc) / (den + 1e-12));
 }
 
 BurstResult receiveBurst(const std::vector<cf32>& x) {
@@ -356,7 +356,7 @@ BurstResult receiveBurst(const std::vector<cf32>& x) {
         cf32 s(0, 0);
         float e = 0;
         for (int j = 0; j < 8; j++) { s += P[(size_t)(t + off[j] + w)] - P[(size_t)(t + off[j])]; e += Pe[(size_t)(t + off[j] + w)] - Pe[(size_t)(t + off[j])]; }
-        const float m = std::abs(s) / (e + 1e-12f);
+        const float m = math::mag(s) / (e + 1e-12f);
         if (m > bestM) { bestM = m; best = t; bestS = s; }
     }
     if (best < 0) return r;
@@ -366,7 +366,7 @@ BurstResult receiveBurst(const std::vector<cf32>& x) {
         const double step = -2 * dect2::math::kPi * f / kFs;
         cf32 ph(1, 0);
         const cf32 inc((float)std::cos(step), (float)std::sin(step));
-        for (int n = 0; n < N; n++) { y[(size_t)n] = x[(size_t)n] * ph; ph *= inc; if ((n & 255) == 255) ph /= std::abs(ph); }
+        for (int n = 0; n < N; n++) { y[(size_t)n] = x[(size_t)n] * ph; ph *= inc; if ((n & 255) == 255) ph /= math::mag(ph); }
     };
     constexpr int kEarly = 36;
     Fft fft(kFft);

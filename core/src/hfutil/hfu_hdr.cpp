@@ -1,6 +1,7 @@
 // MIL-STD-188-110B/C Appendix C high-rate serial tone (STANAG 4539 waveform): receiver and test generator; see hfu_hdr.h.
 // Clean-room from the text of MIL-STD-188-110B Appendix C (C.5.1 to C.5.4).
 #include "dect2/hfutil/hfu_hdr.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/bits.h"
 #include <algorithm>
 #include <array>
@@ -412,11 +413,11 @@ struct HighRateRx::Impl {
                 const int64_t a = base + (int64_t)tk[i] * kSps;
                 const cf p = y[(size_t)a] * std::conj(y[(size_t)(a - kSps)]);
                 c += p * te[i];
-                nrm += std::abs(p);
-                q[std::min(3, tk[i] / 26)] += std::abs(p);
+                nrm += math::mag(p);
+                q[std::min(3, tk[i] / 26)] += math::mag(p);
             }
             const float qmax = std::max(std::max(q[0], q[1]), std::max(q[2], q[3])), qmin = std::min(std::min(q[0], q[1]), std::min(q[2], q[3]));
-            const double m = nrm > 0 && qmax < 2 * qmin ? std::abs(c) / nrm : 0;   // uneven quarters: the start or end of a signal, not the block
+            const double m = nrm > 0 && qmax < 2 * qmin ? math::mag(c) / nrm : 0;   // uneven quarters: the start or end of a signal, not the block
             if (m > (useEq ? 0.3 : 0.5) && m > candM) { candM = m; candT = scan; candC = c; }   // two equal paths halve the match
             if (candT >= 0 && scan > candT + 110 * kSps) {   // the highest within a block length: partly overlapping windows already pass the threshold
                 const int64_t t = candT;
@@ -450,7 +451,7 @@ struct HighRateRx::Impl {
         // fine timing (tenth of a sample) and frequency (the phase slope between the two mini-probes)
         double bestT = (double)t, bestE = -1;
         for (double dt = -1.0; dt <= 1.0001; dt += 0.1) {
-            const double e = std::abs(fitFixed((double)t + dt, f0, 0, kBlock));
+            const double e = math::mag(fitFixed((double)t + dt, f0, 0, kBlock));
             if (e > bestE) { bestE = e; bestT = (double)t + dt; }
         }
         double f = f0;
@@ -459,7 +460,7 @@ struct HighRateRx::Impl {
             f = searchFreq((double)t);
             bestE = -1;
             for (double dt = -1.0; dt <= 1.0001; dt += 0.1) {
-                const double e = std::abs(fitFixed((double)t + dt, f, 0, kBlock));
+                const double e = math::mag(fitFixed((double)t + dt, f, 0, kBlock));
                 if (e > bestE) { bestE = e; bestT = (double)t + dt; }
             }
         } else {
@@ -479,8 +480,8 @@ struct HighRateRx::Impl {
         // was this the start of a transmission (the 184 sync symbols just before) or a reinserted preamble?
         cf s(0, 0);
         float e = 0;
-        for (int k = 0; k < 184; k++) { const cf v = symAt(k - 184); s += v * std::conj(psk8(kSync184[k])); e += std::abs(v); }
-        const bool start = e > 0 && std::abs(s) / e > (useEq ? 0.35 : 0.5);
+        for (int k = 0; k < 184; k++) { const cf v = symAt(k - 184); s += v * std::conj(psk8(kSync184[k])); e += math::mag(v); }
+        const bool start = e > 0 && math::mag(s) / e > (useEq ? 0.35 : 0.5);
         // Without the sync symbols only the block itself speaks for a preamble, and data in a fade can look like one (clarity up to 0.23, at a wrong
         // rate or frequency: everything after it was lost). A real reinserted preamble is read clearly (0.99), or the next one is, 8.64 s later
         if (useEq && !start && rateFit < 0.4) return false;
@@ -508,7 +509,7 @@ struct HighRateRx::Impl {
         int nk = 0;
         double er = 0, pw = 0;
         hh = a / 64.0f;
-        if (std::abs(hh) < 1e-9f) return false;
+        if (math::mag(hh) < 1e-9f) return false;
         for (int k = 0; k < kBlock; k++) if (knownFixed(k)) { const cf v = symAt(k); er += std::norm(v - hh * psk8(b[(size_t)k])); pw += std::norm(v); nk++; }
         for (int i = 0; i < 3; i++) {
             cf z(0, 0);
@@ -621,7 +622,7 @@ struct HighRateRx::Impl {
             const ProbeEst& q = prs[(size_t)idx[a + 1]];
             cf c(0, 0);
             for (int l = 0; l < kCirN; l++) c += q.h[l] * std::conj(p.h[l]);
-            const double w = std::abs(c);
+            const double w = math::mag(c);
             om += w * std::arg(c) / (q.c - p.c);
             ow += w;
         }
@@ -705,7 +706,7 @@ struct HighRateRx::Impl {
             cf a(0, 0);
             double eb = 0;
             for (int l = 0; l < kCirN; l++) { a += e.h[l] * std::conj(p.h[l]); eb += std::norm(p.h[l]); }
-            const double rho = eb > 0 ? std::abs(a) / std::sqrt(ea * eb) : 0;
+            const double rho = eb > 0 ? math::mag(a) / std::sqrt(ea * eb) : 0;
             // a probe holds the signal when its taps carry clearly more than the noise (the shape may change fast in a fade);
             // after a gap, it must also look like the last good one
             e.ok = ea > 4 * std::max(eqNoise, 1e-4) && rho > 0.3;
@@ -842,7 +843,7 @@ struct HighRateRx::Impl {
         for (int i = 0; i < 3; i++) {
             cf a(0, 0);
             double size = 1e-12;
-            for (int k2 = 0; k2 < 13; k2++) { a += zd[13 * i + k2] * std::conj(psk8(kBarker[k2])); size += std::abs(zd[13 * i + k2]); }
+            for (int k2 = 0; k2 < 13; k2++) { a += zd[13 * i + k2] * std::conj(psk8(kBarker[k2])); size += math::mag(zd[13 * i + k2]); }
             const int q = (int)std::lround(std::arg(a) / (kPi / 2));
             dv[i] = ((q % 4 + 4) % 4) * 2;
             fit = std::min(fit, (double)(a * std::polar(1.f, (float)(-q * kPi / 2))).real() / size);   // only the part along the value chosen
@@ -853,7 +854,7 @@ struct HighRateRx::Impl {
     // at an acquisition: the channel of the block's two probes (they must agree: else it was data that looked like the block), and
     // D0 D1 D2 through the equaliser
     bool eqAcquire(int dv[3], cf hh) {
-        inScale = 1.0f / std::max(std::abs(hh), 1e-6f);
+        inScale = 1.0f / std::max(math::mag(hh), 1e-6f);
         prs.clear(); supers.clear();
         cirL0 = -6;
         syncBefore = false;
@@ -865,7 +866,7 @@ struct HighRateRx::Impl {
         double ea = 0, eb = 0;
         cf c(0, 0);
         for (int l = 0; l < kCirN; l++) { ea += std::norm(a.h[l]); eb += std::norm(b2.h[l]); c += b2.h[l] * std::conj(a.h[l]); }
-        const double rho = ea > 0 && eb > 0 ? std::abs(c) / std::sqrt(ea * eb) : 0;
+        const double rho = ea > 0 && eb > 0 ? math::mag(c) / std::sqrt(ea * eb) : 0;
         if (rho < 0.6) return false;
         a.ok = b2.ok = true;
         prs.push_back(a);
@@ -877,7 +878,7 @@ struct HighRateRx::Impl {
 
     // at a lock: the rate, the known symbols of the lock block and its two channel estimates
     void eqStart(bool start, const int dv[3], cf hh) {
-        inScale = 1.0f / std::max(std::abs(hh), 1e-6f);
+        inScale = 1.0f / std::max(math::mag(hh), 1e-6f);
         prs.clear(); supers.clear();
         goodEst = 0;
         cirL0 = -6; l0Votes = 0;
@@ -896,7 +897,7 @@ struct HighRateRx::Impl {
             const ProbeEst& b2 = prs[1];
             cf c(0, 0);
             for (int l = 0; l < kCirN; l++) c += b2.h[l] * std::conj(a.h[l]);
-            const cf r = std::abs(c) > 0 ? std::conj(c) / std::abs(c) : cf(1, 0);
+            const cf r = math::mag(c) > 0 ? std::conj(c) / math::mag(c) : cf(1, 0);
             double d = 0;
             for (int l = 0; l < kCirN; l++) d += std::norm(b2.h[l] * r - a.h[l]);
             eqNoise = cvNoise = std::clamp(d * 16.0 / (kCirN * 2.0), 1e-5, 0.5);
@@ -1062,7 +1063,7 @@ struct HighRateRx::Impl {
             t0 = t0s + 2; const cf hl = probeGain(mProbe, sg, el);
             t0 = t0s - 2; const cf he = probeGain(mProbe, sg, ee);
             t0 = t0s;
-            const double a = std::abs(hl), b = std::abs(he), c = std::abs(hN);
+            const double a = math::mag(hl), b = math::mag(he), c = math::mag(hN);
             if (c > 0) t0 += std::clamp(3.5 * (a - b) / c, -1.0, 1.0);   // (a - b) / c is about 0.13 per sample of timing error (raised cosine at 0.2 T)
             hN = probeGain(mProbe, sg, e0);
         }
@@ -1078,7 +1079,7 @@ struct HighRateRx::Impl {
         }
         // frequency: the phase change since the last probe
         const double dist = (posOf(mProbe + 15) - hPrevPos) / kFs;
-        if (dist > 0 && std::abs(hPrev) > 0) {
+        if (dist > 0 && math::mag(hPrev) > 0) {
             const double dph = std::arg(hN * std::conj(hPrev));
             setCfo(cfo + 0.5 * dph / (2 * kPi * dist), posOf(mProbe + 15));
             // keep hN consistent with the new frequency

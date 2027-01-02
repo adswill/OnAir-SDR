@@ -4,6 +4,7 @@
 #include "dvbt_look.h"
 #include "dvbt_simd.h"
 #include "dect2/ofdm/csi_erase.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dvbt/dvbt_rx.h"
 #include "dect2/dvbt/dvbt_fec.h"
 #include "dect2/dsp/gpu_viterbi.h"
@@ -547,11 +548,11 @@ struct DvbtReceiver::Impl {
         transform(w);
         if (mN != N) { mFft = std::make_unique<Fft>(N); mN = N; }
         mA.assign((size_t)N, cf32(0, 0)); mB.assign((size_t)N, cf32(0, 0)); double mag = 0;
-        for (size_t i = 0; i < cpK.size(); i++) { const cf32 z = Y[cpK[i]] * std::conj(refCp[i]); mA[(size_t)((cpK[i] - kc + N) % N)] = z; mag += std::abs(z); }
-        for (size_t i = 0; i < tpsK.size(); i++) { const cf32 z = Y[tpsK[i]] * std::conj(refTps[i]); mB[(size_t)((tpsK[i] - kc + N) % N)] = z; mag += std::abs(z); }
+        for (size_t i = 0; i < cpK.size(); i++) { const cf32 z = Y[cpK[i]] * std::conj(refCp[i]); mA[(size_t)((cpK[i] - kc + N) % N)] = z; mag += math::mag(z); }
+        for (size_t i = 0; i < tpsK.size(); i++) { const cf32 z = Y[tpsK[i]] * std::conj(refTps[i]); mB[(size_t)((tpsK[i] - kc + N) % N)] = z; mag += math::mag(z); }
         mFft->inverse(mA.data()); mFft->inverse(mB.data());   // bin d: sum of z exp(+j 2 pi f d / N)
         const int Rg = std::min(N / 2 - 1, G + G / 8 + 16); int b = 0; double bv = -1;
-        for (int d = -Rg; d <= Rg; d++) { const size_t q = (size_t)((d + N) % N); const double v = std::abs(mA[q]) + std::abs(mB[q]); if (v > bv) { bv = v; b = d; } }
+        for (int d = -Rg; d <= Rg; d++) { const size_t q = (size_t)((d + N) % N); const double v = math::mag(mA[q]) + math::mag(mB[q]); if (v > bv) { bv = v; b = d; } }
         double fb = b, fv = -1;
         for (double d = b - 1; d <= b + 1.001; d += 0.125) { cd x = 0, y = 0; const double st = 2 * M_PI * d / N;
             for (size_t i = 0; i < cpK.size(); i++) { const cf32 z = Y[cpK[i]] * std::conj(refCp[i]); x += cd(z.real(), z.imag()) * std::polar(1.0, st * (cpK[i] - kc)); }
@@ -1308,7 +1309,7 @@ struct DvbtReceiver::Impl {
             tpsBitsSeen.push_back(acc < 0 ? 1 : 0);
             if (symbols % 3 == 0) {
                 tpsShow.clear();
-                for (size_t i = 0; i < tpsK.size(); i++) { const cf32 z = Y[tpsK[i]] * std::conj(prevTurned(prevTps[i], tpsK[i])) * unturn; const float m = std::abs(z); if (m > 1e-9f) tpsShow.push_back(z / m); }
+                for (size_t i = 0; i < tpsK.size(); i++) { const cf32 z = Y[tpsK[i]] * std::conj(prevTurned(prevTps[i], tpsK[i])) * unturn; const float m = math::mag(z); if (m > 1e-9f) tpsShow.push_back(z / m); }
                 showSeq++;   // new TPS cells for the plot
             }
         } else tpsBitsSeen.push_back(-1);
@@ -1810,10 +1811,10 @@ struct DvbtReceiver::Impl {
             for (int i = 0; i < Nd; i += step) eqShow.push_back(eq[i]);
             rawShow.clear();
             const int st2 = std::max(1, K / 1500);
-            for (int k = 0; k < K; k += st2) rawShow.push_back(Yc[k] / std::max(1e-3f, std::abs(H[k])));
+            for (int k = 0; k < K; k += st2) rawShow.push_back(Yc[k] / std::max(1e-3f, math::mag(H[k])));
             chMag.clear(); chPh.clear();
             const int dec = std::max(1, K / 2048);
-            for (int k = 0; k < K; k += dec) { chMag.push_back(20.f * std::log10(std::max(1e-6f, std::abs(H[k])))); chPh.push_back(std::arg(H[k])); }
+            for (int k = 0; k < K; k += dec) { chMag.push_back(20.f * std::log10(std::max(1e-6f, math::mag(H[k])))); chPh.push_back(std::arg(H[k])); }
             chDecimV = dec;
             pilotShow.clear();   // equalised pilots (BPSK, +-1 after removing the 4/3 boost): a quick picture of the channel estimate's quality
             for (int k = 3 * l4; k < K; k += 12) pilotShow.push_back(Yc[k] / H[k] * 0.75f);

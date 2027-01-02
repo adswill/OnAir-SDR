@@ -6,6 +6,7 @@
 // OFDM frame: two identical training symbols (timing, carrier offset and the channel from them), then data symbols; every symbol has
 // a cyclic prefix; pilots (known BPSK) on every n-th used carrier track the common phase; the data carriers hold BPSK or QPSK.
 #include "dect2/modebuilder/modebuilder.h"
+#include "dect2/common/mathconst.h"
 #include "ofdm_rx.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/strobe_bank.h"
@@ -223,7 +224,7 @@ void Receiver::OfdmImpl::process(bool final) {
             e2 += std::norm(b);
         }
         if (e1 < 1e-12 || e2 < 1e-12) return 0.0;
-        return (std::abs(c1) / std::sqrt(e1 * Et) + std::abs(c2) / std::sqrt(e2 * Et)) / 2;
+        return (math::mag(c1) / std::sqrt(e1 * Et) + math::mag(c2) / std::sqrt(e2 * Et)) / 2;
     };
     size_t l = (size_t)std::max(0LL, scan - base);
     const double thr = 0.45;
@@ -283,7 +284,7 @@ void Receiver::OfdmImpl::process(bool final) {
                 E[(size_t)j] = std::norm(H[(size_t)j]) > 1e-12 ? Yd[(size_t)j] / H[(size_t)j] : cf(0, 0);
                 if (isPilot(d, j)) acc += E[(size_t)j] * pilotSign(s, j);
             }
-            const cf rot = std::abs(acc) > 1e-9 ? std::conj(acc) / std::abs(acc) : cf(1, 0);   // the common phase error from the pilots
+            const cf rot = math::mag(acc) > 1e-9 ? std::conj(acc) / math::mag(acc) : cf(1, 0);   // the common phase error from the pilots
             for (int j = 0; j < d.ofdmUsed; j++) {
                 if (isPilot(d, j)) continue;
                 const cf z = E[(size_t)j] * rot;

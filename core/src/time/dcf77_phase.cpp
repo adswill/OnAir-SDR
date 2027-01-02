@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/time/dcf77_phase.h"
+#include "dect2/common/mathconst.h"
 #include <cmath>
 
 namespace dect2 {
@@ -33,7 +34,7 @@ void Dcf77Phase::second() {
     // phase of each sample against the mean carrier of the last second
     std::complex<float> m(0, 0);
     for (auto& v : buf_) m += v;
-    if (std::abs(m) < 1e-9f) return;
+    if (math::mag(m) < 1e-9f) return;
     std::vector<float> th(16000);
     for (int i = 0; i < 16000; i++) th[(size_t)i] = std::arg(buf_[(size_t)(i % 8000)] * std::conj(m));
     // integrate over the chips of every start position (a step of a sample around the lock, a coarse search before)

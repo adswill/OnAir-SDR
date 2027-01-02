@@ -5,6 +5,7 @@
 // ~48 kHz, mix the suppressed carrier to 0, FIR, decimate to ~8 kHz) -> VoiceAnalyzer. Tracks keep a station across windows and follow its drift.
 #include "dsp_util.h"
 #include "dect2/dsp/scalar_math.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/ssbconv/ssbconv.h"
 #include <algorithm>
 #include <chrono>
@@ -32,7 +33,7 @@ void stage1(const cf* x, size_t n, double rate, double mixHz, int D, std::vector
     for (size_t i = 0; i < n; i++) {
         const cf m = x[i] * rot;
         rot *= step;
-        if ((i & 255) == 255) rot /= std::abs(rot);
+        if ((i & 255) == 255) rot /= math::mag(rot);
         auto qz = [&](float v) { double d = (double)v * q; d = d > 1.0e9 ? 1.0e9 : d < -1.0e9 ? -1.0e9 : d; return (uint64_t)(int64_t)std::llround(d); };
         i1r += qz(m.real()); i2r += i1r; i3r += i2r;
         i1i += qz(m.imag()); i2i += i1i; i3i += i2i;
@@ -71,7 +72,7 @@ void stage2(const std::vector<cf>& x1, double rate1, double offHz, int Q, std::v
     std::vector<cf> m(x1.size());
     const double w = -2.0 * kPi * offHz / rate1;
     cf rot(1, 0); const cf step((float)std::cos(w), (float)std::sin(w));
-    for (size_t i = 0; i < x1.size(); i++) { m[i] = x1[i] * rot; rot *= step; if ((i & 255) == 255) rot /= std::abs(rot); }
+    for (size_t i = 0; i < x1.size(); i++) { m[i] = x1[i] * rot; rot *= step; if ((i & 255) == 255) rot /= math::mag(rot); }
     out.reserve(x1.size() / (size_t)Q + 2);
     for (size_t p = 0; p + N <= m.size(); p += (size_t)Q) {
         float ar = 0, ai = 0;

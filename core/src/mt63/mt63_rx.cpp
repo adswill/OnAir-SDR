@@ -281,10 +281,10 @@ struct Mt63Receiver::Impl {
                     for (int i = 0; i < mt63::kCarriers; i++) {
                         const int kb = (b0 + mt63::kCarrSep * i) & (mt63::kFft - 1);
                         const std::complex<float> r = X[(size_t)k][(size_t)kb] * std::conj(X[(size_t)k - 1][(size_t)kb]) * std::polar(1.f, (float)(-2 * kPi * kb * mt63::kSymSep / mt63::kFft));
-                        m += std::fabs(r.real()); a += std::abs(r); s += r * r / (std::abs(r) + 1e-20f);
+                        m += std::fabs(r.real()); a += math::mag(r); s += r * r / (math::mag(r) + 1e-20f);
                     }
                 (void)m;
-                M[(size_t)(ti * nb + bi)] = std::abs(s); A[(size_t)(ti * nb + bi)] = a; S[(size_t)(ti * nb + bi)] = s;
+                M[(size_t)(ti * nb + bi)] = math::mag(s); A[(size_t)(ti * nb + bi)] = a; S[(size_t)(ti * nb + bi)] = s;
             }
         }
         size_t bi = 0;
@@ -420,7 +420,7 @@ struct Mt63Receiver::Impl {
                     u[i] = -std::max(-1.f, std::min(1.f, r.real() / den));
                     if (c == 0) {
                         E[o] += std::fabs(r.real());
-                        if (o == 1) { S += r * r / (std::abs(r) + 1e-20f); reSq += (double)r.real() * r.real(); imSq += (double)r.imag() * r.imag(); }
+                        if (o == 1) { S += r * r / (math::mag(r) + 1e-20f); reSq += (double)r.real() * r.real(); imSq += (double)r.imag() * r.imag(); }
                     }
                 }
                 cb.prev[(size_t)o] = z;

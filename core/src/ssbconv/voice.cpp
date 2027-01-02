@@ -5,6 +5,7 @@
 // (voice activity with hang time, the syllabic depth and the 2.5 - 8 Hz modulation), pitch from the complex autocorrelation (a flat tone has the same
 // correlation at every lag; a voice has peaks at the pitch period), the audio spectrum (single lines, band share, tilt). See ssbconv.h.
 #include "dect2/ssbconv/ssbconv.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/window_table.h"
 #include <algorithm>
 #include <cmath>
@@ -31,7 +32,7 @@ float pitchOf(const cf* x, size_t n, double rate, float* maxR) {
         cf acc(0, 0);
         for (size_t i = 0; i + L < n; i++) acc += x[i] * std::conj(x[i + L]);
         double e2 = 0; for (size_t i = L; i < n; i++) e2 += std::norm(x[i]);
-        const float v = (float)(std::abs(acc) / std::sqrt(e * e2 + 1e-30) );
+        const float v = (float)(math::mag(acc) / std::sqrt(e * e2 + 1e-30) );
         r[L] = v; mean += v;
         if (v > best) { best = v; bl = L; }
     }

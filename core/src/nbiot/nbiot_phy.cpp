@@ -3,6 +3,7 @@
 
 // NB-IoT physical layer (nbiot_phy.h): messages, synchronisation signals, reference signals, OFDM, channel estimate and soft demapping.
 #include "dect2/nbiot/nbiot_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include "../cell/cell_lte_int.h"
 #include <algorithm>
@@ -322,7 +323,7 @@ bool estimateChannel(const Grid& y, int pci, int sf, int ports, Chan& c) {
             for (int i = 0; i < 4; i++) { resid += std::norm(z[i] - hs[s]); nres++; if (p == 0) { pw += std::norm(z[i]); npw++; } }
         }
         // between the slots: magnitude linear, phase along the line between the two slot estimates
-        const float m0 = std::abs(hs[0]), m1 = std::abs(hs[1]);
+        const float m0 = math::mag(hs[0]), m1 = math::mag(hs[1]);
         const float p0 = std::arg(hs[0]), dp = std::arg(hs[1] * std::conj(hs[0]));
         for (int l = 0; l < kSyms; l++) {
             const float t = ((float)l - 5.5f) / 7.0f;

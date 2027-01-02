@@ -154,7 +154,7 @@ double coarseCfo(const cf32* z, size_t n, double& ratio) {
     const int N = 1 << lg;
     std::vector<float> re((size_t)N), im((size_t)N);
     for (int i = 0; i < N; i++) {
-        const float a = std::abs(z[i]);
+        const float a = math::mag(z[i]);
         cf32 u = a > 1e-9f ? z[i] / a : cf32(1, 0);
         u *= u; u *= u; u *= u;
         re[(size_t)i] = u.real(); im[(size_t)i] = u.imag();
@@ -318,7 +318,7 @@ struct IsdbsReceiver::Impl {
         derotate(y, kHeaderSyms, f, h);
         cf32 c1;
         syncMetric(h, &c1);
-        const float m = std::abs(c1);
+        const float m = math::mag(c1);
         if (m < 1e-9f) return 0;
         const cf32 r = std::conj(c1) / m;
         for (auto& v : h) v *= r;

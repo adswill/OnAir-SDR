@@ -639,7 +639,7 @@ struct Dvbc2Receiver::Impl : Reception {
     // the correlation of the guard interval at p less that of the middle of the symbol before (what a steady carrier gives); the turn of its phase goes into the mean
     cf32 watchGuard(size_t p, cf32* carrier = nullptr) {
         const cf32 ref = p >= (size_t)ns / 2 ? lagProduct(p - (size_t)ns / 2, gs) : cf32(0, 0), c = lagProduct(p, gs) - ref;
-        const float h = std::abs(c);
+        const float h = math::mag(c);
         // not against the carrier offset being taken out: that one moves when a loop takes over, and says nothing about the signal
         const cf32 u = h > 0 ? c / h : cf32(0, 0);
         guardMean += (u * std::conj(guardLast) - guardMean) * kGuardKeep;
@@ -658,8 +658,8 @@ struct Dvbc2Receiver::Impl : Reception {
         cf32 carrier(0, 0);
         const cf32 keep = guardMean;
         const cf32 g = watchGuard(bufPos, &carrier);
-        const float h = std::abs(g);
-        e = std::max(e - std::abs(carrier), 0.02f * e);
+        const float h = math::mag(g);
+        e = std::max(e - math::mag(carrier), 0.02f * e);
         guardNow = h > kGuardSymbol * e ? g : cf32(0, 0);
         if (guardHold > 0) { guardHold--; guardMean = keep; return h > kGuardSymbol * e; }
         if (bufPos >= (size_t)gs) {
@@ -805,7 +805,7 @@ struct Dvbc2Receiver::Impl : Reception {
             if (floorMod(k, kL1Carriers) == 0) continue;   // the differential reference restarts at the block start
             const uint8_t d = dataScramble(k) ^ pilotPrbs((int)(floorMod(k, kL1Carriers) / 6));   // r_k xor r_(k-6) = w^P_k
             num += d ? -prod[(size_t)b].real() : prod[(size_t)b].real();
-            den += std::abs(prod[(size_t)b]);
+            den += math::mag(prod[(size_t)b]);
         }
         return den > 0 ? (float)(num / den) : 0.f;
     }
@@ -831,7 +831,7 @@ struct Dvbc2Receiver::Impl : Reception {
             std::vector<int> bins;
             for (int b = p; b < kFft; b += 6) if (b >= 6) { bins.push_back(b); t.push_back(prod[(size_t)b].real()); }
             double den = 0;
-            for (int b : bins) den += std::abs(prod[(size_t)b]);
+            for (int b : bins) den += math::mag(prod[(size_t)b]);
             if (den <= 0) return false;
             std::vector<int8_t> wsign(2047);
             for (int i = 0; i < 2047; i++) wsign[(size_t)i] = dataScramble(i) ? -1 : 1;
@@ -1080,7 +1080,7 @@ struct Dvbc2Receiver::Impl : Reception {
         for (int b : pil) {
             if (!hvalid[(size_t)b] || std::norm(havg[(size_t)b]) < 0.1f * sigPower) continue;
             const cf32 e = Y[(size_t)b] * std::conj(havg[(size_t)b] * pilotRef(b, kPilotAmp));
-            const float w = std::abs(e);
+            const float w = math::mag(e);
             const double ph = std::atan2(e.imag(), e.real()), x = (double)(b - kFft / 2);
             sw += w; sx += w * x; sy += w * ph; sxx += w * x * x; sxy += w * x * ph;
         }

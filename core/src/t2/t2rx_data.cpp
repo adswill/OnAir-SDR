@@ -4,6 +4,7 @@
 // The data stage of the DVB-T2 receiver: channel estimation from the scattered pilots and handing cells to the error correction.
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/t2/t2profile.h"
 #include "dect2/t2/t2fec.h"
 #include <span>
@@ -743,7 +744,7 @@ void T2Receiver::Impl::runDataStage() {
     chMag.clear(); chPh.clear();
     int dec = std::max(1, K / 4096);
     for (int i = 0; i < K; i += dec) {
-        chMag.push_back(20 * std::log10(std::max(1e-9f, std::abs(chH[i]))));
+        chMag.push_back(20 * std::log10(std::max(1e-9f, math::mag(chH[i]))));
         chPh.push_back(std::arg(chH[i]));
     }
     irMin = -std::max(8, G / 4);

@@ -7,6 +7,7 @@
 // frequency (50 / 60 Hz) a half-wave one, any other steady rate a switching supply or a clock. Impulses without a rate are static or lightning. The mode measures the impulse
 // rate, the level over the noise and the repetition rate; it cannot tell the pole from the lamp: for that walk with an antenna and watch the level. Receive only.
 #include "x40_int.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2::x40 {
 
@@ -27,7 +28,7 @@ public:
         pattern_ = false; fHz_ = 0; cls_.clear(); cnt_ = 0; lost_ = 0; rate10_ = 0; medDb_ = 0; spreadDb_ = 0; nPeaks_ = 0; strength_ = 0; hits_ = 0;
     }
     void feed(const cf32* x, size_t n) override {
-        dec_.process(x, n, [&](cf32 a) { step(std::abs(a)); });
+        dec_.process(x, n, [&](cf32 a) { step(math::mag(a)); });
     }
     void fill(X40Telemetry& t) const override {
         if (!haveRep_) { t.headline = "waiting for data"; return; }

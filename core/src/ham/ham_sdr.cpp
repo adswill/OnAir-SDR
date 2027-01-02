@@ -4,6 +4,7 @@
 // The SDR transmit path of the ham modes (see ham_sdr.h): audio to single-sideband IQ, ALC, interpolation, and the HamRigIo that keys a TxSink
 // only after the gate.
 #include "dect2/ham/ham_sdr.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/window.h"
 #include "dect2/ham/ham_safety.h"
 #include "dect2/tx/tx.h"
@@ -154,7 +155,7 @@ double SdrTxChain::latencySec() const { return (kMid + 2) / kFs; }
 
 void SdrTxChain::push48(cf32 z, std::vector<cf32>& out) {
     z *= (float)c_.drive;
-    const float m = std::abs(z);
+    const float m = math::mag(z);
     if (m * gain_ > limit_) { gain_ = limit_ / m; st_.alcSamples++; }
     else if (gain_ < 1) gain_ = std::min(1.f, gain_ * release_);
     z *= gain_;
@@ -167,7 +168,7 @@ void SdrTxChain::push48(cf32 z, std::vector<cf32>& out) {
         const float* w = w_.data();
         for (int p = 0; p < ratio_; p++, w += 4) {
             const cf32 y = w[0] * s_[0] + w[1] * s_[1] + w[2] * s_[2] + w[3] * s_[3];
-            st_.outPeak = std::max(st_.outPeak, std::abs(y));
+            st_.outPeak = std::max(st_.outPeak, math::mag(y));
             out.push_back(y);
         }
     } else {
@@ -175,7 +176,7 @@ void SdrTxChain::push48(cf32 z, std::vector<cf32>& out) {
         while (u_ < 1) {
             bspline(u_, w);
             const cf32 y = w[0] * s_[0] + w[1] * s_[1] + w[2] * s_[2] + w[3] * s_[3];
-            st_.outPeak = std::max(st_.outPeak, std::abs(y));
+            st_.outPeak = std::max(st_.outPeak, math::mag(y));
             out.push_back(y);
             u_ += step_;
         }

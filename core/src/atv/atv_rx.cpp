@@ -7,6 +7,7 @@
 //                       -> [running: vision channel -> picture decoder -> pictures]
 //                                    sound channel  -> 48 kHz mono -> sound device
 #include "dect2/dsp/resampler.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/atv/atv_sound2.h"
 #include "dect2/atv/atv_btsc.h"
 #include "dect2/atv/atv_mts.h"
@@ -208,7 +209,7 @@ struct AtvReceiver::Impl {
     std::vector<float> snowBuf;
     void snowAm(const cf32* x, size_t m) {
         snowBuf.resize(m);
-        for (size_t i = 0; i < m; i++) snowBuf[i] = std::abs(x[i]);
+        for (size_t i = 0; i < m; i++) snowBuf[i] = math::mag(x[i]);
         snowFeed(snowBuf.data(), m, fs);
     }
 

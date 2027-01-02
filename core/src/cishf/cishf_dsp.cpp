@@ -5,6 +5,7 @@
 // (44-bit start word with 21 ones, the 70-bit session key sent twice, 3:4 characters, 0x77 end of message) follows the notes in the Rivet decoder
 // (Ian Wraith, GPL-3.0-or-later, CIS3650.java), read as a description: no code taken.
 #include "dect2/cishf/cishf_dsp.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <cmath>
@@ -927,7 +928,7 @@ private:
             if (q == 0) { for (int i = 0; i < kBlock; i++) mean += std::norm(y[i]); mean /= kBlock; }
             for (int i = 0; i < kBlock; i++) {
                 if (q == 0) v[i] = cf32((float)(std::norm(y[i]) - mean), 0);
-                else { const float m = std::abs(y[i]); cf32 u = m > 0 ? y[i] / m : cf32(0, 0); cf32 r = u * u; if (q >= 2) r *= r; if (q >= 3) r *= r; v[i] = r; }
+                else { const float m = math::mag(y[i]); cf32 u = m > 0 ? y[i] / m : cf32(0, 0); cf32 r = u * u; if (q >= 2) r *= r; if (q >= 3) r *= r; v[i] = r; }
             }
             fft_.forward(v.data());
             for (int i = 0; i < kN; i++) acc_[q][i] += std::norm(v[i]);
@@ -956,7 +957,7 @@ private:
                     std::vector<cf32> v(kNs, cf32(0, 0));
                     int m = 0;
                     for (int i = nt + ph; i < kBlock && m < kNs; i += 4, m++) {
-                        const float a = std::abs(mf[i]);
+                        const float a = math::mag(mf[i]);
                         cf32 u = a > 0 ? mf[i] / a : cf32(0, 0), w = u * u;
                         if (q >= 2) w *= w;
                         if (q >= 3) w *= w;

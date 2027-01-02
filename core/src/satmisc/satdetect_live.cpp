@@ -3,6 +3,7 @@
 
 // Satellite carrier and burst detection (see satdetect_live.h).
 #include "dect2/satmisc/satdetect_live.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/timecompat.h"
 #include "dect2/satmisc/line_tracker.h"
 #include "dect2/satmisc/sat_id.h"
@@ -315,7 +316,7 @@ struct SatDetectReceiver::Impl {
             if (m < left) break;   // the bin goes on in the next block
             const int pos = (int)((foldN - 1) % dlyLen * (uint64_t)foldBins / dlyLen);
             if (pos != foldPos) {   // a fold bin ended: one bin per position of the frame, however the frame divides
-                for (int k = 0; k < kLags; k++) { fold[k][(size_t)foldPos] += std::abs(foldAcc[k]) / std::max(foldPow, 1e-20f); foldAcc[k] = cf32(0, 0); }
+                for (int k = 0; k < kLags; k++) { fold[k][(size_t)foldPos] += math::mag(foldAcc[k]) / std::max(foldPow, 1e-20f); foldAcc[k] = cf32(0, 0); }
                 foldPow = 0;
                 if (pos == 0 && ++foldCount % 400 == 0) foldEval();
                 foldPos = pos;

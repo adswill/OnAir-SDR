@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/uplink/uplink_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/results/results_io.h"
 #include <algorithm>
 #include <cmath>
@@ -161,7 +162,7 @@ void UplinkReceiver::Impl::process(bool all) {
     const size_t tail = (size_t)smp(40);
     if (!all && n < tail * 2) return;
     mag.resize(n);
-    for (size_t i = 0; i < n; i++) mag[i] = std::abs(buf[i]);
+    for (size_t i = 0; i < n; i++) mag[i] = math::mag(buf[i]);
     {   // noise floor: the mean power of the envelope samples under its median (Rayleigh: 0.614 sigma^2), which an 8-bit radio's
         // quantised noise (mostly 0 and 1 LSB) does not fool the way a low percentile would
         std::vector<float> s;
@@ -245,7 +246,7 @@ void UplinkReceiver::Impl::modeS(const Pulse& p1, const Pulse&, const Pulse& p6)
     auto metric = [&](double ts) {
         cf32 A, B;
         for (int m = 1; m <= 8; m++) { A += at(ts - m * step); B += at(ts + m * step); }
-        const float d = std::abs(A) * std::abs(B);
+        const float d = math::mag(A) * math::mag(B);
         return d > 0 ? -(A * std::conj(B)).real() / d : 0.f;
     };
     const double nom = p6.lead + smp(1.25);
@@ -270,7 +271,7 @@ void UplinkReceiver::Impl::modeS(const Pulse& p1, const Pulse&, const Pulse& p6)
         for (int k = 1; k <= nbits; k++) {
             const cf32 cur = chipAt(ts + chip * (k + 1) + chip / 2);
             d[k - 1] = cur * std::conj(prev);
-            sq += d[k - 1] * d[k - 1] / std::max(1e-20f, std::abs(d[k - 1]));
+            sq += d[k - 1] * d[k - 1] / std::max(1e-20f, math::mag(d[k - 1]));
             prev = cur;
         }
         const float ph = std::arg(sq) / 2;

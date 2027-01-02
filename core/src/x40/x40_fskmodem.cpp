@@ -13,6 +13,7 @@
 // has its own format: it is shown as the bytes). Receive only.
 #include "x40_dsp.h"
 #include "dect2/dsp/window_table.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/x40/fskmodem_cfg.h"
 #include <algorithm>
 #include <deque>
@@ -91,7 +92,7 @@ private:
         std::vector<cf32> pm(n), ps(n);
         const double wm = -2 * kPi * sgn * (st.mark + off) / rate_, ws = -2 * kPi * sgn * (st.space + off) / rate_;
         cf32 rm(1, 0), rs(1, 0); const cf32 sm1((float)std::cos(wm), (float)std::sin(wm)), ss1((float)std::cos(ws), (float)std::sin(ws));
-        for (size_t i = 0; i < n; i++) { pm[i] = b[i] * rm; ps[i] = b[i] * rs; rm *= sm1; rs *= ss1; if ((i & 1023) == 1023) { rm /= std::abs(rm); rs /= std::abs(rs); } }
+        for (size_t i = 0; i < n; i++) { pm[i] = b[i] * rm; ps[i] = b[i] * rs; rm *= sm1; rs *= ss1; if ((i & 1023) == 1023) { rm /= math::mag(rm); rs /= math::mag(rs); } }
         for (size_t i = 0; i < n; i++) { sm += pm[i]; ss += ps[i]; if (i >= (size_t)L) { sm -= pm[i - L]; ss -= ps[i - L]; } const float em = std::norm(sm), es = std::norm(ss); d[i] = (em - es) / (em + es + 1e-20f); e[i] = std::max(em, es); }
         std::vector<float> es2(e.begin() + std::min(n, (size_t)L * 2), e.end()); float thr = 0;
         if (!es2.empty()) { std::nth_element(es2.begin(), es2.begin() + (long)(es2.size() * 8 / 10), es2.end()); thr = 0.3f * es2[es2.size() * 8 / 10]; }   // a bit counts where the tone is on: 30 % of the 80th percentile of the energy

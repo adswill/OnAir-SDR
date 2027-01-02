@@ -3,6 +3,7 @@
 
 // DVB-SH TDM (SH-B): the frame, the signalling field, the constellations, the generator and the receiver. See dvbsh_tdm.h.
 #include "dect2/dvbsh/dvbsh_tdm.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dvbs/dvbs_s2.h"
 #include "dect2/dvbt/dvbt_gen.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -414,7 +415,7 @@ struct TdmReceiver::Impl {
                         const cf32* y = &sy[(size_t)(t + s * kSlotSymbols + o)];
                         const cf32* r = &pref[(size_t)o];
                         for (int i = 0; i < 20; i++) z += y[i] * std::conj(r[i]);
-                        acc += std::abs(z);
+                        acc += math::mag(z);
                     }
             m[(size_t)t] = acc / (ms * 640.f);
         }

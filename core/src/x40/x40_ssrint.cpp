@@ -11,6 +11,7 @@
 // The mode is named, P2 is noted (P2 not 9 dB under P1: the interrogation is in a side lobe of the radar and will not be answered), and over 2 s the counts per mode, the measured spacing of each mode (mean, in us) and the
 // interrogation rate are shown, and the share of them in a side lobe (P2 suppressed) is plotted, one point per 2 s. A row per interrogation would be hundreds per second: a row per 2 s summarises. It cannot say which radar sent them; the rate and the level are what an antenna sweep (4 to 12 s) shows. Receive only.
 #include "x40_dsp.h"
+#include "dect2/common/mathconst.h"
 #include <deque>
 #include <map>
 
@@ -33,7 +34,7 @@ public:
     }
     void feed(const cf32* x, size_t n) override {
         for (size_t i = 0; i < n; i++) {
-            const float e = std::abs(x[i]);
+            const float e = math::mag(x[i]);
             if (skip_) { skip_--; nf_ = e; ring_[rp_] = e; rp_ = (rp_ + 1) % kRing; n_++; continue; }
             have_ = true;
             const size_t idx = n_;

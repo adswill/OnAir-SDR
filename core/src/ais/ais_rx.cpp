@@ -694,7 +694,7 @@ struct AisReceiver::Impl {
                 for (size_t i = 0; i < n; i++) {
                     F.mixBuf[i] = x[i] * ph;
                     ph *= stp;
-                    if ((i & 1023) == 1023) ph /= std::abs(ph);
+                    if ((i & 1023) == 1023) ph /= math::mag(ph);
                 }
                 F.offPhase = std::fmod(F.offPhase + w * (double)n, 2 * kPi);
                 cur = F.mixBuf.data();

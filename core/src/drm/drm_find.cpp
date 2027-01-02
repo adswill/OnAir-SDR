@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/drm/drm_find.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/common/diag.h"
 #include <algorithm>
@@ -41,7 +42,7 @@ int drmGuardTest(const cf32* x, size_t n, bool modeE, float& corr, float& peakOv
         std::vector<float> rho((size_t)ts);
         float peak = 0, sum = 0; int at = 0;
         for (int i = 0; i < ts; i++) {
-            const float r = e > 0 ? std::abs(s) / e : 0.f;
+            const float r = e > 0 ? math::mag(s) / e : 0.f;
             rho[(size_t)i] = r; sum += r;
             if (r > peak) { peak = r; at = i; }
             s += acc[(size_t)((i + nu.tg) % ts)] - acc[(size_t)i];

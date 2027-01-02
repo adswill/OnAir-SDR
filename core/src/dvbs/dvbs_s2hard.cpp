@@ -2,6 +2,7 @@
 #include "dvbs_s2hard.h"
 #include "dvbs_s2refine.h"
 #include "dect2/dvbs/dvbs_s2.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -59,14 +60,14 @@ const SliceInfo& sliceInfo(int mod, int rate) {
     const cf32* c = s2Constellation(mod, rate);
     const int P = s2ConstellationSize(mod);
     float d = 1e9f;
-    for (int i = 0; i < P; i++) for (int j = i + 1; j < P; j++) d = std::min(d, std::abs(c[i] - c[j]));
+    for (int i = 0; i < P; i++) for (int j = i + 1; j < P; j++) d = std::min(d, math::mag(c[i] - c[j]));
     s.half = 0.5f * d;
     if (mod == k8psk) {
         s.psk = true;                 // (8APSK of S2X has two rings)
         for (int i = 0; i < 8; i++) {
             const float p = c[i].real() * kPc + c[i].imag() * kPs, q = c[i].real() * kQc + c[i].imag() * kQs;
             const int l = (std::fabs(p) > std::fabs(q)) << 2 | (q > 0) << 1 | (p > 0);
-            if (l != i || std::fabs(std::abs(c[i]) - 1.f) > 0.01f) s.psk = false;
+            if (l != i || std::fabs(math::mag(c[i]) - 1.f) > 0.01f) s.psk = false;
         }
     }
     if (mod != kQpsk && !s.psk) {

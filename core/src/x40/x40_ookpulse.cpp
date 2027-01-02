@@ -10,6 +10,7 @@
 // repeats of the same frame in a train are counted. It names the pattern, it does not know the product: short = 0 and long = 1 is a convention, the real protocol may invert it and has its own preamble, address and checksum.
 // Receive only.
 #include "x40_dsp.h"
+#include "dect2/common/mathconst.h"
 #include <deque>
 #include <map>
 
@@ -33,7 +34,7 @@ public:
         dec_.process(x, n, [&](cf32 a) {
             if (skip_) { skip_--; return; }
             t_ += 1.0 / rate_; n_++;
-            const float e = std::abs(a); sm_ += (e - sm_) * 0.4f;
+            const float e = math::mag(a); sm_ += (e - sm_) * 0.4f;
             sample(sm_);
         });
     }

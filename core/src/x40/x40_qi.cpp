@@ -7,6 +7,7 @@
 // message length), the message, and a checksum byte (XOR of header and message). The messages are named for the baseline profile (signal strength, end of power transfer,
 // control error, received power, charge status, hold-off, configuration, identification); other headers are shown as hex. Receive only; the power signal itself is not touched.
 #include "x40_ask.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2::x40 {
 
@@ -34,7 +35,7 @@ public:
     void feed(const cf32* x, size_t n) override {
         dec_.process(x, n, [&](cf32 a) {
             n_++;
-            sl_.push(std::abs(a), [&](double t, int before) { edge(t, before); });
+            sl_.push(math::mag(a), [&](double t, int before) { edge(t, before); });
             // the last bit of a packet is a 1 (the stop bit) and its second half has no change after it: a half interval followed by silence
             if (half_ && n_ / rate_ - last_ > 0.8 * est_) { half_ = false; bit(1); }
         });

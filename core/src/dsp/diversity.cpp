@@ -3,6 +3,7 @@
 
 // Two-branch diversity combiner (selection and maximal-ratio), see dsp/diversity.h for the method.
 #include "dect2/dsp/diversity.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/diag.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
@@ -156,7 +157,7 @@ struct DiversityCombiner::Impl {
                 const int k = bins[i], kb = ((k + s) % N + N) % N;
                 const float wk = std::max(wa[k], wb[kb]);
                 X[i] = bf[kb] * std::conj(af[k]) * wk;
-                den += wk * std::abs(bf[kb]) * std::abs(af[k]);
+                den += wk * math::mag(bf[kb]) * math::mag(af[k]);
             }
             if (den <= 0) {
                 for (int j = 0; j < nLag; j++) zHist[((size_t)(s + maxShift) * nLag + j) * kBack + (searchFrames & (kBack - 1))] = cf32();
@@ -168,7 +169,7 @@ struct DiversityCombiner::Impl {
                 for (size_t i = 0; i < bins.size(); i++) z += X[i] * ph[bins[i]];
                 const size_t at = (size_t)(s + maxShift) * nLag + j;
                 z /= den;
-                Q[at] += std::abs(z);
+                Q[at] += math::mag(z);
                 cf32* h = &zHist[at * kBack];
                 for (int i = 0; i < 4; i++) if (searchFrames >= (1 << i)) adv[i][at] += z * std::conj(h[(searchFrames - (1 << i)) & (kBack - 1)]);
                 h[searchFrames & (kBack - 1)] = z;
@@ -274,37 +275,37 @@ struct DiversityCombiner::Impl {
             for (int k = 0; k < N; k++) {
                 const int k1 = (k + 1) % N;
                 if (mask[k] > 0 && mask[k1] > 0) s1 += mask[k] * mask[k1] * (C[k1] * std::conj(C[k]));
-                if (mask[k] > 0) sw += mask[k] * std::abs(C[k]);
+                if (mask[k] > 0) sw += mask[k] * math::mag(C[k]);
             }
-            bFit = std::abs(s1) > 0 ? std::arg(s1) : 0.f;
+            bFit = math::mag(s1) > 0 ? std::arg(s1) : 0.f;
             cf32 s0{0, 0};
             for (int k = 0; k < N; k++) if (mask[k] > 0) {
                 const float kk = (float)(k < N / 2 ? k : k - N);
                 s0 += mask[k] * (C[k] * cf32(std::cos(bFit * kk), -std::sin(bFit * kk)));
             }
-            aFit = std::abs(s0) > 0 ? std::arg(s0) : 0.f;
-            rFit = sw > 0 ? std::min(1.f, std::abs(s0) / sw) : 0.f;
+            aFit = math::mag(s0) > 0 ? std::arg(s0) : 0.f;
+            rFit = sw > 0 ? std::min(1.f, math::mag(s0) / sw) : 0.f;
             haveModel = sw > 0;
             cf32 rho{0, 0}, par[2] = {cf32(), cf32()};
             float den[2] = {0, 0};
             for (int k = 0; k < N; k++) if (mask[k] > 0) {
                 const float kk = (float)(k < N / 2 ? k : k - N);
                 const cf32 shp(std::cos(aFit + bFit * kk), std::sin(aFit + bFit * kk));
-                const float wk = mask[k] * std::abs(C[k]);
+                const float wk = mask[k] * math::mag(C[k]);
                 const cf32 v = wk * (Cinst[k] * std::conj(shp));
-                rho += v; par[k & 1] += v; den[k & 1] += wk * std::abs(Cinst[k]);
+                rho += v; par[k & 1] += v; den[k & 1] += wk * math::mag(Cinst[k]);
             }
             if (den[0] > 0 && den[1] > 0) {
-                const cf32 e0 = par[0] / std::max(std::abs(par[0]), 1e-30f), e1 = par[1] / std::max(std::abs(par[1]), 1e-30f);
+                const cf32 e0 = par[0] / std::max(math::mag(par[0]), 1e-30f), e1 = par[1] / std::max(math::mag(par[1]), 1e-30f);
                 cvInst = 0.5f * (std::real(par[1] * std::conj(e0)) / den[1] + std::real(par[0] * std::conj(e1)) / den[0]);
             }
-            if (std::abs(rho) > 0) phi = std::arg(rho);
+            if (math::mag(rho) > 0) phi = std::arg(rho);
             zNow = rho;
             const cf32 rot(std::cos(phi), -std::sin(phi));
             const float alC = locked ? 1.f - (1.f - al) * 0.25f : al;   // the shape is static: average it longer once locked
             for (int k = 0; k < N; k++) C[k] += (Cinst[k] * rot - C[k]) * (1.f - alC);
         }
-        for (int k = 0; k < N; k++) if (mask[k] > 0) cohNum += mask[k] * std::abs(C[k]);
+        for (int k = 0; k < N; k++) if (mask[k] > 0) cohNum += mask[k] * math::mag(C[k]);
         (void)cohNum; (void)cohDen;
         // second-order phase loop on the frame's common phase: averages the noise of the single-frame estimate (about 0.5 rad on weak signals)
         // while following a residual frequency offset without lag; its output is the phase used to combine
@@ -344,10 +345,10 @@ struct DiversityCombiner::Impl {
                 for (int k = 0; k < N; k++) {
                     if (mask[k] <= 0) continue;
                     rho += mask[k] * (Cinst[k] * std::conj(CinstPrev[k]));
-                    den += mask[k] * std::abs(Cinst[k]) * std::abs(CinstPrev[k]);
+                    den += mask[k] * math::mag(Cinst[k]) * math::mag(CinstPrev[k]);
                 }
                 // noise alone gives about 1 / sqrt(bins), with any phase: only a phase that stands out of that turns the oscillator
-                if (den > 0 && std::abs(rho) / den > std::max(0.15f, 3.f / std::sqrt(mSum))) setOmega(omega + 0.12 * std::arg(rho) / H);
+                if (den > 0 && math::mag(rho) / den > std::max(0.15f, 3.f / std::sqrt(mSum))) setOmega(omega + 0.12 * std::arg(rho) / H);
             }
         }
         phiPrev = phi; phiValid = !first;
@@ -369,14 +370,14 @@ struct DiversityCombiner::Impl {
             fft->inverse(xc.data());
             int pk = 0; float best = -1, sum = 0;
             for (int n = -maxLag; n <= maxLag; n++) {
-                const float v = std::abs(xc[((n % N) + N) % N]);
+                const float v = math::mag(xc[((n % N) + N) % N]);
                 sum += v;
                 if (v > best) { best = v; pk = n; }
             }
             const float mean = sum / (2 * maxLag + 1);
             double tau = pk;
             if (pk > -maxLag && pk < maxLag) {
-                const float y0 = std::abs(xc[((pk - 1) % N + N) % N]), y2 = std::abs(xc[((pk + 1) % N + N) % N]);
+                const float y0 = math::mag(xc[((pk - 1) % N + N) % N]), y2 = math::mag(xc[((pk + 1) % N + N) % N]);
                 const float dn = y0 - 2 * best + y2;
                 if (dn < 0) tau += std::max(-0.5f, std::min(0.5f, 0.5f * (y0 - y2) / dn));
             }
@@ -521,14 +522,14 @@ DiversityAlign diversityCoarseAlign(const cf32* a, const cf32* b, size_t n, doub
                 const float w = std::sqrt(ea[k] * eb[kb]);
                 if (w <= 0) continue;
                 const cf32 c = B[kb] * std::conj(A[k]);
-                const float m = std::abs(c);
+                const float m = math::mag(c);
                 if (m > 0) { X[k] = c * (w / m); cnt++; }
             }
             if (cnt < 4) continue;
             fft.inverse(X.data());
             float pk = 0, sum = 0; int pn = 0;
             for (int q = -maxSkew; q <= maxSkew; q++) {
-                const float v = std::abs(X[(q % P + P) % P]);
+                const float v = math::mag(X[(q % P + P) % P]);
                 sum += v;
                 if (v > pk) { pk = v; pn = q; }
             }

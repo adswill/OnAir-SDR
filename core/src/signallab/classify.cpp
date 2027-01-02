@@ -4,6 +4,7 @@
 // Signal Lab stage 2: modulation family from envelope statistics, power-law spectral lines (x^n), the instantaneous-frequency
 // histogram, a cyclic-prefix autocorrelation (OFDM) and the spectral flatness. Each family gets a score; the scores become confidences.
 #include "dect2/signallab/signallab.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -126,7 +127,7 @@ ModFeatures modFeatures(const std::vector<cf>& x, double fs, double bwHz, const 
     const size_t stride = std::max<size_t>(1, tot / 200000);
     // envelope
     std::vector<float> amp;
-    for (const Burst& b : sg) for (size_t i = b.start; i < b.end; i += stride) amp.push_back(std::abs(x[i]));
+    for (const Burst& b : sg) for (size_t i = b.start; i < b.end; i += stride) amp.push_back(math::mag(x[i]));
     double m1 = 0, m2 = 0, m4 = 0;
     for (float a : amp) { m1 += a; m2 += (double)a * a; m4 += (double)a * a * a * a; }
     const double na = (double)amp.size();
@@ -150,7 +151,7 @@ ModFeatures modFeatures(const std::vector<cf>& x, double fs, double bwHz, const 
         double acc = 0;
         std::vector<float> sm(fi.size());
         for (size_t i = 0; i < fi.size(); i++) { acc += fi[i]; if (i >= (size_t)L) acc -= fi[i - L]; sm[i] = (float)(acc / std::min<double>((double)i + 1, L)); }
-        for (size_t i = (size_t)L; i < sm.size(); i += stride) if (std::abs(seg[i]) > gate && std::abs(seg[i - L / 2]) > gate) fr.push_back(sm[i]);
+        for (size_t i = (size_t)L; i < sm.size(); i += stride) if (math::mag(seg[i]) > gate && math::mag(seg[i - L / 2]) > gate) fr.push_back(sm[i]);
     }
     if (fr.size() > 200) {
         double mean = 0;

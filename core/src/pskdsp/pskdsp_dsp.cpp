@@ -3,6 +3,7 @@
 
 // PSK demodulator building blocks: filters, the streaming channeliser and the demodulator (matched filter, Gardner timing, Costas carrier).
 #include "dect2/pskdsp/pskdsp.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fir_dot.h"
 #include "dect2/dsp/scalar_math.h"
 #include <algorithm>
@@ -334,14 +335,14 @@ void Demod::process(const cf* x, size_t n, std::vector<cf>& sym, std::vector<flo
             int idx = 0;
             const cf d = decide(z, c_.order, &idx);
             double pe = std::arg(z * std::conj(d));
-            if (std::abs(z) < 0.2f) pe = 0;
+            if (math::mag(z) < 0.2f) pe = 0;
             cf zm = z;
             for (int k = 1; k < M; k++) zm *= z;
             double fe = 0;
             if (havePrev_) {
                 const cf turn = zm * std::conj(prevM_);
                 if (c_.fllGain > 0) fe = std::arg(turn) / M;
-                const float mag = std::abs(turn);
+                const float mag = math::mag(turn);
                 const double c = mag > 0 ? turn.real() / mag : 0.f;
                 held_ += 0.002 * (c - held_);
                 heldFast_ += 0.01 * (c - heldFast_);

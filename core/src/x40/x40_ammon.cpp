@@ -7,6 +7,7 @@
 // Over-modulation and the loss or return of the carrier are logged. A reading of what arrives after the radio and the path (fading and noise are in it), not a type-approval
 // instrument; it does not decide whether a station breaks a regulation. Receive only.
 #include "x40_dsp.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2::x40 {
 
@@ -30,7 +31,7 @@ public:
         dec_.process(x, n, [&](cf32 a) {
             t_ += 1.0 / rate_;
             if (t_ < 0.1) { prev_ = a; return; }                                    // filter start-up
-            env_.push_back(std::abs(a)); gate_.push(a);
+            env_.push_back(math::mag(a)); gate_.push(a);
             acc_ += a * std::conj(prev_); prev_ = a;
             if (env_.size() >= (size_t)(kReportSec * rate_)) report();
         });

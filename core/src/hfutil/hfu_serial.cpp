@@ -1,5 +1,6 @@
 // MIL-STD-188-110 serial tone and STANAG 4285 receivers and test generators; see hfu_serial.h.
 #include "dect2/hfutil/hfu_serial.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/bits.h"
 #include "hfu_4285_parts.h"
 #include <algorithm>
@@ -587,7 +588,7 @@ struct SerialRx::Impl {
                 en += std::norm(v);
             }
             bl[blk] = s;
-            acc += std::abs(s);
+            acc += math::mag(s);
         }
         if (cfo) {
             cf d(0, 0);
@@ -900,7 +901,7 @@ struct SerialRx::Impl {
                 en += std::norm(v);
             }
             bl[blk] = s;
-            acc += std::abs(s);
+            acc += math::mag(s);
         }
         if (cfo) {
             cf d(0, 0);

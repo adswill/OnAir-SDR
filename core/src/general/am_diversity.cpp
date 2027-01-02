@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/general/am_diversity.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/audio/audioout.h"
 #include <algorithm>
 #include <cmath>
@@ -80,7 +81,7 @@ struct AmDiversity::Impl {
         const int lim = std::min(N / 2 - 1, rate / decim);
         int bi = 0; float bv = 0; double sum = 0; int n = 0;
         for (int k = -lim; k <= lim; k++) {
-            const float v = std::abs(fa[(size_t)((k + N) % N)]);
+            const float v = math::mag(fa[(size_t)((k + N) % N)]);
             sum += v; n++;
             if (v > bv) { bv = v; bi = k; }
         }

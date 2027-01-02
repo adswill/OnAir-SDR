@@ -3,6 +3,7 @@
 
 // DMR receiver: front end (decimation, DC removal, carrier offset correction, channel filter, discriminator, matched filter) and the glue to the link layer.
 #include "dect2/dmr/dmr_csv.h"
+#include "dect2/common/mathconst.h"
 #include "../dsp/decimation.h"
 #include "dect2/dmr/dmr_rx.h"
 #include "dect2/dmr/dmr_slot_sync.h"
@@ -462,7 +463,7 @@ struct DmrReceiver::Impl {
             for (size_t i = 0; i < n; i++) {
                 coarseBuf[i] = x[i] * ph;
                 ph *= stp;
-                if ((i & 1023) == 1023) ph /= std::abs(ph);
+                if ((i & 1023) == 1023) ph /= math::mag(ph);
             }
             coarsePhase = std::fmod(coarsePhase + w * (double)n, 2 * kPi);
             cur = coarseBuf.data();
@@ -535,7 +536,7 @@ struct DmrReceiver::Impl {
         const size_t start = (histPos + kHist - histN) % kHist;
         for (size_t i = 0; i < histN; i++) {
             cf32& h = hist[(start + i) % kHist];
-            if (replayMixHz != 0) { h *= ph; ph *= stp; if ((i & 255) == 255) ph /= std::abs(ph); }
+            if (replayMixHz != 0) { h *= ph; ph *= stp; if ((i & 255) == 255) ph /= math::mag(ph); }
             chainSample(h);
         }
         replayMixHz = 0;

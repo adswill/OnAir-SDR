@@ -236,7 +236,7 @@ void slice(Family f, Burst& b) {
             cf32 z = b.symbols[i];
             if (m.change) {
                 z = mul(z, std::conj(b.symbols[i - 1]));
-                const float a = std::abs(z);
+                const float a = math::mag(z);
                 if (a > 0) z /= a;
             }
             float d[8];
@@ -320,7 +320,7 @@ Out psk(const Seg& g, double offsetHz, int M) {
     // what is left of the carrier: the line of the symbols raised to the power that wipes the data off
     std::vector<cf32> v(n);
     for (size_t i = 0; i < n; i++) {
-        const float a = std::abs(o.sym[i]);
+        const float a = math::mag(o.sym[i]);
         cf32 u = a > 0 ? o.sym[i] / a : cf32(0, 0);
         for (int j = 1; j < M; j *= 2) u = mul(u, u);
         v[i] = u * a;
@@ -332,7 +332,7 @@ Out psk(const Seg& g, double offsetHz, int M) {
     fft.forward(spec.data());
     size_t best = 0;
     for (size_t k = 1; k < N; k++) if (std::norm(spec[k]) > std::norm(spec[best])) best = k;
-    const double l = std::abs(spec[(best + N - 1) % N]), m0 = std::abs(spec[best]), r = std::abs(spec[(best + 1) % N]), d = l - 2 * m0 + r;
+    const double l = math::mag(spec[(best + N - 1) % N]), m0 = math::mag(spec[best]), r = math::mag(spec[(best + 1) % N]), d = l - 2 * m0 + r;
     double turns = ((double)best + (d < 0 ? 0.5 * (l - r) / d : 0)) / (double)N;   // per symbol, of the raised signal
     if (turns >= 0.5) turns -= 1;
     for (size_t i = 0; i < n; i++) v[i] = mul(v[i], polar1(-2 * kPi * turns * (double)i));
@@ -356,7 +356,7 @@ Out psk(const Seg& g, double offsetHz, int M) {
     }
     for (size_t i = 0; i < n; i++) {   // how far the symbols sit from their M places
         cf32 u = o.sym[i];
-        const float a = std::abs(u);
+        const float a = math::mag(u);
         if (a > 0) u /= a;
         for (int j = 1; j < M; j *= 2) u = mul(u, u);
         mis += 1 - (M == 4 ? -u.real() : u.real());
@@ -428,7 +428,7 @@ Out fsk(const Seg& g, int M, double shiftHz) {
                 const cf32 turn = polar1(w);
                 cf32 rot(1, 0), sum(0, 0);
                 for (long k = from; k < to; k++) { sum += mul(wide[(size_t)k], rot); rot = mul(rot, turn); }
-                mag[j] = std::abs(sum);
+                mag[j] = math::mag(sum);
             }
             int a = 0, b = 1;
             if (mag[1] > mag[0]) std::swap(a, b);
@@ -462,7 +462,7 @@ Out ook(const Seg& g) {
     const int w = std::max(1, (int)(sps + 0.5)) | 1;
     x = fir(x.data(), x.size(), std::vector<float>((size_t)w, 1.f / (float)w), 1);
     std::vector<float> a(x.size());
-    for (size_t i = 0; i < x.size(); i++) a[i] = std::abs(x[i]);
+    for (size_t i = 0; i < x.size(); i++) a[i] = math::mag(x[i]);
     const Clock c = clockOf(changes(a, sps), sps);
     o.at = places(c, a.size(), 0.5);
     const size_t n = o.at.size();

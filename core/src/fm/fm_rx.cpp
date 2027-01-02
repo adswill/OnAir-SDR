@@ -544,7 +544,7 @@ struct FmReceiver::Impl {
             for (size_t i = 0; i < n; i++) {
                 mixBuf[i] = x[i] * mixRot;
                 mixRot *= mixStep;
-                if ((i & 1023) == 0) mixRot /= std::abs(mixRot);
+                if ((i & 1023) == 0) mixRot /= math::mag(mixRot);
             }
             x = mixBuf.data();
         }

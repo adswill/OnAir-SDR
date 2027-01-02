@@ -17,6 +17,7 @@
 //    lines (QPSK / 8PSK) and the DVB-S2 start of frame (differential correlation, so a carrier offset does not matter).
 #include "autodet_internal.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/resampler.h"
 #include "dect2/dsp/rrc.h"
 #include <algorithm>
@@ -217,7 +218,7 @@ double powerLine(const std::vector<cf32>& s, int m) {
         }
         f.forward(b.data());
         double mx = 0;
-        for (int i = 0; i < B; i++) mx = std::max(mx, (double)std::abs(b[(size_t)i]));
+        for (int i = 0; i < B; i++) mx = std::max(mx, (double)math::mag(b[(size_t)i]));
         acc += den > 0 ? mx / den : 0;
     }
     return nb ? acc / nb : 0;
@@ -281,7 +282,7 @@ SingleCarrier singleCarrier(const cf32* x, size_t n, double rate, const Occupied
     // the line against the local continuum (the |x|^2 spectrum falls with frequency): magnitude over the median of its block of bins
     const size_t B = 256;
     std::vector<double> mag(N / 2), bmed(N / 2 / B + 1, 0);
-    for (size_t k = 0; k < N / 2; k++) mag[k] = std::abs(p[k]);
+    for (size_t k = 0; k < N / 2; k++) mag[k] = math::mag(p[k]);
     for (size_t b0 = 0; b0 * B < N / 2; b0++) {
         std::vector<double> v(mag.begin() + (long)(b0 * B), mag.begin() + (long)std::min(N / 2, (b0 + 1) * B));
         bmed[b0] = quantile(v, 0.5);
@@ -394,8 +395,8 @@ TvResult detectTv(const cf32* x, size_t n, double rate, const TvOptions& o) {
         for (auto& v : a) v = cf32(std::norm(v), 0);
         f.inverse(a.data());
         rho.resize((size_t)maxLag + 1);
-        const double r0 = std::abs(a[0]) > 0 ? std::abs(a[0]) : 1;
-        for (long L = 0; L <= maxLag; L++) rho[(size_t)L] = std::abs(a[(size_t)L]) / r0;
+        const double r0 = math::mag(a[0]) > 0 ? math::mag(a[0]) : 1;
+        for (long L = 0; L <= maxLag; L++) rho[(size_t)L] = math::mag(a[(size_t)L]) / r0;
         (void)p0;
     }
     double sigma = 0;

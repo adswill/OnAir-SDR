@@ -3,6 +3,7 @@
 
 // Narrow Bandwidth Television and mechanical television: see atv_nbtv.h.
 #include "dect2/atv/atv_nbtv.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/atv/atv_aspect.h"
 #include "dect2/atv/atv_card.h"
 #include <memory>
@@ -973,12 +974,12 @@ struct AtvNbtvRadio::Impl {
                 const bool held = follow.locked() || !follow.automatic();
                 if (held && !wasHeld && coherent && !dec.status().lineLocked) { fresh = true; }
                 wasHeld = held;
-                det[k] = held ? v : coherent ? 0.f : std::abs(z);       // one sideband without its carrier is no picture
+                det[k] = held ? v : coherent ? 0.f : math::mag(z);       // one sideband without its carrier is no picture
             } else if (fm) {
                 const cf32 pr = z * std::conj(prevZ);
                 prevZ = z;
                 det[k] = (float)(0.5 + 0.5 * std::atan2((double)pr.imag(), (double)pr.real()) * fs1 / (2 * kPi) / dev);
-            } else det[k] = std::abs(z);
+            } else det[k] = math::mag(z);
             lvlSum += std::norm(z); lvlN++;
         }
         if (lvlN > (size_t)(0.1 * fs1)) { carrierDb = (float)(10 * std::log10(std::max(lvlSum / lvlN, 1e-20))); lvlSum = 0; lvlN = 0; }

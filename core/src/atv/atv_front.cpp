@@ -7,6 +7,7 @@
 #include "atv_fm_kernels.h"
 #include "atv_sound_kernels.h"
 #include "dect2/common/stage_prof.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/dsp/exact_resampler.h"
@@ -425,7 +426,7 @@ void AtvSound::process(const cf32* x, size_t n, std::vector<float>& out) {
         const cf32 pr = z * std::conj(s.prev);
         s.prev = z;
         const double f = std::atan2((double)pr.imag(), (double)pr.real()) * s.fs2 / (2 * kPi);
-        const double a = std::abs(z);
+        const double a = math::mag(z);
         if (am_) {
             // AM: the envelope against the carrier level (a slow mean), full depth = 1
             s.envEma = s.envEma > 0 ? s.envEma + (a - s.envEma) * 2e-4 : a;

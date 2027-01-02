@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/hdr/hdr_clicks.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -31,8 +32,8 @@ void ClickRemover::bridge(size_t from, size_t to) {
     cf32 fa(0, 0), fb(0, 0);
     float la = 0, lb = 0;
     for (int i = 0; i < kEnds; i++) {
-        la += std::abs(buf_[from - 1 - (size_t)i]) / kEnds;
-        lb += std::abs(buf_[to + (size_t)i]) / kEnds;
+        la += math::mag(buf_[from - 1 - (size_t)i]) / kEnds;
+        lb += math::mag(buf_[to + (size_t)i]) / kEnds;
         if (i + 1 < kEnds) {
             fa += buf_[from - 1 - (size_t)i] * std::conj(buf_[from - 2 - (size_t)i]);
             fb += buf_[to + 1 + (size_t)i] * std::conj(buf_[to + (size_t)i]);
@@ -55,7 +56,7 @@ void ClickRemover::process(std::vector<cf32>& x) {
     buf_.insert(buf_.end(), x.begin(), x.end());
     hit_.resize(buf_.size(), 0);
     for (size_t i = had; i < buf_.size(); i++) {
-        const float m = std::abs(buf_[i]);
+        const float m = math::mag(buf_[i]);
         if (mean_ <= 0) mean_ = m;
         const bool out = m > limit_ * mean_;
         const bool fresh = since_ > kNear;

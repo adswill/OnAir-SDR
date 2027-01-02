@@ -1446,7 +1446,7 @@ struct WxsatReceiver::Impl {
                 else aptBuf.push_back(d / (float)(2 * kPi * 17000.0 / aptAudioRate));
                 if (aptBuf.size() >= 4096) { apt.pushAudio(aptBuf.data(), aptBuf.size()); aptBuf.clear(); }
             }
-            const float m = std::abs(aptRot); if (m > 0) aptRot /= m;
+            const float m = math::mag(aptRot); if (m > 0) aptRot /= m;
         } else if (rate >= info.minRate - 1) {
             // up to each report on its own: what a report decides (another search) does not depend on the caller's blocks
             while (n > 0) {

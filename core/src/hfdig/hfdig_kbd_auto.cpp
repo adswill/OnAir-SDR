@@ -96,7 +96,7 @@ std::vector<KbdAutoHyp> hellAnalyse(const float* x, size_t n, int maxHyps) {
     f.inverse(y.data());
     std::vector<double> env(n), dfq(n, 0.0);
     double envMean = 0;
-    for (size_t i = 0; i < n; i++) { env[i] = std::abs(y[i]) / N; envMean += env[i]; }
+    for (size_t i = 0; i < n; i++) { env[i] = math::mag(y[i]) / N; envMean += env[i]; }
     envMean /= (double)n;
     for (size_t i = 1; i < n; i++) dfq[i] = std::arg(y[i] * std::conj(y[i - 1])) * kFs / (2 * kPi);
     double m = 0;

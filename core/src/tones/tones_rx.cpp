@@ -125,7 +125,7 @@ struct SsbFront {
             inPower += (double)std::norm(v);
             mix[i] = v * ph;
             ph *= stp;
-            if ((i & 1023) == 1023) ph /= std::abs(ph);
+            if ((i & 1023) == 1023) ph /= math::mag(ph);
         }
         offPhase = std::remainder(offPhase + w * (double)n, 2 * kPi);
         inN += (int64_t)n;
@@ -156,7 +156,7 @@ struct SsbFront {
         out.resize(sb.size());
         for (size_t i = 0; i < sb.size(); i++) {
             double a;
-            if (demod == TonesAm) { const double m = std::abs(sb[i]); dc += (m - dc) * (dc == 0 ? 1.0 : 0.0005); a = m - dc; }
+            if (demod == TonesAm) { const double m = math::mag(sb[i]); dc += (m - dc) * (dc == 0 ? 1.0 : 0.0005); a = m - dc; }
             else a = (sb[i] * rot[i]).real();
             const double p = a * a;
             agcP += (p > agcP ? 0.02 : 0.0004) * (p - agcP);   // fast up, slow down (about 0.3 s)

@@ -1,5 +1,6 @@
 // Iridium radio layer: burst detector and per-burst DQPSK demodulator (see iridium_phy.h for the sources of the constants).
 #include "dect2/iridium/iridium_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/dsp_compat.h"
 #include "dect2/common/stage_prof.h"
 #include "dect2/dsp/fast_phase.h"
@@ -645,7 +646,7 @@ struct BurstDemod::Second {
             }
             e = std::max(e, 1e-30f);
             cDl[p] = a; cUl[p] = b;
-            mDl[p] = std::abs(a) / e; mUl[p] = std::abs(b) / e;
+            mDl[p] = math::mag(a) / e; mUl[p] = math::mag(b) / e;
             if (mDl[p] > bestM) { bestM = mDl[p]; best = p; bestDl = true; }
             if (mUl[p] > bestM) { bestM = mUl[p]; best = p; bestDl = false; }
         }
@@ -669,7 +670,7 @@ struct BurstDemod::Second {
             auto score = [&](double t0) {
                 cf32 acc(0, 0);
                 for (int k = 0; k < nk; k++) acc += cubicAt(mf_, t0 + k * sps_) * std::conj(kPoint[ref0[k]]) * std::polar(1.f, (float)(-wSym * k));
-                return std::abs(acc);
+                return math::mag(acc);
             };
             // the differential search is coarse: look half a symbol either side
             const double st = sps_ / 16;
@@ -694,7 +695,7 @@ struct BurstDemod::Second {
                 const cf32 z1 = y[k] * std::conj(kPoint[ref[k]]), z0 = y[k - 1] * std::conj(kPoint[ref[k - 1]]);
                 acc += z1 * std::conj(z0);
             }
-            if (std::abs(acc) > 0) wSym = std::arg(acc);
+            if (math::mag(acc) > 0) wSym = std::arg(acc);
         }
         cf32 pacc(0, 0);
         for (int k = 0; k < nk; k++) {
@@ -709,7 +710,7 @@ struct BurstDemod::Second {
         float amp = 0;
         for (int k = 0; k < maxK; k++) {
             y[k] *= std::polar(1.f, (float)-(theta + omega * k));
-            mag[k] = std::abs(y[k]);
+            mag[k] = math::mag(y[k]);
             if (k < nk) amp += mag[k];
         }
         amp /= nk;

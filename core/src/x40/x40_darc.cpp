@@ -7,6 +7,7 @@
 // polarities, locks on three BICs 288 bits apart, then descrambles, checks the CRC and corrects one or two bit errors with the parity code. Only blocks that pass
 // the CRC are shown. Layer 2 is read for the first nibble: the service block header (TYPE, CID, NID, BLN) and the short, long and block message channels.
 #include "dect2/x40/darc_code.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/bits.h"
 #include <array>
 #include <cstring>
@@ -86,7 +87,7 @@ private:
     };
 
     void sample(cf32 z) {
-        const float mag = std::abs(z);
+        const float mag = math::mag(z);
         lvl_ = lvl_ * 0.999f + mag * 0.001f;
         nSamp_++;
         if (nSamp_ < 4) { zprev_ = z; return; }

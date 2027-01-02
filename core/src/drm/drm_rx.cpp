@@ -582,7 +582,7 @@ struct DrmReceiver::Impl {
         cf32 adv[3];
         for (int i = 0; i < 3; i++) {
             cf32 r0, r1;
-            adv[i] = (pilotRef(mB, -1, 0, fk[i], r0) && pilotRef(mB, -1, 1, fk[i], r1) && std::abs(r0) > 0) ? r1 / r0 : cf32(1, 0);
+            adv[i] = (pilotRef(mB, -1, 0, fk[i], r0) && pilotRef(mB, -1, 1, fk[i], r1) && math::mag(r0) > 0) ? r1 / r0 : cf32(1, 0);
         }
         // candidate shifts: all positions where the three tones and the band around them fit. Every tone counts with its own normalised value, so
         // that one strong interferer cannot stand in for the three.
@@ -840,7 +840,7 @@ struct DrmReceiver::Impl {
         if (off || w.size() < 64) return;
         const size_t n = w.size();
         blankMag.resize(n); blankDev.resize(n);
-        for (size_t i = 0; i < n; i++) blankMag[i] = std::abs(w[i]);
+        for (size_t i = 0; i < n; i++) blankMag[i] = math::mag(w[i]);
         std::vector<float>& tmpM = blankDev;
         tmpM = blankMag;
         std::nth_element(tmpM.begin(), tmpM.begin() + (ptrdiff_t)(n / 2), tmpM.end());
@@ -931,7 +931,7 @@ struct DrmReceiver::Impl {
         // the time reference cells against their known values, turned into the delay domain: the right symbol shows the paths as peaks, whatever
         // their phases; the powers (over all delays) of the frames add up
         const RefTable& tr = kTimeRefs[mode]; cf32 c[64]; double e = 0; const int nr = std::min(64, tr.n);
-        for (int i = 0; i < nr; i++) { c[i] = R.Y[(size_t)(tr.data[i][0] - kLoW)] * std::polar(1.f, (float)(-2 * kPi * tr.data[i][1] / 1024.0)); const float m = std::abs(c[i]); if (m > 0) c[i] /= std::sqrt(m); e += std::abs(c[i]) * std::abs(c[i]); }
+        for (int i = 0; i < nr; i++) { c[i] = R.Y[(size_t)(tr.data[i][0] - kLoW)] * std::polar(1.f, (float)(-2 * kPi * tr.data[i][1] / 1024.0)); const float m = math::mag(c[i]); if (m > 0) c[i] /= std::sqrt(m); e += math::mag(c[i]) * math::mag(c[i]); }
         double best = 0;
         for (int q = 0; q < kDly; q++) { cf32 a(0, 0); const double tau = back + (q - kDly / 2) * (2.7 * G / kDly); for (int i = 0; i < nr; i++) a += c[i] * std::polar(1.f, (float)(2 * kPi * tr.data[i][0] * tau / N)); const double v = std::norm(a) / (nr * e + 1e-30); hypAcc[(size_t)(q * ns + h)] += (float)v; best = std::max(best, v); }
         hypN[(size_t)h] += best; hypC.resize((size_t)ns); if (t < ns) hypC[(size_t)h] = 0; hypC[(size_t)h]++;
@@ -942,7 +942,7 @@ struct DrmReceiver::Impl {
         const double looks = (double)(t / ns);if (bv > (looks >= 5 ? 1.2 : looks >= 4 ? 1.35 : 1.5) * sv && bv > 1.35 * sum / (ns - 1)) {
             h0 = b; frameSync = true;
             // where the paths are: the middle of the delays that correlate at least 0.8 of the best
-            { double bm = 0, a = 0, w = 0; for (int q = 0; q < kDly; q++) bm = std::max(bm, (double)std::abs(hypAcc[(size_t)(q * ns + b)])); for (int q = 0; q < kDly; q++) { const double m = std::abs(hypAcc[(size_t)(q * ns + b)]); if (m > 0.5 * bm) { a += q - kDly / 2; w++; } }
+            { double bm = 0, a = 0, w = 0; for (int q = 0; q < kDly; q++) bm = std::max(bm, (double)math::mag(hypAcc[(size_t)(q * ns + b)])); for (int q = 0; q < kDly; q++) { const double m = math::mag(hypAcc[(size_t)(q * ns + b)]); if (m > 0.5 * bm) { a += q - kDly / 2; w++; } }
               const int mv = (int)std::lround(a / w * 2.7 * G / kDly); if (std::abs(mv) > G / 4) { Dacc += mv; cRef += mv; } }
             hypAcc.clear();
             const int64_t oldest = std::max<int64_t>(0, t - kRing + 8);
@@ -1001,7 +1001,7 @@ struct DrmReceiver::Impl {
         if (A && A->Hc.size() == R.Hr.size())
             for (size_t j = 0; j < R.Hr.size(); j++) {
                 const cf32 a = A->Hc[j], b = R.Hr[j];
-                if (a != cf32(0, 0) && b != cf32(0, 0)) { accA += b * std::conj(a); denA += (double)std::abs(a) * (double)std::abs(b); }
+                if (a != cf32(0, 0) && b != cf32(0, 0)) { accA += b * std::conj(a); denA += (double)math::mag(a) * (double)math::mag(b); }
             }
         if (P && mode != kModeE) {
             const RefTable& ft = kFreqRefs[mode];
@@ -1013,12 +1013,12 @@ struct DrmReceiver::Impl {
                 if (k < kLoW || k > kHiW || !pilotRef(mode, -1, sa, k, ra) || !pilotRef(mode, -1, sb, k, rb)) continue;
                 const cf32 ya = P->Y[(size_t)(k - kLoW)] / ra * back1, yb = R.Y[(size_t)(k - kLoW)] / rb;
                 accF += yb * std::conj(ya);
-                denF += (double)std::abs(ya) * (double)std::abs(yb);
+                denF += (double)math::mag(ya) * (double)math::mag(yb);
             }
         }
         // an oscillator turns the gain references and the frequency reference tones by the same angle; a fading channel does not
         acc = accA + accF; den = denA + denF;
-        const bool agree = !(denA > 0 && denF > 0) || (std::abs(accA) >= kCpeMinCoherence * denA && std::abs(accF) >= kCpeMinCoherence * denF
+        const bool agree = !(denA > 0 && denF > 0) || (math::mag(accA) >= kCpeMinCoherence * denA && math::mag(accF) >= kCpeMinCoherence * denF
                                                        && std::abs(std::arg(accA * std::conj(accF))) < 0.5f);
         // jitter of the angle between the two measurements: an oscillator's phase noise keeps it small symbol after symbol, a fading channel makes it wander
         if (denA > 0 && denF > 0) {
@@ -1027,7 +1027,7 @@ struct DrmReceiver::Impl {
         }
         const bool steady = cpeJit < kCpeMaxJitter;
         float th = P ? P->cpe : 0.f;
-        const bool reliable = agree && steady && den > 0 && (double)std::abs(acc) >= (double)kCpeMinCoherence * den;
+        const bool reliable = agree && steady && den > 0 && (double)math::mag(acc) >= (double)kCpeMinCoherence * den;
         if (!hold && reliable) th = std::arg(acc);
         R.cpe = th;
         if (th != 0) {
@@ -1100,7 +1100,7 @@ struct DrmReceiver::Impl {
                 if (a == cf32(0, 0) || b == cf32(0, 0)) continue;
                 acc += b * std::conj(a);
             }
-            if (std::abs(acc) < 1e-12) return;
+            if (math::mag(acc) < 1e-12) return;
             steerFreq(t, std::arg(acc) / (2 * kPi * (double)gy * Ts / fs));
             return;
         }
@@ -1118,13 +1118,13 @@ struct DrmReceiver::Impl {
             const cf32 ya = A.Y[(size_t)(k - kLoW)] * std::conj(ra), yb = B.Y[(size_t)(k - kLoW)] * std::conj(rb);
             acc += yb * std::conj(ya);
         }
-        if (std::abs(acc) < 1e-12) return;
+        if (math::mag(acc) < 1e-12) return;
         double epsT = std::arg(acc) / (2 * kPi * (double)Ts / fs);
         // the gain references of the whole band, gy symbols apart: three tones can all sit in the nulls of an echo
         if (t >= gy) if (const SymRec *P = recIf(t - gy), *Q = recIf(t); P && Q) {
             cf32 g(0, 0); for (int j = 0; j < nGridW; j++) g += Q->Hr[(size_t)j] * std::conj(P->Hr[(size_t)j]);
             const double epsP = std::arg(g) / (2 * kPi * (double)gy * Ts / fs), amb = fs / ((double)gy * Ts);
-            tonePw += 0.05 * (std::abs(acc) / 3 - tonePw); pilPw += 0.05 * (std::abs(g) / std::max(1, nGridW / gy) - pilPw);
+            tonePw += 0.05 * (math::mag(acc) / 3 - tonePw); pilPw += 0.05 * (math::mag(g) / std::max(1, nGridW / gy) - pilPw);
             const double d = std::fabs(epsT - epsP), turns = std::round((epsT - epsP) / amb);
             if (turns == 0 || tonePw < 0.3 * pilPw || std::fabs(d - std::fabs(turns) * amb) > 1.0) epsT = epsP;   // else a jump beyond what the pilots can tell
         }
@@ -1421,7 +1421,7 @@ struct DrmReceiver::Impl {
             for (int j = 0; j + 1 < nJ; j++) sl += Gr[(size_t)(j + 1)] * std::conj(Gr[(size_t)j]);
         }
         double tauNow = tauRef;
-        if (std::abs(sl) > 0) {
+        if (math::mag(sl) > 0) {
             sl *= std::polar(1.0f, (float)(2 * kPi * (double)gx * (double)Dacc / (double)N));
             tauNow = (double)Dacc - std::arg(sl) * (double)N / (2 * kPi * gx);
         }

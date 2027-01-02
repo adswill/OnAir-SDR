@@ -411,7 +411,7 @@ struct S2Rx::Impl {
     // A pilot block is known: its mean phase is the phase error of the loop, with no 90 degree ambiguity. A loop that slipped to the wrong
     // quadrant (the data aided detector holds it there) is put back
     void pilotBlockDone() {
-        const float a = std::abs(pilotAcc);
+        const float a = math::mag(pilotAcc);
         if (a > 36 * 0.3f) {
             const float psi = std::arg(pilotAcc);
             if (std::fabs(psi) > 0.6f) turnLoop(psi);
@@ -434,7 +434,7 @@ struct S2Rx::Impl {
         ph = cmul(P, cf32(1.f - k2 * 0.5f, -(kap * (1.f - k2 * (1.f / 6.f)))));
         theta += (float)omega + kap;
         omega += kiD * de;
-        if ((++phCount & 31) == 0) ph /= std::abs(ph);
+        if ((++phCount & 31) == 0) ph /= math::mag(ph);
     }
 
     void step(const cf32 z) {
@@ -550,7 +550,7 @@ struct S2Rx::Impl {
             vlHeaderSymbols(w, ref);
             cf32 acc(0.f, 0.f);
             for (int k = 0; k < kVlHeaderSymbols; k++) acc += vlHdr[k] * std::conj(ref[k]);
-            if (std::abs(acc) > bm) { bm = std::abs(acc); bw = w; best = acc; }
+            if (math::mag(acc) > bm) { bm = math::mag(acc); bw = w; best = acc; }
         }
         const float score = bm / (float)kVlHeaderSymbols;
         const int want = vlSet;
@@ -584,7 +584,7 @@ struct S2Rx::Impl {
 
     // after a frame: if the pilots followed the other scrambling start better than the one in use, take that one from the next frame on
     void vlFrameEnd() {
-        const float a0 = std::abs(vlAcc[0]), a1 = std::abs(vlAcc[1]);
+        const float a0 = math::mag(vlAcc[0]), a1 = math::mag(vlAcc[1]);
         const int cur = vlShift == 0 ? 0 : 1;
         const float ac = cur ? a1 : a0, ao = cur ? a0 : a1;
         if (ao > 3.f * ac + 100.f) { vlShift = cur ? 0 : -kVlHeaderSymbols; std::lock_guard<std::mutex> lk(statMu); st.vlShiftSwitches++; }
@@ -628,7 +628,7 @@ struct S2Rx::Impl {
             const int cnt = ref90 ? 90 : 26;
             const cf32* rf = ref90 ? ref90 : sof;
             for (int k = 0; k < cnt; k++) acc += u[a + k] * std::conj(rf[k]);
-            const double m = std::abs(acc);
+            const double m = math::mag(acc);
             if (d == 0) m0 = m;
             if (m > bestM) { bestM = m; bd = d; }
         }
@@ -656,10 +656,10 @@ struct S2Rx::Impl {
         const cf32* sof = s2SofSymbols();
         for (int k = 0; k < 26; k++) acc += hdr[k] * std::conj(sof[k]);
         // the SOF is known: its phase is the error of the loop, with no ambiguity. Whatever it is, the header is read with it taken out
-        const float psi = std::abs(acc) > 1e-3f ? std::arg(acc) : 0.f;
+        const float psi = math::mag(acc) > 1e-3f ? std::arg(acc) : 0.f;
         const cf32 derot = std::polar(1.0f, -psi);
         for (int k = 0; k < 90; k++) hdr[k] *= derot;
-        const float sofScore = std::abs(acc) / 26.f;
+        const float sofScore = math::mag(acc) / 26.f;
         if (dry && dryHeaders++ >= 1) dryMetric += (double)(acc.real() / 26.f);    // how well the loop kept the phase since the last header
         const PlsResult pr = s2PlsDecode(&hdr[26]);
         bool good = sofScore > 0.25f && pr.score > 0.30f && pr.score - pr.second > 0.12f && s2PlsKind(pr.code) >= 0;
@@ -696,8 +696,8 @@ struct S2Rx::Impl {
         for (int k = 26; k < 90; k++) known[k] = hh[k];
         cf32 a2(0, 0); double e2 = 0;
         for (int k = 0; k < 90; k++) a2 += hdr[k] * std::conj(known[k]);
-        const float g = std::abs(a2) / 90.f;
-        const cf32 rot = a2 / std::max(1e-6f, std::abs(a2));      // residual phase of the header
+        const float g = math::mag(a2) / 90.f;
+        const cf32 rot = a2 / std::max(1e-6f, math::mag(a2));      // residual phase of the header
         for (int k = 0; k < 90; k++) e2 += std::norm(hdr[k] * std::conj(rot) / std::max(g, 0.2f) - known[k]);
         daErr = e2; daN = 90;
         // Frame rate update of the carrier loop from the 90 known symbols: the phase error of the loop over the header is the phase and, from one
@@ -758,7 +758,7 @@ struct S2Rx::Impl {
             dims = s2Dims(md, rt, bs); constel = s2Constellation(md, rt); nearest = &nearestPoint(md, rt);
             const int P = s2ConstellationSize(md);
             dmin = 1e9f;
-            for (int i = 0; i < P; i++) for (int j = i + 1; j < P; j++) dmin = std::min(dmin, std::abs(constel[i] - constel[j]));
+            for (int i = 0; i < P; i++) for (int j = i + 1; j < P; j++) dmin = std::min(dmin, math::mag(constel[i] - constel[j]));
             soft = softWanted();
         }
         frameSyms.clear();
@@ -836,7 +836,7 @@ struct S2Rx::Impl {
         for (int i = 0; i < L - 90; i++) {
             const cf32 x = z[90 + i] * rot * ig;
             rot *= stp;
-            if ((i & 255) == 255) rot /= std::abs(rot);
+            if ((i & 255) == 255) rot /= math::mag(rot);
             if (bp && (i % 1476) >= 1440) continue;
             cf32 y = x;
             descramblePoint(y, R[(size_t)i]);
@@ -917,7 +917,7 @@ struct S2Rx::Impl {
             acc += z * std::polar(1.0f, (float)(-h.phi * k)) * std::conj(ref[k]);
             e += std::norm(z);
         }
-        return std::abs(acc) > 0.45 * std::sqrt(90.0 * e);      // 0.6 at -2.4 dB, about 0.2 without a header
+        return math::mag(acc) > 0.45 * std::sqrt(90.0 * e);      // 0.6 at -2.4 dB, about 0.2 without a header
     }
 
     // No frame of the window gave the frequency: the next ones are tried as they come in (the clock is settled by then), before it is left to the loop.
@@ -980,7 +980,7 @@ struct S2Rx::Impl {
             for (long d = -r; d <= r; d++) {
                 const long q = c + d;
                 if (q < 0 || (size_t)q + 95 > n) continue;
-                const double a = std::abs(headerSum((size_t)q, w0));
+                const double a = math::mag(headerSum((size_t)q, w0));
                 if (a > bm) { bm = a; bq = q; }
             }
             pq[t] = (size_t)bq;
@@ -993,7 +993,7 @@ struct S2Rx::Impl {
         // the symbols between the two headers: one frame plus what the clock slipped
         const int D = (int)(pq[1] - pq[0]);
         const cf32 s1 = headerSum(pq[0], w0), s2 = headerSum(pq[1], w0);
-        if (std::abs(s1) < 90 * 0.15f || std::abs(s2) < 90 * 0.15f) return false;
+        if (math::mag(s1) < 90 * 0.15f || math::mag(s2) < 90 * 0.15f) return false;
         const double psi = std::arg(s2 * std::conj(s1));
         const double span = h.snrDb < 4.f ? 0.006 : 0.0045;
         const double stepW = 2.0 * dect2::math::kPi / (double)D;
@@ -1008,7 +1008,7 @@ struct S2Rx::Impl {
             const double w = psi / D + mm * stepW;
             const cf32 s = headerSum(pq[0], w);
             const double th = std::arg(s);
-            const float gain = std::max(0.2f, std::min(3.f, std::abs(s) / 90.f));
+            const float gain = std::max(0.2f, std::min(3.f, math::mag(s) / 90.f));
             const double f = frameSyndrome(frame, L, th, w, gain, md, rt, h.shortFrame, h.pilots && !o.sfPil_.load());
             all.push_back(f);
             if (f < best) { second = best; best = f; bestW = w; bestTh = th; }
@@ -1024,7 +1024,7 @@ struct S2Rx::Impl {
         out.pos = pq[0];
         out.phi = bestW;
         out.theta = bestTh;
-        out.sofScore = std::max(0.2f, std::min(3.f, std::abs(headerSum(pq[0], bestW)) / 90.f));
+        out.sofScore = std::max(0.2f, std::min(3.f, math::mag(headerSum(pq[0], bestW)) / 90.f));
         return true;
     }
 
@@ -1071,7 +1071,7 @@ struct S2Rx::Impl {
                 for (int i = 0; i < Lf; i++) {
                     const cf32 x = frame[(size_t)i] * rot;
                     rot *= stp;
-                    if ((i & 255) == 255) rot /= std::abs(rot);
+                    if ((i & 255) == 255) rot /= math::mag(rot);
                     if (i < 90) aPlh += x * std::conj(plh[i]);
                     else if (i < 990) { for (size_t c = 0; c < cands.size(); c++) aH[c] += x * std::conj(refs[c][(size_t)(i - 90)]); }
                     else if (lay[(size_t)(i - 990)]) {
@@ -1080,10 +1080,10 @@ struct S2Rx::Impl {
                     }
                 }
                 size_t bc = 0; float bh = 0.f;
-                for (size_t c = 0; c < cands.size(); c++) if (std::abs(aH[c]) > bh) { bh = std::abs(aH[c]); bc = c; }
+                for (size_t c = 0; c < cands.size(); c++) if (math::mag(aH[c]) > bh) { bh = math::mag(aH[c]); bc = c; }
                 for (int s = 0; s < 2; s++) {
                     const cf32 tot = aPlh + aH[bc] + aP[s];
-                    const double m = std::abs(tot);
+                    const double m = math::mag(tot);
                     if (m > bestM) {
                         secondM = bestM; bestM = m; bestShift = s ? -kVlHeaderSymbols : 0;
                         best.pos = q; best.phi = w0; best.theta = std::arg(tot);
@@ -1163,7 +1163,7 @@ struct S2Rx::Impl {
                 if (q < 0 || (size_t)q + 90 >= n) continue;
                 cf32 acc(0, 0);
                 for (int k = 0; k < 26; k++) acc += zAt((size_t)q + (size_t)k) * std::polar(1.0f, (float)(-w * k)) * std::conj(sof[k]);
-                if (std::abs(acc) > bm) { bm = std::abs(acc); bf = (size_t)q; bacc = acc; }
+                if (math::mag(acc) > bm) { bm = math::mag(acc); bf = (size_t)q; bacc = acc; }
             }
             if (bm <= 0) continue;
             S2HuntResult hj = h;
@@ -1237,7 +1237,7 @@ struct S2Rx::Impl {
                 kdEma += (sum4(sumM) * magScale - (float)kRun * kdEma) * (1.f / 512.f);
                 if (((kdN += kRun) & 15) < kRun) kdGain = 1.f / std::max(0.3f, std::min(1.f, kdEma));
             }
-            if (((phCount += kRun) & 31) < kRun) p /= std::abs(p);
+            if (((phCount += kRun) & 31) < kRun) p /= math::mag(p);
             for (int k = 7; k < kRun; k += 8) { cellRing[cellPos] = cf32(out[2 * k], out[2 * k + 1]); cellPos = (cellPos + 1) & 2047; cellCount++; }
         }
         ph = p;
@@ -1406,7 +1406,7 @@ struct S2Rx::Impl {
     static void dropImpulses(Job& j) {
         float outer = 0.f;
         const cf32* c = s2Constellation(j.mod, j.rate);
-        for (int k = 0; k < s2ConstellationSize(j.mod); k++) outer = std::max(outer, std::abs(c[k]));
+        for (int k = 0; k < s2ConstellationSize(j.mod); k++) outer = std::max(outer, math::mag(c[k]));
         const float r = outer + 4.5f * std::sqrt(std::max(j.sigma2, 1e-3f)), r2 = r * r;
         for (cf32& x : j.syms) if (std::norm(x) > r2) x = cf32(0.f, 0.f);
     }

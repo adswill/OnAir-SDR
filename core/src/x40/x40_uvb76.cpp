@@ -7,6 +7,7 @@
 // what a message means. The AM audio is the carrier envelope with the carrier (mean) removed, so a tuning error of a few hundred Hz does not matter.
 #include "x40_dsp.h"
 #include "dect2/dsp/scalar_math.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/x40/uvb76_notify.h"
 #include <deque>
 
@@ -29,7 +30,7 @@ public:
     }
     void feed(const cf32* x, size_t n) override {
         dec_.process(x, n, [&](cf32 a) {
-            const float e = std::abs(a);
+            const float e = math::mag(a);
             gate_.push(a);
             dc_ += (e - dc_) * (float)(1.0 / (rate_ * 1.0));
             const float raw = e - dc_;

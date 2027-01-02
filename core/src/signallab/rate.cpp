@@ -7,6 +7,7 @@
 //   zero crossing   : the period that best fits all crossing instants (a comb fit, very precise on long segments)
 //   autocorrelation : the spacing of the peaks in the autocorrelation of the transition indicator
 #include "dect2/signallab/signallab.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -269,7 +270,7 @@ RateResult combineRates(const std::vector<RateEstimate>& m) {
 std::vector<float> symbolSignal(const std::vector<cf>& x, double fs, Mod m) {
     std::vector<float> s(x.size());
     if (m == Mod::FSK || m == Mod::MSK || m == Mod::GMSK) return instFreq(x, fs);
-    for (size_t i = 0; i < x.size(); i++) s[i] = std::abs(x[i]);
+    for (size_t i = 0; i < x.size(); i++) s[i] = math::mag(x[i]);
     return s;
 }
 

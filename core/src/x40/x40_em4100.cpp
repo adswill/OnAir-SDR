@@ -7,6 +7,7 @@
 // time between level changes gives one or two half-bits, and every 128 half-bits are tested against the frame rules (parity makes a chance hit about 1 in 2^20).
 // Receive only: nothing is written to a tag, nothing is cloned or replayed.
 #include "x40_int.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2::x40 {
 
@@ -36,7 +37,7 @@ public:
     }
     void setSink(Sink* s) { out_ = s; }
     void feed(const cf32* x, size_t n) {
-        dec_.process(x, n, [&](cf32 a) { sample(std::abs(a)); });
+        dec_.process(x, n, [&](cf32 a) { sample(math::mag(a)); });
     }
     void fill(X40Telemetry& t) const {
         if (!init_) { t.headline = "waiting for data"; return; }

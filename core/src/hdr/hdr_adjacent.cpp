@@ -3,6 +3,7 @@
 
 // Neighbouring FM stations under the digital sidebands of HD Radio (see hdr_adjacent.h)
 #include "dect2/hdr/hdr_adjacent.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/hdr/hdr_fec.h"
 #include <algorithm>
 #include <cmath>
@@ -93,7 +94,7 @@ bool AdjacentCanceller::clean(int side) {
     for (int b = 1; b < kHalfSize; b++) z_[(size_t)b] = bin(b) * wide_[reach][(size_t)b];
     small_.inverse(z_.data());
     double m1 = 0, m2 = 0;
-    for (cf32& v : z_) { v *= norm; m1 += std::abs(v); m2 += std::norm(v); }
+    for (cf32& v : z_) { v *= norm; m1 += math::mag(v); m2 += std::norm(v); }
     m1 /= kHalfSize;
     m2 /= kHalfSize;
     if (m2 <= 0 || 1 - m1 * m1 / m2 > kEnvelope) return false;
@@ -105,11 +106,11 @@ bool AdjacentCanceller::clean(int side) {
     for (int round = 0; round < kRounds; round++) {
         // the neighbour is what is left without the digital part, at its slowly changing level
         float level = 0;
-        for (int i = 0; i < kHalfSize; i++) level += std::abs(z_[(size_t)i] - d_[(size_t)i]);
+        for (int i = 0; i < kHalfSize; i++) level += math::mag(z_[(size_t)i] - d_[(size_t)i]);
         level /= kHalfSize;
         for (int i = 0; i < kHalfSize; i++) {
             const cf32 rest = z_[(size_t)i] - d_[(size_t)i];
-            const float a = std::abs(rest);
+            const float a = math::mag(rest);
             w_[(size_t)i] = a > 0 ? rest * (1.f - level / a) : cf32(0, 0);
         }
         small_.forward(w_.data());

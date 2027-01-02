@@ -4,6 +4,7 @@
 // P1 preamble detection and guard-interval detection of the DVB-T2 receiver.
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/mathconst.h"
 #if (defined(__ARM_NEON) || defined(__aarch64__)) && !defined(DECT2_NO_SIMD)
 #include <arm_neon.h>
 #define T2P1_NEON 1
@@ -365,7 +366,7 @@ T2Receiver::Impl::P1Decode T2Receiver::Impl::decodeP1Range(int64_t d, double cfo
         double tot = 0;
         for (int i = 1; i < 384; i++) {
             z[i] = y[i] * std::conj(y[i - 1]);
-            tot += std::abs(z[i]);
+            tot += math::mag(z[i]);
         }
         if (tot <= 0) continue;
         auto bit = [](const uint8_t* bytes, int i) { return (bytes[i >> 3] >> (7 - (i & 7))) & 1; };
@@ -514,7 +515,7 @@ void T2Receiver::Impl::handleP1Candidate(int64_t d, float metric) {
     lastP1Seen = end();
     p1Const.assign(r.z.begin() + 1, r.z.end());
     float nrm = 0;
-    for (auto& c : p1Const) nrm += std::abs(c);
+    for (auto& c : p1Const) nrm += math::mag(c);
     nrm = std::max(1e-9f, nrm / p1Const.size());
     for (auto& c : p1Const) c /= nrm;
 

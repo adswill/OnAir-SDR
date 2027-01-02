@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/dsp/spur_notch.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/dsp_compat.h"
 #include <algorithm>
 #include <cmath>
@@ -166,9 +167,9 @@ void SpurNotch::process(cf32* x, size_t n) {
             m += a_ * (x[i] * std::conj(pf) - m);
             x[i] -= m * pf;
             pf *= stf;
-            if ((i & 1023) == 1023) pf /= std::abs(pf);
+            if ((i & 1023) == 1023) pf /= math::mag(pf);
         }
-        pf /= std::abs(pf);
+        pf /= math::mag(pf);
         o.m = m; o.ph = std::arg(std::complex<double>(pf.real(), pf.imag()));
     }
 }

@@ -85,7 +85,7 @@ double Acquirer::refineCfo(const cf32* r, const AcqResult& res, float& coherence
             for (int k = 0; k < L; k++) {
                 sum += v[(size_t)k] * rot;
                 rot *= step;
-                if ((k & 127) == 127) rot /= std::abs(rot);
+                if ((k & 127) == 127) rot /= math::mag(rot);
             }
             acc += std::norm(sum);
         }

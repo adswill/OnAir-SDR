@@ -423,7 +423,7 @@ struct HtRx::Impl {
         for (size_t d = 0; d < mm.size(); d++) {
             std::complex<float> a(0, 0);
             for (int i = 0; i < kFftN; i++) a += y[d + (size_t)i] * std::conj(L[(size_t)i]);
-            mm[d] = std::abs(a);
+            mm[d] = math::mag(a);
             mean += mm[d];
         }
         mean /= (double)mm.size();

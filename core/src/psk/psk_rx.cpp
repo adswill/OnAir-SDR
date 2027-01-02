@@ -382,7 +382,7 @@ struct PskReceiver::Impl {
         if (!c.havePrev) { c.prevY = y; c.havePrev = true; return; }
         const std::complex<float> d = y * std::conj(c.prevY);
         c.prevY = y;
-        if (std::abs(d) < 1e-20f) return;
+        if (math::mag(d) < 1e-20f) return;
         const double a = std::arg(d);
         const bool qp = pskQpsk(mode), p8 = psk8psk(mode);
         const int order = p8 ? 8 : qp ? 4 : 2;
@@ -472,7 +472,7 @@ struct PskReceiver::Impl {
         const cf32* w = &c.mf[(size_t)c.mfPos];
         cf32 y(0, 0);
         for (int j = 0; j < L; j++) y += w[j] * h[(size_t)j];
-        const float e = std::abs(y);
+        const float e = math::mag(y);
         float& bn = c.bins[(size_t)c.ph];
         bn += (c.syms < sps ? 0.3f : 0.08f) * (e - bn);
         c.yh[(size_t)c.yhPos] = y;

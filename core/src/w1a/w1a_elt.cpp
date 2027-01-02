@@ -5,6 +5,7 @@
 // Public description (UK CAA ELT specification text, ICAO Annex 10 Vol III): AM carrier, modulation factor at least 0.85, the modulating tone sweeps
 // DOWNWARDS over at least 700 Hz inside 1600 - 300 Hz at 2 - 4 sweeps per second, duty cycle 33 - 66 %. Detection only: no beacon data is carried.
 #include "w1a_priv.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2::w1a {
 
@@ -32,7 +33,7 @@ public:
     }
     void push(const cf32* x, size_t n) override {
         for (size_t i = 0; i < n; i++) {
-            const float env = std::isfinite(x[i].real()) && std::isfinite(x[i].imag()) ? std::abs(x[i]) : 0.f;
+            const float env = std::isfinite(x[i].real()) && std::isfinite(x[i].imag()) ? math::mag(x[i]) : 0.f;
             dc_ += 0.0005f * (env - dc_);
             ring_[(size_t)fill_++] = env - dc_;
             accA_ += (double)(env - dc_) * (env - dc_); accN_++;

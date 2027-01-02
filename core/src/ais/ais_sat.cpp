@@ -96,7 +96,7 @@ bool aisCancelBurst(std::vector<cf32>& x, const ais::Bits& payload, double cfoHz
                 if (j < 0 || j >= (long)n) continue;
                 acc += x[(size_t)j] * std::conj(t0[i]);
             }
-            sum += std::abs(acc);
+            sum += math::mag(acc);
         }
         return sum;
     };

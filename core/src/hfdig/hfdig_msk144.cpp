@@ -9,6 +9,7 @@
 // receiver equaliser, the adaptive 'long averages'.
 #include "hfdig_wsjt_int.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -233,7 +234,7 @@ private:
                         a += c[(size_t)((t + i) % kSpm)] * std::conj(cb_[i]);
                         b += c[(size_t)((t + 336 + i) % kSpm)] * std::conj(cb_[i]);
                     }
-                    metric[(size_t)t] = std::abs(a + b);
+                    metric[(size_t)t] = math::mag(a + b);
                     if (metric[(size_t)t] > bestV) { bestV = metric[(size_t)t]; bestT = t; }
                 }
                 // the best two peaks, and the neighbours of each (the slicer dither of WSJT-X)
@@ -267,8 +268,8 @@ private:
         cf cca(0, 0), ccb(0, 0);
         for (int i = 0; i < 42; i++) { cca += c[(size_t)i] * std::conj(cb_[i]); ccb += c[(size_t)(336 + i)] * std::conj(cb_[i]); }
         const cf sum = cca + ccb;
-        if (std::abs(sum) <= 0) return false;
-        const cf rot = std::conj(sum / std::abs(sum));
+        if (math::mag(sum) <= 0) return false;
+        const cf rot = std::conj(sum / math::mag(sum));
         for (auto& v : c) v *= rot;
         float soft[144];
         // bit 1 (Q): the second half of its pulse at the start of the frame and the first half at its end

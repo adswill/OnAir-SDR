@@ -913,7 +913,7 @@ int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w) {
         for (int k = 0; k < 36; k++) {
             const cf32 v = frame[off + k] * rot[k];
             u[(size_t)b][(size_t)k] = v;
-            ns += (double)std::abs(v);
+            ns += (double)math::mag(v);
         }
         normSum[(size_t)b] = ns;
     }
@@ -938,7 +938,7 @@ int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w) {
                 const int r = (r1 << 1) | r0;
                 acc += s2RotateByR(u[(size_t)b][(size_t)k], (4 - r) & 3);
             }
-            num += (double)std::abs(acc);
+            num += (double)math::mag(acc);
             den += normSum[(size_t)b];
         }
         return den > 0.0 ? num / den : 0.0;
@@ -962,7 +962,7 @@ int s2DetectPlCodeFromPilots(const cf32* frame, int frameLen, double w) {
         const auto& ub = u[(size_t)b];
         cf32 p4(0.f, 0.f);
         for (int k = 0; k < 36; k++) { const cf32 z2 = ub[(size_t)k] * ub[(size_t)k]; p4 += z2 * z2; }
-        const float phi = std::abs(p4) > 1e-12f ? 0.25f * std::arg(p4) : 0.f;
+        const float phi = math::mag(p4) > 1e-12f ? 0.25f * std::arg(p4) : 0.f;
         const cf32 derot = std::polar(1.0f, -phi);
         int rRaw[36];
         for (int k = 0; k < 36; k++) {

@@ -5,6 +5,7 @@
 // the PBCH / MIB decode and combining, PCFICH and the reconstruction of known signals. cell_lte_search.cpp drives them.
 #include "cell_lte_sync.h"
 #include "dect2/cell/cell_dsp.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fftutil.h"
 #include <algorithm>
 #include <array>
@@ -177,7 +178,7 @@ bool pssTrack(const std::vector<cf32>& y, const Cand& cd, Track& tr) {
         prev = c;
     }
     const double dt = tr.slope / kSyncRate;
-    if (std::abs(acc) > 0) cfo += std::arg(acc) / (2 * M_PI * dt);
+    if (math::mag(acc) > 0) cfo += std::arg(acc) / (2 * M_PI * dt);
     tr.cfo = cfo;
     return true;
 }

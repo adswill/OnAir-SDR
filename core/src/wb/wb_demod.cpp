@@ -166,7 +166,7 @@ void decimatePlots(DemodResult& r, const cf32* x, size_t n, double rate) {
         prev = x[i];
         ph += d;
         fAcc += d * rate / (2 * kPi);
-        mAcc += (double)std::abs(x[i]);
+        mAcc += (double)math::mag(x[i]);
         if (++cnt == step) {
             r.instFreq.push_back((float)(fAcc / (double)cnt));
             r.instPhase.push_back((float)ph);
@@ -218,7 +218,7 @@ DemodResult demodulateBaseband(const cf32* x, size_t n, double rate, const Demod
     // ---- audio demodulators -----------------------------------------------------------------------------------------------------
     if (k == KAm || k == KFm || k == KUsb || k == KLsb || k == KCw) {
         std::vector<float> a(n);
-        if (k == KAm) for (size_t i = 0; i < n; i++) a[i] = std::abs(x[i]);
+        if (k == KAm) for (size_t i = 0; i < n; i++) a[i] = math::mag(x[i]);
         else if (k == KFm) { cf32 prev = x[0]; for (size_t i = 0; i < n; i++) { a[i] = (float)(std::arg(x[i] * std::conj(prev)) * rate / (2 * kPi)); prev = x[i]; } }
         else {
             const double B = p.bwHz > 0 ? p.bwHz : 0.9 * rate;
@@ -247,7 +247,7 @@ DemodResult demodulateBaseband(const cf32* x, size_t n, double rate, const Demod
             std::vector<cf32> u((size_t)L);
             for (int i = 0; i < L; i++) {
                 cf32 v = x[i];
-                const float a = std::abs(v);
+                const float a = math::mag(v);
                 v = a > 0 ? v / a : cf32(0, 0);
                 cf32 q = v;
                 for (int m = 1; m < M; m++) q *= v;
@@ -298,7 +298,7 @@ DemodResult demodulateBaseband(const cf32* x, size_t n, double rate, const Demod
         if (p.fmFirst) toAudio(r, aud, rate, p.audioRate);
     } else {   // ASK, FSK, MSK, GMSK
         y.resize(n);
-        if (k == KAsk) for (size_t i = 0; i < n; i++) y[i] = std::abs(x[i]);
+        if (k == KAsk) for (size_t i = 0; i < n; i++) y[i] = math::mag(x[i]);
         else { cf32 prev = x[0]; for (size_t i = 0; i < n; i++) { y[i] = (float)(std::arg(x[i] * std::conj(prev)) * rate / (2 * kPi)); prev = x[i]; } }
         const double cut = k == KAsk ? 0.8 : (k == KMsk || k == KGmsk) ? 0.6 : 0.7;
         const double fcn = std::min(0.45, cut * p.baud / rate);

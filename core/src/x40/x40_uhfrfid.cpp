@@ -7,6 +7,7 @@
 // ACK (RN16), NAK, Select (mask, CRC-16), Req_RN, Read, Write, Kill, Lock, Access are named and their checksums tested; frames that fail their CRC are
 // counted as bad and not listed. The tag's reply (FM0 / Miller backscatter, 40 - 640 kHz) is far weaker than the reader and is NOT decoded here. Receive only.
 #include "x40_int.h"
+#include "dect2/common/mathconst.h"
 #include <array>
 
 namespace dect2::x40 {
@@ -27,7 +28,7 @@ public:
         okCmds_ = badCmds_ = 0; tari_ = rtcal_ = trcal_ = 0; lastCmd_.clear(); cw_ = 0;
         counts_ = {};
     }
-    void feed(const cf32* x, size_t n) override { dec_.process(x, n, [&](cf32 a) { step(std::abs(a)); }); }
+    void feed(const cf32* x, size_t n) override { dec_.process(x, n, [&](cf32 a) { step(math::mag(a)); }); }
     void fill(X40Telemetry& t) const override {
         if (!init_) { t.headline = "waiting for data"; return; }
         t.headline = okCmds_ ? fmt("%d reader commands, last %s", okCmds_, lastCmd_.c_str()) : (cw_ > 0 ? "reader carrier, no command yet" : "no reader carrier");

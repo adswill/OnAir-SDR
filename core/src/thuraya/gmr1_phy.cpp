@@ -3,6 +3,7 @@
 
 // GMR-1 bursts, modulation and burst demodulation. See gmr1_phy.h for the sources.
 #include "dect2/thuraya/gmr1_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <array>
@@ -483,7 +484,7 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
     {
         std::vector<double> kc, phs, wt;
         cf acc; double ks = 0; int cnt = 0, prev = -10;
-        auto flush = [&]() { if (cnt) { kc.push_back(ks / cnt); phs.push_back(std::arg(acc)); wt.push_back(std::abs(acc)); } acc = cf(); ks = 0; cnt = 0; };
+        auto flush = [&]() { if (cnt) { kc.push_back(ks / cnt); phs.push_back(std::arg(acc)); wt.push_back(math::mag(acc)); } acc = cf(); ks = 0; cnt = 0; };
         for (size_t q = 0; q < f.uwSyms.size(); q++) {
             const int k = f.uwSyms[q];
             if (k != prev + 1) flush();
@@ -513,9 +514,9 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
     // phase from the unique word
     cf acc;
     for (size_t q = 0; q < f.uwSyms.size(); q++) acc += z[(size_t)f.uwSyms[q]] * std::conj(f.uwRef0[q]);
-    const float A = std::abs(acc) / (float)std::max<size_t>(1, f.uwSyms.size());
+    const float A = math::mag(acc) / (float)std::max<size_t>(1, f.uwSyms.size());
     if (A <= 0) return r;
-    const cf rot = std::conj(acc) / std::abs(acc);
+    const cf rot = std::conj(acc) / math::mag(acc);
     {
         // decision-directed refinement over the whole burst: the unique word segments are short (3 symbols at the ends of a 6-slot burst), so
         // their phase slope is noisy at low SNR. Every symbol against its decision (the unique word against its reference), in windows of
@@ -535,9 +536,9 @@ BurstResult demodBurst(const std::vector<cf>& x, double start, BurstType t, int 
                     if (uwAtSym[(size_t)k] >= 0) d = f.uwRef0[(size_t)uwAtSym[(size_t)k]] * 2.f;   // known: counts double
                     else if (f.bpsk) d = cf(v.real() >= 0 ? 1.f : -1.f, 0);
                     else d = std::fabs(v.real()) >= std::fabs(v.imag()) ? cf(v.real() >= 0 ? 1.f : -1.f, 0) : cf(0, v.imag() >= 0 ? 1.f : -1.f);
-                    a2 += v * std::conj(d); ks += k * std::abs(d); n2 += std::abs(d);
+                    a2 += v * std::conj(d); ks += k * math::mag(d); n2 += math::mag(d);
                 }
-                if (n2 > 0) { kc.push_back(ks / n2); phs.push_back(std::arg(a2)); wt.push_back(std::abs(a2)); }
+                if (n2 > 0) { kc.push_back(ks / n2); phs.push_back(std::arg(a2)); wt.push_back(math::mag(a2)); }
             }
             if (kc.size() < 2) break;
             for (size_t i = 1; i < phs.size(); i++) {
@@ -630,7 +631,7 @@ FcchHit findFcch(const std::vector<cf>& x, size_t from, size_t to, float minPeak
         const cf* p = x.data() + from + s;
         for (size_t i = 0; i < L; i++) { a += p[i] * std::conj(up[i]); b += p[i] * std::conj(dn[i]); }
         const float nrm = (float)std::sqrt(std::max(e, 1e-20) * refE);
-        cu[s] = std::abs(a) / nrm * 1.41421356f; cd[s] = std::abs(b) / nrm * 1.41421356f;
+        cu[s] = math::mag(a) / nrm * 1.41421356f; cd[s] = math::mag(b) / nrm * 1.41421356f;
         en[s] = (float)e;
     }
     // the burst: the best sum of an up peak and a down peak no more than +-120 samples apart (about +-3.8 kHz)

@@ -4,6 +4,7 @@
 // TETRA network information receiver (tetra_rx.h): blocks of input, 25 kHz carriers found in the spectrum, slot synchronised on the
 // training sequences, the broadcast channels decoded.
 #include "dect2/common/thread_name.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/threadpool.h"
 #include "dect2/wirecap/wire.h"
 #include "dect2/tetra/tetra_rx.h"
@@ -150,9 +151,9 @@ inline Score score(const std::vector<cf32>& dd, long s, const Tpl& t) {
         if (p < 0 || p >= (long)dd.size()) return Score();
         const cf32 v = dd[(size_t)p];
         r.sum += v * t.e[i];
-        r.mag += std::abs(v);
+        r.mag += math::mag(v);
     }
-    r.v = r.mag > 0 ? std::abs(r.sum) / r.mag : 0.f;
+    r.v = r.mag > 0 ? math::mag(r.sum) / r.mag : 0.f;
     return r;
 }
 
@@ -170,7 +171,7 @@ SlotFit fitSlot(const std::vector<cf32>& dd, long s) {
     f.mid = best->v;
     f.total = q.v + best->v;
     const cf32 s2 = q.sum + best->sum;
-    const float a = std::abs(s2);
+    const float a = math::mag(s2);
     f.rot = a > 0 ? std::conj(s2) / a : cf32(1, 0);
     return f;
 }
@@ -367,7 +368,7 @@ CarrierDecode decodeCarrier(const cf32* x, size_t n, int kMcc, int kMnc, int kCc
         for (size_t i = kSps; i < n; i++) {
             const cf32 d = y[i] * std::conj(y[i - kSps]);
             const std::complex<double> d2 = std::complex<double>(d) * std::complex<double>(d);
-            acc[i % kSps] += d2 * d2 / (std::abs(d) + 1e-20);
+            acc[i % kSps] += d2 * d2 / (math::mag(d) + 1e-20);
         }
         int bp = 0;
         for (int p = 1; p < kSps; p++) if (std::abs(acc[p]) > std::abs(acc[bp])) bp = p;
@@ -473,10 +474,10 @@ CarrierDecode decodeCarrier(const cf32* x, size_t n, int kMcc, int kMnc, int kCc
         const Tpl* mid = &midTpl(sl.f.type);
         cf32 sum(0, 0);
         for (const Tpl* t : {&tplQ(), mid}) for (size_t i = 0; i < t->k.size(); i++) sum += sl.d[(size_t)(t->k[i] - kD0)] * t->e[i];
-        if (std::abs(sum) > 0) sl.f.rot = std::conj(sum) / std::abs(sum);
+        if (math::mag(sum) > 0) sl.f.rot = std::conj(sum) / math::mag(sum);
     }
     // soft bits of a slot
-    double mAcc = 0; for (const auto& sl : slots) for (int k = 1; k <= kSlotSyms; k += 8) mAcc += std::abs(sl.d[(size_t)(k - kD0)]);
+    double mAcc = 0; for (const auto& sl : slots) for (int k = 1; k <= kSlotSyms; k += 8) mAcc += math::mag(sl.d[(size_t)(k - kD0)]);
     const float g = (float)(mAcc > 0 ? 4.0 / (mAcc / ((double)slots.size() * 32)) : 1.0);
     // soft bits of a pi/4-DQPSK slot: the coherent detector with the slot's known bits (3.9; the 3.8 receiver detected each symbol against
     // the one before)

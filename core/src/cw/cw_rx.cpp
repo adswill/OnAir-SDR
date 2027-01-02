@@ -406,7 +406,7 @@ struct CwReceiver::Impl {
                 const cf32* h = &c.fir[c.firPos];
                 cf32 y(0, 0);
                 for (int j = 0; j < kFir; j++) y += h[j] * lp[(size_t)j];
-                detect(c, std::abs(y));
+                detect(c, math::mag(y));
             }
             if (st && nBase % kR == 0) {
                 const Chan* f = nullptr;

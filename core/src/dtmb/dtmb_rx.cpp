@@ -364,7 +364,7 @@ struct DtmbReceiver::Impl {
         for (int i = 0; i < Acquirer::kBlock; i++) {
             block[(size_t)i] = *at(first + i) * rot;
             rot *= step;
-            if ((i & 1023) == 1023) rot /= std::abs(rot);
+            if ((i & 1023) == 1023) rot /= math::mag(rot);
         }
         AcqResult r;
         if (!acq.run(block.data(), r)) return false;
@@ -380,7 +380,7 @@ struct DtmbReceiver::Impl {
             for (int i = 0; i < Acquirer::kBlock; i++) {
                 block[(size_t)i] *= rot2;
                 rot2 *= step2;
-                if ((i & 1023) == 1023) rot2 /= std::abs(rot2);
+                if ((i & 1023) == 1023) rot2 /= math::mag(rot2);
             }
             AcqResult r2;
             if (!acq.run(block.data(), r2)) return false;
@@ -403,7 +403,7 @@ struct DtmbReceiver::Impl {
             for (int64_t i = n0; i < produced(); i++) {
                 buf[(size_t)(i - base)] *= rot;
                 rot *= step;
-                if (((i - n0) & 1023) == 1023) rot /= std::abs(rot);
+                if (((i - n0) & 1023) == 1023) rot /= math::mag(rot);
             }
             derotPhase = std::fmod(derotPhase + dph * (double)(produced() - n0), 2.0 * kPi);
             cfoHz = newCfo;

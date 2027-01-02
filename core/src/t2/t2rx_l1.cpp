@@ -4,6 +4,7 @@
 // The P2 stage of the DVB-T2 receiver: L1 signalling, extended carriers, integer frequency shift.
 #include "t2rx_impl.h"
 #include "dect2/common/diag.h"
+#include "dect2/common/mathconst.h"
 
 namespace dect2 {
 
@@ -231,7 +232,7 @@ bool T2Receiver::Impl::p2Hypothesis(bool ext, bool final) {
     chMag.clear(); chPh.clear();
     int dec = std::max(1, K / 4096);
     for (int i = 0; i < K; i += dec) {
-        chMag.push_back(20 * std::log10(std::max(1e-9f, std::abs(chH[i]))));
+        chMag.push_back(20 * std::log10(std::max(1e-9f, math::mag(chH[i]))));
         chPh.push_back(std::arg(chH[i]));
     }
     irMin = -std::max(8, G / 4);
@@ -280,7 +281,7 @@ int T2Receiver::Impl::p2IntegerShift() {
             float p0 = pm.pilot(0, kk, kCellP2Pilot).real(), p1 = pm.pilot(0, kk + S, kCellP2Pilot).real();
             cf32 d = b * std::conj(a) * (p0 * p1);
             acc += cd(d.real(), d.imag());
-            pw += std::abs(d);
+            pw += math::mag(d);
         }
         double sc = pw > 0 ? std::abs(acc) / pw : 0;
         if (sh == 0) base = sc;

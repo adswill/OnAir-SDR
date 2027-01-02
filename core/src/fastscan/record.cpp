@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/audio/clip_min.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/file_done.h"
 #include "dect2/common/incognito.h"
 #include "dect2/fastscan/record.h"
@@ -124,7 +125,7 @@ void ChannelTap::process(const cf32* z, size_t n, std::vector<int16_t>& audio, s
             dcAvg_ += 0.0005f * (s - dcAvg_);
             s -= dcAvg_;
         } else {
-            const float a = std::abs(y);
+            const float a = math::mag(y);
             dcAvg_ += 0.001f * (a - dcAvg_);
             s = (a - dcAvg_) / std::max(dcAvg_, 1e-6f);
         }

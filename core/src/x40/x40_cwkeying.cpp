@@ -9,6 +9,7 @@
 // (the carrier frequency 5 - 25 ms after key-down against the second half of the element, for elements of 50 ms or more). The envelope filter limits what it can see: rise times under about 1.5 ms read 1.5 ms.
 // It does not copy the text (the CW mode does). Receive only.
 #include "x40_dsp.h"
+#include "dect2/common/mathconst.h"
 #include <deque>
 
 namespace dect2::x40 {
@@ -80,7 +81,7 @@ private:
     void envelope(cf32 z) {
         if (nEnv_ < (size_t)(0.5 * r2_)) { nEnv_++; prevZ_ = z; return; }
         const double now = t_;
-        const float amp = std::abs(z);
+        const float amp = math::mag(z);
         // frequency from the phase step (Hz), only meaningful while the carrier is up
         const cf32 d = z * std::conj(prevZ_); prevZ_ = z; const float finst = (float)(std::atan2(d.imag(), d.real()) * r2_ / (2 * kPi));
         recent_.push_back(det_); if (recent_.size() > (size_t)(4 * r2_)) recent_.pop_front();

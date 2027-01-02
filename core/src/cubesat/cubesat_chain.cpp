@@ -395,7 +395,7 @@ private:
         if ((int)sq_.size() == kAfc) afcUpdate();
         const float c = std::cos((float)ph_), s = std::sin((float)ph_);
         const cf32 z = x * cf32(c, -s);
-        const float mag = std::abs(z);
+        const float mag = math::mag(z);
         agc_ += (agc_ == 0.f ? 1.f : 0.002f) * (mag - agc_);
         const float err = z.real() * z.imag() / (mag * mag + 1e-12f);
         freq_ += beta_ * err;

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
 #include "dect2/isdbt/isdbt_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/window_table.h"
 #include "dect2/engine/mode_tuning.h"
 #include "dect2/isdbt/isdbt_resample.h"
@@ -959,7 +960,7 @@ struct IsdbtReceiver::Impl {
                     const cf32 a = spec[(size_t)n][(size_t)(k + s + R)], cc = spec[(size_t)(n - 1)][(size_t)(k + s + R)];
                     const double num = (a * std::conj(cc) * unturn).real();
                     c += -num * (e[i] ? 1.0 : -1.0);
-                    mag += std::abs(a) * std::abs(cc);
+                    mag += math::mag(a) * math::mag(cc);
                 }
             }
         }
@@ -1063,12 +1064,12 @@ struct IsdbtReceiver::Impl {
         float soft = 0;
         if (!prevTmcc.empty() && (int)Yc.size() == K) {
             double num = 0, den = 0;
-            for (size_t j = 0; j < tmccK.size(); j++) { const cf32 a = Yc[(size_t)tmccK[j]], c = prevTmcc[j]; num += (a * std::conj(c)).real(); den += std::abs(a) * std::abs(c); }
+            for (size_t j = 0; j < tmccK.size(); j++) { const cf32 a = Yc[(size_t)tmccK[j]], c = prevTmcc[j]; num += (a * std::conj(c)).real(); den += math::mag(a) * math::mag(c); }
             soft = den > 0 ? (float)(-num / den) : 0.f;
         }
         if (symbols % 3 == 0 && !prevTmcc.empty() && (int)Yc.size() == K) {
             tmccShow.clear();
-            for (size_t j = 0; j < tmccK.size() && j < prevTmcc.size(); j++) { const cf32 z = Yc[(size_t)tmccK[j]] * std::conj(prevTmcc[j]); const float m = std::abs(z); if (m > 1e-9f) tmccShow.push_back(z / m); }
+            for (size_t j = 0; j < tmccK.size() && j < prevTmcc.size(); j++) { const cf32 z = Yc[(size_t)tmccK[j]] * std::conj(prevTmcc[j]); const float m = math::mag(z); if (m > 1e-9f) tmccShow.push_back(z / m); }
         }
         prevTmcc.resize(tmccK.size());
         if ((int)Yc.size() == K) for (size_t j = 0; j < tmccK.size(); j++) prevTmcc[j] = Yc[(size_t)tmccK[j]];
@@ -1141,7 +1142,7 @@ struct IsdbtReceiver::Impl {
             const int dec = std::max(1, K / 2048);
             t.chMagDb.clear(); t.chPhase.clear();
             bool any = false;
-            for (int k = 0; k < K; k += dec) { const float m = std::abs(Hf[(size_t)k]); any |= m > 0; t.chMagDb.push_back(20.f * std::log10(std::max(1e-6f, m))); t.chPhase.push_back(std::arg(Hf[(size_t)k])); }
+            for (int k = 0; k < K; k += dec) { const float m = math::mag(Hf[(size_t)k]); any |= m > 0; t.chMagDb.push_back(20.f * std::log10(std::max(1e-6f, m))); t.chPhase.push_back(std::arg(Hf[(size_t)k])); }
             t.chValid = any; t.chDecim = dec; t.chCarriers = K;
             if (any) {
                 t.irTauMin = -N / 16;
@@ -1155,7 +1156,7 @@ struct IsdbtReceiver::Impl {
             t.rawCells.clear();
             if ((int)Yc.size() == K) {
                 const int st2 = std::max(1, K / 1500);
-                for (int k = 0; k < K; k += st2) { const float m = std::abs(Hf[(size_t)k]); if (m > 1e-6f) t.rawCells.push_back(Yc[(size_t)k] / m); }
+                for (int k = 0; k < K; k += st2) { const float m = math::mag(Hf[(size_t)k]); if (m > 1e-6f) t.rawCells.push_back(Yc[(size_t)k] / m); }
             }
         }
         t.secSinceP1 = secSinceTmcc;

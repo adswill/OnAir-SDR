@@ -114,7 +114,7 @@ const std::vector<float>& FmFront::process(const cf32* x, size_t n) {
         for (size_t i = 0; i < n; i++) {
             mixBuf[i] = x[i] * ph;
             ph *= stp;
-            if ((i & 1023) == 1023) ph /= std::abs(ph);
+            if ((i & 1023) == 1023) ph /= math::mag(ph);
         }
         offPhase = std::fmod(offPhase + w * (double)n, 2 * kPi);
         cur = mixBuf.data();

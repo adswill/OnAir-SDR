@@ -64,7 +64,7 @@ void Bpsk154Demod::push(std::complex<float> y) {
         std::complex<float> q; float e;
         if (qAt(s, q, e)) {
             const int ph = (int)(((s % kBit) + kBit) % kBit);
-            const bool hit = e > 1e-12f && std::abs(q) > kRho * e * (14.f / 15.f);
+            const bool hit = e > 1e-12f && math::mag(q) > kRho * e * (14.f / 15.f);
             if (hit) {
                 if (++run_[ph] >= kThreshRuns && s >= skip_) {
                     cands_.push_back({s});
@@ -99,14 +99,14 @@ int Bpsk154Demod::decode(int64_t sEnd) {
         float sum = 0;
         for (int j = 0; j < 8; j++) {
             std::complex<float> q; float e;
-            if (qAt(sEnd + d - (int64_t)j * kBit, q, e)) sum += std::abs(q);
+            if (qAt(sEnd + d - (int64_t)j * kBit, q, e)) sum += math::mag(q);
         }
         if (sum > bestSum) { bestSum = sum; best = sEnd + d; }
     }
     // the chip-to-chip rotation (carrier offset) from the preamble windows
     std::complex<float> acc(0, 0);
     for (int j = 0; j < 8; j++) { std::complex<float> q; float e; if (qAt(best - (int64_t)j * kBit, q, e)) acc += q; }
-    if (std::abs(acc) < 1e-12f) return 0;
+    if (math::mag(acc) < 1e-12f) return 0;
     const double phi = std::atan2(acc.imag(), acc.real());      // rad per chip
     const double w = phi / kSps;                                // rad per sample
     const double cfo = phi * chipRate_ / (2 * kPi);
@@ -135,13 +135,13 @@ int Bpsk154Demod::decode(int64_t sEnd) {
         // timing: the window a sample early or late may be stronger when the senders clock is off
         std::complex<float> c = despread(s), cm = despread(s - 1), cp = despread(s + 1);
         int adj = 0;
-        if (std::abs(cm) > std::abs(c) * 1.03f && std::abs(cm) >= std::abs(cp)) { c = cm; adj = -1; }
-        else if (std::abs(cp) > std::abs(c) * 1.03f) { c = cp; adj = 1; }
+        if (math::mag(cm) > math::mag(c) * 1.03f && math::mag(cm) >= math::mag(cp)) { c = cm; adj = -1; }
+        else if (math::mag(cp) > math::mag(c) * 1.03f) { c = cp; adj = 1; }
         s += kBit + adj;
         const std::complex<float> z = c * std::conj(prev);
         prev = c;
         const int bit = z.real() < 0 ? 1 : 0;
-        const float mag = std::abs(z);
+        const float mag = math::mag(z);
         if (mag > 1e-12f) { const double cosv = std::fabs(z.real()) / mag; resid += 1 - cosv * cosv; nres++; }
         if (state == 0) {
             if (bit == 0) { if (++zeros > 40) return 0; continue; }

@@ -17,6 +17,7 @@
 // slot that is late never reorders the packets; when the workers are too far behind the oldest
 // waiting slot is dropped (the stream keeps flowing) and counted.
 #include "dect2/common/incognito.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/cmmb/cmmb_chain.h"
 #include "dect2/common/stage_prof.h"
 #include <cstdlib>
@@ -884,7 +885,7 @@ void ChainState::buildSoftLlr(Modulation mod, bool applyLegacyHyp, std::vector<f
     if (applyLegacyHyp && dbg) {
         double m = 0, sym = 0, err = 0;
         for (size_t i = 0; i < llrBuf.size(); i++) m += std::fabs((double)llrBuf[i]);
-        for (size_t i = 0; i < symBuf.size(); i++) sym += std::abs(symBuf[i]);
+        for (size_t i = 0; i < symBuf.size(); i++) sym += math::mag(symBuf[i]);
         for (size_t i = 0; i < symBuf.size(); i++) {
             const cf32 v = symBuf[i];
             const double er = std::fabs(v.real()) - 0.70710678118654752;
@@ -963,7 +964,7 @@ void ChainState::pushSlot(const cf32* carriers, size_t count) {
     TxInfo info;
     slotTxInfo(carriers, info);
     const cf32 gain = slotGain(carriers);
-    if (std::abs(gain) < 1e-12f) return;            // no signal at all
+    if (math::mag(gain) < 1e-12f) return;            // no signal at all
 
     symBuf.resize((size_t)g.payloadCarriers);
     {

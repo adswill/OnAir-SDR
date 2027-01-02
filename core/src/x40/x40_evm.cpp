@@ -10,6 +10,7 @@
 // (including its phase noise and clock), not a type-approval measurement. Receive only.
 #include "x40_dsp.h"
 #include "dect2/dsp/window_table.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/x40/mer_const.h"
 #include <complex>
 #include <cstdlib>
@@ -215,9 +216,9 @@ private:
         }
         const size_t ns = sym.size(); if (ns < 400) return out_;
         // phase: start from the M-th power average, then a decision-directed loop
-        cf32 acc(0, 0); for (size_t k = ns / 8; k < ns / 8 + 300 && k < ns; k++) { const float a = std::abs(sym[k]); if (a > 1e-9f) acc += cpow(sym[k] / a, M); }
+        cf32 acc(0, 0); for (size_t k = ns / 8; k < ns / 8 + 300 && k < ns; k++) { const float a = math::mag(sym[k]); if (a > 1e-9f) acc += cpow(sym[k] / a, M); }
         double th = std::arg(acc) / M, fr = 0;
-        double amp = 0; for (auto& s : sym) amp += std::abs(s); amp /= (double)ns; if (amp <= 0) return out_;
+        double amp = 0; for (auto& s : sym) amp += math::mag(s); amp /= (double)ns; if (amp <= 0) return out_;
         const double mu1 = 0.05, mu2 = 0.0008;
         double sIdeal = 0, sErr = 0, sCross = 0; size_t used = 0;
         std::vector<cf32> z(ns), d(ns);

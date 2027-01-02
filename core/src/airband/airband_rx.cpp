@@ -505,7 +505,7 @@ struct AirbandReceiver::Impl {
         c.carSign += a * ((I >= 0 ? 1.0 : -1.0) - c.carSign);
         const double lq = (c.lockI - c.lockQ) / (c.lockI + c.lockQ + 1e-30);
         const double wgt = std::max(0.0, std::min(1.0, (lq - 0.3) / 0.4));
-        const double demod = wgt * I * (c.carSign >= 0 ? 1 : -1) + (1 - wgt) * std::abs(z);
+        const double demod = wgt * I * (c.carSign >= 0 ? 1 : -1) + (1 - wgt) * math::mag(z);
         double au = c.hp.run(demod);
         au = c.lp2.run(c.lp1.run(au));
         // to 8 kHz: output j sits at channel sample j * fc / 8000

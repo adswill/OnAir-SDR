@@ -1,5 +1,6 @@
 // DVB-S/S2 receiver, see dvbs_rx.h.
 #include "dect2/common/u8file.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dvbs/dvbs_rx.h"
 #include "dect2/dvbs/dvbs_s2.h"
 #include "dect2/dvbs/dvbs_ip.h"
@@ -118,7 +119,7 @@ double cyclicRate(const std::vector<cf32>& x, double fs, double centre, double r
     std::vector<float> mag((size_t)(k1 - k0 + 1));
     int best = k0;
     for (int k = k0; k <= k1; k++) {
-        mag[(size_t)(k - k0)] = std::abs(v[(size_t)k]);
+        mag[(size_t)(k - k0)] = math::mag(v[(size_t)k]);
         const float m = mag[(size_t)(k - k0)], mb = mag[(size_t)(best - k0)];
         if (m > mb * 1.0001f || (m >= mb * 0.9999f && std::fabs(k - kr) < std::fabs(best - kr))) best = k;
     }

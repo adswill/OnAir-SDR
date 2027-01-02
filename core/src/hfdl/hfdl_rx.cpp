@@ -1,5 +1,6 @@
 // HFDL receiver (hfdl_rx.h)
 #include "dect2/limits.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/session/mode_adapters.h"
 #include "dect2/hfdl/hfdl_rx.h"
 #include "dect2/hfdl/hfdl_learn.h"
@@ -561,7 +562,7 @@ struct HfdlReceiver::Impl {
             // half of what the coherent test below asks for: the timing is not refined yet
             if (pv < kPeakGate * kSearchSyms * se) { k.searchAt = std::max(k.searchAt, s0) + 2; k.pend.push_back([this] { tel.whyPreambleRejected++; }); return 0; }
             const int last = (int)std::floor(2 * kMaxCfo / kFineStep + 1e-6);
-            auto mag = [&](int g) { return (double)std::abs(corrAt(y, -kMaxCfo + g * kFineStep, 0, kSearchSyms)); };
+            auto mag = [&](int g) { return (double)math::mag(corrAt(y, -kMaxCfo + g * kFineStep, 0, kSearchSyms)); };
             int g = std::clamp((int)std::lround((pk * kHfdlBaud / nf + kMaxCfo) / kFineStep), 0, last);
             double b = mag(g), a = g > 0 ? mag(g - 1) : -1, c = g < last ? mag(g + 1) : -1;
             while (a > b) { c = b; b = a; g--; a = g > 0 ? mag(g - 1) : -1; }
@@ -571,7 +572,7 @@ struct HfdlReceiver::Impl {
         }
         // timing
         double tv[5];
-        for (int d = -2; d <= 2; d++) { refProducts(k, (double)(s0 + d), kSearchSyms, y); tv[d + 2] = std::abs(corrAt(y, bf, 0, kSearchSyms)); }
+        for (int d = -2; d <= 2; d++) { refProducts(k, (double)(s0 + d), kSearchSyms, y); tv[d + 2] = math::mag(corrAt(y, bf, 0, kSearchSyms)); }
         int bd = 2; for (int d = 0; d < 5; d++) if (tv[d] > tv[bd]) bd = d;
         double tau = bd - 2;
         if (bd > 0 && bd < 4) { const double den = tv[bd - 1] - 2 * tv[bd] + tv[bd + 1]; if (den < 0) tau += 0.5 * (tv[bd - 1] - tv[bd + 1]) / den; }
@@ -677,7 +678,7 @@ struct HfdlReceiver::Impl {
                     for (int d = -1; d <= 1; d++) {
                         cf32 a(0, 0);
                         for (int q = 0; q < kHfdlTLen; q++) a += u[(size_t)(uoff + 2 * (i0 + q) + d)] * (float)kHfdlT[q];
-                        c[d + 1] = std::abs(a);
+                        c[d + 1] = math::mag(a);
                     }
                     const double den = c[0] - 2 * c[1] + c[2];
                     if (den >= 0 || c[1] < c[0] || c[1] < c[2]) continue;

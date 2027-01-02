@@ -3,6 +3,7 @@
 
 // Multi-VFO: see vfo.h.
 #include "dect2/engine/vfo.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/diag.h"
 #include "dect2/common/threadpool.h"
 #include "dect2/common/timecompat.h"
@@ -210,7 +211,7 @@ struct Chan {
                 a = std::atan2(d.imag(), d.real()) * (float)(chRate / (2 * M_PI * 5000.0)) * 0.7f;
                 lp += 0.35f * (a - lp); a = lp;
             } else if (cfg.mode == VfoMode::Am) {
-                const float m = std::abs(v);
+                const float m = math::mag(v);
                 dc += 0.0005f * (m - dc);
                 agc += 0.0002f * (std::fabs(m - dc) - agc);
                 a = (m - dc) / std::max(0.01f, agc * 3.f) * 0.5f;

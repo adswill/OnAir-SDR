@@ -103,7 +103,7 @@ void AcarsChannelRx::audioSample(float env) {
     // mix down by 1800 Hz and low-pass: the tones become +600 Hz (2400) and -600 Hz (1200)
     const cf32 z0 = cf32(in, 0.f) * lo_;
     lo_ *= loStep_;
-    if (++loCount_ >= 256) { loCount_ = 0; lo_ /= std::abs(lo_); }
+    if (++loCount_ >= 256) { loCount_ = 0; lo_ /= math::mag(lo_); }
     base_.push(z0);
     const cf32 z = base_.sum(h3_.data());
     audioCount_++;
@@ -149,7 +149,7 @@ void AcarsChannelRx::demod(Inst& d) {
         const bool pos = (u * std::conj(d.ref)).real() >= 0;
         d.ref = kRefKeep * d.ref + (pos ? u : -u);
         // timing error: the matched-filter output is largest at the boundary
-        const float el = std::abs(boundary(d.t + q)), ee = std::abs(boundary(d.t - q));
+        const float el = math::mag(boundary(d.t + q)), ee = math::mag(boundary(d.t - q));
         d.t += bitLen_ * (1.0 + kTimingGain * (el - ee) / (el + ee + 1e-12f));
         // 2400 Hz (the bit equals the one before it) when the sign stays, 1200 Hz when it flips
         if (pos != d.prevPos) d.prevBit = !d.prevBit;

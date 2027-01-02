@@ -763,8 +763,8 @@ struct DvbcReceiver::Impl {
         if (stage >= Trial) t.cells = cells;
         t.psdDb = psd; t.psdSpanHz = fs;
         float mx = 1e-20f;
-        for (int j = 0; j < lp.nTaps; j++) mx = std::max(mx, std::abs(cf32(lp.wr[j], lp.wi[j])));
-        for (int j = 0; j < lp.nTaps; j++) t.eqDb.push_back(20 * std::log10(std::abs(cf32(lp.wr[j], lp.wi[j])) / mx + 1e-6f));
+        for (int j = 0; j < lp.nTaps; j++) mx = std::max(mx, math::mag(cf32(lp.wr[j], lp.wi[j])));
+        for (int j = 0; j < lp.nTaps; j++) t.eqDb.push_back(20 * std::log10(math::mag(cf32(lp.wr[j], lp.wi[j])) / mx + 1e-6f));
         t.eqCentre = mainTap;
         std::lock_guard<std::mutex> lk(tmu);
         t.seq = ++seq;

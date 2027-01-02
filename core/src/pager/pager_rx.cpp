@@ -1065,7 +1065,7 @@ struct PagerReceiver::Impl {
             for (size_t i = 0; i < n; i++) {
                 mixBuf[i] = in[i] * ph;
                 ph *= stp;
-                if ((i & 1023) == 1023) ph /= std::abs(ph);
+                if ((i & 1023) == 1023) ph /= math::mag(ph);
             }
             offPhase = std::fmod(offPhase + wm * (double)n, 2 * kPi);
             c = mixBuf.data();

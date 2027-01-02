@@ -5,6 +5,7 @@
 #include "atv_secam.h"
 #include "atv_dsp.h"
 #include "dect2/dsp/dsp_compat.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 
@@ -49,7 +50,7 @@ size_t AtvSecam::baseband(const float* zi, const float* zq, size_t n, std::vecto
                 mq_[j + q] = zi[j + q] * p[q].imag() + zq[j + q] * p[q].real();
                 p[q] *= r4;
             }
-            if ((j & 127) == 124) for (int q = 0; q < 4; q++) p[q] /= std::abs(p[q]);
+            if ((j & 127) == 124) for (int q = 0; q < 4; q++) p[q] /= math::mag(p[q]);
         }
         for (; j < n; j++) {
             const std::complex<float> v = std::complex<float>(zi[j], zq[j]) * p[0];
@@ -104,7 +105,7 @@ void AtvSecam::demod(const std::vector<cx>& bb, bool isR, std::vector<float>& d,
     {
         double sum = 0;
         size_t c = 0;
-        for (size_t m = ra; m < std::min(rb, M); m++) { sum += std::abs(belled_[m]); c++; }
+        for (size_t m = ra; m < std::min(rb, M); m++) { sum += math::mag(belled_[m]); c++; }
         amp_ = c ? (float)(sum / (double)c) : 0.f;
     }
     // discriminator: the phase step from the output before; where there is no subcarrier (nothing, or noise) the frequency is the rest frequency

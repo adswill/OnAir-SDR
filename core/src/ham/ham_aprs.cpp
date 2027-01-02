@@ -3,6 +3,7 @@
 
 // Ham APRS / AX.25 packet: frame and information field builders, the AFSK and G3RUH audio, the message session and the beacon (ham_aprs.h).
 #include "dect2/limits.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/str.h"
 #include "dect2/ham/ham_aprs.h"
 #include <algorithm>
@@ -260,7 +261,7 @@ void AfskRx::feed(const float* x, size_t n) {
         // tuning: the stronger tone's phase turns by 2 pi (error) / rate per sample (the boxcar sum keeps the input's frequency)
         const std::complex<double> cur = lev_ ? accM_ : accS_;
         const std::complex<float> last = lev_ ? lastM_ : lastS_;
-        if (std::abs(cur) > 1e-9 && std::abs(last) > 1e-9) {
+        if (std::abs(cur) > 1e-9 && math::mag(last) > 1e-9) {
             const double err = std::arg(cur * std::conj(std::complex<double>(last))) * rate_ / (2 * kPi);
             if (steady_ > L_ && std::fabs(err) < shift / 2) tune_ += (hdlc_.inFrame() ? 5e-5 : 4e-4) * err;   // only while the window lies on one tone; slower inside a frame
             tune_ = std::max(-shift / 3, std::min(shift / 3, tune_));

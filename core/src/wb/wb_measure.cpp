@@ -157,7 +157,7 @@ bool estimateSymbolRate(const cf32* x, size_t n, double rate, SymEstimate& est) 
     // a third: |x|^2 steps (envelope transitions of ASK / PSK with sharp edges)
     std::vector<float> f3(n, 0.f);
     double m3 = 0;
-    for (size_t i = 1; i < n; i++) { f3[i] = std::fabs(std::abs(x[i]) - std::abs(x[i - 1])); m3 += f3[i]; }
+    for (size_t i = 1; i < n; i++) { f3[i] = std::fabs(math::mag(x[i]) - math::mag(x[i - 1])); m3 += f3[i]; }
     m3 /= (double)n;
     for (float& v : f3) v = (float)(v - m3);
     int L = 1 << (int)std::floor(std::log2((double)n / 4));

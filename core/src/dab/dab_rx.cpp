@@ -378,7 +378,7 @@ struct DabReceiver::Impl {
         static thread_local std::vector<float> m;
         m.resize(kTu);
         float pk = 0; int pi = 0;
-        for (int i = 0; i < kTu; i++) { m[(size_t)i] = std::abs(tmp[(size_t)i]); if (m[(size_t)i] > pk) { pk = m[(size_t)i]; pi = i; } }
+        for (int i = 0; i < kTu; i++) { m[(size_t)i] = math::mag(tmp[(size_t)i]); if (m[(size_t)i] > pk) { pk = m[(size_t)i]; pi = i; } }
         if (mag) { mag->assign(m.begin(), m.end()); }
         static thread_local std::vector<float> c;
         c = m;
@@ -912,7 +912,7 @@ struct DabReceiver::Impl {
                 const int k = bin[(size_t)n];
                 o[n] = cur[(size_t)k] * std::conj(prev[(size_t)k]);
                 if (turn) o[n] *= rot[(size_t)(carrier[(size_t)n] + kCarriers / 2)];
-                magSum += std::abs(o[n]);
+                magSum += math::mag(o[n]);
             }
             // Common phase error: oscillator phase noise (and what is left of the carrier offset) turns all carriers of a symbol alike. The
             // turn between two symbols is measured from the fourth power of the cells (the DQPSK points sit at odd multiples of 45 degrees) and
@@ -970,7 +970,7 @@ struct DabReceiver::Impl {
             snrDb = -10.0 * std::log10(v);
             constel.assign(q.begin() + (long)(8 * kCarriers), q.begin() + (long)(9 * kCarriers));
             double msum = 0;
-            for (auto& c : constel) { const float m = std::abs(c); if (m > 1e-9f) c *= std::sqrt(m) / m; msum += std::sqrt(m); }   // compress the radius: four clusters on the diagonals
+            for (auto& c : constel) { const float m = math::mag(c); if (m > 1e-9f) c *= std::sqrt(m) / m; msum += std::sqrt(m); }   // compress the radius: four clusters on the diagonals
             if (msum > 1e-9) { const float g = (float)(constel.size() / msum); for (auto& c : constel) c *= g; }   // unit mean radius, whatever the input level
         }
         decodeFic();

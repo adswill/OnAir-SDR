@@ -3,6 +3,7 @@
 
 // NB-IoT cell search and decode (nbiot_phy.h): NPSS detection, timing and carrier / clock offset, NSSS (cell id), NPBCH (MIB-NB), SIB1-NB.
 #include "dect2/nbiot/nbiot_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/cell/cell_dsp.h"
 #include "dect2/dsp/fftutil.h"
 #include "../cell/cell_lte_int.h"
@@ -75,7 +76,7 @@ Det detect240(const std::vector<cf32>& y, double rangeHz, int period = 2400) {
             cf32 s(0, 0);
             for (int l = 3; l < 13; l++) s += (float)T.g[l] * Z[(size_t)(n + T.o240[l])] * std::conj(Z[(size_t)(n + T.o240[l + 1])]);
             const double p = pw[(size_t)(n + o13 + 16)] - pw[(size_t)n];
-            F[(size_t)(n % period)] += (float)(std::abs(s) / (p + 1e-20));
+            F[(size_t)(n % period)] += (float)(math::mag(s) / (p + 1e-20));
         }
         int pk = 0;
         for (int i = 1; i < period; i++) if (F[(size_t)i] > F[(size_t)pk]) pk = i;
@@ -120,7 +121,7 @@ float npssMetric(const cf32* y, size_t n, long s) {
     }
     cf32 acc(0, 0);
     for (int l = 3; l < 13; l++) acc += (float)T.g[l] * Z[l] * std::conj(Z[l + 1]);
-    return std::abs(acc);
+    return math::mag(acc);
 }
 
 bool align(const std::vector<cf32>& y240, const Det& d, Aligned& out, int cyc = 1) {
@@ -242,7 +243,7 @@ double refineCfo(Aligned& al) {
                 tsum += t1 - t0; tn++;
             }
         }
-        if (!tn || std::abs(acc) <= 0) continue;
+        if (!tn || math::mag(acc) <= 0) continue;
         total += -std::arg(acc) / (2 * M_PI * (tsum / tn));
     }
     return total;

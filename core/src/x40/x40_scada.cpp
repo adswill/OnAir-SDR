@@ -18,6 +18,7 @@
 // levels give the deviation. A burst the chain locked on that held no frame is kept as raw bits ("not recognised"); nothing is guessed.
 #include "x40_int.h"
 #include "dect2/x40/scada_proto.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/dsp/fm_front.h"
 #include "dect2/common/diag.h"
 #include <array>
@@ -212,7 +213,7 @@ private:
         static const double kStep = -2 * kPi * kAfskCentre / kAudio;
         static const cf32 rot((float)std::cos(kStep), (float)std::sin(kStep));
         nco_ *= rot;
-        if (std::abs(std::norm(nco_) - 1.f) > 1e-3f) nco_ /= std::abs(nco_);
+        if (std::abs(std::norm(nco_) - 1.f) > 1e-3f) nco_ /= math::mag(nco_);
         double re = lpR_[0].run(m.real()), im = lpI_[0].run(m.imag());
         re = lpR_[1].run(re); im = lpI_[1].run(im);
         const cf32 y((float)re, (float)im);

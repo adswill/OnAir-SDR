@@ -1,6 +1,7 @@
 // 3G-ALE traffic bursts BW1 to BW4: receivers, TM / HDL / LDL PDU readers and test generators; see hfu_ale3gbw.h.
 // Clean-room from the text of MIL-STD-188-141B Appendix C (C.4.12, C.5.1.2, C.5.1.4 to C.5.1.8, C.5.3.4, C.5.4.4, C.5.5.4).
 #include "dect2/hfutil/hfu_ale3gbw.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/common/bits.h"
 #include "dect2/hfutil/hfu_ale3g.h"
 #include <algorithm>
@@ -581,7 +582,7 @@ struct Ale3gTrafficRx::Impl {
         phRef = 0; phPos = (double)t; cfo = f0;
         double bestT = (double)t, bestE = -1;
         for (double dt = -3.0; dt <= 3.0001; dt += 0.25) {
-            const double e = std::abs(fit((double)t + dt, d.seq, 0, 0, d.full));
+            const double e = math::mag(fit((double)t + dt, d.seq, 0, 0, d.full));
             if (e > bestE) { bestE = e; bestT = (double)t + dt; }
         }
         double f = f0;
@@ -765,7 +766,7 @@ struct Ale3gTrafficRx::Impl {
             if (!have(pre + (double)kNPre2 * kSps)) return false;
             std::vector<cf> z((size_t)kNPre2);
             float e = 0;
-            for (int k = 0; k < kNPre2; k++) { z[(size_t)k] = at(pre + (double)k * kSps); e += std::abs(z[(size_t)k]); }
+            for (int k = 0; k < kNPre2; k++) { z[(size_t)k] = at(pre + (double)k * kSps); e += math::mag(z[(size_t)k]); }
             double best = 0, second = 0;
             int bestFt = 0;
             cf bestC;
@@ -773,7 +774,7 @@ struct Ale3gTrafficRx::Impl {
                 const auto pn = bw2Pn(ft, kNPre2);
                 cf c(0, 0);
                 for (int k = 0; k < kNPre2; k++) c += z[(size_t)k] * std::conj(psk8(pn[(size_t)k]));
-                const double m = e > 0 ? std::abs(c) / e : 0;
+                const double m = e > 0 ? math::mag(c) / e : 0;
                 if (m > best) { second = best; best = m; bestFt = ft; bestC = c; } else if (m > second) second = m;
             }
             if (best > 0.55 && best > 1.6 * second) {

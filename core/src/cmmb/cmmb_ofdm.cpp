@@ -4,6 +4,7 @@
 // The numbers come from docs/cmmb-chain.md (the frame in samples at 10 MHz) and from cmmb_defs.h (the
 // tables): the sync waveform, the scrambler and the carrier map are taken from there, not rebuilt here.
 #include "dect2/cmmb/cmmb_ofdm.h"
+#include "dect2/common/mathconst.h"
 #include "cmmb_kernels.h"
 #include "cmmb_slotinfo.h"
 
@@ -282,7 +283,7 @@ bool searchBeacon(SyncState& st, const cf32* x, size_t count, int& slotStart, do
                     acc += mul(mul(x[(size_t)(t + i)], std::conj(st.ref[(size_t)i])), rot);
                     rot = mul(rot, step);
                 }
-                const double v = std::abs(acc);
+                const double v = math::mag(acc);
                 if (v > coarseVal) { coarseVal = v; coarseF = f; tau = t; }
             }
         }
@@ -301,9 +302,9 @@ bool searchBeacon(SyncState& st, const cf32* x, size_t count, int& slotStart, do
         for (int i = 0; i < kSyncLen; i++) {
             acc += mul(mul(x[(size_t)(tau + i)], std::conj(st.wave[(size_t)i])), rot);
             rot = mul(rot, step);
-            if ((i & 255) == 255) rot /= std::abs(rot);
+            if ((i & 255) == 255) rot /= math::mag(rot);
         }
-        mag[j + kFineGrid] = std::abs(acc);
+        mag[j + kFineGrid] = math::mag(acc);
         if (mag[j + kFineGrid] > fineVal) { fineVal = mag[j + kFineGrid]; fineF = f; }
     }
     // the peak of the correlation is a parabola in the log of the magnitude: fit it through the neighbours
@@ -345,9 +346,9 @@ bool searchBeacon(SyncState& st, const cf32* x, size_t count, int& slotStart, do
             for (int i = 0; i < kSyncLen; i++) {
                 acc += mul(mul(x[(size_t)(t + i)], std::conj(st.wave[(size_t)i])), rot);
                 rot = mul(rot, step);
-                if ((i & 255) == 255) rot /= std::abs(rot);
+                if ((i & 255) == 255) rot /= math::mag(rot);
             }
-            const double v = std::abs(acc);
+            const double v = math::mag(acc);
             if (v > tauVal) { tauVal = v; best = t; }
         }
         tau = best;
@@ -499,7 +500,7 @@ void demodSymbol(FrontEndState& st, int bodyAt, int symbol, double cfoHz, int sc
     for (int i = 0; i < kFftSize; i++) {
         st.work[(size_t)i] = mul(st.ptr()[bodyAt + i], rot);
         rot = mul(rot, step);
-        if ((i & 1023) == 1023) rot /= std::abs(rot);
+        if ((i & 1023) == 1023) rot /= math::mag(rot);
     }
     descrambleSymbol(st, st.work.data(), symbol, scramblerOption, out);
 }
@@ -548,11 +549,11 @@ Advance turnAdvance(const cf32* cur, const cf32* prev, int symbol) {
         if (n2 < 1e-12f) continue;
         const cf32 r = mul(a, std::conj(b)) * (1.0f / n2);   // the ratio of the two pilots
         acc += r;
-        mag += (double)std::abs(r);
+        mag += (double)math::mag(r);
     }
     if (mag <= 0) return out;
     out.angle = std::arg(acc);
-    out.score = std::abs(acc) / mag;
+    out.score = math::mag(acc) / mag;
     return out;
 }
 
@@ -677,7 +678,7 @@ void FrontEnd::process(const cf32* samples, size_t count, std::vector<cf32>& sym
             }
             if (mag <= 0) break;
             const double meanAdv = std::arg(acc);
-            pilotScore = std::abs(acc) / mag;
+            pilotScore = math::mag(acc) / mag;
             advanceDeg = meanAdv * 0.5 * 180.0 / kPi;
             for (int s = 0; s < N; s++) turn[(size_t)s] = 0.5 * (double)s * meanAdv;
             const double corr = meanAdv * kChannelRate / (2.0 * kPi * 2.0 * (double)g.ofdmStep);

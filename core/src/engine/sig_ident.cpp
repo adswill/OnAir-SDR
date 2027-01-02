@@ -464,13 +464,13 @@ bool ofdmTest(const Work& w, Features& f, OfdmCorr* oc = nullptr) {
     F.forward(b.data());
     for (auto& v : b) v = cf32(std::norm(v), 0);
     F.inverse(b.data());
-    const double r0 = std::abs(b[0]);
+    const double r0 = math::mag(b[0]);
     if (r0 <= 0) return false;
     const size_t tmin = std::max<size_t>(8, (size_t)(40 * w.fsd / std::max(1.0, f.obwHz)));
     const size_t tmax = std::min<size_t>(m / 3, (size_t)(0.03 * w.fsd));
     if (tmax <= tmin + 16) return false;
     std::vector<float> mag;
-    for (size_t t = tmin; t <= tmax; t++) mag.push_back((float)(std::abs(b[t]) / r0 * (double)m / (double)(m - t)));   // fewer overlapping samples at larger lags
+    for (size_t t = tmin; t <= tmax; t++) mag.push_back((float)(math::mag(b[t]) / r0 * (double)m / (double)(m - t)));   // fewer overlapping samples at larger lags
     // The cyclic prefix gives one narrow peak at the useful symbol length; the pilots and the symbol structure give others, at fractions and
     // multiples of it. The strongest one is reported, and each mode that is a candidate checks its own symbol lengths against the correlation (OfdmCorr::at).
     size_t bt = tmin; double bv = 0;
@@ -830,7 +830,7 @@ void constellation(const Work& w, Features& f, double offHz) {
     for (int j = 0; j < 3; j++) {
         std::fill(z.begin(), z.end(), cf32(0, 0));
         for (size_t n = 0; n < nsym; n++) {
-            const float am = std::abs(s[n]);
+            const float am = math::mag(s[n]);
             if (am <= 0) continue;
             cf32 u = s[n] / am, r = u;
             for (int q = 1; q < Ms[j]; q++) r *= u;
@@ -838,11 +838,11 @@ void constellation(const Work& w, Features& f, double offHz) {
         }
         F.forward(z.data());
         double mx = 0;
-        for (const cf32& v : z) mx = std::max(mx, (double)std::abs(v));
+        for (const cf32& v : z) mx = std::max(mx, (double)math::mag(v));
         f.phaseCoh[j] = mx / (double)nsym;
     }
     std::vector<float> amp(nsym);
-    for (size_t n = 0; n < nsym; n++) amp[n] = (float)(std::abs(s[n]) / std::sqrt(m2));
+    for (size_t n = 0; n < nsym; n++) amp[n] = (float)(math::mag(s[n]) / std::sqrt(m2));
     const KM k3 = kmeans(amp, 3), k2 = kmeans(amp, 2);
     auto apart = [&](const KM& k) {
         for (int j = 1; j < k.k; j++) if (k.c[j] - k.c[j - 1] < 2.5 * k.spread || k.cnt[j] < (int)(0.08 * nsym) || k.cnt[j - 1] < (int)(0.08 * nsym)) return false;

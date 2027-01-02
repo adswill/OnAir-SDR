@@ -3,6 +3,7 @@
 
 // ISM sensors receiver. See ism_rx.h.
 #include "dect2/ism/ism_rx.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/results/results_io.h"
 #include "dect2/ism/ism_tel.h"
 #include "dect2/ism/ism_sigfox.h"
@@ -332,7 +333,7 @@ struct IsmReceiver::Impl {
                 ca += std::complex<double>(y[k].real(), y[k].imag());
                 if (k >= (size_t)W1) ca -= std::complex<double>(y[k - W1].real(), y[k - W1].imag());
                 a[k] = (float)(std::abs(ca) / (double)std::min<size_t>(k + 1, (size_t)W1));
-                b[k] = std::abs(y[k]);
+                b[k] = math::mag(y[k]);
             }
             double accA = 0, accB = 0;
             for (size_t k = 0; k < M; k++) {
@@ -586,8 +587,8 @@ struct IsmReceiver::Impl {
             // a fast ASK (EnOcean: 8 us chips) is smeared by the narrow envelope: slice the channel envelope itself and keep that train
             // only when a protocol reads it, so slow bursts and noise are not reported twice
             std::vector<float> magF(M);
-            magF[0] = std::abs(y[0]);
-            for (size_t k = 1; k < M; k++) magF[k] = 0.5f * (std::abs(y[k]) + std::abs(y[k - 1]));
+            magF[0] = math::mag(y[0]);
+            for (size_t k = 1; k < M; k++) magF[k] = 0.5f * (math::mag(y[k]) + math::mag(y[k - 1]));
             std::vector<uint8_t> st2;
             size_t f2 = M, l2 = 0;
             double p2 = 0;

@@ -2,6 +2,7 @@
 #include "dvbs_s2refine.h"
 #include "dvbs_s2soft.h"
 #include "dect2/dvbs/dvbs_s2.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -15,7 +16,7 @@ void NearestPoint::build(const cf32* p, int count) {
     pts_ = p; n_ = count;
     pairs_.clear();
     float mx = 0.f;
-    for (int i = 0; i < count; i++) mx = std::max(mx, std::abs(p[i]));
+    for (int i = 0; i < count; i++) mx = std::max(mx, math::mag(p[i]));
     lim_ = std::max(1.5f, mx * 1.35f);
     grid_ = count <= 32 ? 128 : count <= 64 ? 256 : 512;
     scale_ = (float)grid_ / (2.f * lim_);

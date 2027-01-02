@@ -1,5 +1,6 @@
 // Link 11 CLEW message detector and frame-structure reader, and its test generator; see hfu_link11.h (what is and is not read, and why).
 #include "dect2/hfutil/hfu_link11.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -158,7 +159,7 @@ struct Link11Rx::Impl {
             for (int k = 0; k < kTones; k++) {
                 const cf x1 = dft(l11DataTone(k) + dop, w1, kFastW), x2 = dft(l11DataTone(k) + dop, w2, kFastW);
                 num += (x1 * std::conj(x2)).real();
-                den += std::abs(x1) * std::abs(x2);
+                den += math::mag(x1) * math::mag(x2);
             }
         }
         return den > 0 ? num / den : 0;

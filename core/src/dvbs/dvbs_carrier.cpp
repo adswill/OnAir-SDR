@@ -29,7 +29,7 @@ QpskEstimate qpskEstimate(const cf32* z, size_t n) {
     // the fourth power of the symbol with its amplitude limited: a tone at four times the carrier offset
     std::vector<float> re(N), im(N);
     for (int i = 0; i < N; i++) {
-        const float a = std::abs(z[i]);
+        const float a = math::mag(z[i]);
         const cf32 unit = a > 1e-9f ? z[i] / a : cf32(1, 0);
         const cf32 square = unit * unit;
         const cf32 fourth = square * square;

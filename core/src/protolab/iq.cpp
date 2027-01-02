@@ -3,6 +3,7 @@
 
 // Protocol lab: reading IQ files, finding bursts, demodulating one burst.
 #include "dect2/protolab/protolab.h"
+#include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -103,7 +104,7 @@ std::vector<Burst> findBursts(const std::vector<cf>& iq, double fs, const BurstP
     {   // moving average of |x|
         double acc = 0;
         std::vector<float> mag(n);
-        for (size_t i = 0; i < n; i++) mag[i] = std::abs(iq[i]);
+        for (size_t i = 0; i < n; i++) mag[i] = math::mag(iq[i]);
         for (size_t i = 0; i < n; i++) {
             acc += mag[i];
             if (i >= w) acc -= mag[i - w];
@@ -148,7 +149,7 @@ Soft demodulate(const cf* x, size_t n, Demod d, double fs) {
         case Demod::AM:
         case Demod::Auto: {
             s.a.resize(n);
-            for (size_t i = 0; i < n; i++) s.a[i] = std::abs(x[i]);
+            for (size_t i = 0; i < n; i++) s.a[i] = math::mag(x[i]);
             if (d == Demod::AM) {   // remove the carrier level
                 double m = 0;
                 for (float v : s.a) m += v;
@@ -216,7 +217,7 @@ Soft demodulate(const cf* x, size_t n, Demod d, double fs) {
             for (size_t i = 0; i < n; i++) {
                 const std::complex<double> r = std::polar(1.0, -w * (double)i);
                 z[i] = cf((float)(x[i].real() * r.real() - x[i].imag() * r.imag()), (float)(x[i].real() * r.imag() + x[i].imag() * r.real()));
-                sum += std::pow(std::complex<double>(z[i]), m) / (std::abs(z[i]) + 1e-9);
+                sum += std::pow(std::complex<double>(z[i]), m) / (math::mag(z[i]) + 1e-9);
             }
             double ph = std::arg(sum) / m;
             if (m == 4) ph -= pi / 4;   // put the four points on the diagonals so I and Q are independent bits

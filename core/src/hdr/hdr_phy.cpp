@@ -4,6 +4,7 @@
 // HD Radio FM physical layer (NRSC-5 layer 1, FM: sections 11 to 14). Everything here works on the standard's baseband y(t); the
 // samples on the air are its conjugate, because the standard's up-converter inverts the spectrum (14.2.2).
 #include "dect2/hdr/hdr_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/hdr/hdr_fec.h"
 #include "dect2/dsp/fftutil.h"
 #include "dect2/dsp/fir_dot.h"
@@ -325,7 +326,7 @@ struct FmRx::Impl {
                 float e = 0;
                 if (use & 1) { c += corr[0][(size_t)t]; e += energy[(size_t)t].real(); }
                 if (use & 2) { c += corr[1][(size_t)t]; e += energy[(size_t)t].imag(); }
-                const float rho = e > 0 ? std::abs(c) / e : 0.f;
+                const float rho = e > 0 ? math::mag(c) / e : 0.f;
                 if (rho > best) { best = rho; bestT = t; bestC = c; }
             }
         if (best < 0.15f) {
@@ -365,7 +366,7 @@ struct FmRx::Impl {
                         for (int d = 0; d <= kMainParts; d++) {
                             const cf32 v = diff[(size_t)(((o + row) * 2 + side) * (kMainParts + 1) + d)];
                             num[side] += rowBit(known[d], row) ? -v.real() : v.real();
-                            den[side] += std::abs(v);
+                            den[side] += math::mag(v);
                         }
                 }
                 const float lo = den[0] > 0 ? num[0] / den[0] : 0.f, hi = den[1] > 0 ? num[1] / den[1] : 0.f;
@@ -409,9 +410,9 @@ struct FmRx::Impl {
                 const int k = refCarrier(side, d);
                 for (int row = 1; row < kBlk; row++) {
                     const cf32 v = at(row, k) * std::conj(at(row - 1, k));
-                    mag += std::abs(v);
+                    mag += math::mag(v);
                     if (!rowBit(kOwnBits, row)) sum[row] += v.real();
-                    if (rowBit(kKnownBits, row)) { num += rowBit(known, row) ? -v.real() : v.real(); den += std::abs(v); }
+                    if (rowBit(kKnownBits, row)) { num += rowBit(known, row) ? -v.real() : v.real(); den += math::mag(v); }
                 }
             }
             q[side] = den > 0 ? num / den : 0.f;
@@ -484,7 +485,7 @@ struct FmRx::Impl {
                     if (d < parts) {
                         const cf32 v = H(h, n, side, d + 1) * std::conj(H(h, n, side, d));
                         slope[n >= kBlk / 2] += side ? std::conj(v) : v;
-                        slopeAbs[n >= kBlk / 2] += std::abs(v);
+                        slopeAbs[n >= kBlk / 2] += math::mag(v);
                     }
                     if (n) spin += H(h, n, side, d) * std::conj(H(h, n - 1, side, d));
                 }
@@ -493,7 +494,7 @@ struct FmRx::Impl {
         }
         // a block that lost its signal on the way says nothing about the clock: the loops hold
         for (int i = 0; i < 2; i++)
-            if (std::abs(slope[i]) <= kSteady * slopeAbs[i]) sides = 0;
+            if (math::mag(slope[i]) <= kSteady * slopeAbs[i]) sides = 0;
         const double perRad = kFftFm / (2 * kPi * kSpacing);
         const double e1 = std::arg(slope[0]) * perRad, e2 = std::arg(slope[1]) * perRad;
         const double late = 0.5 * (e1 + e2), drift = (e2 - e1) / (kBlk / 2);

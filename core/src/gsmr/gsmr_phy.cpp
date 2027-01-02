@@ -3,6 +3,7 @@
 
 // GSM-R physical layer (gsmr_phy.h): channel coding, burst formats, GMSK modulation, FCCH search, equaliser.
 #include "dect2/gsmr/gsmr_phy.h"
+#include "dect2/common/mathconst.h"
 #include "dect2/cell/cell_dsp.h"
 #include <algorithm>
 #include <cmath>
@@ -329,7 +330,7 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
     for (size_t i = kSps; i < n; i++) d[i] = x[i] * std::conj(x[i - kSps]);
     std::complex<double> s(0, 0);
     double a = 0;
-    for (int i = 1; i <= W; i++) { s += std::complex<double>(d[(size_t)i]); a += std::abs(d[(size_t)i]); }
+    for (int i = 1; i <= W; i++) { s += std::complex<double>(d[(size_t)i]); a += math::mag(d[(size_t)i]); }
     struct Run { long i0 = -1, last = -1; double peak = 0; long peakAt = 0; std::complex<double> sAtPeak; };
     Run run;
     std::vector<std::pair<long, std::complex<double>>> pl;   // indices at the plateau of the current run
@@ -361,7 +362,7 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
         // window = d[i0 + 1 .. i0 + W]
         if (i0 > 0) {
             s += std::complex<double>(d[i0 + W]) - std::complex<double>(d[i0]);
-            a += std::abs(d[i0 + W]) - std::abs(d[i0]);
+            a += math::mag(d[i0 + W]) - math::mag(d[i0]);
         }
         const double coh = a > 1e-9 ? std::abs(s) / a : 0;
         const double dw = std::remainder(std::arg(s) - w0, 2 * M_PI);
@@ -375,7 +376,7 @@ std::vector<FcchHit> findFcch(const cf32* x, size_t n) {
         } else if (run.i0 >= 0) {
             flush();
         }
-        if (i0 % 4096 == 0) { s = 0; a = 0; for (int i = 1; i <= W; i++) { s += std::complex<double>(d[i0 + (size_t)i]); a += std::abs(d[i0 + (size_t)i]); } }   // no drift from the running sum
+        if (i0 % 4096 == 0) { s = 0; a = 0; for (int i = 1; i <= W; i++) { s += std::complex<double>(d[i0 + (size_t)i]); a += math::mag(d[i0 + (size_t)i]); } }   // no drift from the running sum
     }
     flush();
     // a run broken by one noisy window shows twice: merge hits closer than a burst
