@@ -4752,3 +4752,4 @@ The receiver is my station: use the measurements
 For coverage of your own receiver. Leave it off when the receiver is somebody else's.
 Near %.4g MHz: %+.1f dB against the model, give or take %.0f dB (%d measured)
 Nothing measured near %.4g MHz yet.
+Pass of %s: a recording is the source. Choose a radio to receive it.

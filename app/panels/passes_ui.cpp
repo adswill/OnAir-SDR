@@ -717,6 +717,8 @@ const char* planStatus(const Row& r, std::string* why = nullptr) {
     return nullptr;
 }
 
+bool sourceLive(const App& a) { return a.devIdx < 0 || a.devIdx >= (int)a.devices.size() || a.devices[(size_t)a.devIdx].kind != DeviceInfo::File; }
+
 // The program as the runner sees it: the existing receiver, Doppler retune and IQ recording paths
 struct IssSstvTaken { bool taken = false; int family = 0, sub = 0, demod = dect2::HfDemodNfm; } gIssSstv;
 
@@ -725,6 +727,7 @@ class AppHost : public dect2::PassHost {
 public:
     explicit AppHost(App& a) : a_(a) {}
     bool running() const override { return a_.engine.running(); }
+    bool live() const override { return sourceLive(a_); }
     bool transmitting() const override { return txActive(); }
     int family() const override {
         if (a_.family == kHfdig && a_.sub == subIndexOf("sstv") && std::fabs(a_.freqMhz - 145.8) < 0.1) return kIssSstv;
@@ -867,7 +870,8 @@ void aosBanner(App& a) {
     for (const dect2::SchedSlot& x : S.plan.slots) if (x.end > now && x.sp.sat >= 0 && x.sp.sat < (int)S.sats.size()) { sl = &x; break; }
     if (!sl) return;
     const double left = sl->start - now;
-    if (left <= 0 || left > S.notifyMin * 60) return;
+    const bool live = sourceLive(a);
+    if ((left <= 0 && live) || left > S.notifyMin * 60) return;
     const std::string& nm = S.sats[sl->sp.sat].name;
     if (S.notifiedAos != sl->start) {
         S.notifiedAos = sl->start;
@@ -875,7 +879,8 @@ void aosBanner(App& a) {
     }
     const int in = (int)left;
     char b[200];
-    snprintf(b, sizeof b, tr("Pass of %s in %d:%02d (max %.0f deg): the receiver starts by itself"), nm.c_str(), in / 60, in % 60, sl->sp.pass.maxElDeg);
+    if (!live) snprintf(b, sizeof b, tr("Pass of %s: a recording is the source. Choose a radio to receive it."), nm.c_str());
+    else snprintf(b, sizeof b, tr("Pass of %s in %d:%02d (max %.0f deg): the receiver starts by itself"), nm.c_str(), in / 60, in % 60, sl->sp.pass.maxElDeg);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 ts = ImGui::CalcTextSize(b), disp = ImGui::GetIO().DisplaySize;
     const float pad = 8 * gUi, x = (disp.x - ts.x) * 0.5f, y = 36 * gUi;

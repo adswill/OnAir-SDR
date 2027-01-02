@@ -105,6 +105,7 @@ class PassHost {
 public:
     virtual ~PassHost() = default;
     virtual bool running() const = 0;
+    virtual bool live() const { return true; }   // the source hears the air now: a recording being played must not be tuned or shifted for a pass (#1135)
     virtual bool transmitting() const = 0;       // a transmission under way is never interrupted
     virtual int family() const = 0;
     virtual double tunedHz() const = 0;
@@ -144,6 +145,7 @@ private:
     Phase phase_ = Phase::Idle;
     RunJob cur_;
     bool following_ = false, owned_ = false, restoreMode_ = false, weRecord_ = false, recTried_ = false, aosDone_ = false;
+    double waitNoted_ = 0;   // the start of the pass whose wait for a radio is in the log
     bool prevRunning_ = false; int prevFamily_ = 0; double prevHz_ = 0;
     double lastHz_ = 0, lastTune_ = -1e18, startedAt_ = 0; int retunes_ = 0;
     std::string iqPath_;

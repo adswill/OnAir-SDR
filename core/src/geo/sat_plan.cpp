@@ -122,10 +122,14 @@ void PassRunner::tick(double now, const RunJob* job, PassHost& h, std::vector<Pa
     if (!active()) {
         if (!job || now >= job->end) return;
         if (haveDone_ && job->norad == doneNorad_ && samePass(job->pass, donePass_)) return;
+        if (!h.live()) {   // a recording is the source: the pass starts when a radio is chosen, if it is still on
+            if (waitNoted_ != job->pass.aos) { waitNoted_ = job->pass.aos; h.log("pass of " + job->name + ": a recording is the source, waiting for a radio"); }
+            return;
+        }
         begin(now, *job, h, finished);
         if (!active()) return;
     }
-    if (following_ && (!h.running() || h.family() != cur_.family)) {   // the user changed the mode or stopped the receiver during the pass: it is theirs now
+    if (following_ && (!h.running() || !h.live() || h.family() != cur_.family)) {   // the user changed the mode, opened a recording or stopped the receiver during the pass: it is theirs now
         following_ = false;
         owned_ = false; restoreMode_ = false;
         if (weRecord_) { h.stopRecording(); weRecord_ = false; }

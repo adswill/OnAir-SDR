@@ -50,6 +50,8 @@ static std::vector<std::pair<double, double>> brute(const Sgp4& s, const Observe
 
 class FakeHost : public PassHost {
 public:
+    bool onAir = true;
+    bool live() const override { return onAir; }
     bool run = false, tx = false, rec = false, canRec = true, failStart = false;
     int fam = 7; double hz = 100e6;
     int starts = 0, stops = 0, tunes = 0, recStarts = 0, recStops = 0, aos = 0, los = 0;
@@ -301,6 +303,18 @@ int main() {
         for (double t = 4990; t < 5620; t += 1) { bool due = t >= j.start - 20 && t < j.end; r.tick(t, due ? &j : nullptr, h, &done); }
         CHECK(h.tunes == 0 && h.fam == 7 && h.stops == 0 && h.starts == 0 && std::fabs(h.hz - 95e6) < 1, "a receiver in use is not touched (tunes %d)", h.tunes);
         CHECK(done.size() == 1 && done[0].outcome == PassOutcome::SkippedBusy, "reported as skipped");
+    }
+    {   // a recording is playing when the pass comes: it is not tuned; the pass starts when a radio is chosen, and lets go when a recording is opened again (#1135)
+        FakeHost h; h.run = true; h.fam = 59; h.hz = 95e6; h.onAir = false;
+        PassRunner r; std::vector<PassResult> done; RunJob j = job(5000, 5600);
+        for (double t = 4990; t < 5620; t += 1) {
+            const bool due = t >= j.start - 20 && t < j.end;
+            if (t == 5200) { CHECK(h.tunes == 0 && h.starts == 0 && h.recStarts == 0 && !r.active(), "the recording was tuned (%d)", h.tunes); h.onAir = true; }
+            if (t == 5300) { CHECK(r.following() && h.tunes > 0, "the pass did not start with the radio"); h.onAir = false; }
+            if (t == 5301) h.tunes = 0;
+            r.tick(t, due ? &j : nullptr, h, &done);
+        }
+        CHECK(h.tunes == 0, "the recording opened during the pass was tuned (%d)", h.tunes);
     }
     {   // never interrupts a transmission
         FakeHost h; h.tx = true; PassRunner r; std::vector<PassResult> done; RunJob j = job(5000, 5600);
