@@ -90,6 +90,11 @@ uint16_t payloadCrc(const uint8_t* p, size_t n) {
 uint32_t grayDecode(uint32_t g) { return dect2::bits::grayInverse(g); }
 
 int dataSymbols(const Params& p, size_t len) {
+    if (p.longInterleave) {
+        // First eight symbols lose two bits each at SF7 and above.
+        const int bits = 2 * (int)len * p.cr + 8 * (p.sf - headerSfApp(p.sf));
+        return (bits + p.sf - 1) / p.sf;
+    }
     // SX1261/2 datasheet 6.1.4, explicit header
     const int de = p.ldro ? 1 : 0, crc = p.crc ? 1 : 0;
     // SF5/6 (SX126x): the header block holds sf codewords, not sf - 2, so 8 bits fewer are left for the later blocks
@@ -152,17 +157,20 @@ std::vector<uint16_t> encode(const Params& p, const uint8_t* payload, size_t n) 
 }
 
 void FrameDecoder::start(int sf, bool ldro) {
-    sf_ = sf; ldro_ = ldro; n_ = 0; need_ = 8; corrected_ = 0; hn_ = 5; implicit_ = false; fixed_ = false;
+    sf_ = sf; ldro_ = ldro; n_ = 0; need_ = 8; corrected_ = 0; hn_ = 5; implicit_ = false; fixed_ = false; longInterleave_ = false;
     hdr_ = Header();
     bins_.clear(); nib_.clear(); soft_.clear();
 }
 
-void FrameDecoder::startImplicit(int sf, bool ldro, int len, int cr, bool crc) {
+void FrameDecoder::startImplicit(int sf, bool ldro, int len, int cr, bool crc, bool longInterleave) {
     start(sf, ldro);
     implicit_ = true; hn_ = 0;
     hdr_.len = len; hdr_.cr = cr; hdr_.crc = crc; hdr_.ok = len > 0 && cr >= 5 && cr <= 8;
+    longInterleave_ = longInterleave;
+    if (longInterleave) hdr_.ok = hdr_.ok && !crc && !ldro && cr >= 6 && cr <= 8 && len <= 255;
     if (hdr_.ok) {
         Params p;
+        p.longInterleave = longInterleave;
         p.sf = sf; p.cr = cr; p.ldro = ldro; p.crc = crc; p.implicitHdr = true;
         need_ = dataSymbols(p, (size_t)len);
     }
@@ -244,6 +252,7 @@ void FrameDecoder::block(size_t at, int cwLen, int sfApp, bool reduced) {
 void FrameDecoder::push(uint16_t bin) {
     bins_.push_back(bin);
     n_++;
+    if (longInterleave_) return;
     if (n_ == 8 && implicit_) block(0, 8, headerSfApp(sf_), sf_ >= 7);
     else if (n_ == 8) {
         block(0, 8, headerSfApp(sf_), sf_ >= 7);
@@ -282,6 +291,32 @@ bool FrameDecoder::assemble(const std::vector<uint8_t>& nib, std::vector<uint8_t
 bool FrameDecoder::finish(std::vector<uint8_t>& payload, bool& crcOk, int& corrected) {
     payload.clear(); crcOk = false; fixed_ = false;
     if (!done()) return false;
+    if (longInterleave_) {
+        // SX128x LI transposes the entire packet. Read the Gray bits LSB first,
+        // one bit of each successive codeword, wrapping after the final nibble.
+        const size_t count = 2 * (size_t)hdr_.len;
+        std::vector<uint8_t> words(count);
+        size_t pos = 0;
+        for (int i = 0; i < need_; ++i) {
+            const bool reduced = sf_ >= 7 && i < 8;
+            const int width = reduced ? sf_ - 2 : sf_;
+            const unsigned mask = (1u << width) - 1;
+            const unsigned bin = bins_[(size_t)i];
+            const unsigned value = gray((reduced ? (bin + 1) >> 2 : bin - 1) & mask);
+            for (int bit = 0; bit < width && pos < count * hdr_.cr; ++bit, ++pos) {
+                uint8_t& word = words[pos % count];
+                word = (uint8_t)((word << 1) | ((value >> bit) & 1));
+            }
+        }
+        corrected = 0;
+        for (size_t i = 0; i < count; ++i) {
+            int errors = 0;
+            words[i] = hammingDecode(words[i], hdr_.cr, &errors);
+            if (errors > 1) return false;
+            corrected += errors;
+        }
+        return assemble(words, payload, crcOk);
+    }
     const int sfApp = ldro_ ? sf_ - 2 : sf_;
     const size_t hdrN = (size_t)headerSfApp(sf_);
     std::vector<uint8_t> nib(nib_.begin(), nib_.begin() + (long)std::min(hdrN, nib_.size()));

@@ -30,6 +30,11 @@ struct RcDevice {
     std::string id, lastType, lastDetail;
     uint64_t count = 0;
     int64_t firstSeen = 0, lastSeen = 0;
+    rclink::ElrsChannels channels;
+    std::array<double, 16> channelTimes = {};
+    double lastRcTime = -1, powerTime = -1, ackTime = -1;
+    std::string linkStats, telemetry;
+    double statsTime = -1, telemetryTime = -1;
     bool hasPos = false;
     double lat = 0, lon = 0, altM = 0;
 };

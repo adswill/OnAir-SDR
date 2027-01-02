@@ -8750,8 +8750,15 @@ Signal %d, semaphore %d, locomotive role %d	Signalas %d, semaforas %d, lokomotyv
 Action code: 0x%02X, reserved: 0x%02X	Veiksmo kodas: 0x%02X, rezervuota: 0x%02X
 Parameter: %s	Parametras: %s
 Clock: %s	Laikrodis: %s
-binding phrase (optional)	susiejimo frazė (neprivaloma)
-Your own ExpressLRS binding phrase. Without it only the link structure is shown (SYNC frames, rate and hop index); with it the RC channels of that link are unpacked. It stays in memory and is not saved.	Jūsų ExpressLRS susiejimo frazė. Be jos rodoma tik ryšio struktūra (SYNC kadrai, greitis ir šuolio indeksas); su ja išskleidžiami to ryšio RC kanalai. Ji laikoma atmintyje ir neįrašoma.
+Binding phrase or UID: (optional)	Susiejimo frazė arba UID: (neprivaloma)
+Enter your ExpressLRS binding phrase or paste your binding UID as UID:1,2,3,4,5,6 to see RC channels. The binding stays in memory only.	Norėdami matyti RC kanalus, įveskite savo „ExpressLRS“ susiejimo frazę arba įklijuokite UID formatu UID:1,2,3,4,5,6. Susiejimo duomenys laikomi tik atmintyje.
+After UID: enter six comma-separated numbers from 0 to 255.	Po UID: įveskite šešis kableliais atskirtus skaičius nuo 0 iki 255.
+Binding required	Reikia susiejimo duomenų
+Enter your ExpressLRS binding phrase or UID in Advanced to see RC channels.	Norėdami matyti RC kanalus, skiltyje „Išplėstiniai“ įveskite savo „ExpressLRS“ susiejimo frazę arba UID.
+Invalid UID	Netinkamas UID
+RC channels	RC kanalai
+Stale	Pasenę duomenys
+TX power index	Siuntimo galios indeksas
 Air speed	Oro greitis
 structure only	tik struktūra
 no links heard yet	ryšių dar negirdėti

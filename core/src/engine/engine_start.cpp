@@ -396,7 +396,11 @@ void Engine::placeNarrowReceivers(const DeviceInfo& dev, const TuneSettings& tun
         for (auto& r : rxCis_) if (wants(r)) r.setSignalOffset(o);
         for (auto& r : rxW1a_) if (wants(r)) r.setSignalOffset(o);
         if (wants(rxXlink_)) rxXlink_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : 0.0);
-        if (wants(rxRc_)) rxRc_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : 0.0);
+        if (wants(rxRc_)) {
+            const double fileHz = fileCentreHz_.load();
+            const double elrsHz = fileHz >= 2400e6 && fileHz <= 2480e6 ? fileHz + decodeShiftHz_.load() : 0.0;
+            rxRc_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : elrsHz);
+        }
         if (wants(rxNrf_)) rxNrf_.setSignalOffset(o);
         if (wants(rxSens_)) rxSens_.setSignalOffset(o);
         if (wants(rxBgan_)) { rxBgan_.setSignalOffset(o); rxBgan_.setCenterHz(dev.kind != DeviceInfo::File ? radioTune(tune).centerHz : 0.0); }

@@ -300,7 +300,7 @@ struct Demod::Impl {
     uint8_t syncSeen = 0;
     int syncBin1Seen = -1, syncBin2Seen = -1;
     FrameDecoder fd;
-    void startFd() { if (p.implicitHdr) fd.startImplicit(sf, p.ldro, p.implicitLen, p.cr, p.crc); else fd.start(sf, p.ldro); }
+    void startFd() { if (p.implicitHdr) fd.startImplicit(sf, p.ldro, p.implicitLen, p.cr, p.crc, p.longInterleave); else fd.start(sf, p.ldro); }
 
     Impl(const Params& pp, double fsChan, std::shared_ptr<ChipStream> shared, bool conjugate)
         : p(pp), sf(pp.sf), N(1 << pp.sf), fs(fsChan), rho(fsChan / pp.bwHz), imSign(conjugate ? -1.f : 1.f) {
@@ -812,7 +812,31 @@ void Demod::Impl::dataSymbol(const ChanBuf& b, std::vector<RxFrame>& out) {
     if (fd.done()) {
         RxFrame f;
         int corr = 0;
-        fd.finish(f.payload, f.crcOk, corr);
+        bool decoded = fd.finish(f.payload, f.crcOk, corr);
+        f.hdr = fd.header();
+        // SX128x long interleaving sends the eighth parity plane last.
+        // ELRS 3.0-3.2 ends after seven planes. Reuse the same acquisition
+        // and symbols and emit a single frame even if both lengths decode.
+        if (p.allowLi47 && p.longInterleave && p.cr == 8 && (!decoded || corr > 0)) {
+            FrameDecoder shorter;
+            shorter.startImplicit(sf, p.ldro, p.implicitLen, 7, p.crc, true);
+            for (int i = 0; i < shorter.needed(); ++i) shorter.push(fd.bins()[(size_t)i]);
+            std::vector<uint8_t> payload;
+            bool ok = false;
+            int corrections = 0;
+            if (shorter.finish(payload, ok, corrections) && (!decoded || corrections < corr)) {
+                f.payload = std::move(payload);
+                f.crcOk = ok;
+                f.hdr = shorter.header();
+                corr = corrections;
+                decoded = true;
+            }
+        }
+        if (!decoded) {
+            st.headerBad++;
+            toSearch(posS);
+            return;
+        }
         if (fd.header().crc && !f.crcOk && retried == 0 && !p.implicitHdr && p.jumpChips > 0) {
             // samples lost before the demodulator (a radio or link dropping a block) move every later symbol by the same amount (#386)
             std::vector<uint8_t> fixed;
@@ -834,7 +858,6 @@ void Demod::Impl::dataSymbol(const ChanBuf& b, std::vector<RxFrame>& out) {
             startFd();
             return;
         }
-        f.hdr = fd.header();
         f.corrected = corr;
         f.softFixed = fd.softFixed() ? 1 : 0;
         f.cfoHz = cfoBins * p.bwHz / N;

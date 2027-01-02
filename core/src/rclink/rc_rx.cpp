@@ -3,12 +3,19 @@
 
 // Radio-control and mesh link monitor; see rc_rx.h and docs/MESH-RC-3.8.md.
 #include "dect2/rclink/rc_rx.h"
+#include "dect2/rclink/rc_binding.h"
 #include "dect2/common/timecompat.h"
+#include "dect2/common/threadpool.h"
 #include "dect2/rclink/rc_fsk.h"
 #include "dect2/rclink/rc_crossfire.h"
 #include "dect2/mesh/mesh_lora.h"
 #include "../loraraw/loraraw_bank.h"
 #include "elrs_front.h"
+#include "rc_elrs_fsk.h"
+#include "rc_elrs_flrc.h"
+#include "rc_elrs_legacy.h"
+#include "rc_elrs_state.h"
+#include "dect2/common/crc.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -26,6 +33,15 @@ const std::vector<RcElrsDomain>& rcElrsDomains() {
         {"AU915", 915500000, 926900000, 20}, {"FCC915", 903500000, 926900000, 40}, {"EU868", 863275000, 869575000, 13}, {"IN866", 865375000, 866950000, 4},
         {"AU433", 433420000, 434420000, 3},  {"EU433", 433100000, 434450000, 3},   {"US433", 433250000, 438000000, 8},  {"US433W", 423500000, 438000000, 20},
         {"TH920", 920500000, 924700000, 8},
+        {"ISM2G4", 2400400000, 2479400000, 80},
+        // FHSS.cpp in 3.3.1 and 3.5.6 starts EU868 2 MHz higher than 2.5.2 and 4.1.
+        {"EU868 v3", 865275000, 869575000, 13},
+        {"ISM2G4 0.x/1.x", 2400400000, 2479400000, 80, true},
+        {"EU433 0.x-2.x", 433100000, 434450000, 3, false, -1, -1, 433925000},
+        {"BR915", 902700000, 927300000, 42, false, 8, 20},
+        {"FCC915 0.x/1.x", 903500000, 926900000, 40, true},
+        {"AU915 0.x/1.x", 915500000, 926900000, 20, true},
+        {"EU868 R9 v0.21", 859504640, 872497152, 27, true},
     };
     return d;
 }
@@ -69,6 +85,33 @@ struct LoraChain {
     std::unique_ptr<Bank> bank;
     double centreOffsetHz = 0;
 };
+
+// GFSK and FLRC share a channel filter on each monitored hop.
+struct ElrsFskChain {
+    lora::Channelizer filter;
+    lora::ChanBuf buf;
+    std::unique_ptr<ElrsFsk> fsk;
+    ElrsFlrc flrc;
+    std::vector<ElrsFlrc::Frame> flrcFrames;
+    std::vector<ElrsFsk::Frame> fskFrames;
+};
+
+// ExpressLRS common.cpp, SX128x LoRa modes in OTA v3 rate-index order (4..9).
+// The nominal 800 kHz setting clocks chips at 52 MHz / 64.
+struct ElrsRate {
+    int sf, cr, preamble, length, hz;
+};
+constexpr ElrsRate rates2G4[] = {
+    {5, 6, 12, 8, 500}, {5, 8, 12, 13, 333}, {6, 8, 14, 8, 250},
+    {7, 8, 12, 8, 150}, {7, 8, 12, 13, 100}, {8, 8, 12, 8, 50},
+    {9, 6, 12, 8, 50}, {10, 6, 12, 8, 25}, // 1.x and 2.x, 25 Hz in early 1.0 RC builds
+    {7, 6, 12, 8, 150}, // LR1121 dual-band 150 Hz, 2.4 GHz leg
+    {5, 5, 12, 8, 500}, {9, 5, 12, 8, 50}, {10, 5, 12, 8, 25} // 0.x, ordinary interleaving
+};
+constexpr ElrsRate ratesSubGhz[] = {
+    {6, 7, 8, 8, 0}, {7, 7, 8, 8, 0}, {8, 7, 10, 8, 0}, {9, 7, 10, 8, 0}, {6, 8, 8, 13, 0},
+    {5, 8, 8, 8, 0}, {5, 7, 8, 13, 0}, {6, 8, 12, 8, 0}
+};
 } // namespace
 
 struct RcLinkReceiver::Impl {
@@ -77,7 +120,10 @@ struct RcLinkReceiver::Impl {
     double fs = 0, offset = 0, centre = 0;
     int protocols = Reticulum;
     std::string phrase;
+    std::optional<std::array<uint8_t, 6>> suppliedUid;
+    bool hasBinding() const { return suppliedUid.has_value() || !phrase.empty(); }
     int domain = 2;
+    int elrsRateHz = 0;
     double loraBw = 0;
     int loraSf = 0, sikKbps = 0;
     bool dirty = true;
@@ -87,23 +133,31 @@ struct RcLinkReceiver::Impl {
     std::vector<LoraChain> chains;                  // Reticulum
     std::unique_ptr<ElrsFront> elrsFront;           // ExpressLRS: all hop channels
     std::vector<double> elrsOffsets;
+    std::vector<ElrsFskChain> elrsFsk;
+    bool ism = false;
     double elrsFrom = 0;                            // stream time at which elrsFront started
     int mask = 0;                                   // the protocols and the radio's centre as rebuild() found them (feed() reads these)
     double centreNow = 0;
     std::map<int, RnodeReassembly> reas;
     std::map<int, std::vector<uint8_t>> sikTail;
-    ElrsLink elrs;
     CrossfireTracker xf;
     double xfLastEval = -1, xfLastReport = -1e9;
     int64_t nIn = 0;
-    std::vector<cf32> conj;
 
     RcTelemetry tel;
     uint64_t seq = 0;
     RateRing elrsRate;                // valid ExpressLRS packets per second (stream time)
 
-    void addFrame(const Decoded& d, double freqHz, float snr, const uint8_t* raw, size_t n, double timeSec = -1) {
+    void resetChannels() {
+        for (auto& dev : tel.devices) if (dev.proto == Elrs) ota::clearChannels(dev);
+        tel.seq = ++seq;
+    }
+
+    void addFrame(const Decoded& d, double freqHz, float snr, const uint8_t* raw, size_t n,
+                  bool newLink = false, double timeSec = -1) {
         std::lock_guard<std::mutex> g(m);
+        // A setting may have changed while the demodulators were running.
+        if (d.proto == Elrs && dirty) return;
         const int64_t now = unixNow();
         RcFrame f;
         f.utc = now;
@@ -128,6 +182,10 @@ struct RcLinkReceiver::Impl {
             dev = &tel.devices.front();
             if (log) log(std::string(protoName(d.proto)) + ": new link " + d.id);
         }
+        if (d.proto == Elrs) {
+            if (newLink) ota::clearChannels(*dev);
+            ota::updateChannels(*dev, d, tel.frames.front().timeSec);
+        }
         dev->count++;
         dev->lastSeen = now;
         dev->lastType = d.type;
@@ -142,6 +200,150 @@ struct RcLinkReceiver::Impl {
         seq++;
     }
 
+    // Track independent links per on-air format. Only a checked SYNC
+    // may add a link. Never assign an ambiguous packet by arrival order.
+    struct LinkState {
+        ElrsLink link;
+        int64_t last;
+        std::array<uint8_t, 4> syncWord{};
+        ota::Assembly uplink{}, downlink{};
+    };
+    // A waveform is identified by modulation, spreading factor, code
+    // rate and frame length. Some DVDA rates share a LoRa waveform.
+    using Profile = std::tuple<ElrsPhy, int, int, size_t>;
+    std::map<Profile, std::vector<LinkState>> links;
+    ElrsLink ownLink;
+    ElrsLink own021;
+    std::map<Profile, LinkState> prototypeLinks;
+
+    void receiveElrs(const uint8_t* bytes, size_t size, ElrsPhy phy, double freq, float snr, double timeSec,
+                     const lora::Params* lora, const ElrsFsk::Frame* gfsk,
+                     const ElrsFlrc::Frame* flrc = nullptr) {
+        const ElrsFsk::Frame* fsk = flrc ? flrc : gfsk;
+        if (size != kElrsOta4 && size != kElrsOta8) return;
+        const Profile profile{phy, lora ? lora->sf : 0, lora ? lora->cr : 0, size};
+        auto& known = links[profile];
+        std::erase_if(known, [&](const LinkState& s) { return nIn - s.last > 30 * fs; });
+        Decoded decoded;
+        bool newLink = false;
+        // The v0.21 prototype places the type in byte 6, so validate
+        // its UID-bound CRC before dispatching on the usual header.
+        if (phy == ElrsPhy::SubGHz && own021.phrase && size == kElrsOta4) {
+            auto& state = prototypeLinks.try_emplace(profile, LinkState{own021, nIn}).first->second;
+            if (nIn - state.last > 30 * fs) state.link.known = false;
+            decoded = elrs021Parse(bytes, state.link);
+            if (decoded.ok) state.last = nIn;
+        }
+        if (!decoded.ok && (bytes[0] & 3) == 2) {
+            // Reject other FSK traffic before counting CRC failures. Model
+            // Match may alter the low six UID5 bits in the OTA payload.
+            if (fsk && (bytes[5] != fsk->uid4 || ((bytes[6] ^ fsk->uid5) & 0xc0))) return;
+            ElrsLink link;
+            link.known = fsk || ownLink.phrase;
+            link.uid4 = fsk ? fsk->uid4 : ownLink.uid4;
+            link.uid5 = fsk ? fsk->uid5 : ownLink.uid5;
+            decoded = elrsParse(bytes, size, link, phy, lora ? lora->sf : 0, timeSec);
+            if (decoded.ok) {
+                if (flrc) {
+                    if (link.version < 3 || flrc->v4 != (link.version == 4)) return;
+                    const uint8_t last = link.unversioned ? flrc->sync[3] : flrc->uid5;
+                    if (link.uid4 != flrc->uid4 || link.uid5 != last) return;
+                } else if (fsk && (link.uid4 != fsk->uid4 || link.uid5 != fsk->uid5)) return;
+                // LI 4/6 and 4/7 are prefixes of 4/8. Count each SYNC
+                // once, on the code rate used by this OTA generation.
+                if (phy == ElrsPhy::LoRa2G4 && size == kElrsOta4) {
+                    if (lora->sf >= 9 && link.version > 2) return;
+                    if (lora->sf == 7 && lora->cr == 6 && link.version < 3) return;
+                    if (lora->cr == 5 && link.version != kElrsAddressed) return;
+                    if (lora->sf == 7 && link.version >= 3) {
+                        const bool dual = link.rateIndex == (link.version == 3 ? 10 : 101);
+                        if (dual != (lora->cr == 6)) return;
+                    }
+                }
+                if (ownLink.phrase && link.uid4 == ownLink.uid4 && link.uid5 == ownLink.uid5 &&
+                    (!flrc || flrc->matchesPrefix(ownLink.uid))) {
+                    link.uid = ownLink.uid;
+                    link.phrase = true;
+                }
+                auto entry = std::find_if(known.begin(), known.end(), [&](const LinkState& s) {
+                    if (flrc) return s.syncWord == flrc->sync;
+                    return s.link.uid4 == link.uid4 && s.link.uid5 == link.uid5;
+                });
+                if (entry == known.end() && known.size() == 16) {
+                    auto oldest = std::min_element(known.begin(), known.end(), [](const LinkState& a, const LinkState& b) {
+                        return a.last < b.last;
+                    });
+                    entry = oldest;
+                    *entry = {};
+                }
+                if (entry == known.end()) {
+                    known.emplace_back();
+                    entry = std::prev(known.end());
+                }
+                const auto& old = entry->link;
+                newLink = link.phrase && (!old.phrase || old.version != link.version ||
+                           old.rateIndex != link.rateIndex || old.switchMode != link.switchMode ||
+                           old.unversioned != link.unversioned || nIn - entry->last > 3 * fs);
+                if (newLink) *entry = {};
+                entry->link = link;
+                entry->last = nIn;
+                if (flrc) entry->syncWord = flrc->sync;
+            }
+        } else if (!decoded.ok) {
+            LinkState* match = nullptr;
+            bool checked = false;
+            auto check = [&](ElrsLink& link) {
+                if (gfsk && (link.uid4 != gfsk->uid4 || link.uid5 != gfsk->uid5)) return Decoded{};
+                checked = true;
+                return elrsParse(bytes, size, link, phy, 0, timeSec);
+            };
+            for (auto& s : known) {
+                if (flrc && (flrc->sync != s.syncWord || flrc->v4 != (s.link.version == 4))) continue;
+                Decoded d = check(s.link);
+                if (!d.ok) continue;
+                if (match) return;
+                decoded = std::move(d);
+                match = &s;
+            }
+            if (match) {
+                match->last = nIn;
+                if (!decoded.fragment.empty()) {
+                    auto& stream = decoded.downlink ? match->downlink : match->uplink;
+                    stream.feed(decoded, timeSec);
+                }
+            } else if (ownLink.phrase && !fsk &&
+                       std::none_of(known.begin(), known.end(), [](const LinkState& s) { return s.link.phrase; })) {
+                // Before SYNC, check only the primary coding for each waveform.
+                // An SF6 CR4/7 burst also triggers the legacy CR4/5 and CR4/8
+                // demodulators and can pass a nonce search on the wrong payload.
+                if (phy == ElrsPhy::SubGHz) {
+                    if (lora->cr == 5 || (lora->sf == 6 && size == kElrsOta4 && lora->cr != 7)) return;
+                } else if (lora->sf != 5 && lora->cr != 8) return;
+                decoded = check(ownLink);
+            }
+            if (!checked) return;
+        }
+        if (decoded.ok) {
+            if (gfsk) decoded.detail = "GFSK, " + decoded.detail;
+            if (phy == ElrsPhy::LoRa2G4) {
+                for (const auto& r : rates2G4) {
+                    if (r.sf != lora->sf || r.length != lora->implicitLen || r.cr != lora->cr) continue;
+                    decoded.detail = std::to_string(r.hz) + " Hz, " + decoded.detail;
+                    break;
+                }
+            }
+            addFrame(decoded, freq, snr, bytes, size, newLink, timeSec);
+        }
+        std::lock_guard<std::mutex> g(m);
+        if (decoded.ok) {
+            tel.elrsValid++;
+            elrsRate.count(timeSec);
+        } else {
+            tel.blocksBad++;
+            tel.elrsInvalid++;
+        }
+    }
+
     void rebuild() {
         dirty = false;
         finder.configure(fs);
@@ -150,8 +352,13 @@ struct RcLinkReceiver::Impl {
         xf.reset(); xf.setCentreHz(centre); xfLastEval = -1; xfLastReport = -1e9;
         defs.clear();
         chains.clear();
-        elrsFront.reset(); elrsOffsets.clear();
+        elrsFront.reset(); elrsOffsets.clear(); elrsFsk.clear();
         mask = protocols; centreNow = std::max(centre, 0.0);
+        resetChannels();
+        links.clear();
+        prototypeLinks.clear();
+        own021 = {};
+        ownLink = {};
         if (protocols & Sik) {
             static const int kAir[] = {2, 4, 8, 16, 19, 24, 32, 48, 64, 96, 128, 192, 250};
             for (int k : kAir) if (sikKbps == 0 || k == sikKbps) {
@@ -202,27 +409,77 @@ struct RcLinkReceiver::Impl {
             }
         }
         if (protocols & Elrs) {
+            if (suppliedUid) {
+                own021.uid = *suppliedUid;
+                own021.phrase = true;
+            } else {
+                own021 = elrs021Link(phrase);
+            }
             const auto& dom = rcElrsDomains();
-            const RcElrsDomain& dm = dom[std::clamp(domain, 0, (int)dom.size() - 1)];
-            const double mid = 0.5 * (dm.startHz + dm.stopHz);
-            const double ref = centre > 0 ? centre : mid + offset;
+            const bool inBand = centre >= 2400e6 && centre <= 2480e6;
+            const auto& selected = dom[std::clamp(domain, 0, (int)dom.size() - 1)];
+            const RcElrsDomain& dm = inBand && !selected.is2G4() ? *std::ranges::find_if(dom, &RcElrsDomain::is2G4) : selected;
+            const double ref = centre > 0 ? centre : dm.tuneHz() + offset;
+            const double bw = dm.is2G4() ? 812500 : 500000;
+            if (fs < 2 * bw) return;
             std::vector<lora::Params> ps;
-            struct Row { int sf, cr, pre; size_t len; };
-            for (const Row& r : std::vector<Row>{{6, 7, 8, 8}, {7, 7, 8, 8}, {8, 7, 10, 8}, {9, 7, 10, 8}, {6, 8, 8, 13}}) {
+            auto addRate = [&](const ElrsRate& r) {
+                if (dm.is2G4() && elrsRateHz && r.hz != elrsRateHz) return;
                 lora::Params p;
-                p.sf = r.sf; p.bwHz = 500000; p.cr = r.cr; p.preamble = r.pre; p.syncWord = 0x12; p.ldro = false; p.crc = false;
-                p.implicitHdr = true; p.implicitLen = (int)r.len;
+                p.sf = r.sf;
+                p.bwHz = bw;
+                p.cr = r.cr;
+                p.preamble = r.preamble;
+                p.syncWord = 0x12;
+                p.crc = false;
+                p.implicitHdr = true;
+                p.implicitLen = r.length;
+                p.longInterleave = dm.is2G4() && r.cr >= 6;
+                p.allowLi47 = p.longInterleave && r.cr == 8;
+                if (!dm.is2G4() && own021.phrase && r.length == 8 && r.sf <= 8) {
+                    uint8_t word = (uint8_t)crc::msbBytes<8, 0xd5>(own021.uid.data(), own021.uid.size(), 0);
+                    if (word == 0x34) ++word;
+                    p.moreSync.push_back(word);
+                }
                 ps.push_back(p);
+            };
+            if (dm.is2G4()) {
+                for (const auto& r : rates2G4) {
+                    if ((r.cr == 5 || r.sf == 10) && !dm.firstHopSync && ref > 2404e6 && elrsRateHz != 25) continue;
+                    addRate(r);
+                }
+            } else {
+                for (const auto& r : ratesSubGhz) addRate(r);
+                if (own021.phrase) addRate({8, 8, 8, 8, 0}); // v0.21
+                addRate({6, 5, 8, 8, 0}); // R9 and v0.21
             }
-            const double step = dm.channels > 1 ? (dm.stopHz - dm.startHz) / (dm.channels - 1) : 0;
-            for (int i = 0; i < dm.channels && elrsOffsets.size() < 16; i++) {
-                const double off = dm.startHz + i * step - ref;
-                if (std::fabs(off) <= 0.5 * fs - 300e3) elrsOffsets.push_back(off);
+            const double step = (dm.stopHz - dm.startHz) / (dm.channels - 1);
+            // Keep the centre hops (including 2440.4 and 2441.4 MHz for v4 and v3
+            // SYNC) when the capture is wider than the parallel decoder budget.
+            const int limit = dm.is2G4() ? (elrsRateHz ? 8 : 4) : 16;
+            const double middle = (ref - dm.startHz) / step;
+            const int first = std::clamp((int)std::ceil(middle) - limit / 2, 0, std::max(0, dm.channels - limit));
+            ism = dm.is2G4();
+            for (int i = first; i < dm.channels && (int)elrsOffsets.size() < limit; i++) {
+                if (i >= dm.excludeFirst && i <= dm.excludeLast) continue;
+                // The original EU433 table is not uniformly spaced.
+                const double hop = dm.middleHopHz && i == 1 ? dm.middleHopHz : dm.startHz + i * step;
+                const double off = hop - ref;
+                if (std::fabs(off) > 0.5 * fs - (0.5 * bw + 50000)) continue;
+                elrsOffsets.push_back(off);
+                if (!ism || elrsRateHz > 0) continue;
+                auto& c = elrsFsk.emplace_back(lora::Channelizer(fs, off, bw));
+                if (!elrsRateHz) c.fsk = std::make_unique<ElrsFsk>();
             }
-            if (!elrsOffsets.empty()) elrsFront = std::make_unique<ElrsFront>(fs, elrsOffsets, 500000, ps);
+            if (!elrsOffsets.empty() && !ps.empty()) elrsFront = std::make_unique<ElrsFront>(fs, elrsOffsets, bw, ps);
             elrsFrom = (double)nIn / fs;
-            if (!phrase.empty()) { elrs.known = true; elrs.phrase = true; elrs.uid = elrsUidFromPhrase(phrase); elrs.uid4 = elrs.uid[4]; elrs.uid5 = elrs.uid[5]; }
-            else { elrs.phrase = false; }
+            if (hasBinding()) {
+                ownLink.known = true;
+                ownLink.phrase = true;
+                ownLink.uid = suppliedUid ? *suppliedUid : elrsUidFromPhrase(phrase);
+                ownLink.uid4 = ownLink.uid[4];
+                ownLink.uid5 = ownLink.uid[5];
+            }
         }
     }
 
@@ -435,15 +692,18 @@ struct RcLinkReceiver::Impl {
     void drainElrs() {
         for (const ElrsFront::Found& x : elrsFront->found) {
             const lora::RxFrame& fr = x.frame;
-            const double at = elrsFrom + x.timeSec;
-            const Decoded d = elrsParse(fr.payload.data(), fr.payload.size(), elrs);
-            if (d.ok) {
-                addFrame(d, centreNow + elrsOffsets[(size_t)x.channel] + fr.cfoHz, (float)fr.snrDb, fr.payload.data(), fr.payload.size(), at);
-                std::lock_guard<std::mutex> g(m);
-                tel.elrsValid++; elrsRate.count(at);
-            } else { std::lock_guard<std::mutex> g(m); tel.blocksBad++; tel.elrsInvalid++; }
+            // Reject mirror images and badly damaged long-interleaved codewords.
+            if (x.params->longInterleave && (std::fabs(fr.cfoHz) > 100e3 || fr.corrected > 5)) continue;
+            receiveElrs(fr.payload.data(), fr.payload.size(), ism ? ElrsPhy::LoRa2G4 : ElrsPhy::SubGHz,
+                        centreNow + elrsOffsets[(size_t)x.channel] + fr.cfoHz, (float)fr.snrDb,
+                        elrsFrom + x.timeSec, x.params, nullptr);
         }
         elrsFront->found.clear();
+        for (const auto& x : elrsFront->gfsk)
+            receiveElrs(x.frame.bytes.data(), kElrsOta8, ElrsPhy::GfskSubGHz,
+                        centreNow + elrsOffsets[x.channel] + x.frame.cfo, x.frame.snr,
+                        elrsFrom + x.timeSec, nullptr, &x.frame);
+        elrsFront->gfsk.clear();
     }
 
     void updatePreambles() {
@@ -456,7 +716,7 @@ struct RcLinkReceiver::Impl {
         tel.timeSec = fs > 0 ? (double)nIn / fs : 0;
         tel.inputRate = fs;
         tel.protocols = protocols;
-        tel.phraseSet = !phrase.empty();
+        tel.phraseSet = hasBinding();
         tel.elrsPerSec = elrsRate.series(tel.timeSec);
         seq++;
         tel.seq = seq;
@@ -468,6 +728,7 @@ RcLinkReceiver::~RcLinkReceiver() = default;
 
 void RcLinkReceiver::configure(double rate) {
     std::lock_guard<std::mutex> g(p_->m);
+    p_->resetChannels();
     p_->fs = rate;
     p_->dirty = true;
     p_->nIn = 0;
@@ -475,7 +736,7 @@ void RcLinkReceiver::configure(double rate) {
 void RcLinkReceiver::setSignalOffset(double hz) { std::lock_guard<std::mutex> g(p_->m); if (p_->offset != hz) { p_->offset = hz; p_->dirty = true; } }
 void RcLinkReceiver::setCenterHz(double hz) { std::lock_guard<std::mutex> g(p_->m); if (p_->centre != hz) { p_->centre = hz; p_->dirty = true; } }
 bool RcLinkReceiver::ready() const { return p_->fs >= 1e6; }
-void RcLinkReceiver::reset() { std::lock_guard<std::mutex> g(p_->m); p_->dirty = true; p_->sikTail.clear(); p_->reas.clear(); }
+void RcLinkReceiver::reset() { std::lock_guard<std::mutex> g(p_->m); p_->dirty = true; p_->resetChannels(); p_->sikTail.clear(); p_->reas.clear(); }
 void RcLinkReceiver::clearResults() {
     std::lock_guard<std::mutex> g(p_->m);
     p_->tel.frames.clear(); p_->tel.devices.clear();
@@ -484,12 +745,40 @@ void RcLinkReceiver::clearResults() {
     p_->tel.elrsPerSec.clear();
     p_->elrsRate.clear();
     p_->tel.state = 0;
-    p_->seq++;
+    if (p_->hasBinding()) p_->dirty = true;
+    p_->tel.seq = ++p_->seq;
 }
 void RcLinkReceiver::setLogCallback(std::function<void(const std::string&)> cb) { std::lock_guard<std::mutex> g(p_->m); p_->log = std::move(cb); }
 void RcLinkReceiver::setProtocols(int mask) { std::lock_guard<std::mutex> g(p_->m); if (p_->protocols != mask) { p_->protocols = mask; p_->dirty = true; } }
-void RcLinkReceiver::setBindingPhrase(const std::string& phrase) { std::lock_guard<std::mutex> g(p_->m); p_->phrase = phrase; p_->dirty = true; }
+void RcLinkReceiver::setBindingPhrase(const std::string& input) {
+    const auto uid = parseElrsUid(input);
+    const std::string_view phrase = input.starts_with(kUidPrefix) ? std::string_view{} : std::string_view(input);
+    std::lock_guard<std::mutex> g(p_->m);
+    if (p_->phrase == phrase && p_->suppliedUid == uid) return;
+    if (p_->hasBinding()) {
+        std::erase_if(p_->tel.frames, [](const RcFrame& f) { return f.proto == Elrs && !f.encrypted && f.type != "SYNC"; });
+        for (auto& dev : p_->tel.devices) {
+            if (dev.proto != Elrs) continue;
+            dev.lastType.clear();
+            dev.lastDetail.clear();
+        }
+    }
+    p_->resetChannels();
+    p_->phrase = phrase;
+    p_->suppliedUid = uid;
+    p_->tel.phraseSet = p_->hasBinding();
+    p_->dirty = true;
+}
 void RcLinkReceiver::setElrsDomain(int index) { std::lock_guard<std::mutex> g(p_->m); if (p_->domain != index) { p_->domain = index; p_->dirty = true; } }
+void RcLinkReceiver::setElrsRateHz(int hz) {
+    if (hz && hz != kFlrcOnly && std::none_of(std::begin(rates2G4), std::end(rates2G4), [hz](const ElrsRate& r) { return r.hz == hz; })) return;
+    std::lock_guard<std::mutex> g(p_->m);
+    if (p_->elrsRateHz != hz) {
+        p_->resetChannels();
+        p_->elrsRateHz = hz;
+        p_->dirty = true;
+    }
+}
 void RcLinkReceiver::setLoraPlan(double bwHz, int sf) { std::lock_guard<std::mutex> g(p_->m); p_->loraBw = bwHz; p_->loraSf = sf; p_->dirty = true; }
 void RcLinkReceiver::setSikAirRate(int kbps) { std::lock_guard<std::mutex> g(p_->m); if (p_->sikKbps != kbps) { p_->sikKbps = kbps; p_->dirty = true; } }
 
@@ -503,6 +792,33 @@ void RcLinkReceiver::feed(const cf32* x, size_t n) {
     else if (!s.defs.empty() || (s.mask & Crossfire)) s.finder.feed(x, n, [&](const Burst& b) { s.onBurst(b); });
     for (LoraChain& c : s.chains) { c.bank->feed(x, n); s.drainLora(c); }
     if (s.elrsFront) { s.elrsFront->feed(x, n); s.drainElrs(); }
+    // Each hop has its own filter and demodulators. Drain in
+    // channel order so SYNC, link state and frame order stay deterministic.
+    auto demodulate = [&](size_t i) {
+        ElrsFskChain& c = s.elrsFsk[i];
+        c.filter.process(x, n, c.buf);
+        c.buf.clear();
+        c.flrc.feed(c.filter, [&](const ElrsFlrc::Frame& frame) { c.flrcFrames.push_back(frame); });
+        if (c.fsk) c.fsk->feed(c.filter, [&](const ElrsFsk::Frame& frame) { c.fskFrames.push_back(frame); });
+    };
+    if (n >= 4096 && s.elrsFsk.size() > 1)
+        ThreadPool::shared().parallelFor(s.elrsFsk.size(), demodulate);
+    else
+        for (size_t i = 0; i < s.elrsFsk.size(); ++i) demodulate(i);
+    for (ElrsFskChain& c : s.elrsFsk) {
+        for (const auto& frame : c.flrcFrames) {
+            s.receiveElrs(frame.bytes.data(), kElrsOta4, ElrsPhy::Flrc2G4,
+                          s.centreNow + c.filter.offsetHz() + frame.cfo, frame.snr,
+                          s.elrsFrom + frame.startSample / c.filter.outRate(), nullptr, nullptr, &frame);
+        }
+        c.flrcFrames.clear();
+        for (const auto& frame : c.fskFrames) {
+            s.receiveElrs(frame.bytes.data(), kElrsOta4, ElrsPhy::Gfsk2G4,
+                          s.centreNow + c.filter.offsetHz() + frame.cfo, frame.snr,
+                          s.elrsFrom + frame.startSample / c.filter.outRate(), nullptr, &frame);
+        }
+        c.fskFrames.clear();
+    }
     s.nIn += (int64_t)n;
     s.updatePreambles();
 }

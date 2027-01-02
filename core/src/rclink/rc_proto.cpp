@@ -1,6 +1,8 @@
 // Packet layers of the radio-control and mesh links; see rc_proto.h and docs/MESH-RC-3.8.md.
 #include "dect2/rclink/rc_proto.h"
 #include "dect2/mesh/mesh_crypto.h"
+#include "dect2/common/crc.h"
+#include "rc_elrs_channels.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -206,11 +208,17 @@ uint16_t elrsCrc(int bits, uint16_t poly, const uint8_t* p, size_t n, uint16_t c
 
 uint16_t elrsCrcInit(uint8_t uid4, uint8_t uid5) { return (uint16_t)((((unsigned)uid4 << 8) | uid5) ^ ((unsigned)kElrsOtaVersion << 8)); }
 
-static bool elrsCrcOk(const uint8_t* p, size_t n, uint16_t init) {
+// OTA v3 uses the low byte for the version. Wide RC packets also put the
+// position within the hop into the CRC field during the calculation.
+static uint16_t elrsV3Init(uint8_t uid4, uint8_t uid5) {
+    return (uint16_t)((uid4 << 8 | uid5) ^ 3);
+}
+
+static bool elrsCrcOk(const uint8_t* p, size_t n, uint16_t init, int slot = 0) {
     if (n == kElrsOta4) {
         uint8_t m[7];
         std::memcpy(m, p, 7);
-        m[0] &= 3;
+        m[0] = (uint8_t)((m[0] & 3) | (slot << 2));
         const uint16_t c = ((uint16_t)(p[0] >> 2) << 8) | p[7];
         return elrsCrc(14, kElrsCrc14Poly, m, 7, init) == c;
     }
@@ -218,7 +226,103 @@ static bool elrsCrcOk(const uint8_t* p, size_t n, uint16_t init) {
     return elrsCrc(16, kElrsCrc16Poly, p, 11, init) == c;
 }
 
-Decoded elrsParse(const uint8_t* p, size_t n, ElrsLink& link) {
+// OTA v3 sends a band-local table index (common.cpp); OTA v4 sends
+// expresslrs_RFrates_e (common.h). Keep unknown values numeric.
+static const char* elrsAnnouncement(int version, int rate, ElrsPhy phy) {
+    const bool sub = phy == ElrsPhy::SubGHz || phy == ElrsPhy::GfskSubGHz;
+    static constexpr const char* loraRates[] = {
+        "LoRa 25 Hz", "LoRa 50 Hz", "LoRa 100 Hz", "LoRa 100 Hz Full", "LoRa 150 Hz",
+        "LoRa 200 Hz", "LoRa 200 Hz Full", "LoRa 250 Hz", "LoRa 333 Hz Full", "LoRa 500 Hz"
+    };
+    static constexpr const char* ismFast[] = {
+        "FLRC D250", "FLRC D500", "FLRC F500", "FLRC F1000",
+        "GFSK 250 Hz DVDA", "GFSK 500 Hz DVDA", "GFSK 1000 Hz"
+    };
+    if (version <= 2) {
+        // 0.x and early 1.0 release candidates had two build-time
+        // ISM2G4 rate tables. The waveform identifies the current rate.
+        if (version == kElrsAddressed && !sub) return nullptr;
+        static constexpr int legacySub[] = {5, 2, 1, 0};
+        static constexpr int legacyIsm[] = {29, 27, 24, 21};
+        if (rate < 0 || rate >= (int)std::size(legacyIsm)) return nullptr;
+        rate = sub ? legacySub[rate] : legacyIsm[rate];
+    } else if (version == 3) {
+        // Indices 10..15 are additions in the LR1121 table.
+        static constexpr int subIds[] = {5, 3, 2, 1, 0, 10, -1, -1, -1, -1, 101, 100, 7, 6, -1, 11};
+        static constexpr int ismIds[] = {33, 32, 31, 30, 29, 28, 27, 24, 23, 21, 101, 100, -1, -1, 35, -1};
+        if (rate < 0 || rate >= (int)std::size(ismIds)) return nullptr;
+        rate = sub ? subIds[rate] : ismIds[rate];
+    }
+    if (rate == 100) return "Dual LoRa 100 Hz Full";
+    if (rate == 101) return "Dual LoRa 150 Hz";
+    if (sub && rate == 10) return "LoRa 50 Hz DVDA";
+    if (sub && rate == 11) return "GFSK 1000 Hz Full";
+    if (!sub && rate >= 30 && rate < 30 + (int)std::size(ismFast)) return ismFast[rate - 30];
+    const int index = sub ? rate : rate - 20;
+    if (index >= 0 && index < (int)std::size(loraRates)) return loraRates[index];
+    return nullptr;
+}
+
+static int elrsSyncVersion(const uint8_t* p, size_t n, uint8_t uid4, uint8_t uid5) {
+    if (elrsCrcOk(p, n, elrsV3Init(uid4, uid5))) return 3;
+    if (elrsCrcOk(p, n, elrsCrcInit(uid4, uid5))) return 4;
+    // 1.x/2.x share the unversioned CRC and a two-bit rate index.
+    if (elrsCrcOk(p, n, (uint16_t)(uid4 << 8 | uid5))) {
+        // 3.0.0-RC1 used the 3.x layout before the version XOR was
+        // introduced. Only a full frame or bit zero distinguishes it here.
+        return n == kElrsOta8 || (p[3] & 1) ? 3 : 2;
+    }
+    // v0 and 0.1.x: six address bits in byte 0 and a CRC8 in byte 7.
+    if (n == kElrsOta4 && !(p[3] & 1) && (p[0] >> 2) == (uid5 & 63)) {
+        if ((uint8_t)(crc::msbBytes<8, 0x83>(p, 7, 0) + uid4) == p[7]) return kElrsAddressed;
+        if (!p[3] && (uint8_t)(crc::msbBytes<8, 0xd5>(p, 7, 0) + uid4) == p[7]) return kElrsR9;
+    }
+    return 0;
+}
+
+ElrsLink elrs021Link(const std::string& phrase) {
+    // v0.21 src/python/build_flags.py hashes the MY_PHRASE value alone.
+    ElrsLink link;
+    std::string key = phrase.substr(0, phrase.find('='));
+    std::erase(key, '"');
+    std::erase(key, '\'');
+    if (key.size() < 8) return link;
+    for (size_t pos = 0; (pos = key.find("-D", pos)) != std::string::npos;) key.erase(pos, 2);
+    uint8_t digest[16];
+    md5((const uint8_t*)key.data(), key.size(), digest);
+    std::copy_n(digest, link.uid.size(), link.uid.begin());
+    link.phrase = true;
+    return link;
+}
+
+Decoded elrs021Parse(const uint8_t* p, ElrsLink& link) {
+    Decoded d;
+    if (!link.phrase) return d;
+    const unsigned kind = p[6] >> 6;
+    if (kind == 2) {
+        if ((p[2] & 15) > 2 || !std::equal(p + 3, p + 6, link.uid.begin() + 3)) return d;
+    } else if (!link.known) return d;
+    const uint16_t seed = crc::crc16Kermit(link.uid.data(), link.uid.size());
+    const unsigned received = ((p[6] & 63) << 8) | p[7];
+    if ((crc::crc16Kermit(p, 6, seed) & 0x3fff) != received) return d;
+    d.ok = true;
+    d.proto = Elrs;
+    char id[16];
+    std::snprintf(id, sizeof id, "%02X%02X", link.uid[4], link.uid[5]);
+    d.id = id;
+    d.type = kind == 2 ? "SYNC" : kind == 0 ? "RC or link stats" : "DATA";
+    d.detail = "OTA v0.21";
+    if (kind == 2) {
+        link.known = true;
+        link.rateIndex = p[2] & 15;
+        d.detail += fmt(", hop %.0f, nonce %.0f, rate index %.0f", p[0], p[1], link.rateIndex);
+        d.detail += ", ";
+        d.detail += elrsAnnouncement(2, link.rateIndex, ElrsPhy::SubGHz);
+    }
+    return d;
+}
+
+Decoded elrsParse(const uint8_t* p, size_t n, ElrsLink& link, ElrsPhy phy, int sf, double timeSec) {
     Decoded d;
     d.proto = Elrs;
     if (n != kElrsOta4 && n != kElrsOta8) return d;
@@ -226,40 +330,175 @@ Decoded elrsParse(const uint8_t* p, size_t n, ElrsLink& link) {
     char id[16];
     if (type == 2) {                                              // SYNC: carries UID4 / UID5 itself
         const uint8_t* s = p + 1;
-        const uint8_t u4 = s[4], u5 = s[5];
-        if (!elrsCrcOk(p, n, elrsCrcInit(u4, u5))) return d;
-        if (link.phrase && (link.uid[4] != u4 || link.uid[5] != u5)) { /* another link: keep the phrase link, show this one as structure */ }
-        else { link.known = true; link.uid4 = u4; link.uid5 = u5; }
+        const uint8_t u4 = s[4];
+        uint8_t u5 = s[5];
+        int version = elrsSyncVersion(p, n, u4, u5);
+        // Model Match changes only the low six bits in SYNC. The CRC
+        // still uses the original UID from the phrase or GFSK sync word.
+        if (!version && link.known && u4 == link.uid4 && ((u5 ^ link.uid5) & 0xc0) == 0) {
+            u5 = link.uid5;
+            version = elrsSyncVersion(p, n, u4, u5);
+        }
+        if (!version || (version == kElrsR9 && phy != ElrsPhy::SubGHz)) return d;
+        // 3.0.0-RC1 used the unversioned CRC on FLRC and ISM2G4 SF8.
+        if (version == 2 && (phy == ElrsPhy::Flrc2G4 || (phy == ElrsPhy::LoRa2G4 && sf == 8))) version = 3;
+        if (version <= 2 && phy != ElrsPhy::SubGHz && phy != ElrsPhy::LoRa2G4) return d;
+        const int rateIndex = version == kElrsR9 ? -1 : s[2] >> (version <= 2 ? 6 : version == 3 ? 4 : 0);
+        const bool rc1 = version == 3 && elrsCrcOk(p, n, (uint16_t)(u4 << 8 | u5));
+        if (!link.phrase || (link.uid[4] == u4 && link.uid[5] == u5)) {
+            link.known = true;
+            link.uid4 = u4;
+            link.uid5 = u5;
+            link.version = version;
+            link.rateIndex = rateIndex;
+            link.unversioned = rc1;
+            link.syncTime = timeSec;
+            link.syncNonce = s[1];
+            const int ratio = version == 4 ? (s[3] >> 1) & 7 : (s[2] >> (version == 3 ? 1 : 3)) & 7;
+            link.tlmDenom = ratio ? 256 >> ratio : 1;
+            if (version <= 2) link.switchMode = (s[2] >> 1) & 3;
+            if (version == 3) link.switchMode = s[2] & 1;
+            if (version == 4) link.switchMode = (s[3] & 1) | ((s[3] >> 6) & 2);
+        }
         d.ok = true;
         std::snprintf(id, sizeof id, "%02X%02X", u4, u5);
         d.id = id;
         d.type = "SYNC";
-        d.detail = fmt("hop %.0f, nonce %.0f, rate index %.0f", s[0], s[1], s[2]);
+        if (version == kElrsR9) d.detail = "OTA R9, ";
+        else if (version == kElrsAddressed) d.detail = "OTA v0.x, ";
+        else if (version == 2) d.detail = "OTA legacy, ";
+        else if (rc1) d.detail = "OTA v3.0.0-RC1, ";
+        else d.detail = "OTA v" + std::to_string(version) + ", ";
+        d.detail += fmt("hop %.0f, nonce %.0f", s[0], s[1]);
+        if (version == kElrsR9) return d;
+        d.detail += ", rate index " + std::to_string(rateIndex);
+        if (u5 != s[5]) d.detail += ", Model Match";
+        if (version >= 2 && link.rateIndex == rateIndex) {
+            d.detail += link.tlmDenom > 1 ? ", TLM 1/" + std::to_string(link.tlmDenom) : ", TLM off";
+            if (n == kElrsOta8) {
+                if (link.switchMode == 1) d.detail += ", Full 16";
+                else if (link.switchMode == 2) d.detail += ", Full 12";
+                else d.detail += ", Full 8/12";
+            } else if (link.switchMode == 1) d.detail += ", Hybrid";
+            else if (link.switchMode == (version == 2 ? 2 : 0)) d.detail += ", Wide";
+            if (version == 4) {
+                d.detail += ", Gemini " + std::to_string((s[3] >> 4) & 1);
+                d.detail += ", protocol " + std::to_string((s[3] >> 5) & 3);
+            }
+        }
+        // The early 1.x build-time rate tables map the same index to
+        // different speeds. The receiver already shows the measured mode.
+        if (version == 2 && phy == ElrsPhy::LoRa2G4 && sf) return d;
+        if (const char* mode = elrsAnnouncement(version, rateIndex, phy)) {
+            if (phy == ElrsPhy::Flrc2G4) d.detail = std::string("SYNC -> ") + mode + ", " + d.detail;
+            else d.detail += std::string(", announces ") + mode;
+        }
         return d;
     }
-    if (!link.known) return d;                                    // no link to check it against: only activity
-    const uint16_t init = elrsCrcInit(link.uid4, link.uid5);
+    if (!link.known) return d;
+    int checkedSlot = -1;
+    if (link.version == 2) {
+        if (n != kElrsOta4) return d;
+        // 2.x Wide uses slots 0..3. 3.0.0-RC1 Wide uses 1..4.
+        // An otherwise ambiguous SYNC can be resolved by an RC slot
+        // that the advertised legacy switch mode could never produce.
+        const uint16_t init = (uint16_t)(link.uid4 << 8 | link.uid5);
+        const int lastSlot = type == 0 ? 4 : 0;
+        int slot = 0;
+        while (slot <= lastSlot && !elrsCrcOk(p, n, init, slot)) ++slot;
+        if (slot > lastSlot) return d;
+        checkedSlot = slot;
+        if (slot == 4 || (slot > 0 && link.switchMode != 2)) {
+            link.version = 3;
+            link.unversioned = true;
+            link.switchMode = 0;
+            link.rateIndex = -1; // await a 3.x rate announcement
+        }
+    }
+    if (link.version == 2 || link.version == kElrsAddressed || link.version == kElrsR9) {
+        if (link.version != 2) {
+            if (n != kElrsOta4) return d;
+            if ((p[0] >> 2) != (link.uid5 & 63)) return d;
+            const unsigned check = link.version == kElrsAddressed ? crc::msbBytes<8, 0x83>(p, 7, 0) : crc::msbBytes<8, 0xd5>(p, 7, 0);
+            if ((uint8_t)(check + link.uid4) != p[7]) return d;
+        }
+        d.ok = true;
+        d.encrypted = !link.phrase;
+        std::snprintf(id, sizeof id, "%02X%02X", link.uid4, link.uid5);
+        d.id = id;
+        d.type = type == 3 ? "Telemetry" : type == 1 ? "MSP" : "RC or link stats";
+        d.detail = "OTA legacy, 8 bytes";
+        if (link.version == kElrsR9) d.detail = "OTA R9, 8 bytes";
+        if (link.version == kElrsAddressed) d.detail = "OTA v0.x, 8 bytes";
+        if (link.phrase && type == 0 && link.version != kElrsR9) {
+            const int interval = link.rateIndex == 3 ? 2 : 4;
+            const int nonce = ota::wideNonce(link, phy, timeSec, checkedSlot, interval);
+            ota::channels(d, p, n, link, link.version, nonce);
+        } else if (link.phrase && link.version == 2 && (type == 1 || type == 3)) {
+            d.downlink = type == 3;
+            ota::packetData(d, p, n, 2, d.downlink && (p[1] & 3) == 1);
+        }
+        return d;
+    }
+    bool validV3 = false;
     int nonce = -1;
-    for (int k = 0; k < 256 && nonce < 0; k++) if (elrsCrcOk(p, n, (uint16_t)(init ^ k))) nonce = k;
-    if (nonce < 0) return d;
+    if (link.version != 4) {
+        const uint16_t init = link.unversioned ? (uint16_t)(link.uid4 << 8 | link.uid5) : elrsV3Init(link.uid4, link.uid5);
+        int hopInterval = 2;
+        if (phy == ElrsPhy::SubGHz && link.rateIndex != 4 && link.rateIndex != 5) hopInterval = 4;
+        if (phy == ElrsPhy::LoRa2G4 && link.rateIndex != 9) hopInterval = 4;
+        const int slots = type == 0 && n == kElrsOta4 ? hopInterval : 0;
+        for (int slot = 0; slot <= slots; ++slot) {
+            if (elrsCrcOk(p, n, init, slot)) {
+                validV3 = true;
+                checkedSlot = slot;
+                if (slot > 0) nonce = ota::wideNonce(link, phy, timeSec, slot, hopInterval);
+                break;
+            }
+        }
+    }
+    if (!validV3 && link.version != 3 && type != 3) {
+        const uint16_t init = elrsCrcInit(link.uid4, link.uid5);
+        for (int k = 0; k < 256 && nonce < 0; k++) if (elrsCrcOk(p, n, (uint16_t)(init ^ k))) nonce = k;
+    }
+    if (!validV3 && nonce < 0) return d;
     d.ok = true;
     std::snprintf(id, sizeof id, "%02X%02X", link.uid4, link.uid5);
     d.id = id;
     d.type = type == 1 ? "DATA" : "RC or link stats";
-    d.detail = fmt("%.0f bytes, nonce %.0f", (double)n, nonce);
+    if (validV3) {
+        if (type == 3) d.type = "Telemetry";
+        d.detail = fmt(link.unversioned ? "OTA v3.0.0-RC1, %.0f bytes" : "OTA v3, %.0f bytes", (double)n);
+    } else {
+        d.detail = fmt("%.0f bytes, nonce %.0f", (double)n, nonce);
+    }
     d.encrypted = !link.phrase;
-    if (link.phrase && type == 0) {
-        const uint8_t* raw = n == kElrsOta4 ? p + 1 : p + 1;
-        uint32_t ch[4] = {};
-        uint32_t acc = 0; int have = 0, idx = 0;
-        for (int b = 0; b < 5 && idx < 4; b++) {
-            acc |= (uint32_t)raw[b] << have;
-            have += 8;
-            while (have >= 10 && idx < 4) { ch[idx++] = acc & 1023; acc >>= 10; have -= 10; }
+    if (link.phrase) {
+        // OTA v4 reuses type zero for downlink statistics at the negotiated
+        // telemetry slots. They must never move the channel indicators.
+        const bool downlink = !validV3 && link.tlmDenom > 1 && nonce % link.tlmDenom == 0;
+        const bool stats = validV3 ? type == 3 && (n == kElrsOta8 ? (p[0] & 4) != 0 : (p[1] & 3) == 1)
+                                   : type == 0 && downlink;
+        // Before SYNC, an even v4 nonce could be a downlink slot.
+        if (!validV3 && !link.tlmDenom && !(nonce & 1) && type == 0) return d;
+        if (type == 0 && !stats) {
+            // A 3.x rate-change SYNC can announce the next switch mode.
+            // The CRC slot distinguishes Hybrid (zero) from Wide (1..N).
+            ElrsLink current = link;
+            if (validV3 && n == kElrsOta4) current.switchMode = checkedSlot == 0 ? 1 : 0;
+            ota::channels(d, p, n, current, validV3 ? 3 : 4, nonce);
+            if (nonce >= 0) d.detail += ", nonce " + std::to_string(nonce);
+        } else {
+            d.downlink = validV3 ? type == 3 : downlink;
+            if (!validV3 && link.tlmDenom) d.type = downlink ? "Telemetry" : "Uplink";
+            ota::packetData(d, p, n, validV3 ? 3 : 4, stats);
         }
-        char t[120];
-        std::snprintf(t, sizeof t, "ch1-4 %u %u %u %u, armed %d", ch[0], ch[1], ch[2], ch[3], n == kElrsOta4 ? (p[6] >> 7) & 1 : (p[0] >> 7) & 1);
-        d.detail = t;
+    }
+    if (phy == ElrsPhy::Flrc2G4) {
+        const char* mode = elrsAnnouncement(link.version, link.rateIndex, phy);
+        // A SYNC can announce a switch away from FLRC before it takes place.
+        if (!mode || std::strncmp(mode, "FLRC ", 5) != 0) mode = "FLRC";
+        d.detail = std::string(mode) + ", " + d.detail;
     }
     return d;
 }

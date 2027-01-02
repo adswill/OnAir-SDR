@@ -909,11 +909,12 @@ static bool set_331(Engine& e, const std::string& n, double v) {
     if (n == "setVariant") { call(r, &Rx<decltype(r)>::setVariant, v); return true; }
     return false;
 }
-static const char kOpt_361[] = R"JSON([{"n":"setProtocols","k":"int","l":"Protocols","h":"rclink::Proto bits","t":"s"},{"n":"setElrsDomain","k":"int","l":"Elrs Domain","h":"index into elrsDomains()","t":"s"}])JSON";
+static const char kOpt_361[] = R"JSON([{"n":"setProtocols","k":"int","l":"Protocols","h":"rclink::Proto bits","t":"s"},{"n":"setElrsDomain","k":"int","l":"Elrs Domain","h":"index into elrsDomains()","t":"s"},{"n":"setElrsRateHz","k":"int","l":"Elrs Rate Hz","h":"2.4 GHz: 0 Auto, -1 FLRC (F1000/F500/D500/D250), positive Hz select LoRa","u":"Hz","t":"s"}])JSON";
 static bool set_361(Engine& e, const std::string& n, double v) {
     auto& r = e.rclink();
     if (n == "setProtocols") { call(r, &Rx<decltype(r)>::setProtocols, v); return true; }
     if (n == "setElrsDomain") { call(r, &Rx<decltype(r)>::setElrsDomain, v); return true; }
+    if (n == "setElrsRateHz") { call(r, &Rx<decltype(r)>::setElrsRateHz, v); return true; }
     return false;
 }
 static const char kOpt_371[] = R"JSON([{"n":"setVariant","k":"int","l":"Variant","h":"before configure()","t":"s"}])JSON";

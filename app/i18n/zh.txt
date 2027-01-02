@@ -9296,7 +9296,7 @@ Your name on the map (optional)	地图上的名称（可选）
 Your name on the map:	地图上的名称：
 Your name on the map: anonymous	地图上的名称：匿名
 Your node	你的节点
-Your own ExpressLRS binding phrase. Without it only the link structure is shown (SYNC frames, rate and hop index); with it the RC channels of that link are unpacked. It stays in memory and is not saved.	你自己的 ExpressLRS 绑定短语。没有它只显示链路结构（SYNC 帧、速率和跳频索引）；有了它可解出该链路的 RC 通道。它仅保存在内存中。
+Enter your ExpressLRS binding phrase or paste your binding UID as UID:1,2,3,4,5,6 to see RC channels. The binding stays in memory only.	输入自己的 ExpressLRS 绑定短语，或按 UID:1,2,3,4,5,6 的格式粘贴绑定 UID，即可查看遥控通道。绑定信息仅保留在内存中。
 Your own decryption keys for digital voice (P25, NXDN). Nothing is decrypted without a key you add.	你自己的数字语音解密密钥（P25、NXDN）。未添加密钥则不解密任何内容。
 Your own frequencies	你自己的频率
 Your own settings (any slider in the settings switches to this)	你自己的设置（调整设置中任一滑块即切换到此）
@@ -9426,7 +9426,7 @@ below horizon	地平线以下
 best S/N	最佳 S/N
 bin	频率格
 binary	二进制
-binding phrase (optional)	绑定短语（可选）
+Binding phrase or UID: (optional)	绑定短语或 UID:（可选）
 bit %d: ones %.0f %%, entropy %.2f, changes %.0f %%	第 %d 位：1 占 %.0f %%，熵 %.2f，变化 %.0f %%
 bits	位
 bladeRF: a wideband transceiver for advanced use.	bladeRF：面向高级用户的宽带收发机。
@@ -11448,6 +11448,13 @@ VLF transmitter changed bit rate	VLF 发射机更改了比特率
 VLF transmitter off air	VLF 发射机停止播出
 VLF transmitter on air	VLF 发射机开始播出
 Valid ExpressLRS packets	有效的 ExpressLRS 数据包
+RC channels	遥控通道
+Binding required	需要绑定信息
+Invalid UID	UID 格式错误
+TX power index	发射功率档位
+Stale	已过期
+Enter your ExpressLRS binding phrase or UID in Advanced to see RC channels.	在“高级”中输入自己的 ExpressLRS 绑定短语或 UID，即可查看遥控通道。
+After UID: enter six comma-separated numbers from 0 to 255.	请在 UID: 后输入 6 个 0 到 255 之间的整数，用英文逗号分隔。
 Video generator source	视频发生器源
 Voice codec loaded	语音编解码器已加载
 Waterfall and detector resolution. A larger FFT separates the echo from the beacon line more finely and shows fainter pings, a smaller one follows short pings in time more closely. Restarts the detector.	瀑布图与检测器分辨率。较大的 FFT 能更精细地将回波与信标线分开，并显示更弱的脉冲；较小的 FFT 能更紧密地跟随短脉冲的时间变化。会重启检测器。

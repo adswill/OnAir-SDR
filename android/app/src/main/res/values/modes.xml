@@ -738,7 +738,7 @@
         <item>HimawariCast file broadcast from JCSAT-2B, C-band 4148 MHz (1002 MHz after a 5150 MHz LNB): DVB-S2 QPSK 2/3 at 2.586 Msym/s, IP over MPE on PID 1001, Fazzt files. The Himawari full discs put together from their ten HRIT segments per channel and saved as PNG, and every other file saved as it comes. Needs a C-band dish of about 1.8 m or more, an LNB and 4.5 Msps. Receive only</item>
         <item>GeoNetCast Americas file broadcast, C-band 4080 MHz (1070 MHz after a 5150 MHz LNB): DVB-S2 8PSK 5/6 at 30 Msym/s, IP over MPE on PID 4201, Fazzt files, saved as they come (satellite pictures and weather products in their own formats). Needs a C-band dish and 52 Msps or more, so most radios can only play a recording. Receive only</item>
         <item>Reticulum mesh traffic on RNode LoRa: announces with their signature checked, packet types and destinations; data stays encrypted, structure only</item>
-        <item>ExpressLRS RC links on the 900 MHz LoRa rates: link id, rate and hop index from SYNC frames; RC channels only with your own binding phrase (Advanced). 2.4 GHz FLRC and long-interleaver LoRa are not decodable</item>
+        <item>ExpressLRS sub-GHz and 2.4 GHz. Auto searches LoRa, GFSK and FLRC. Select FLRC for F1000, F500, D500 and D250. At 8 Msps use 2440 MHz for ISM2G4 or 2402 MHz for 0.x/1.x. SYNC shows link ID, rate and hop index. RC channels require your own binding phrase (Advanced).</item>
         <item>MAVLink telemetry on SiK / 3DR radios at 433 and 915 MHz: GFSK frequency hopping, every air speed, MAVLink v1 / v2 messages with vehicle position on the map</item>
         <item>FrSky D8 and D16 2.4 GHz RC links (CC2500 GFSK, hopping): transmitter id and channels; layouts from the DIY-Multiprotocol-TX-Module project, simulated signals only so far</item>
         <item>FlySky AFHDS and AFHDS 2A 2.4 GHz RC links (A7105 GFSK, hopping): transmitter id and channels; layouts from the DIY-Multiprotocol-TX-Module project, simulated signals only so far</item>
@@ -1738,7 +1738,7 @@
         <item>himawari himawaricast jma jcsat hrit c-band 4148 dvb-s2 fazzt ahi geostationary</item>
         <item>geonetcast gnc americas noaa c-band 4080 dvb-s2 fazzt files weather products</item>
         <item>reticulum rnode rns lxmf nomad</item>
-        <item>elrs expresslrs rc drone fpv</item>
+        <item>elrs expresslrs rc drone fpv ism2g4 2.4 ghz</item>
         <item>mavlink sik 3dr ardupilot px4 telemetry drone</item>
         <item>frsky d8 d16 accst taranis rc</item>
         <item>flysky afhds i6 rc</item>
