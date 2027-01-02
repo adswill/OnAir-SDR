@@ -19,13 +19,17 @@ using dect2::testpar::CaseOut;
 
 struct Case { const char* name; gnssfault::Faults f; int gpsSats; bool warm; double secs; bool ggto = true; };
 
-static void runCase(const Case& k, CaseOut& out) {
+static GnssSimConfig skyOf(const Case& k) {
     GnssSimConfig cfg;
     cfg.systems = gnssSystemBit(GnssGps) | gnssSystemBit(GnssGalileo);
     cfg.maxSats = k.gpsSats;
     cfg.warmStart = k.warm;
     cfg.galGgto = k.ggto;
-    GnssSim sim(cfg, 4e6);
+    return cfg;
+}
+
+static void runCase(const Case& k, CaseOut& out, SharedSky* shared = nullptr, int reader = 0) {
+    GnssSim sim(skyOf(k), 4e6);
     int nGps = 0;
     std::vector<size_t> gal;
     for (size_t i = 0; i < sim.sats().size(); i++) {
@@ -36,6 +40,7 @@ static void runCase(const Case& k, CaseOut& out) {
     }
     Options o;
     o.rate = 4e6; o.secs = k.secs; o.chunk = 64000;
+    o.sky = shared; o.skyReader = reader;
     o.hook = gnssfault::hook(k.f, o.rate);
     GpsEphemeris eph[37];
     bool hasEph[37] = {};
@@ -139,7 +144,10 @@ int main() {
         {"no GST-GPS offset in word type 10: Galileo with its own clock", {}, 0, true, 85, false},
     };
     if (getenv("GNSS_CASE")) { CaseOut out; runCase(cases[atoi(getenv("GNSS_CASE"))], out); fputs(out.text.c_str(), stdout); return out.fails ? 1 : 0; }
-    const int fails = dect2::testpar::runCases(6, [&](size_t i, CaseOut& out) { runCase(cases[i], out); }, {3, 4, 0, 5, 1, 2});
+    // three of the cases hear the same sky, made once
+    const int reader[6] = {0, -1, 1, 2, -1, -1};
+    SharedSky sky(skyOf(cases[0]), 4e6, 64000, 3);
+    const int fails = dect2::testpar::runCases(6, [&](size_t i, CaseOut& out) { runCase(cases[i], out, reader[i] < 0 ? nullptr : &sky, std::max(0, reader[i])); }, {3, 0, 2, 4, 5, 1});
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("gnss galileo: ok\n");
     return 0;

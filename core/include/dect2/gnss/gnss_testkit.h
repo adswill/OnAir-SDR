@@ -14,6 +14,7 @@
 #include <cmath>
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include <ctime>
@@ -60,6 +61,65 @@ struct Run {
     bool hasIono = false;
 };
 
+// What a HackRF's 8-bit converter leaves of the samples
+inline void round8(std::vector<cf32>& b) {
+    for (auto& v : b) v = cf32(std::max(-1.f, std::min(1.f, std::round(v.real() * 127.f) / 127.f)), std::max(-1.f, std::min(1.f, std::round(v.imag() * 127.f) / 127.f)));
+}
+
+// One simulated sky for several cases that differ only in what happens to the signal afterwards (offset, clock, noise): it is made once instead of
+// once per case. Every reader gets the same chunks from the start of the signal on, rounded to 8 bits. At most kAhead chunks are kept, so a reader
+// waits for the slowest one: all readers must run at the same time (testpar::runCases: put them first in the order, no more of them than threads).
+class SharedSky {
+public:
+    SharedSky(const GnssSimConfig& cfg, double rate, size_t chunk, int readers) : sim_(cfg, rate), chunk_(chunk), pos_((size_t)readers, 0) {}
+    size_t chunk() const { return chunk_; }
+    // the next chunk of reader `id`
+    std::shared_ptr<const std::vector<cf32>> next(int id) {
+        std::unique_lock<std::mutex> lk(mu_);
+        size_t& p = pos_[(size_t)id];
+        for (;;) {
+            if (p < base_ + have_.size()) {
+                auto c = have_[p - base_];
+                p++;
+                forget();
+                return c;
+            }
+            if (!making_ && have_.size() < kAhead) {
+                making_ = true;
+                lk.unlock();
+                auto c = std::make_shared<std::vector<cf32>>(chunk_);
+                sim_.generate(c->data(), chunk_);
+                round8(*c);
+                lk.lock();
+                have_.push_back(std::move(c));
+                making_ = false;
+                cv_.notify_all();
+            } else cv_.wait(lk);
+        }
+    }
+    // reader `id` needs no more: the others no longer wait for it
+    void leave(int id) {
+        std::lock_guard<std::mutex> lk(mu_);
+        pos_[(size_t)id] = SIZE_MAX;
+        forget();
+    }
+private:
+    static constexpr size_t kAhead = 8;
+    void forget() {       // under mu_: chunks that every reader has had
+        const size_t low = *std::min_element(pos_.begin(), pos_.end());
+        while (!have_.empty() && base_ < low) { have_.pop_front(); base_++; }
+        cv_.notify_all();
+    }
+    GnssSim sim_;
+    const size_t chunk_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::shared_ptr<const std::vector<cf32>>> have_;
+    std::vector<size_t> pos_;    // the next chunk of each reader
+    size_t base_ = 0;            // number of have_[0]
+    bool making_ = false;
+};
+
 struct Options {
     double rate = 4e6;
     double secs = 40;
@@ -75,6 +135,9 @@ struct Options {
     double reportEvery = 2.0;
     // called on every new telemetry: true ends the run there (the rest of the signal is neither made nor fed); signalSecs is then where it ended
     std::function<bool(const GnssTelemetry&)> until;
+    // the signal comes from a sky shared with other cases instead of from `sim` (made with the same settings, rate and chunk; always 8 bits)
+    SharedSky* sky = nullptr;
+    int skyReader = 0;
 };
 
 inline Run run(GnssSim& sim, const Options& o) {
@@ -102,9 +165,13 @@ inline Run run(GnssSim& sim, const Options& o) {
             c.n = std::min(o.chunk, total - done);
             c.done = done;
             c.buf.resize(c.n);
-            sim.generate(c.buf.data(), c.n);
-            if (o.quantise8)
-                for (auto& v : c.buf) v = cf32(std::max(-1.f, std::min(1.f, std::round(v.real() * 127.f) / 127.f)), std::max(-1.f, std::min(1.f, std::round(v.imag() * 127.f) / 127.f)));
+            if (o.sky) {
+                const auto made = o.sky->next(o.skyReader);
+                std::copy(made->begin(), made->begin() + (long)c.n, c.buf.begin());
+            } else {
+                sim.generate(c.buf.data(), c.n);
+                if (o.quantise8) round8(c.buf);
+            }
             c.m = c.n;
             if (o.hook) c.m = o.hook(c.buf, done);
             std::unique_lock<std::mutex> lk(mu);
@@ -113,6 +180,7 @@ inline Run run(GnssSim& sim, const Options& o) {
             q.push_back(std::move(c));
             cv.notify_all();
         }
+        if (o.sky) o.sky->leave(o.skyReader);
     });
     uint64_t seq = 0;
     double nextRep = o.reportEvery;

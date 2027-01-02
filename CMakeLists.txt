@@ -4933,7 +4933,7 @@ if(DECT2_BUILD_TESTS)
       set_tests_properties(${t} PROPERTIES PROCESSORS 4)
     endif()
   endforeach()
-  # GLONASS in two halves (GNSS_PART, test_gnss_glonass.cpp): all six cases in one test passed 2400 s on a busy runner
+  # GLONASS in two parts (GNSS_PART, test_gnss_glonass.cpp): all six cases in one test passed 2400 s on a busy runner
   if(TEST gnss_glonass)
     set_tests_properties(gnss_glonass PROPERTIES ENVIRONMENT GNSS_PART=0)
     add_test(NAME gnss_glonass_b COMMAND test_gnss_glonass)

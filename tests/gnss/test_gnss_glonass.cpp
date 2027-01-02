@@ -87,13 +87,21 @@ static int unitChecks() {
 
 struct Case { const char* name; gnssfault::Faults f; bool warm; double secs; bool combined = false; };
 
-static void runCase(const Case& k, CaseOut& out) {
+static GnssSimConfig skyOf(const Case& k, double* rate, size_t* chunk) {
     GnssSimConfig cfg;
     cfg.systems = gnssSystemBit(GnssGlonass) | (k.combined ? gnssSystemBit(GnssGps) : 0u);
     cfg.warmStart = k.warm;
-    const double center = k.combined ? 1590.4e6 : kGloL1Hz;
-    const double rate = k.combined ? 40e6 : 10e6;
-    cfg.centerHz = center;
+    cfg.centerHz = k.combined ? 1590.4e6 : kGloL1Hz;
+    *rate = k.combined ? 40e6 : 10e6;
+    *chunk = k.combined ? 64000 : 50000;
+    return cfg;
+}
+
+static void runCase(const Case& k, CaseOut& out, SharedSky* shared = nullptr, int reader = 0) {
+    double rate;
+    Options o;
+    const GnssSimConfig cfg = skyOf(k, &rate, &o.chunk);
+    o.sky = shared; o.skyReader = reader;
     GnssSim sim(cfg, rate);
     int nGps = 0;
     std::vector<size_t> glo;
@@ -104,9 +112,8 @@ static void runCase(const Case& k, CaseOut& out) {
         if (s.sys == GnssGps) nGps++;
         if (s.sys == GnssGlonass) { glo.push_back(i); if (s.fcn == -7) outer[0] = true; if (s.fcn == 6) outer[1] = true; }
     }
-    Options o;
-    o.rate = rate; o.secs = k.secs; o.chunk = k.combined ? 64000 : 50000;
-    o.centerMhz = center / 1e6;
+    o.rate = rate; o.secs = k.secs;
+    o.centerMhz = cfg.centerHz / 1e6;
     o.hook = gnssfault::hook(k.f, o.rate);
     GloEphemeris eph[kGloSlots];
     bool hasEph[kGloSlots] = {};
@@ -199,11 +206,13 @@ int main() {
         {"GPS + GLONASS at 1590.4 MHz, 40 Msps", {}, true, 75, true},
     };
     if (getenv("GNSS_CASE")) { CaseOut out; runCase(cases[atoi(getenv("GNSS_CASE"))], out); fputs(out.text.c_str(), stdout); return out.fails ? 1 : 0; }
-    // GNSS_PART=0 / 1: half of the cases each (ctest gnss_glonass and gnss_glonass_b, so a shared runner gives each half its own time limit);
-    // unset: all six, the longest first
-    std::vector<size_t> idx = {5, 4, 3, 0, 1, 2};
-    if (const char* pt = getenv("GNSS_PART")) idx = atoi(pt) == 1 ? std::vector<size_t>{4, 3, 2} : std::vector<size_t>{5, 0, 1};
-    const int fails = dect2::testpar::runCases(idx.size(), [&](size_t i, CaseOut& out) { runCase(cases[idx[i]], out); });
+    // The first four cases hear the same sky, made once. GNSS_PART=0 / 1: those four, and the two with a sky of their own (ctest gnss_glonass and
+    // gnss_glonass_b, so a shared runner gives each half its own time limit); unset: all six
+    std::vector<size_t> idx = {3, 0, 1, 2, 5, 4};
+    if (const char* pt = getenv("GNSS_PART")) idx = atoi(pt) == 1 ? std::vector<size_t>{5, 4} : std::vector<size_t>{3, 0, 1, 2};
+    std::unique_ptr<SharedSky> sky;
+    if (idx[0] == 3) { double rate; size_t chunk; const GnssSimConfig cfg = skyOf(cases[0], &rate, &chunk); sky = std::make_unique<SharedSky>(cfg, rate, chunk, 4); }
+    const int fails = dect2::testpar::runCases(idx.size(), [&](size_t i, CaseOut& out) { const size_t c = idx[i]; runCase(cases[c], out, c < 4 ? sky.get() : nullptr, (int)c); });
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("gnss glonass: ok\n");
     return 0;

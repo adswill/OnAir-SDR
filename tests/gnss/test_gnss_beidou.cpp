@@ -81,14 +81,22 @@ static int unitChecks() {
 
 struct Case { const char* name; gnssfault::Faults f; bool warm; double secs; bool combined = false; bool offset = true; };
 
-static void runCase(const Case& k, CaseOut& out) {
+static GnssSimConfig skyOf(const Case& k, double* rate, size_t* chunk) {
     GnssSimConfig cfg;
     cfg.systems = gnssSystemBit(GnssBeidou) | (k.combined ? gnssSystemBit(GnssGps) : 0u);
     cfg.warmStart = k.warm;
     cfg.bdsGpsOffset = k.offset;
-    const double center = k.combined ? 1568.259e6 : kBdsB1Hz;
-    const double rate = k.combined ? 20e6 : 5e6;
-    cfg.centerHz = center;
+    cfg.centerHz = k.combined ? 1568.259e6 : kBdsB1Hz;
+    *rate = k.combined ? 20e6 : 5e6;
+    *chunk = k.combined ? 64000 : 50000;
+    return cfg;
+}
+
+static void runCase(const Case& k, CaseOut& out, SharedSky* shared = nullptr, int reader = 0) {
+    double rate;
+    Options o;
+    const GnssSimConfig cfg = skyOf(k, &rate, &o.chunk);
+    o.sky = shared; o.skyReader = reader;
     GnssSim sim(cfg, rate);
     int nGps = 0;
     std::vector<size_t> bds;
@@ -98,9 +106,8 @@ static void runCase(const Case& k, CaseOut& out) {
         if (s.sys == GnssGps) nGps++;
         if (s.sys == GnssBeidou) bds.push_back(i);
     }
-    Options o;
-    o.rate = rate; o.secs = k.secs; o.chunk = k.combined ? 64000 : 50000;
-    o.centerMhz = center / 1e6;
+    o.rate = rate; o.secs = k.secs;
+    o.centerMhz = cfg.centerHz / 1e6;
     o.hook = gnssfault::hook(k.f, o.rate);
     GpsEphemeris eph[64];
     bool hasEph[64] = {};
@@ -214,7 +221,11 @@ int main() {
         {"GPS + BeiDou, no BDT-GPS in the message: BeiDou with its own clock", {}, true, 80, true, false},
     };
     if (getenv("GNSS_CASE")) { CaseOut out; runCase(cases[atoi(getenv("GNSS_CASE"))], out); fputs(out.text.c_str(), stdout); return out.fails ? 1 : 0; }
-    const int fails = dect2::testpar::runCases(7, [&](size_t i, CaseOut& out) { runCase(cases[i], out); }, {5, 6, 4, 3, 0, 1, 2});
+    // the first four cases hear the same sky, made once
+    double rate; size_t chunk;
+    const GnssSimConfig cfg = skyOf(cases[0], &rate, &chunk);
+    SharedSky sky(cfg, rate, chunk, 4);
+    const int fails = dect2::testpar::runCases(7, [&](size_t i, CaseOut& out) { runCase(cases[i], out, i < 4 ? &sky : nullptr, (int)i); }, {3, 0, 1, 2, 5, 6, 4});
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("gnss beidou: ok\n");
     return 0;
