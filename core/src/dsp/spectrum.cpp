@@ -189,17 +189,21 @@ static bool fastBlock(Worker& w) {
 }
 
 namespace {
-// the levels of n floats (a multiple of 8, I Q in turn), in eight lanes: sum of squares, sum, peak
+// the levels of n floats (a multiple of 8, I Q in turn), in eight lanes: sum of squares, sum, peak. Four groups of lanes side by side: with one,
+// every addition waited for the one before it
 DECT2_SIMD_BODY void levelsBody(const float* f, size_t n, float* sq, float* sm, float* pk) {
-    float a[8], b[8], c[8];
-    for (int j = 0; j < 8; j++) { a[j] = sq[j]; b[j] = sm[j]; c[j] = pk[j]; }   // locals: the compiler keeps them in registers
-    for (size_t i = 0; i < n; i += 8)
-        for (int j = 0; j < 8; j++) {
+    constexpr int G = 32;
+    float a[G] = {}, b[G] = {}, c[G] = {};   // locals: the compiler keeps them in registers
+    size_t i = 0;
+    for (; i + G <= n; i += G)
+        for (int j = 0; j < G; j++) {
             const float v = f[i + j], m = std::fabs(v);
             a[j] += v * v; b[j] += v;
             c[j] = c[j] < m ? m : c[j];
         }
-    for (int j = 0; j < 8; j++) { sq[j] = a[j]; sm[j] = b[j]; pk[j] = c[j]; }
+    for (; i < n; i += 8)
+        for (int j = 0; j < 8; j++) { const float v = f[i + j], m = std::fabs(v); a[j] += v * v; b[j] += v; c[j] = c[j] < m ? m : c[j]; }
+    for (int j = 0; j < G; j++) { sq[j & 7] += a[j]; sm[j & 7] += b[j]; pk[j & 7] = std::max(pk[j & 7], c[j]); }
 }
 DECT2_AVX2_DISPATCH(void, levels, (const float* f, size_t n, float* sq, float* sm, float* pk), (f, n, sq, sm, pk))
 } // namespace
