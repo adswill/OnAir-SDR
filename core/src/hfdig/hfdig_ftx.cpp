@@ -537,13 +537,16 @@ public:
         for (int stage = 0; stage < (deepOn() ? 2 : 1); stage++) {
             deep_ = stage == 1;
             for (int pass = 0; pass < L_.passes; pass++) {
-                bigFft();
-                spectrogram();
-                toneSums();
+                if (changed_) {   // the deep stage starts on what the plain one could not read: the same audio again
+                    bigFft();
+                    spectrogram();
+                    toneSums();
+                    for (int mir = 0; mir < (mirrored_ ? 2 : 1); mir++) cands_[mir] = candidates(mir != 0);
+                    changed_ = false;
+                }
                 int found = 0;
                 for (int mir = 0; mir < (mirrored_ ? 2 : 1); mir++) {
-                    const auto cands = candidates(mir != 0);
-                    for (const auto& c : cands) {
+                    for (const auto& c : cands_[mir]) {
                         if (deep_ && nearDecoded(c, mir != 0, out)) continue;   // what is left of a decoded signal: not worth the deep search
                         FtxDecode d;
                         std::vector<int> tones;
@@ -587,6 +590,8 @@ public:
 
 private:
     struct Cand { int frame; int bin; float score; };
+    std::vector<Cand> cands_[2];   // upright and mirrored, of the audio as it is
+    bool changed_ = true;          // a signal was taken out since they were searched
     bool deep_ = false;
     double nudge_ = 0;    // frequency offset of a deep retry, in tone spacings   // the second stage: the coherent metrics, OSD and a-priori decoding
     bool nearDecoded(const Cand& c, bool mir, const std::vector<FtxDecode>& out) const {
@@ -1163,6 +1168,7 @@ private:
 
     // rebuilds a decoded signal and takes it out of the slot: its slowly varying complex amplitude is measured against a clean copy
     void subtract(const std::vector<int>& tones, double f0, double start, bool mir) {
+        changed_ = true;
         const int n = (int)x_.size();
         std::vector<float> re((size_t)n, 0.f), im((size_t)n, 0.f);
         ftx::addWaveIQ(j_.mode, tones, f0, L_.rate, start, mir, re, im);   // cos and sin of the phase

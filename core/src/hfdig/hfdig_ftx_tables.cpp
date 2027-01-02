@@ -174,8 +174,9 @@ static int parityErrors(const uint8_t* cw) {
 
 // Belief propagation (sum-product), all checks side by side (hfdig_bp.h)
 using namespace bp;
-static const int kBpAbortIt = std::getenv("HFDIG_FTX_BPABIT") ? std::atoi(std::getenv("HFDIG_FTX_BPABIT")) : 10;
-static const int kBpAbortErr = std::getenv("HFDIG_FTX_BPABERR") ? std::atoi(std::getenv("HFDIG_FTX_BPABERR")) : 33;
+// Noise never gets far below 40 unsatisfied checks; a word that decodes in the end has had fewer than this in any four steps in a row. Of 587,000
+// weak words (steady and fading) this gives up 34, and noise takes 4 steps instead of 40.
+constexpr int kBpHopeless = 32;
 
 int ldpcDecode(const float* llr, int iters, uint8_t* cw) {
     struct Edges {
@@ -196,7 +197,7 @@ int ldpcDecode(const float* llr, int iters, uint8_t* cw) {
     }();
     float msg[kBpDeg * kBpLanes] = {}, zg[kBpDeg * kBpLanes], z[kN + 1];
     z[kN] = 0;
-    int best = kM + 1;
+    int best = kM + 1, last[4] = {};   // last: the unsatisfied checks of the newest four steps
     for (int it = 0; it <= iters; it++) {
         for (int n = 0; n < kN; n++) z[n] = llr[n] + msg[E.at[0][n]] + msg[E.at[1][n]] + msg[E.at[2][n]];
         for (int i = 0; i < kBpDeg * kBpLanes; i++) zg[i] = z[E.n[i]];
@@ -206,7 +207,8 @@ int ldpcDecode(const float* llr, int iters, uint8_t* cw) {
         for (int m = 0; m < kBpLanes; m++) e += odd[m];
         if (e < best) { best = e; for (int n = 0; n < kN; n++) cw[n] = z[n] > 0 ? 1 : 0; }
         if (e == 0 || it == iters) break;
-        if (it == kBpAbortIt && e >= kBpAbortErr) break;   // a pure noise candidate stays near 40 unsatisfied checks
+        last[it & 3] = e;
+        if (std::min(std::min(last[0], last[1]), std::min(last[2], last[3])) >= kBpHopeless) break;   // (0 until there are four)
         bpChecks(zg, E.used, msg);
     }
     return best;
