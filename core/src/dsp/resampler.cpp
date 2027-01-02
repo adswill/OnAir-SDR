@@ -93,8 +93,7 @@ bool RationalResampler::configure(double inRate, double outRate, double* relErro
     interOk_ = false;
 #endif
 #if defined(DECT2_X86_DISPATCH)
-    // x86-64 with AVX2: the interleaved path too, for a caller that asks for it (allowFastX86: its sums are in a different order from
-    // desamp's, so the other modes keep the split path and their exact output)
+    // x86-64 with AVX2: the interleaved path too. Its sums are in a different order from desamp's: the output differs by rounding (-130 dB)
     if (fastX86_ && cpuHasAvx2() && T_ % 8 == 0 && M_ >= 2) interOk_ = true;
 #endif
     inter_ = interOk_ && allowInter_;
@@ -175,17 +174,6 @@ DECT2_AVX2_TARGET void dot4Avx2(const float* const* x, const float* const* h, in
         _mm_storel_pi(reinterpret_cast<__m64*>(o + q), s);
     }
 }
-DECT2_AVX2_TARGET void dot1Avx2(const float* x, const float* h, int T, cf32* o) {
-    __m256 a = _mm256_setzero_ps(), b = a;
-    for (int t = 0; t < T; t += 8) {
-        a = _mm256_fmadd_ps(_mm256_loadu_ps(x + 2 * t), _mm256_loadu_ps(h + 2 * t), a);
-        b = _mm256_fmadd_ps(_mm256_loadu_ps(x + 2 * t + 8), _mm256_loadu_ps(h + 2 * t + 8), b);
-    }
-    a = _mm256_add_ps(a, b);
-    __m128 s = _mm_add_ps(_mm256_castps256_ps128(a), _mm256_extractf128_ps(a, 1));
-    s = _mm_add_ps(s, _mm_movehl_ps(s, s));
-    _mm_storel_pi(reinterpret_cast<__m64*>(o), s);
-}
 } // namespace
 #endif
 
@@ -226,7 +214,13 @@ void RationalResampler::processInterleaved(const cf32* in, size_t n, std::vector
 #endif
     }
 #if defined(DECT2_X86_DISPATCH)
-    for (; j < total; j++) { next(0); dot1Avx2(xs[0], hs[0], T_, o + j); }
+    if (j < total) {   // the last one to three the same way, so that the output does not depend on how the input was cut into blocks
+        const int left = (int)(total - j);
+        cf32 y[4];
+        for (int q = 0; q < 4; q++) if (q < left) next(q); else { xs[q] = xs[0]; hs[q] = hs[0]; }
+        dot4Avx2(xs, hs, T_, y);
+        std::copy(y, y + left, o + j);
+    }
 #else
     for (; j < total; j++) { next(0); dotN<1>(xs, hs, T_, o + j); }
 #endif

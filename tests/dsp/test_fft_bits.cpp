@@ -200,7 +200,7 @@ int main() {
                            Case{2.5e6, 2.048e6, 0}, Case{8e6, 6e6, 0}}) {
         std::vector<cf32> in(400000);
         for (auto& v : in) v = cf32(nd(rng), nd(rng));
-        RationalResampler a; a.configure(cs.in, cs.out, nullptr, cs.occ);
+        RationalResampler a; a.allowFastX86(false); a.configure(cs.in, cs.out, nullptr, cs.occ);   // (the AVX2 path rounds in another order: below)
         std::vector<cf32> outA;
         for (size_t i = 0; i < in.size();) {
             const size_t m = std::min<size_t>(in.size() - i, 1 + rng() % 30000);
@@ -218,6 +218,23 @@ int main() {
         char what[96];
         std::snprintf(what, sizeof what, "resampler %.4g -> %.4g: interleaved and split paths give the same bits", cs.in, cs.out);
         check(nn > 1000 && std::memcmp(outA.data(), outB.data(), nn * sizeof(cf32)) == 0, what);
+        // as the receivers use it: with AVX2 the sums are in another order. The same bits however the input is cut, and the split path's values
+        std::vector<cf32> outC[2];
+        for (int k = 0; k < 2; k++) {
+            RationalResampler c; c.configure(cs.in, cs.out, nullptr, cs.occ);
+            for (size_t i = 0; i < in.size();) {
+                const size_t m = std::min<size_t>(in.size() - i, k ? 1 + rng() % 3000 : in.size());
+                c.process(in.data() + i, m, outC[k]);
+                i += m;
+            }
+        }
+        const size_t nc = std::min({outC[0].size(), outC[1].size(), outB.size()});
+        std::snprintf(what, sizeof what, "resampler %.4g -> %.4g: the same bits for any block size", cs.in, cs.out);
+        check(nc > 1000 && std::memcmp(outC[0].data(), outC[1].data(), nc * sizeof(cf32)) == 0, what);
+        double d = 0, pw = 0;
+        for (size_t i = 0; i < nc; i++) { d += std::norm(outC[0][i] - outB[i]); pw += std::norm(outB[i]); }
+        std::snprintf(what, sizeof what, "resampler %.4g -> %.4g: within -120 dB of the split path", cs.in, cs.out);
+        check(d <= 1e-12 * pw, what);
     }
     if (failures) return 1;
     std::printf("fft and resampler kernels: same bits as the plain loops\n");

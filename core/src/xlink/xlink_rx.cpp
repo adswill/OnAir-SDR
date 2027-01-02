@@ -124,7 +124,6 @@ struct XlinkReceiver::Impl {
             c->sr = sr;
             // Every chain filters the capture itself: taking the slow chains from a faster one costs weak frames (its filter is not flat over all that
             // theirs let through) and saves little, as the taps per second are about the same for all.
-            c->rs.allowFastX86(true);
             c->resample = std::fabs(fs - 4 * sr) > 1;
             double err = 0;
             if (c->resample && !c->rs.configure(fs, 4 * sr, &err, 1.3 * sr)) continue;
