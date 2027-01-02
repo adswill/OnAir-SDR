@@ -5,6 +5,7 @@
 #include "dect2/net/netgate.h"
 #include "../app.h"
 #include "../state/results_export.h"
+#include "../ui/table_sort.h"
 #include "tv_scan_rows.h"
 #include <random>
 
@@ -182,9 +183,9 @@ void scanTabCommon(App& a) {
     bool satScan = false;   // "Transponder" only for a satellite scan; a terrestrial one lists channels
     for (const auto& w : shown) if (w.result.standard.rfind("DVB-S", 0) == 0) satScan = true;
     // scrolls sideways in a narrow panel instead of squeezing the headers to "m..."
-    if (ImGui::BeginTable("scan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit)) {
+    if (ImGui::BeginTable("scan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX | ImGuiTableFlags_Borders | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable)) {
         ImGui::TableSetupScrollFreeze(1, 1);
-        ImGui::TableSetupColumn(tr(satScan ? "Transponder MHz" : "Channel MHz"), ImGuiTableColumnFlags_WidthFixed, 110 * gUi);
+        ImGui::TableSetupColumn(tr(satScan ? "Transponder MHz" : "Channel MHz"), ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending, 110 * gUi);
         ImGui::TableSetupColumn(tr("level"), ImGuiTableColumnFlags_WidthFixed, 90 * gUi);
         ImGui::TableSetupColumn(tr("result"), ImGuiTableColumnFlags_WidthFixed, 80 * gUi);
         ImGui::TableSetupColumn(tr("state"), ImGuiTableColumnFlags_WidthFixed, 130 * gUi);
@@ -193,10 +194,63 @@ void scanTabCommon(App& a) {
         ImGui::TableSetupColumn("PLP", ImGuiTableColumnFlags_WidthFixed, 180 * gUi);
         ImGui::TableSetupColumn(tr("services"), ImGuiTableColumnFlags_WidthFixed, 320 * gUi);
         tablew::headersRow();
-        for (const ScanRow& w : shown) {
+        std::vector<size_t> order;
+        order.reserve(shown.size());
+        for (size_t i = 0; i < shown.size(); i++) {
+            const ScanResult& r = shown[i].result;
+            if (!a.scanShowAll && !pr.running && std::fabs(r.freqMHz - a.freqMhz) > std::max(0.5, r.bwMhz * 0.5)) continue;
+            order.push_back(i);
+        }
+        auto svcText = [&](const ScanRow& w) {
+            const ScanResult& r = w.result;
+            std::string sv;
+            for (const auto& x : r.services) { if (!sv.empty()) sv += ",  "; sv += x; }
+            if (sv.empty() && !r.t2 && w.state == ScanState::Final) sv = r.note;
+            if (!r.unsupported.empty()) sv = (sv.empty() ? "" : sv + "  ") + "! " + r.unsupported[0];
+            return sv;
+        };
+        if (ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount > 0) {
+            const ImGuiTableColumnSortSpecs& spec = sp->Specs[0];
+            const bool asc = spec.SortDirection != ImGuiSortDirection_Descending;
+            const bool idSvc = a.scanCfg.identifyServices;
+            const bool rdG = tvscan::readingGuides(pr);
+            std::stable_sort(order.begin(), order.end(), [&](size_t ia, size_t ib) {
+                const ScanRow& wa = shown[ia];
+                const ScanRow& wb = shown[ib];
+                const ScanResult& x = wa.result;
+                const ScanResult& y = wb.result;
+                int cmp = 0;
+                switch (spec.ColumnIndex) {
+                case 0: cmp = tablesort::compareNum(x.freqMHz, y.freqMHz); break;
+                case 1: cmp = tablesort::compareNum(x.levelDbfs, y.levelDbfs); break;
+                case 2: {
+                    const char* ra = (!x.t2 && wa.state == ScanState::Final) ? tr("too weak") : x.standard.c_str();
+                    const char* rb = (!y.t2 && wb.state == ScanState::Final) ? tr("too weak") : y.standard.c_str();
+                    cmp = tablesort::naturalCompare(ra, rb);
+                    break;
+                }
+                case 3: cmp = tablesort::naturalCompare(tr(tvscan::stateText(wa, idSvc, rdG)), tr(tvscan::stateText(wb, idSvc, rdG))); break;
+                case 4: cmp = tablesort::naturalCompare(x.mode, y.mode); break;
+                case 5: {
+                    const bool ha = x.t2 && (x.snrDb != 0 || x.standard != "ATSC 3.0");
+                    const bool hb = y.t2 && (y.snrDb != 0 || y.standard != "ATSC 3.0");
+                    if (ha != hb) cmp = tablesort::compareBool(ha, hb);
+                    else if (ha) cmp = tablesort::compareNum(x.snrDb, y.snrDb);
+                    break;
+                }
+                case 6: cmp = tablesort::naturalCompare(x.plpInfo, y.plpInfo); break;
+                case 7: cmp = tablesort::naturalCompare(svcText(wa), svcText(wb)); break;
+                default: break;
+                }
+                if (cmp != 0) return tablesort::ordered(cmp, asc);
+                return tablesort::compareNum(x.freqMHz, y.freqMHz) < 0;
+            });
+            sp->SpecsDirty = false;
+        }
+        for (size_t idx : order) {
+            const ScanRow& w = shown[idx];
             const ScanResult& r = w.result;
             const bool done = w.state == ScanState::Final;
-            if (!a.scanShowAll && !pr.running && std::fabs(r.freqMHz - a.freqMhz) > std::max(0.5, r.bwMhz * 0.5)) continue;   // only the transponder being received
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             char lbl[48]; snprintf(lbl, sizeof lbl, "%.1f##%.0f", r.freqMHz, r.freqMHz * 1e6);   // by frequency: rows appear above this one while the scan runs
@@ -219,10 +273,7 @@ void scanTabCommon(App& a) {
             ImGui::TableNextColumn(); if (r.t2) { if (r.snrDb != 0 || r.standard != "ATSC 3.0") ImGui::Text("%.1f dB", r.snrDb); else ImGui::TextDisabled("-"); }   // the ATSC 3.0 receiver reports no SNR
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.plpInfo.c_str());
             ImGui::TableNextColumn();
-            std::string sv;
-            for (auto& x : r.services) { if (!sv.empty()) sv += ",  "; sv += x; }
-            if (sv.empty() && !r.t2 && done) sv = r.note;
-            if (!r.unsupported.empty()) sv = (sv.empty() ? "" : sv + "  ") + "! " + r.unsupported[0];
+            const std::string sv = svcText(w);
             ImGui::TextWrapped("%s", tr(sv.c_str()));
         }
         ImGui::EndTable();

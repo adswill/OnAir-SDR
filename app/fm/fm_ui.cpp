@@ -8,6 +8,7 @@
 #include "dab/played_ui.h"
 #include "dect2/hdr/hdr_maps.h"
 #include "../ui/typography.h"
+#include "../ui/table_sort.h"
 #include "state/results_export.h"
 #include <chrono>
 #include <climits>
@@ -861,15 +862,41 @@ void fmScanTab(App& a) {
         resexp::saveButton(t, "fm", note, "svfm", true);
         if (!note.empty()) { ImGui::SameLine(); ImGui::TextDisabled("%s", tr(note.c_str())); }
     }
-    if (ImGui::BeginTable("fmscan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed, 80 * gUi); ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("Type"));
+    if (ImGui::BeginTable("fmscan", 8, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Sortable)) {
+        ImGui::TableSetupColumn("MHz", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending, 80 * gUi);
+        ImGui::TableSetupColumn(tr("Station")); ImGui::TableSetupColumn(tr("Type"));
         ImGui::TableSetupColumn("SNR", ImGuiTableColumnFlags_WidthFixed, 70 * gUi); ImGui::TableSetupColumn(tr("Sound"), ImGuiTableColumnFlags_WidthFixed, 70 * gUi);
         ImGui::TableSetupColumn("RDS", ImGuiTableColumnFlags_WidthFixed, 50 * gUi); ImGui::TableSetupColumn("PI", ImGuiTableColumnFlags_WidthFixed, 50 * gUi);
         ImGui::TableSetupColumn(tr("Radio text"));
         tablew::headersRow();
-        for (size_t i = 0; i < s.results.size(); i++) {
+        std::vector<size_t> order;
+        order.reserve(s.results.size());
+        for (size_t i = 0; i < s.results.size(); i++) if (s.results[i].found) order.push_back(i);
+        if (ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount > 0) {
+            const ImGuiTableColumnSortSpecs& spec = sp->Specs[0];
+            const bool asc = spec.SortDirection != ImGuiSortDirection_Descending;
+            std::stable_sort(order.begin(), order.end(), [&](size_t ia, size_t ib) {
+                const auto& x = s.results[ia];
+                const auto& y = s.results[ib];
+                int cmp = 0;
+                switch (spec.ColumnIndex) {
+                case 0: cmp = tablesort::compareNum(x.mhz, y.mhz); break;
+                case 1: cmp = tablesort::naturalCompare(x.name, y.name); break;
+                case 2: cmp = tablesort::naturalCompare(x.pty, y.pty); break;
+                case 3: cmp = tablesort::compareNum(x.snr, y.snr); break;
+                case 4: cmp = tablesort::compareBool(x.stereo, y.stereo); break;
+                case 5: cmp = tablesort::compareBool(x.rds, y.rds); break;
+                case 6: cmp = tablesort::compareNum(x.pi, y.pi); break;
+                case 7: cmp = tablesort::naturalCompare(x.rt, y.rt); break;
+                default: break;
+                }
+                if (cmp != 0) return tablesort::ordered(cmp, asc);
+                return tablesort::compareNum(x.mhz, y.mhz) < 0;
+            });
+            sp->SpecsDirty = false;
+        }
+        for (size_t i : order) {
             const auto& r = s.results[i];
-            if (!r.found) continue;
             ImGui::TableNextRow(ImGuiTableRowFlags_None, 26);
             ImGui::TableNextColumn();
             ImGui::PushID((int)i);

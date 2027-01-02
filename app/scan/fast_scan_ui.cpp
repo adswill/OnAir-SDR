@@ -14,6 +14,7 @@
 #include "../gfx/heat_map.h"
 #include "../memory/memory_ui.h"
 #include "../ui/ui_common.h"
+#include "../ui/table_sort.h"
 #include "fast_scan_ui.h"
 #include "hunt_run.h"
 #include "scan_plan.h"
@@ -555,32 +556,85 @@ void body(App& a) {
     ImGui::SameLine(); ImGui::TextDisabled("%s", S.lockedText.empty() ? "-" : S.lockedText.c_str());
     if (!S.lockedText.empty()) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Clear lockout list"))) { S.lockedText.clear(); saveState(); pushFilters(); } }
     uint64_t save = 0, lock = 0, prio = 0, rem = 0, tune = 0;
-    if (ImGui::BeginTable("##fshits", 12, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit, ImVec2(0, std::max(120.f * gUi, ImGui::GetContentRegionAvail().y)))) {
+    if (ImGui::BeginTable("##fshits", 12, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_Sortable, ImVec2(0, std::max(120.f * gUi, ImGui::GetContentRegionAvail().y)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn(tr("MHz"), 0, 90 * gUi); ImGui::TableSetupColumn(tr("Type"), 0, 110 * gUi); ImGui::TableSetupColumn(tr("Seen"), 0, 70 * gUi); ImGui::TableSetupColumn(tr("BW kHz"), 0, 55 * gUi); ImGui::TableSetupColumn(tr("Peak dBFS"), 0, 70 * gUi);
+        ImGui::TableSetupColumn(tr("MHz"), ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortAscending, 90 * gUi); ImGui::TableSetupColumn(tr("Type"), 0, 110 * gUi); ImGui::TableSetupColumn(tr("Seen"), 0, 70 * gUi); ImGui::TableSetupColumn(tr("BW kHz"), 0, 55 * gUi); ImGui::TableSetupColumn(tr("Peak dBFS"), 0, 70 * gUi);
         ImGui::TableSetupColumn(tr("SNR dB"), 0, 50 * gUi); ImGui::TableSetupColumn(tr("Best"), 0, 45 * gUi); ImGui::TableSetupColumn(tr("First seen"), 0, 75 * gUi);
         ImGui::TableSetupColumn(tr("Last seen"), 0, 75 * gUi); ImGui::TableSetupColumn(tr("Hits"), 0, 40 * gUi); ImGui::TableSetupColumn(tr("State"), 0, 70 * gUi);
-        ImGui::TableSetupColumn(tr(""), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(tr(""), ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort);
         tablew::headersRow();
-        std::vector<const Hit*> order;
-        for (const Hit& h : S.hits) if (shown(h.id)) order.push_back(&h);
-        std::sort(order.begin(), order.end(), [](const Hit* x, const Hit* y) { return x->active != y->active ? x->active : x->lastSeen > y->lastSeen; });
-        for (const Hit* hp : order) {
-            const Hit& h = *hp;
+        auto infoOf = [&](const Hit& h) -> const ChannelInfo* {
+            auto it = S.chanOf.find(h.id);
+            return it != S.chanOf.end() ? &S.chans[it->second] : nullptr;
+        };
+        struct OrderItem {
+            const Hit* hit;
+            const ChannelInfo* info;
+            std::string typeText;
+            std::string typeTip;
+            int recState;
+        };
+        std::vector<OrderItem> order;
+        order.reserve(S.hits.size());
+        for (const Hit& h : S.hits) {
+            if (!shown(h.id)) continue;
+            const ChannelInfo* ci = infoOf(h);
+            std::string tt, tip;
+            if (ci) {
+                const char* flag = ci->spur ? tr(" (spur)") : ci->image ? tr(" (image)") : ci->dc ? tr(" (DC)") : !ci->confirmed ? tr(" (unconfirmed)") : "";
+                const dect2::fastscan::HitLabel* lab = nullptr;
+                for (const auto& q : S.labels) if (std::fabs(q.freqHz - h.freqHz) < std::max(5000.0, 0.5 * h.bwHz)) lab = &q;
+                tt = std::string(lab && !lab->name.empty() ? lab->name.c_str() : ci->hint.c_str()) + flag;
+                if (lab) tip = lab->headline;
+            }
+            order.push_back({&h, ci, std::move(tt), std::move(tip), h.active ? (S.rec.recording(h.id) ? 2 : 1) : 0});
+        }
+        if (ImGuiTableSortSpecs* sp = ImGui::TableGetSortSpecs(); sp && sp->SpecsCount > 0) {
+            const ImGuiTableColumnSortSpecs& spec = sp->Specs[0];
+            const bool asc = spec.SortDirection != ImGuiSortDirection_Descending;
+            std::stable_sort(order.begin(), order.end(), [&](const OrderItem& ax, const OrderItem& ay) {
+                const Hit* x = ax.hit;
+                const Hit* y = ay.hit;
+                int cmp = 0;
+                switch (spec.ColumnIndex) {
+                case 0: cmp = tablesort::compareNum(x->freqHz, y->freqHz); break;
+                case 1: cmp = tablesort::naturalCompare(ax.typeText, ay.typeText); break;
+                case 2: {
+                    const ChannelInfo* cx = ax.info;
+                    const ChannelInfo* cy = ay.info;
+                    cmp = tablesort::compareNum(cx ? cx->presence : -1.0, cy ? cy->presence : -1.0);
+                    if (cmp == 0) cmp = tablesort::compareNum(cx ? cx->sweeps : -1, cy ? cy->sweeps : -1);
+                    break;
+                }
+                case 3: cmp = tablesort::compareNum(x->bwHz, y->bwHz); break;
+                case 4: cmp = tablesort::compareNum(x->peakDb, y->peakDb); break;
+                case 5: cmp = tablesort::compareNum(x->snrDb, y->snrDb); break;
+                case 6: cmp = tablesort::compareNum(x->maxSnrDb, y->maxSnrDb); break;
+                case 7: cmp = tablesort::compareNum(x->firstSeen, y->firstSeen); break;
+                case 8: cmp = tablesort::compareNum(x->lastSeen, y->lastSeen); break;
+                case 9: cmp = tablesort::compareNum(x->count, y->count); break;
+                case 10: cmp = tablesort::compareNum(ax.recState, ay.recState); break;
+                default: break;
+                }
+                if (cmp != 0) return tablesort::ordered(cmp, asc);
+                return tablesort::compareNum(x->freqHz, y->freqHz) < 0;
+            });
+            sp->SpecsDirty = false;
+        } else {
+            std::stable_sort(order.begin(), order.end(), [](const OrderItem& ax, const OrderItem& ay) { return tablesort::compareNum(ax.hit->freqHz, ay.hit->freqHz) < 0; });
+        }
+        for (const OrderItem& item : order) {
+            const Hit& h = *item.hit;
             ImGui::PushID((int)h.id);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             char b[32]; snprintf(b, sizeof b, "%.4f", h.freqHz / 1e6);
             if (ImGui::Selectable(b, S.sel == h.id, ImGuiSelectableFlags_SpanAllColumns)) { S.sel = h.id; tune = h.id; }   // a click tunes and listens
-            const ChannelInfo* ci = nullptr;
-            { auto it = S.chanOf.find(h.id); if (it != S.chanOf.end()) ci = &S.chans[it->second]; }
+            const ChannelInfo* ci = item.info;
             ImGui::TableNextColumn();
             if (ci) {
-                const char* flag = ci->spur ? tr(" (spur)") : ci->image ? tr(" (image)") : ci->dc ? tr(" (DC)") : !ci->confirmed ? tr(" (unconfirmed)") : "";
-                const dect2::fastscan::HitLabel* lab = nullptr;
-                for (const auto& q : S.labels) if (std::fabs(q.freqHz - h.freqHz) < std::max(5000.0, 0.5 * h.bwHz)) lab = &q;
-                ImGui::Text("%s%s", lab && !lab->name.empty() ? lab->name.c_str() : ci->hint.c_str(), flag);
-                if (lab && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", lab->headline.c_str());
+                ImGui::TextUnformatted(item.typeText.c_str());
+                if (!item.typeTip.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", item.typeTip.c_str());
             }
             ImGui::TableNextColumn();
             if (ci) ImGui::Text(tr("%d sweeps, %.0f%%"), ci->sweeps, ci->presence * 100.0);
@@ -592,8 +646,7 @@ void body(App& a) {
             ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtLocal((int64_t)h.lastSeen, "%H:%M:%S").c_str());
             ImGui::TableNextColumn(); ImGui::Text("%d", h.count);
             ImGui::TableNextColumn();
-            const bool recd = S.rec.recording(h.id);
-            if (h.active) ImGui::TextColored(recd ? pal::warnAmber() : pal::okGreen(), "%s", recd ? tr("REC") : tr("active")); else ImGui::TextDisabled("%s", tr("idle"));
+            if (item.recState > 0) ImGui::TextColored(item.recState == 2 ? pal::warnAmber() : pal::okGreen(), "%s", item.recState == 2 ? tr("REC") : tr("active")); else ImGui::TextDisabled("%s", tr("idle"));
             ImGui::TableNextColumn();
             if (ImGui::SmallButton(tr("Tune"))) tune = h.id;
             ImGui::SameLine(); if (ImGui::SmallButton(tr("Save"))) save = h.id;
