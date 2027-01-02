@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Kristijonas Adomaitis and OnAir contributors
 
-// Native radios (RTL-SDR, Airspy, HydraSDR, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay, Fobos SDR, RFNM, Mirics MSi2500 / RSP1): the list of connected ones and the way to open one.
+// Native radios (RTL-SDR, Airspy, HydraSDR, BladeRF, LimeSDR, PlutoSDR, USRP, SDRplay, Fobos SDR, RFNM, Mirics MSi2500 / RSP1, FUNcube Dongle): the list of connected ones and the way to open one.
 // The drivers are in source_rtlsdr.cpp, source_airspy.cpp, source_hydrasdr.cpp, source_bladerf.cpp, source_limesdr.cpp, source_plutosdr.cpp, source_usrp.cpp,
-// source_sdrplay.cpp, source_airspyhf.cpp, source_fobos.cpp and source_rx888.cpp;
+// source_sdrplay.cpp, source_airspyhf.cpp, source_fobos.cpp, source_rx888.cpp and source_funcube.cpp;
 // each loads the radio's own library at run time (native_common.h), so nothing here depends on those libraries being installed.
 // The exception is the RFNM (source_rfnm.cpp): librfnm has a C++ interface only, so it is linked, and only when CMake found it (DECT2_HAVE_RFNM).
 #include "native_common.h"
@@ -37,6 +37,9 @@ std::unique_ptr<IqSource> makeIcom(const DeviceInfo& d);
 // ---- mirics (SDRplay RSP1 / MSi2500 + MSi001: OnAir's own libusb driver, mirics_usb.cpp)
 void listMirics(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeMirics(const DeviceInfo& d);
+// ---- funcube (FUNcube Dongle Pro+ / Pro: sound card and USB HID, source_funcube.cpp)
+void listFuncube(std::vector<DeviceInfo>& out);
+std::unique_ptr<IqSource> makeFuncube(const DeviceInfo& d);
 // ---- elad (FDM-DUO over its own USB interface, elad_usb.cpp)
 void listElad(std::vector<DeviceInfo>& out);
 std::unique_ptr<IqSource> makeElad(const DeviceInfo& d);
@@ -82,6 +85,7 @@ std::vector<DeviceInfo> listNativeDevices(std::string& err) {
         native::listSignalHound(out);   // ---- signalhound
         native::listMirics(out);     // ---- mirics
         native::listElad(out);       // ---- elad
+        native::listFuncube(out);    // ---- funcube
 #ifdef DECT2_HAVE_RFNM
         native::listRfnm(out);       // ---- rfnm
 #endif
@@ -174,6 +178,7 @@ std::unique_ptr<IqSource> makeNativeSource(const DeviceInfo& d) {
     if (d.board == "rsa") return native::makeRsa(d);             // ---- rsa
     if (d.board == "signalhound") return native::makeSignalHound(d);   // ---- signalhound
     if (d.board == "mirics") return native::makeMirics(d);       // ---- mirics
+    if (d.board == "funcube") return native::makeFuncube(d);     // ---- funcube
     if (d.board == "elad" || d.board == "elad-s2") return native::makeElad(d);           // ---- elad
 #ifdef DECT2_HAVE_RFNM
     if (d.board == "rfnm") return native::makeRfnm(d);           // ---- rfnm

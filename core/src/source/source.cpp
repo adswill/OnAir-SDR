@@ -731,7 +731,7 @@ std::vector<DeviceInfo> listRadios(std::string& err) {
     // the SoapySDR driver names of the radios that are also available natively (rtlsdr, airspy, bladerf and sdrplay keep their names;
     // "sdrplay" is the SoapySDRPlay3 module that Linux systems may have next to the SDRplay API)
     auto lowerS = [](std::string v) { for (auto& c : v) c = (char)tolower((unsigned char)c); return v; };
-    auto soapyName = [&](const std::string& b0) { const std::string b = lowerS(b0); return b == "pluto" ? std::string("plutosdr") : b == "usrp" ? std::string("uhd") : b == "lime" ? std::string("lime") : b; };
+    auto soapyName = [&](const std::string& b0) { const std::string b = lowerS(b0); return b == "pluto" ? std::string("plutosdr") : b == "usrp" ? std::string("uhd") : b == "lime" ? std::string("lime") : b == "funcube" ? std::string("fcdpp") : b; };
     for (auto& d : listSoapyDevices(e2)) {
         bool dup = false;
         // the same driver, or the same serial on the same vendor (SDRplay lists "SDRplay Dev0 RSP1B" next to the native entry)

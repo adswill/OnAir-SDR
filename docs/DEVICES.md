@@ -53,6 +53,17 @@ until a user confirms it works.
   Linux: the kernel's msi2500 module is detached when the radio is opened. Windows: the radio needs the WinUSB driver (Zadig) for this driver.
 - Android: needs an APK built with `LIBUSB_SRC` (android/docs/USB.md), like the HackRF.
 
+## FUNcube Dongle Pro+ and Pro, not yet tried on a real device
+
+Plug the dongle in and it is in the radio list (desktop: Linux, macOS, Windows; not on Android, iOS or the web). Receive only.
+
+* **Samples** come from the dongle's own sound card (I left, Q right): 192 kHz on the Pro+, 96 kHz on the Pro. Only modes that fit in that width work. On Linux a sound server (PulseAudio, PipeWire) may resample the card to 48 kHz, which leaves the outer part of the span empty: allow 192000 in its sample rates. On macOS allow the microphone when asked, and leave the device at its own rate in Audio MIDI Setup.
+* **Control** is USB HID. The gain slider is the IF gain (Pro+ 0 to 59 dB, Pro 3 to 56 dB); the LNA, the mixer gain, the bias tee (Pro+, and Pro boards after 1.0) and the frequency correction are radio settings. OnAir sends the dongle only its application commands, never the firmware ones.
+* **Linux**: the HID interface needs the udev rules (`packaging/linux/install-udev-rules.sh`), then unplug and plug the dongle in again.
+* **Specified ranges** (a note only, any frequency is asked for): Pro+ 0.15 to 240 MHz and 420 to 1900 MHz; Pro 64 to 1700 MHz.
+
+Tested without hardware only (the protocol against a pretend dongle). Please report how it works.
+
 ## HackRF with a PortaPack (H1 to H4M, Mayhem firmware)
 
 With its own menu on the screen a PortaPack is not a radio for the computer (USB id 1d50:6018, a serial port). OnAir recognises it and shows

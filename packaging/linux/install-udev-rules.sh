@@ -24,7 +24,7 @@ if [ -f "$BLACKLIST_SDRPLAY" ]; then
     echo "Installed /etc/modprobe.d/onair-sdrplay-blacklist.conf (the kernel's Mirics driver stays off SDRplay RSPs)"
 fi
 if command -v udevadm >/dev/null 2>&1; then
-    udevadm control --reload-rules && udevadm trigger --subsystem-match=usb && echo "Reloaded the udev rules for the radios that are plugged in"
+    udevadm control --reload-rules && udevadm trigger --subsystem-match=usb && udevadm trigger --subsystem-match=hidraw && echo "Reloaded the udev rules for the radios that are plugged in"
 fi
 # a dongle the kernel already grabbed is let go now, unless it is in use (modprobe -r refuses a module that is in use)
 if [ -r /proc/modules ] && command -v modprobe >/dev/null 2>&1 && grep -q '^dvb_usb_rtl28xxu ' /proc/modules; then
