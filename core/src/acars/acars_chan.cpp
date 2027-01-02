@@ -45,11 +45,12 @@ void AcarsChannelRx::configure(double inRate, double offsetHz) {
     d1_ = std::max(1, (int)std::lround(inRate / 100e3));
     const double fs1 = inRate / d1_, fs2 = fs1 / 4;
     audioRate_ = fs2 / 2;
-    cicScale_ = (float)(1.0 / (std::pow((double)d1_, 4) * 32768.0));
-    step_ = std::polar(1.f, (float)(-2 * kPi * offsetHz / inRate));
-    h1_ = lowpass(kN1, 7500.0 / fs1, 7.0);
+    mix_.set(-2 * kPi * offsetHz / inRate);
+    first_.configure(dsp::cicTaps(4, d1_), d1_);
+    chan_.configure(lowpass(kN1, 7500.0 / fs1, 7.0), 4);
     h2_ = bbf::overrideTaps("acars", lowpass(kN2, 3600.0 / fs2, 6.0), fs2, 7200.0);
     bitLen_ = audioRate_ / kBaud;
+    pulseStep_ = std::polar(1.0, kPi / (2 * bitLen_));
     loStep_ = std::polar(1.f, (float)(-2 * kPi * kCentreHz / audioRate_));
     h3_ = lowpass(kN3, 1600.0 / audioRate_, 5.0);
     reset();
@@ -57,16 +58,14 @@ void AcarsChannelRx::configure(double inRate, double offsetHz) {
 
 void AcarsChannelRx::setOffset(double offsetHz) {
     offsetHz_ = offsetHz;
-    step_ = std::polar(1.f, (float)(-2 * kPi * offsetHz / inRate_));
+    mix_.set(-2 * kPi * offsetHz / inRate_);
     reset();
 }
 
 void AcarsChannelRx::reset() {
-    ph_ = cf32(1.f, 0.f); phCount_ = 0;
-    memset(integ_, 0, sizeof integ_); memset(comb_, 0, sizeof comb_);
-    cicCount_ = 0;
-    buf1_.assign(2 * kN1, cf32(0, 0)); pos1_ = 0; cnt1_ = 0;
-    buf2_.assign(2 * h2_.size(), 0.f); pos2_ = 0; cnt2_ = 0;
+    mix_.ph = 0;
+    first_.reset(); chan_.reset();
+    audio_.assign(h2_.size()); cnt2_ = 0;
     carrier_ = 0;
     for (int k = 0; k < kInst; k++) {
         Inst& in = inst_[k];
@@ -74,7 +73,7 @@ void AcarsChannelRx::reset() {
         in.t = bitLen_ * (1.0 + (double)k / kInst);      // the bit clocks start a third of a bit apart
     }
     lo_ = cf32(1.f, 0.f); loCount_ = 0;
-    buf3_.assign(2 * kN3, cf32(0, 0)); pos3_ = 0;
+    base_.assign(h3_.size());
     for (auto& v : zRing_) v = cf32(0, 0);
     audioCount_ = 0;
     pending_.clear();
@@ -84,63 +83,31 @@ void AcarsChannelRx::reset() {
 float AcarsChannelRx::carrierDb() const { return 20.f * std::log10(std::max(carrier_, 1e-6f)); }
 
 void AcarsChannelRx::process(const cf32* x, size_t n) {
-    const float sc = 32768.f;
-    for (size_t i = 0; i < n; i++) {
-        // mix the channel to 0 Hz
-        const cf32 y = x[i] * ph_;
-        ph_ *= step_;
-        if (++phCount_ >= 256) { phCount_ = 0; ph_ /= std::abs(ph_); }
-        float re = y.real(), im = y.imag();
-        re = std::max(-2.f, std::min(2.f, re)); im = std::max(-2.f, std::min(2.f, im));
-        uint64_t v0 = (uint64_t)(int64_t)(re * sc), v1 = (uint64_t)(int64_t)(im * sc);
-        // integrators (wrap-around arithmetic on purpose)
-        integ_[0][0] += v0; integ_[0][1] += integ_[0][0]; integ_[0][2] += integ_[0][1]; integ_[0][3] += integ_[0][2];
-        integ_[1][0] += v1; integ_[1][1] += integ_[1][0]; integ_[1][2] += integ_[1][1]; integ_[1][3] += integ_[1][2];
-        if (++cicCount_ < d1_) continue;
-        cicCount_ = 0;
-        uint64_t c[2];
-        for (int q = 0; q < 2; q++) {
-            uint64_t t = integ_[q][3];
-            for (int s = 0; s < 4; s++) { const uint64_t d = t - comb_[q][s]; comb_[q][s] = t; t = d; }
-            c[q] = t;
-        }
-        const cf32 z((float)(int64_t)c[0] * cicScale_, (float)(int64_t)c[1] * cicScale_);
-        // channel filter, decimate by 4
-        buf1_[(size_t)pos1_] = z; buf1_[(size_t)(pos1_ + kN1)] = z;
-        const int p1 = pos1_;
-        pos1_ = pos1_ + 1 == kN1 ? 0 : pos1_ + 1;
-        if (++cnt1_ < 4) continue;
-        cnt1_ = 0;
-        const cf32* w = &buf1_[(size_t)(p1 + 1)];
-        float ar = 0, ai = 0;
-        for (int k = 0; k < kN1; k++) { ar += h1_[(size_t)k] * w[k].real(); ai += h1_[(size_t)k] * w[k].imag(); }
-        audioSample(std::sqrt(ar * ar + ai * ai));
+    cf32* v = piece_.data();
+    for (size_t k; n > 0; x += k, n -= k) {
+        k = std::min(n, piece_.size());
+        dsp::cleanPower(x, k, v, 2.f);
+        mix_.mix(v, k, v);                       // the channel to 0 Hz
+        const auto& a = first_.process(v, k);
+        for (const cf32 y : chan_.process(a.data(), a.size())) audioSample(std::sqrt(y.real() * y.real() + y.imag() * y.imag()));
     }
 }
 
 void AcarsChannelRx::audioSample(float env) {
     carrier_ += (env - carrier_) * 0.01f;       // 4 ms at 25 kS/s: a high-pass of about 40 Hz on the audio
     const float a = env - carrier_;
-    buf2_[(size_t)pos2_] = a; buf2_[(size_t)pos2_ + h2_.size()] = a;
-    const int p2 = pos2_;
-    pos2_ = pos2_ + 1 == (int)h2_.size() ? 0 : pos2_ + 1;
+    audio_.push(a);
     if (++cnt2_ < 2) return;
     cnt2_ = 0;
-    const float* w = &buf2_[(size_t)(p2 + 1)];
-    float in = 0;
-    for (size_t k = 0; k < h2_.size(); k++) in += h2_[(size_t)k] * w[k];
+    const float in = audio_.sum(h2_.data());
     // mix down by 1800 Hz and low-pass: the tones become +600 Hz (2400) and -600 Hz (1200)
     const cf32 z0 = cf32(in, 0.f) * lo_;
     lo_ *= loStep_;
     if (++loCount_ >= 256) { loCount_ = 0; lo_ /= std::abs(lo_); }
-    buf3_[(size_t)pos3_] = z0; buf3_[(size_t)(pos3_ + kN3)] = z0;
-    const int p3 = pos3_;
-    pos3_ = pos3_ + 1 == kN3 ? 0 : pos3_ + 1;
-    const cf32* w3 = &buf3_[(size_t)(p3 + 1)];
-    cf32 z(0, 0);
-    for (int k = 0; k < kN3; k++) z += h3_[(size_t)k] * w3[k];
+    base_.push(z0);
+    const cf32 z = base_.sum(h3_.data());
     audioCount_++;
-    zRing_[audioCount_ % kRing] = z;
+    zRing_[audioCount_ & (kRing - 1)] = z;
     for (auto& d : inst_) demod(d);
     // blocks that the demodulators finished are held for a moment so that the twins of one block can be compared
     const int64_t hold = (int64_t)(0.05 * audioRate_);
@@ -157,13 +124,17 @@ void AcarsChannelRx::audioSample(float env) {
 cf32 AcarsChannelRx::boundary(double t) const {
     // The baseband signal of MSK is offset QPSK with half-sine pulses two bits long, so the matched filter is a half-sine window of
     // that length centred on the boundary.
-    cf32 y(0, 0);
     const int64_t k0 = (int64_t)std::ceil(t - bitLen_), k1 = (int64_t)std::floor(t + bitLen_);
+    const double a = kPi * ((double)k0 - t) / (2 * bitLen_), cs = pulseStep_.real(), sn = pulseStep_.imag();
+    double c = std::cos(a), q = std::sin(a);   // turned on by one sample at a time: the window is about ten samples long
+    float re = 0, im = 0;
     for (int64_t k = k0; k <= k1; k++) {
-        const float w = (float)std::cos(kPi * ((double)k - t) / (2 * bitLen_));
-        y += w * zRing_[((k % kRing) + kRing) % kRing];
+        const cf32 z = zRing_[k & (kRing - 1)];
+        re += (float)c * z.real(); im += (float)c * z.imag();
+        const double d = c * cs - q * sn;
+        q = c * sn + q * cs; c = d;
     }
-    return y;
+    return cf32(re, im);
 }
 
 void AcarsChannelRx::demod(Inst& d) {

@@ -7,6 +7,7 @@
 #pragma once
 #include "dect2/common/ring.h"
 #include "dect2/dsp/dsp_compat.h"
+#include "dect2/dsp/strobe_bank.h"
 #include "dect2/common/mathconst.h"
 #include <algorithm>
 #include <cmath>
@@ -39,8 +40,9 @@ public:
         for (auto& v : h_) v = (float)(v / sum);
         D_ = D; outRate_ = fo;
         re_.assign(h_.size() - 1, 0.f); im_.assign(h_.size() - 1, 0.f);
-        st_ = 0; ph_ = std::complex<double>(1, 0);
-        step_ = std::polar(1.0, -2 * math::kPi * midHz / rate);
+        st_ = 0;
+        mix_.ph = 0;
+        mix_.set(-2 * math::kPi * midHz / rate);
         on_ = true;
         return true;
     }
@@ -52,13 +54,17 @@ public:
         re_.resize(H + n); im_.resize(H + n);
         float* re = re_.data() + H;
         float* im = im_.data() + H;
-        for (size_t i = 0; i < n; i++) {
-            cf32 v = x[i];
-            if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = cf32(0, 0);
-            const double a = ph_.real(), b = ph_.imag();
-            re[i] = (float)(v.real() * a - v.imag() * b); im[i] = (float)(v.real() * b + v.imag() * a);
-            ph_ = std::complex<double>(a * step_.real() - b * step_.imag(), a * step_.imag() + b * step_.real());
-            if ((i & 1023) == 1023) ph_ /= std::abs(ph_);
+        cf32 v[256];
+        for (size_t i = 0; i < n; i += 256) {
+            const size_t m = std::min<size_t>(256, n - i);
+            mix_.mix(x + i, m, v);
+            float bad[8] = {};                     // stays at zero unless a value is not finite
+            for (size_t k = 0; k < m; k++) { re[i + k] = v[k].real(); im[i + k] = v[k].imag(); }
+            size_t k = 0;
+            for (; k + 8 <= m; k += 8) for (size_t l = 0; l < 8; l++) bad[l] += (re[i + k + l] + im[i + k + l]) * 0.f;
+            for (; k < m; k++) bad[0] += (re[i + k] + im[i + k]) * 0.f;
+            if (bad[0] + bad[1] + bad[2] + bad[3] + bad[4] + bad[5] + bad[6] + bad[7] == 0.f) continue;
+            for (k = i; k < i + m; k++) if (!std::isfinite(re[k]) || !std::isfinite(im[k])) re[k] = im[k] = 0;
         }
         const size_t T = H + n;
         out_.clear();
@@ -84,7 +90,7 @@ private:
     double outRate_ = 0;
     std::vector<float> h_, re_, im_, ore_, oim_;
     std::vector<cf32> out_;
-    std::complex<double> ph_{1, 0}, step_{1, 0};
+    dsp::BlockMixer mix_;
     size_t st_ = 0;
 };
 

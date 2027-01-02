@@ -1,10 +1,13 @@
 // One ACARS channel: from the wide input down to audio, AM detection, MSK demodulation of the 2400 bit/s data, and the bit-level
-// framing up to the check sequence. The first stage is a 4th-order CIC (integer arithmetic, so it cannot drift) down to about
+// framing up to the check sequence. The first stage is four boxcars in a row (dsp::cicTaps) down to about
 // 100 kS/s, then a channel filter down to 25 kS/s, the envelope, and 12.5 kS/s audio for the demodulator.
 // MSK demodulator written from ARINC 618 (2400 bit/s MSK, tones 1200 and 2400 Hz, 2400 Hz when a bit equals the one before it):
 // mix to 1800 Hz, MSK as offset QPSK: half-sine matched filter at the bit boundaries, decision-directed carrier reference, early-late bit clock, then the SYN SYN SOH search.
 #pragma once
 #include "dect2/common/ring.h"
+#include "dect2/dsp/strobe_bank.h"
+#include "dect2/dsp/tap_line.h"
+#include "../dsp/decim_fir.h"
 #include <cstdint>
 #include <vector>
 
@@ -61,23 +64,20 @@ private:
     // front end
     double inRate_ = 0, offsetHz_ = 0, audioRate_ = 12500;
     int d1_ = 20;
-    cf32 ph_{1.f, 0.f}, step_{1.f, 0.f};
-    int phCount_ = 0;
-    uint64_t integ_[2][4] = {};              // I and Q integrators
-    uint64_t comb_[2][4] = {};
-    int cicCount_ = 0;
-    float cicScale_ = 1.f;
-    std::vector<float> h1_;                  // channel filter taps, decimate by 4
-    std::vector<cf32> buf1_; int pos1_ = 0, cnt1_ = 0;
+    std::vector<cf32> piece_ = std::vector<cf32>(1024);   // kept: clearing one on every call costs more than a short call's work
+    dsp::BlockMixer mix_;
+    dsp::DecimFir first_, chan_;             // down to about 100 kS/s, then the channel filter, decimate by 4
     float carrier_ = 0;                      // leaky mean of the envelope
     std::vector<float> h2_;                  // audio filter, decimate by 2
-    std::vector<float> buf2_; int pos2_ = 0, cnt2_ = 0;
+    dsp::TapLine audio_;
+    int cnt2_ = 0;
     double bitLen_ = 5.2;                    // audio samples per bit
     cf32 lo_{1.f, 0.f}, loStep_{1.f, 0.f};   // 1800 Hz oscillator for the mix to baseband
     int loCount_ = 0;
     std::vector<float> h3_;                  // baseband low-pass (about 1 kHz)
-    std::vector<cf32> buf3_; int pos3_ = 0;
-    static constexpr int kRing = 64;
+    dsp::TapLineC base_;
+    std::complex<double> pulseStep_{1, 0};   // the half-sine pulse from one audio sample to the next
+    static constexpr int kRing = 64;         // a power of two
     cf32 zRing_[kRing];                      // the baseband signal, one value per audio sample (ring)
     Inst inst_[kInst];
     int64_t audioCount_ = 0;
