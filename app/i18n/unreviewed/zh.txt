@@ -4774,3 +4774,8 @@ Leaves out the calls that failed their check, from the list and from the CSV exp
 Marine DSC
 DSC calls, YADD format (UDP)
 One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.
+FUNcube Dongle Pro+ or Pro: a small USB receiver whose I/Q comes in as a sound card, 192 or 96 kHz wide. Receive only; not yet tried on a real device.
+IF gain; the LNA and the mixer gain are in the radio settings
+The low-noise amplifier at the antenna input
+The mixer's extra gain
+On: 12 dB, off: 4 dB

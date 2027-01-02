@@ -17302,3 +17302,8 @@ Leaves out the calls that failed their check, from the list and from the CSV exp
 Marine DSC	海事 DSC
 DSC calls, YADD format (UDP)	DSC 呼叫，YADD 格式（UDP）
 One line of text for each call, for programs that read YADD. Calls that failed their check are not sent. The Station ID above is the name in front.	每个呼叫一行文本，供读取 YADD 格式的程序使用。校验失败的呼叫不会发送。行首的名称是上面的台站 ID。
+FUNcube Dongle Pro+ or Pro: a small USB receiver whose I/Q comes in as a sound card, 192 or 96 kHz wide. Receive only; not yet tried on a real device.	FUNcube Dongle Pro+ 或 Pro：小型 USB 接收机，I/Q 以声卡方式输入，带宽 192 或 96 kHz。仅接收；尚未在真实设备上试过。
+IF gain; the LNA and the mixer gain are in the radio settings	中频增益；LNA 和混频器增益在电台设置中
+The low-noise amplifier at the antenna input	天线输入端的低噪声放大器
+The mixer's extra gain	混频器的附加增益
+On: 12 dB, off: 4 dB	开：12 dB，关：4 dB

@@ -45,7 +45,7 @@ namespace {
 
 namespace fc = dect2::funcube;
 
-constexpr int kReplyMs = 500;
+[[maybe_unused]] constexpr int kReplyMs = 500;
 constexpr int kStallMs = 3000;   // no sound for this long: the dongle is gone, or its card is
 
 struct HidEntry {
