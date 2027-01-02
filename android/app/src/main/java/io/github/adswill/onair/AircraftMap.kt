@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -293,7 +294,7 @@ private fun SlippyMap(list: List<Ac>, trails: Map<String, List<Pair<Double, Doub
     val recentreDesc = androidx.compose.ui.res.stringResource(R.string.a11y_recentre)
     val mapDesc = if (list.isEmpty()) androidx.compose.ui.res.stringResource(R.string.a11y_map_empty) else androidx.compose.ui.res.stringResource(R.string.a11y_map_aircraft, list.size)
     Box(modifier.background(p.plate).border(1.dp, p.border).semantics { contentDescription = mapDesc }) {
-        Canvas(Modifier.fillMaxSize()
+        Canvas(Modifier.fillMaxSize().clipToBounds()   // a Canvas draws past its edge otherwise: the tiles at the border ran over the page (#991, #1170)
             .pointerInput(Unit) {
                 detectTransformGestures { cen, d, zf, _ ->
                     touched = true
@@ -399,7 +400,7 @@ private fun OfflinePlot(list: List<Ac>, trails: Map<String, List<Pair<Double, Do
     val mapDesc = if (list.isEmpty()) androidx.compose.ui.res.stringResource(R.string.a11y_map_empty) else androidx.compose.ui.res.stringResource(R.string.a11y_map_aircraft, list.size)
     val north = stringResource(R.string.compass_north)
     Box(modifier.background(p.plate).border(1.dp, p.border).semantics { contentDescription = mapDesc }) {
-        Canvas(Modifier.fillMaxSize()
+        Canvas(Modifier.fillMaxSize().clipToBounds()
             .pointerInput(Unit) { detectTransformGestures { _, d, z, _ -> zoom = (zoom * z).coerceIn(0.3f, 40f); pan += d } }
             .pointerInput(list, centre, zoom, pan) {
                 detectTapGestures { o ->

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -32,7 +33,7 @@ import kotlin.math.sin
 internal fun WalkPlate(samples: List<Sample>, fit: FitResult?, bearings: List<BearingLine>, marks: List<FoxMark>, curLat: Double, curLon: Double, modifier: Modifier) {
     val pal = LocalPalette.current
     val mapDesc = stringResource(R.string.a11y_fox_map, samples.size)
-    Canvas(modifier.semantics { contentDescription = mapDesc }) {
+    Canvas(modifier.clipToBounds().semantics { contentDescription = mapDesc }) {
         if (samples.isEmpty()) return@Canvas
         val lat0 = samples.sumOf { it.lat } / samples.size
         val lon0 = samples.sumOf { it.lon } / samples.size
