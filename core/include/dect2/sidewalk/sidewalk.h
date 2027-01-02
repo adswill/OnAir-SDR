@@ -77,6 +77,9 @@ std::vector<std::complex<float>> channelize(const std::vector<std::complex<float
 struct Rx {
     PhyFrame phy; MacInfo mac; int crcVariant = 0; uint16_t seed = 0; size_t sample = 0; float cfoHz = 0;
 };
+// the same for many channels in one pass over the capture: out[i] is the channel at offsetHz[i]
+constexpr size_t kChannelizeGroup = 12;   // channels taken side by side
+void channelizeMany(const std::vector<std::complex<float>>& iq, double fs, const double* offsetHz, size_t count, double outRate, std::vector<std::complex<float>>* out);
 // frames in one channel stream (fs multiple of 50 kHz, at least 4 samples per bit)
 std::vector<Rx> demodulate(const std::vector<std::complex<float>>& iq, double fs);
 

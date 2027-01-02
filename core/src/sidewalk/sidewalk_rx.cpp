@@ -35,6 +35,7 @@ struct SidewalkReceiver::Impl {
     std::vector<cf32> clean, work;
     bool running = false;
     std::vector<cfs> buf;
+    std::vector<cfs> chans[sidewalk::kChannelizeGroup];
     int64_t bufStart = 0, nIn = 0;     // absolute index of buf[0]
     double nextProc = 0;
     std::vector<double> offs; std::vector<int> ids; std::vector<uint32_t> per;
@@ -66,7 +67,9 @@ struct SidewalkReceiver::Impl {
         const double r = curRate;
         std::lock_guard<std::mutex> lk(mu);
         for (size_t c = 0; c < offs.size(); c++) {
-            const auto ch = sidewalk::channelize(buf, r, offs[c], kChRate);
+            const size_t g = c % sidewalk::kChannelizeGroup;   // a group of channels is mixed down together, then searched one by one
+            if (g == 0) sidewalk::channelizeMany(buf, r, offs.data() + c, std::min(offs.size() - c, sidewalk::kChannelizeGroup), kChRate, chans);
+            const std::vector<cfs>& ch = chans[g];
             for (const auto& f : sidewalk::demodulate(ch, kChRate)) {
                 const int64_t at = bufStart + (int64_t)(f.sample * (r / kChRate));
                 bool dup = false;
@@ -124,12 +127,18 @@ void SidewalkReceiver::feed(const cf32* x, size_t n) {
         x = m.work.data(); n = m.work.size();
     }
     if (m.running) {
+        const size_t at = m.buf.size();
+        m.buf.resize(at + n);
+        cfs* out = m.buf.data() + at;
+        const int64_t sec = (int64_t)m.curRate;
+        double pw = m.secPow; int64_t cnt = m.secN;   // in locals: the sum stays in a register
         for (size_t i = 0; i < n; i++) {
             cfs v(x[i].real(), x[i].imag());
             if (!std::isfinite(v.real()) || !std::isfinite(v.imag())) v = {0, 0};
-            m.buf.push_back(v); m.secPow += std::norm(v); m.secN++;
-            if (m.secN >= (int64_t)m.curRate) { m.levelHist.push_back((float)(10 * std::log10(m.secPow / m.secN + 1e-12))); if (m.levelHist.size() > kSidewalkHist) m.levelHist.erase(m.levelHist.begin()); m.secPow = 0; m.secN = 0; m.changed = true; }
+            out[i] = v; pw += std::norm(v); cnt++;
+            if (cnt >= sec) { m.levelHist.push_back((float)(10 * std::log10(pw / cnt + 1e-12))); if (m.levelHist.size() > kSidewalkHist) m.levelHist.erase(m.levelHist.begin()); pw = 0; cnt = 0; m.changed = true; }
         }
+        m.secPow = pw; m.secN = cnt;
         m.nIn += (int64_t)n;
         if ((double)m.nIn >= m.nextProc) {
             m.process();

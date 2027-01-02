@@ -31,16 +31,44 @@ std::vector<cf> modulate(const std::vector<uint8_t>& bytes, double fs, double of
     return iq;
 }
 
-std::vector<cf> channelize(const std::vector<cf>& iq, double fs, double offsetHz, double outRate) {
-    const int r = (int)std::lround(fs / outRate);
-    std::vector<cf> o; o.reserve(iq.size() / r + 1);
-    std::complex<double> rot(1, 0); const auto st = std::polar(1.0, -2.0 * M_PI * offsetHz / fs);
-    std::complex<double> acc(0, 0); int n = 0;
-    for (size_t i = 0; i < iq.size(); i++) {
-        acc += std::complex<double>(iq[i].real(), iq[i].imag()) * rot; rot *= st;
-        if ((i & 1023) == 0) rot /= std::abs(rot);
-        if (++n == r) { o.emplace_back((float)(acc.real() / r), (float)(acc.imag() / r)); acc = 0; n = 0; }
+namespace {
+// K channels in one pass over the samples: the rotators run side by side, so the loop is no longer held up by one of them waiting on itself
+template <int K>
+void channelizeGroup(const std::vector<cf>& iq, double fs, const double* offsetHz, int r, std::vector<cf>* o) {
+    double rr[K], ri[K], sr[K], si[K], ar[K], ai[K];
+    for (int c = 0; c < K; c++) {
+        const auto st = std::polar(1.0, -2.0 * M_PI * offsetHz[c] / fs);
+        rr[c] = 1; ri[c] = 0; sr[c] = st.real(); si[c] = st.imag(); ar[c] = 0; ai[c] = 0;
+        o[c].resize(iq.size() / r);
     }
+    int n = 0; size_t m = 0;
+    for (size_t i = 0; i < iq.size(); i++) {
+        const double xr = iq[i].real(), xi = iq[i].imag();
+        for (int c = 0; c < K; c++) {
+            const std::complex<double> rot(rr[c], ri[c]), st(sr[c], si[c]);
+            const std::complex<double> v = std::complex<double>(xr, xi) * rot, nx = rot * st;
+            ar[c] += v.real(); ai[c] += v.imag(); rr[c] = nx.real(); ri[c] = nx.imag();
+        }
+        if ((i & 1023) == 0) for (int c = 0; c < K; c++) { const double a = std::abs(std::complex<double>(rr[c], ri[c])); rr[c] /= a; ri[c] /= a; }
+        if (++n == r) {
+            for (int c = 0; c < K; c++) { o[c][m] = cf((float)(ar[c] / r), (float)(ai[c] / r)); ar[c] = 0; ai[c] = 0; }
+            m++; n = 0;
+        }
+    }
+}
+}
+
+void channelizeMany(const std::vector<cf>& iq, double fs, const double* offsetHz, size_t count, double outRate, std::vector<cf>* out) {
+    const int r = (int)std::lround(fs / outRate);
+    using Fn = void (*)(const std::vector<cf>&, double, const double*, int, std::vector<cf>*);
+    static constexpr Fn fn[kChannelizeGroup] = {channelizeGroup<1>, channelizeGroup<2>, channelizeGroup<3>, channelizeGroup<4>, channelizeGroup<5>,
+        channelizeGroup<6>, channelizeGroup<7>, channelizeGroup<8>, channelizeGroup<9>, channelizeGroup<10>, channelizeGroup<11>, channelizeGroup<12>};
+    for (size_t c = 0; c < count; c += kChannelizeGroup) fn[std::min(count - c, kChannelizeGroup) - 1](iq, fs, offsetHz + c, r, out + c);
+}
+
+std::vector<cf> channelize(const std::vector<cf>& iq, double fs, double offsetHz, double outRate) {
+    std::vector<cf> o;
+    channelizeMany(iq, fs, &offsetHz, 1, outRate, &o);
     return o;
 }
 
