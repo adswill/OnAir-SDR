@@ -55,6 +55,7 @@ public:
     std::vector<uint32_t> takeCompleted() { return std::exchange(completed_, {}); }   // messages complete since the last call, each once
     uint64_t revision() const { return rev_; }                                  // changes with everything above
     void clear();
+    void restore(std::vector<Received> messages, std::vector<Received> fragments);   // from a file, instead of what is there; what cannot be is left out
 private:
     struct Run { Received m; bool toggle = false; uint64_t slot0 = 0; };        // one broadcast of a message
     void take(const PacketHeader& h, std::vector<uint8_t>& useful, int bytes, Assumptions::Crc c);

@@ -137,6 +137,26 @@ void Reassembler::clear() {
     rev_++;
 }
 
+void Reassembler::restore(std::vector<Received> messages, std::vector<Received> fragments) {
+    clear();
+    for (auto* l : {&messages, &fragments}) for (Received& m : *l) {
+        const bool whole = l == &messages;
+        const int end = whole ? m.count : kPacketsMax + 1024;
+        if (m.hasHead != whole || m.parts.empty() || m.packetBytes < 6 || m.packetBytes > 8192 || m.count < 0 || m.count > 2 * kPacketsMax || m.head.length > kFileMax) continue;
+        if (m.parts.begin()->first < 0 || m.parts.rbegin()->first >= end) continue;
+        if (std::any_of(m.parts.begin(), m.parts.end(), [&](const auto& p) { return p.second.size() > (size_t)m.packetBytes; })) continue;
+        if (!m.id || find(m.id) || std::any_of(fragments_.begin(), fragments_.end(), [&](const Received& o) { return o.id == m.id; })) m.id = 0;
+        m.held = 0;
+        for (const auto& p : m.parts) m.held += p.second.size();
+        m.complete = m.complete && whole && !m.missing();
+        m.firstSlot = m.lastSlot = 0;
+        lastId_ = std::max(lastId_, m.id);
+        (whole ? messages_ : fragments_).push_back(std::move(m));
+    }
+    for (auto* l : {&messages_, &fragments_}) for (Received& m : *l) if (!m.id) m.id = ++lastId_;
+    trim();
+}
+
 const Received* Reassembler::find(uint32_t id) const {
     for (const auto& m : messages_) if (m.id == id) return &m;
     return nullptr;

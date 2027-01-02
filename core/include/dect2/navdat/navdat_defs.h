@@ -45,10 +45,10 @@ struct Assumptions {
     bool scrambleSignal = true;           // (auto) MIS and TIS pass the energy dispersal too ("the three streams are formatted: encoding, energy dispersal")
     bool tisFirst = false;                // (auto) the order of the two streams in the 100 signalling cells
     bool cellsByCarrier = false;          // (auto) cells are filled carrier by carrier instead of symbol by symbol
-    bool tisHalvesMixed = false;          // 16-QAM TIS: its two code words take turns bit by bit instead of following each other
-    bool blocksAcrossBits = false;        // 16-QAM and 64-QAM: every code block gets its own bit pair of each cell instead of its own part of the frame
+    bool tisHalvesMixed = false;          // (auto) 16-QAM TIS: its two code words take turns bit by bit instead of following each other
+    bool blocksAcrossBits = false;        // (auto) 16-QAM and 64-QAM: every code block gets its own bit pair of each cell instead of its own part of the frame
     bool pilotsDescending = false;        // the printed pilot signs start at the highest carrier
-    bool dataFillsStandardFrame = false;  // frames without MIS and TIS: data starts in the first cell after symbol 1, signalling places included (else the places of a head frame)
+    bool dataFillsStandardFrame = false;  // (auto) frames without MIS and TIS: data starts in the first cell after symbol 1, signalling places included (else the places of a head frame)
     bool syncInEveryFrame = false;        // symbol 1 of a frame without MIS and TIS: the synchronisation symbol again (else nothing is sent in it)
     float syncAmplitude = 1.0f;           // of the synchronisation cells (the modulator; the receiver does not need it)
     bool packetIdFromZero = true;         // the packet ID starts at 0 with each file (else it runs on)
