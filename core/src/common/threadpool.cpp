@@ -3,6 +3,7 @@
 
 // Shared worker pool, thread naming and DECT2_THREADS (threadpool.h).
 #include "dect2/common/threadpool.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/common/platform.h"
 #include <algorithm>
 #include <cstdlib>
@@ -41,6 +42,7 @@ ThreadPool::~ThreadPool() {
 
 void ThreadPool::workerLoop(const std::string& name, bool background) {
     setThreadName(name.c_str());
+    const DenormalsOff quiet;   // x86: no slow paths for the tiny values a decaying filter reaches on silence
     setThreadPriority(background ? ThreadPriority::Background : ThreadPriority::Decode);
     for (;;) {
         std::function<void()> job;

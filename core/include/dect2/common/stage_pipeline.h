@@ -15,6 +15,7 @@
 // DECT2_THREADS=0 (or threads=false): no thread; push() runs the handler on the caller, in order. Same output, easy to debug.
 #pragma once
 #include "dect2/common/queue.h"
+#include "dect2/dsp/simd.h"
 #include "dect2/common/threadpool.h"
 #include <atomic>
 #include <condition_variable>
@@ -86,6 +87,7 @@ public:
 private:
     void loop() {   // the stage thread: the only caller of handler_
         setThreadName(name_.c_str());
+        const DenormalsOff quiet;   // x86: no slow paths for the tiny values a decaying filter reaches on silence
         for (;;) {
             Item it;
             {
