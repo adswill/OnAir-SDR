@@ -2,6 +2,7 @@
 // the 72-bit message packing of JT65 / JT9 (WSJT-X lib/packjt.f90: 28-bit calls, 15-bit locators, 13 characters of free text).
 #include "hfdig_wsjt_int.h"
 #include "dect2/dsp/fftutil.h"
+#include "dect2/dsp/simd.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -74,27 +75,46 @@ Spectrogram spectrogram(const std::vector<float>& y, int N, int hop, int binLo, 
     return s;
 }
 
+namespace {
+// The sum of x[k] exp(-j w k) over n samples, in eight lanes: lane j turns from exp(-j w j) by 8 w a step, set right every 64 samples.
+DECT2_SIMD_BODY void toneSumBody(const float* __restrict x, long n, double w, double* out) {
+    constexpr int L = 8, kBlock = 64;
+    float lc[L], ls[L];
+    for (int j = 0; j < L; j++) { lc[j] = (float)std::cos(w * j); ls[j] = (float)-std::sin(w * j); }
+    const float sc = (float)std::cos(w * L), ss = (float)-std::sin(w * L);
+    const double bc = std::cos(w * kBlock), bs = -std::sin(w * kBlock);
+    double pc = 1, ps = 0, ar = 0, ai = 0;
+    for (long b = 0; b < n; b += kBlock) {
+        const int m = (int)std::min<long>(kBlock, n - b);
+        const float* p = x + b;
+        float last[kBlock];
+        if (m < kBlock) { for (int k = 0; k < kBlock; k++) last[k] = k < m ? p[k] : 0.f; p = last; }
+        float cr[L], ci[L], sr[L] = {}, si[L] = {};
+        for (int j = 0; j < L; j++) { cr[j] = (float)pc * lc[j] - (float)ps * ls[j]; ci[j] = (float)pc * ls[j] + (float)ps * lc[j]; }
+        for (int k = 0; k < kBlock; k += L)
+            for (int j = 0; j < L; j++) {
+                sr[j] += p[k + j] * cr[j]; si[j] += p[k + j] * ci[j];
+                const float t = cr[j] * sc - ci[j] * ss;
+                ci[j] = cr[j] * ss + ci[j] * sc;
+                cr[j] = t;
+            }
+        float r = 0, i = 0;
+        for (int j = 0; j < L; j++) { r += sr[j]; i += si[j]; }
+        ar += r; ai += i;
+        const double t = pc * bc - ps * bs;
+        ps = pc * bs + ps * bc; pc = t;
+    }
+    out[0] = ar; out[1] = ai;
+}
+DECT2_AVX2_DISPATCH(void, toneSum, (const float* x, long n, double w, double* out), (x, n, w, out))
+} // namespace
+
 double toneEnergy(const std::vector<float>& y, double rate, long start, int n, double freq) {
-    const double w = 2 * M_PI * freq / rate;
     const long i0 = std::max(0L, -start), i1 = std::min((long)n, (long)y.size() - start);
     if (i1 <= i0) return 0;
-    const float cs = (float)std::cos(w), sn = (float)std::sin(w);
-    double ar = 0, ai = 0;
-    constexpr int kBlock = 64;
-    for (long b = i0; b < i1; b += kBlock) {
-        const long e = std::min(i1, b + kBlock);
-        float cr = (float)std::cos(w * (double)b), ci = (float)-std::sin(w * (double)b);
-        const float* p = &y[(size_t)(start + b)];
-        float sr = 0, si = 0;
-        for (long k = 0; k < e - b; k++) {
-            sr += p[k] * cr; si += p[k] * ci;
-            const float t = cr * cs + ci * sn;   // rotate by -w: (cr + j ci) * (cs - j sn)
-            ci = ci * cs - cr * sn;
-            cr = t;
-        }
-        ar += sr; ai += si;
-    }
-    return ar * ar + ai * ai;
+    double a[2];
+    toneSum(&y[(size_t)(start + i0)], i1 - i0, 2 * M_PI * freq / rate, a);
+    return a[0] * a[0] + a[1] * a[1];
 }
 
 void symbolPowers(const std::vector<float>& y, double rate, long start, int N, double shiftHz, int binLo, int nb, float* out) {
